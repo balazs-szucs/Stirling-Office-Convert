@@ -77,6 +77,7 @@ import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.font.PDVectorFont;
 import org.apache.pdfbox.pdmodel.font.encoding.DictionaryEncoding;
+import org.apache.pdfbox.pdfparser.PDFStreamParser;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
@@ -84,6 +85,7 @@ import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.state.PDGraphicsState;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceEntry;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
 import org.apache.pdfbox.text.TextPosition;
 import org.apache.pdfbox.util.Matrix;
@@ -94,6 +96,8 @@ final class GlyphCollector extends PDFStreamEngine {
     private static final int MAX_PAGE_GLYPHS = 200_000;
 
     private static final int MAX_SYNTH_LINES = 5_000;
+
+    private static final Set<String> SHOW_TEXT_OPS = Set.of("Tj", "TJ", "'", "\"");
 
     private static final int PASSWORD = 1 << 13;
 
@@ -413,7 +417,7 @@ final class GlyphCollector extends PDFStreamEngine {
         }
     }
 
-    // Annotations without an appearance stream are drawn by viewers from their text: a FreeText
+    // Annotations without an appearance stream, or with one that shows no text, are drawn by viewers from their text: a FreeText
     // /Contents, or a text/choice field's /V. Lay that text out inside the annotation rectangle
     // (/DA gives size, leading and colour) so it reaches extraction like drawn glyphs do. Rotated
     // pages and annotations are left out; their placement arithmetic differs.
@@ -459,7 +463,7 @@ final class GlyphCollector extends PDFStreamEngine {
         } else {
             return;
         }
-        if (text == null || text.isBlank() || hasNormalAppearance(a)) {
+        if (text == null || text.isBlank() || hasTextAppearance(a)) {
             return;
         }
         PDRectangle rect = a.getRectangle();
@@ -537,12 +541,77 @@ final class GlyphCollector extends PDFStreamEngine {
         return false;
     }
 
-    private static boolean hasNormalAppearance(PDAnnotation a) {
+    // An appearance only counts as drawn text when it actually shows some: producers also emit
+    // empty appearances (a bare marked-content pair, or a filled rectangle with no glyphs) for
+    // filled fields, leaving the value only in /V. Viewers regenerate those from /V and /DA, so
+    // an appearance with no text-showing operator falls back to the synthesized text above,
+    // while a drawn appearance still wins over a stale /V and is never duplicated.
+    private static boolean hasTextAppearance(PDAnnotation a) {
         try {
-            return a.getAppearance() != null && a.getAppearance().getNormalAppearance() != null;
+            if (a.getAppearance() == null) {
+                return false;
+            }
+            PDAppearanceEntry normal = a.getAppearance().getNormalAppearance();
+            if (normal == null) {
+                return false;
+            }
+            if (normal.isSubDictionary()) {
+                for (PDAppearanceStream stream : normal.getSubDictionary().values()) {
+                    if (streamShowsText(stream)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            return streamShowsText(normal.getAppearanceStream());
         } catch (RuntimeException e) {
             return true;
         }
+    }
+
+    private static boolean streamShowsText(PDAppearanceStream stream) {
+        if (stream == null) {
+            return false;
+        }
+        PDFStreamParser parser = null;
+        try {
+            parser = new PDFStreamParser(stream);
+            Object token = null;
+            Object previous = null;
+            while ((token = parser.parseNextToken()) != null) {
+                if (token instanceof Operator op && SHOW_TEXT_OPS.contains(op.getName())
+                        && showsNonEmptyText(previous)) {
+                    return true;
+                }
+                previous = token;
+            }
+            return false;
+        } catch (IOException | RuntimeException e) {
+            // An unreadable appearance shows nothing we can read; synthesizing /V is the viewer fallback.
+            return false;
+        } finally {
+            if (parser != null) {
+                try {
+                    parser.close();
+                } catch (IOException ignored) {
+                    // closing a token parser after EOF or failure has nothing left to release
+                }
+            }
+        }
+    }
+
+    private static boolean showsNonEmptyText(Object operand) {
+        if (operand instanceof COSString string) {
+            return string.getBytes().length > 0;
+        }
+        if (operand instanceof COSArray array) {
+            for (COSBase item : array) {
+                if (item instanceof COSString string && string.getBytes().length > 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static COSBase inheritable(COSDictionary dict, COSName name) {
