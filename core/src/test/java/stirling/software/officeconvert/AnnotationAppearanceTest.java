@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
+import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
@@ -198,6 +200,137 @@ class AnnotationAppearanceTest {
             }
             assertTrue(Long.parseLong(box.group(1)) >= twips * 635L - 12700, box.group(1) + " < " + twips * 635L);
         }
+    }
+
+    @Test
+    void freeTextWithoutAppearanceIsReadFromItsContents() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            PDAnnotationFreeText note = new PDAnnotationFreeText();
+            note.setRectangle(new PDRectangle(72, 500, 200, 120));
+            note.setContents("Typed without appearance and enough words follow to wrap"
+                    + " inside the rectangle clearly zzzlastword");
+            note.getCOSObject().setString(COSName.DA, "/Helv 10 Tf 0 g");
+            annots(d).add(note);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("Typed without appearance"), text);
+            assertTrue(text.contains("zzzlastword"), text);
+        }
+    }
+
+    @Test
+    void textWidgetWithoutAppearanceIsReadFromItsValue() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 200, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "Mountain Lion");
+            field.getCOSObject().setString(COSName.DA, "1 0.5 0 rg /F1 12 Tf");
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("Mountain Lion"), text);
+        }
+    }
+
+    @Test
+    void inheritedFieldValueWithoutAppearanceIsRead() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            COSDictionary parent = new COSDictionary();
+            parent.setName(COSName.FT, "Tx");
+            parent.setString(COSName.V, "Inherited value words");
+            parent.setString(COSName.DA, "/F1 12 Tf 0 g");
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 200, 30));
+            field.getCOSObject().setItem(COSName.PARENT, parent);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("Inherited value words"), text);
+        }
+    }
+
+    @Test
+    void widgetWithAppearanceShowsTheAppearanceNotTheValue() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 200, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "Unshown stale value");
+            PDAppearanceStream appearance = new PDAppearanceStream(stream(d,
+                    "BT /F1 12 Tf 0 g 4 10 Td (Shown appearance text) Tj ET").getCOSObject());
+            appearance.setBBox(new PDRectangle(200, 30));
+            appearance.setResources(d.getPage(0).getResources());
+            PDAppearanceDictionary ap = new PDAppearanceDictionary();
+            ap.setNormalAppearance(appearance);
+            field.setAppearance(ap);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("Shown appearance text"), text);
+            assertFalse(text.contains("Unshown stale value"), text);
+        }
+    }
+
+    @Test
+    void hiddenFreeTextWithoutAppearanceStaysOut() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            PDAnnotationFreeText note = new PDAnnotationFreeText();
+            note.setRectangle(new PDRectangle(72, 500, 200, 60));
+            note.setContents("Secret hidden words");
+            note.setAnnotationFlags(HIDDEN);
+            note.getCOSObject().setString(COSName.DA, "/Helv 10 Tf 0 g");
+            annots(d).add(note);
+            PDAnnotationFreeText shown = new PDAnnotationFreeText();
+            shown.setRectangle(new PDRectangle(72, 400, 200, 60));
+            shown.setContents("Visible note words");
+            shown.getCOSObject().setString(COSName.DA, "/Helv 10 Tf 0 g");
+            annots(d).add(shown);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("Visible note words"), text);
+            assertFalse(text.contains("Secret hidden"), text);
+        }
+    }
+
+    @Test
+    void passwordWidgetValueStaysOut() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 200, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "hunter2secret");
+            field.getCOSObject().setInt(COSName.getPDFName("Ff"), 8192);
+            field.getCOSObject().setString(COSName.DA, "/F1 12 Tf 0 g");
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertFalse(text.contains("hunter2secret"), text);
+        }
+    }
+
+    @Test
+    void synthFixturesReadBack() throws IOException {
+        checkFixture("freetext-contents", "Typed without appearance");
+        checkFixture("widget-value", "Mountain Lion");
+        checkFixture("widget-with-appearance", "Shown appearance text");
+    }
+
+    private static void checkFixture(String name, String expected) throws IOException {
+        try (InputStream in = AnnotationAppearanceTest.class.getResourceAsStream(
+                        "/synth/annotation-appearance/" + name + ".pdf");
+                PDDocument d = Loader.loadPDF(in.readAllBytes())) {
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains(expected), name + ": " + text);
+        }
+        try (InputStream in = AnnotationAppearanceTest.class.getResourceAsStream(
+                "/synth/annotation-appearance/" + name + ".txt")) {
+            assertTrue(in.readAllBytes().length > 0, name + " txt");
+        }
+    }
+
+    private static PDAnnotationWidget bareWidget() {
+        return new PDAnnotationWidget();
+    }
+
+    private static COSArray annots(PDDocument d) {
+        COSArray annots = new COSArray();
+        d.getPage(0).getCOSObject().setItem(COSName.ANNOTS, annots);
+        return annots;
     }
 
     private static PDAnnotationWidget widget(PDDocument d, COSName type, PDRectangle rect, String content, float w,

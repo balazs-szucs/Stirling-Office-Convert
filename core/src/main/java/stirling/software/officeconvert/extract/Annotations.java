@@ -30,7 +30,7 @@ final class Annotations {
         return page.getCOSObject().getDictionaryObject(COSName.ANNOTS) instanceof COSArray annots && annots.size() > 0;
     }
 
-    private static List<PDAnnotation> shown(PDPage page, OptionalContent layers) {
+    static List<PDAnnotation> shown(PDPage page, OptionalContent layers) {
         List<PDAnnotation> out = new ArrayList<>();
         try {
             for (PDAnnotation a : page.getAnnotations()) {
