@@ -85,14 +85,32 @@ final class Metadata {
     }
 
     private static byte[] original(PDDocument doc) {
-        if (!(doc.getDocumentCatalog().getCOSObject().getDictionaryObject(COSName.METADATA) instanceof COSStream old)) {
-            return new byte[0];
+        COSBase entry = doc.getDocumentCatalog().getCOSObject().getDictionaryObject(COSName.METADATA);
+        java.util.List<COSStream> streams = new java.util.ArrayList<>();
+        if (entry instanceof COSStream stream) {
+            streams.add(stream);
+        } else if (entry instanceof org.apache.pdfbox.cos.COSArray array) {
+            for (int i = 0; i < array.size(); i++) {
+                if (array.getObject(i) instanceof COSStream stream) {
+                    streams.add(stream);
+                }
+            }
         }
-        try {
-            return Decoded.bytes(old, StreamFixer.MAX_METADATA_BYTES, "XMP metadata");
-        } catch (IOException e) {
-            return new byte[0];
+        byte[] fallback = null;
+        for (COSStream stream : streams) {
+            try {
+                byte[] bytes = Decoded.bytes(stream, StreamFixer.MAX_METADATA_BYTES, "XMP metadata");
+                if (fallback == null) {
+                    fallback = bytes;
+                }
+                if (XmpCarryOver.parse(bytes) != null) {
+                    return bytes;
+                }
+            } catch (IOException e) {
+                // Try the next stream in the array, if any.
+            }
         }
+        return fallback == null ? new byte[0] : fallback;
     }
 
     private static Calendar date(COSDictionary info, COSName key) {

@@ -17,6 +17,8 @@ import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSStream;
@@ -40,7 +42,7 @@ final class ObjectMetadata {
         COSStream main = cat.getDictionaryObject(COSName.METADATA) instanceof COSStream s ? s : null;
         List<COSDictionary> owners = new ArrayList<>();
         for (COSDictionary d : census.withMetadata) {
-            if (d.getDictionaryObject(COSName.METADATA) instanceof COSStream s && s != main) {
+            if (stream(d) != null && stream(d) != main) {
                 owners.add(d);
             }
         }
@@ -48,7 +50,13 @@ final class ObjectMetadata {
         boolean removed = false;
         for (COSDictionary d : owners) {
             PdfFiles.stopIfInterrupted();
-            COSStream s = (COSStream) d.getDictionaryObject(COSName.METADATA);
+            COSStream s = stream(d);
+            if (s == null) {
+                continue;
+            }
+            if (d.getDictionaryObject(COSName.METADATA) instanceof org.apache.pdfbox.cos.COSArray) {
+                d.setItem(COSName.METADATA, s);
+            }
             Boolean ok = verdicts.get(s);
             if (ok == null) {
                 ok = repair(s, level, report);
@@ -64,31 +72,62 @@ final class ObjectMetadata {
         }
     }
 
+    /** The metadata stream of a dictionary, unwrapping an array of streams to its first stream. */
+    private static COSStream stream(COSDictionary d) {
+        COSBase entry = d.getDictionaryObject(COSName.METADATA);
+        if (entry instanceof COSStream s) {
+            return s;
+        }
+        if (entry instanceof COSArray array) {
+            for (int i = 0; i < array.size(); i++) {
+                if (array.getObject(i) instanceof COSStream s) {
+                    return s;
+                }
+            }
+        }
+        return null;
+    }
+
     private static boolean repair(COSStream s, PdfALevel level, Report report) throws IOException {
         byte[] data = StreamFixer.read(s, StreamFixer.MAX_METADATA_BYTES);
         if (data == null) {
             return false;
         }
-        String text;
-        try {
-            text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(data)).toString();
-        } catch (CharacterCodingException e) {
-            return false;
-        }
-        if (!wellFormed(data)) {
-            return false;
-        }
-        String fixed = text;
-        int[] at = header(text);
-        if (at != null) {
-            if (at[1] - at[0] > MAX_HEADER_CHARS) {
+        String text = utf8(data);
+        byte[] repaired;
+        if (text != null && wellFormed(data)) {
+            String fixed = text;
+            int[] at = header(text);
+            if (at != null) {
+                if (at[1] - at[0] > MAX_HEADER_CHARS) {
+                    return false;
+                }
+                String header = text.substring(at[0], at[1]);
+                fixed = text.substring(0, at[0]) + withoutSizeAttributes(header) + text.substring(at[1]);
+            }
+            repaired = fixed.getBytes(StandardCharsets.UTF_8);
+        } else {
+            repaired = XmpCarryOver.packet(data);
+            if (repaired == null) {
                 return false;
             }
-            String header = text.substring(at[0], at[1]);
-            fixed = text.substring(0, at[0]) + withoutSizeAttributes(header) + text.substring(at[1]);
+            String fixed = utf8(repaired);
+            if (fixed == null || !wellFormed(repaired)) {
+                return false;
+            }
+            int[] at = header(fixed);
+            if (at != null) {
+                if (at[1] - at[0] > MAX_HEADER_CHARS) {
+                    return false;
+                }
+                String header = fixed.substring(at[0], at[1]);
+                fixed = fixed.substring(0, at[0]) + withoutSizeAttributes(header) + fixed.substring(at[1]);
+            }
+            repaired = fixed.getBytes(StandardCharsets.UTF_8);
+            if (!wellFormed(repaired)) {
+                return false;
+            }
         }
-        byte[] repaired = fixed.getBytes(StandardCharsets.UTF_8);
         if (level.part() == 2 || level.part() == 3) {
             repaired = ObjectXmp.predefined(repaired, report);
             if (repaired == null) {
@@ -102,6 +141,15 @@ final class ObjectMetadata {
             }
         }
         return true;
+    }
+
+    private static String utf8(byte[] data) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(data)).toString();
+        } catch (CharacterCodingException e) {
+            return null;
+        }
     }
 
     static int[] header(String text) {

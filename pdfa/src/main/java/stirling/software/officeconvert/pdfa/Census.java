@@ -40,6 +40,13 @@ final class Census {
             }
             if (d.getDictionaryObject(COSName.METADATA) instanceof COSStream) {
                 withMetadata.add(d);
+            } else if (d.getDictionaryObject(COSName.METADATA) instanceof COSArray array) {
+                for (int i = 0; i < array.size(); i++) {
+                    if (array.getObject(i) instanceof COSStream) {
+                        withMetadata.add(d);
+                        break;
+                    }
+                }
             }
             if (d.containsKey(PIECE_INFO)) {
                 withPieceInfo.add(d);
