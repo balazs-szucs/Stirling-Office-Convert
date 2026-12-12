@@ -82,6 +82,29 @@ class PptxAutofitTest {
     }
 
     @Test
+    void overflowIsShrunkToFitWhenNoScaleIsStored() throws IOException {
+        String ps = "<a:p>" + Decks.run("ww ".repeat(24).strip(), "sz=\"2800\"") + "</a:p>";
+        // a 288x72 pt box at (72,72): the 28 pt text needs several lines taller than the box
+        byte[] pptx = Decks.slideXml(Decks.textBox(10, 914400, 914400, 3657600, 914400,
+                BODY + "<a:normAutofit/></a:bodyPr>", ps));
+        List<TextPosition> pos = Decks.convert(dir, "dynfit.pptx", pptx).positions(0);
+        float size = find(pos, 'w').getTextMatrix().getScalingFactorX();
+        assertTrue(size < 28 && size >= 1, "shrunk size was " + size);
+        float top = Float.MAX_VALUE;
+        float bottom = -Float.MAX_VALUE;
+        for (TextPosition t : pos) {
+            top = Math.min(top, t.getYDirAdj());
+            bottom = Math.max(bottom, t.getYDirAdj());
+        }
+        assertTrue(bottom - top < 72, "text height was " + (bottom - top));
+        // the same box without normAutofit keeps the written size and overflows
+        byte[] plain = Decks.slideXml(Decks.textBox(10, 914400, 914400, 3657600, 914400, BODY + "</a:bodyPr>", ps));
+        List<TextPosition> unshrunk = Decks.convert(dir, "dynfit-plain.pptx", plain).positions(0);
+        float plainSize = find(unshrunk, 'w').getTextMatrix().getScalingFactorX();
+        assertTrue(plainSize > size + 5 && plainSize > 25, "unshrunk size was " + plainSize);
+    }
+
+    @Test
     void withoutAStoredScaleSizesStayAsWritten() throws IOException {
         TestFonts.assumeInstalled("Calibri", false, TestFonts.CALIBRI);
         String ps = "<a:p>" + Decks.run("Alpha", "sz=\"1050\"") + "</a:p><a:p>" + Decks.run("Beta", "sz=\"1050\"")
