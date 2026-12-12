@@ -146,6 +146,12 @@ final class Look {
         if ((v = d.get("font-variant")) != null) {
             l.smallCaps = v.toLowerCase(Locale.ROOT).contains("small-caps");
         }
+        if ((v = d.get("font-variant-caps")) != null) {
+            String caps = v.strip().toLowerCase(Locale.ROOT);
+            if (!caps.equals("inherit") && !caps.equals("unset") && !caps.equals("revert")) {
+                l.smallCaps = caps.contains("small-caps");
+            }
+        }
         if ((v = d.get("text-decoration")) != null) {
             String t = v.toLowerCase(Locale.ROOT);
             l.underline = t.contains("underline") || !t.contains("none") && underline;
