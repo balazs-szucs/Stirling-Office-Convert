@@ -16,6 +16,7 @@ public record NumberFormat(
         GENERAL,
         NUMBER,
         PERCENT,
+        SCIENTIFIC,
         DATE
     }
 
@@ -58,6 +59,10 @@ public record NumberFormat(
         return new NumberFormat(Kind.PERCENT, decimals, grouping, "", "", parentheses, plus, List.of());
     }
 
+    public static NumberFormat scientific(int decimals) {
+        return new NumberFormat(Kind.SCIENTIFIC, decimals, false, "", "", false, false, List.of());
+    }
+
     public static NumberFormat date(List<DatePart> parts) {
         return new NumberFormat(Kind.DATE, 0, false, "", "", false, false, parts);
     }
@@ -78,8 +83,17 @@ public record NumberFormat(
         return switch (kind) {
             case GENERAL -> "General";
             case NUMBER, PERCENT -> numberCode();
+            case SCIENTIFIC -> scientificCode();
             case DATE -> dateCode();
         };
+    }
+
+    private String scientificCode() {
+        StringBuilder body = new StringBuilder("0");
+        if (decimals > 0) {
+            body.append('.').append("0".repeat(decimals));
+        }
+        return body.append("E+00").toString();
     }
 
     private String numberCode() {
