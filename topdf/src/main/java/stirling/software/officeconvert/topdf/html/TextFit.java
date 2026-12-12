@@ -152,6 +152,68 @@ final class TextFit {
         }
     }
 
+    // Cuts a single line to the width a box allows, ending it with an ellipsis where text was dropped: characters are
+    static void ellipsis(Paragraph p, float width) {
+        if (width < 0) {
+            return;
+        }
+        for (Inline in : p.inlines) {
+            if (!(in instanceof Inline.Text)) {
+                return;
+            }
+        }
+        float total = 0;
+        for (Inline in : p.inlines) {
+            String s = ((Inline.Text) in).text();
+            for (int i = 0; i < s.length(); i++) {
+                total += Measure.advance(s.charAt(i), ((Inline.Text) in).style());
+            }
+        }
+        if (total <= width || p.inlines.isEmpty()) {
+            return;
+        }
+        float budget = width - Measure.advance('\u2026', ((Inline.Text) p.inlines.getFirst()).style());
+        List<Inline> kept = new ArrayList<>();
+        if (budget < 0) {
+            p.inlines.clear();
+            return;
+        }
+        float used = 0;
+        for (Inline in : p.inlines) {
+            Inline.Text t = (Inline.Text) in;
+            StringBuilder s = new StringBuilder();
+            boolean cut = false;
+            for (int i = 0; i < t.text().length(); i++) {
+                float adv = Measure.advance(t.text().charAt(i), t.style());
+                if (used + adv > budget) {
+                    cut = true;
+                    break;
+                }
+                used += adv;
+                s.append(t.text().charAt(i));
+            }
+            if (cut) {
+                String text = s.toString().stripTrailing();
+                if (text.isEmpty()) {
+                    if (!kept.isEmpty() && kept.getLast() instanceof Inline.Text last) {
+                        kept.set(kept.size() - 1,
+                                new Inline.Text(last.text() + "\u2026", last.style(), last.link(), last.anchorPage()));
+                    } else {
+                        kept.add(new Inline.Text("\u2026", t.style(), t.link(), t.anchorPage()));
+                    }
+                } else {
+                    kept.add(new Inline.Text(text + "\u2026", t.style(), t.link(), t.anchorPage()));
+                }
+                break;
+            }
+            if (!s.isEmpty()) {
+                kept.add(in);
+            }
+        }
+        p.inlines.clear();
+        p.inlines.addAll(kept);
+    }
+
     static void trimStart(List<Inline> inlines) {
         while (!inlines.isEmpty() && inlines.getFirst() instanceof Inline.Text t && t.text().isBlank()) {
             inlines.removeFirst();
