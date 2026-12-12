@@ -151,6 +151,10 @@ public final class Line {
         return LineTraits.unspaced(this);
     }
 
+    public boolean urlContinuation(Line next) {
+        return LineTraits.urlContinuation(this, next);
+    }
+
     public float width() {
         return right - x;
     }

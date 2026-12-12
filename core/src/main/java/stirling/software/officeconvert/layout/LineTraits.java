@@ -175,6 +175,95 @@ final class LineTraits {
         return (c == '-' || c == '­' || c == '‐') && Character.isLetter(before);
     }
 
+    // True when cur's first word continues the URL/DOI token ending prev's last word
+    // (TeX breaks such tokens at line ends without a hyphen, e.g. after '/' or '.').
+    static boolean urlContinuation(Line prev, Line cur) {
+        if (prev.words.isEmpty() || cur.words.isEmpty()) {
+            return false;
+        }
+        String last = prev.words.getLast().text;
+        String first = cur.words.getFirst().text;
+        if (last.isEmpty() || first.isEmpty()) {
+            return false;
+        }
+        char f = first.charAt(0);
+        if (!Character.isLetterOrDigit(f) && "._/-#~%".indexOf(f) < 0) {
+            return false;
+        }
+        char e = last.charAt(last.length() - 1);
+        if (urlToken(last)) {
+            // A break after URL punctuation leaves the token visibly unfinished;
+            // a break after a letter/digit only continues it when the next word
+            // itself looks like a token fragment, not a plain following word.
+            if ("/._-~:/?#&=%".indexOf(e) >= 0) {
+                return !(e == '.' && Character.isUpperCase(f));
+            }
+            return Character.isLowerCase(f) && tokenLike(first);
+        }
+        if (!urlToken(first)) {
+            return false;
+        }
+        return e == ':' || e == '/' || first.startsWith("//");
+    }
+
+    private static boolean tokenLike(String word) {
+        for (int i = 0; i < word.length(); i++) {
+            char c = word.charAt(i);
+            if (Character.isDigit(c) || c == '.' || c == '/' || c == '_' || c == '-' || c == '~') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean urlToken(String token) {
+        int s = 0;
+        while (s < token.length() && !Character.isLetterOrDigit(token.charAt(s))) {
+            s++;
+        }
+        String t = token.substring(s);
+        String low = t.toLowerCase(java.util.Locale.ROOT);
+        if (low.contains("://") || low.startsWith("www.") || low.startsWith("doi:") || low.startsWith("arxiv:")) {
+            return true;
+        }
+        int slash = t.indexOf('/');
+        if (slash > 0) {
+            String head = t.substring(0, slash);
+            if (doiPrefix(head)) {
+                return true;
+            }
+            // domain/path fragment such as example.org/bourbaki or //example.org/x
+            int dot = head.indexOf('.');
+            if (dot > 0 && dot < head.length() - 1 && head.chars().anyMatch(Character::isLetter)) {
+                return true;
+            }
+        }
+        return t.startsWith("//") && t.indexOf('.', 2) > 2;
+    }
+
+    private static boolean doiPrefix(String head) {
+        int dot = head.indexOf('.');
+        if (dot < 1 || head.length() - dot - 1 < 4) {
+            return false;
+        }
+        for (int i = 0; i < head.length(); i++) {
+            char c = head.charAt(i);
+            if (c != '.' && !Character.isDigit(c)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static boolean hasMonoWord(Line l) {
+        for (Word w : l.words) {
+            if (!w.glyphs.isEmpty() && w.first().font.mono()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static boolean isCentred(Line l, float colLeft, float colRight) {
         float colCentre = (colLeft + colRight) / 2f;
         float width = colRight - colLeft;

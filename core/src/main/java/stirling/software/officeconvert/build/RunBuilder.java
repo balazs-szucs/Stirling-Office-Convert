@@ -590,8 +590,11 @@ final class RunBuilder {
                         && Character.isLowerCase(first.text.charAt(0))) {
                     sink.dropLastChar();
                     sink.softHyphen();
-                } else if (!sink.endsWithHyphen() && (!(unspaced(sink.lastCodePoint()) && unspaced(first.text.codePointAt(0)))
+                } else if (!sink.endsWithHyphen() && !lines.get(li - 1).urlContinuation(line)
+                        && (!(unspaced(sink.lastCodePoint()) && unspaced(first.text.codePointAt(0)))
                         && sink.lastCodePoint() != ETHIOPIC_WORDSPACE || phraseBreak(lines, li))) {
+                    // No space when the next line continues a URL/DOI token (TeX breaks
+                    // such tokens without a hyphen); a space would corrupt the token.
                     sink.space();
                 }
             }
@@ -634,6 +637,7 @@ final class RunBuilder {
                     p.tabs.sort((a, b) -> Float.compare(a.pos(), b.pos()));
                     continue;
                 }
+                String[] capTexts = smallCapsTexts(w);
                 for (int gi = 0; gi < w.glyphs.size(); gi++) {
                     Glyph g = w.glyphs.get(gi);
                     if (g.footnote >= 0) {
@@ -656,7 +660,7 @@ final class RunBuilder {
                             continue;
                         }
                     }
-                    sink.append(g.text, styled(g, hostSize), g.link);
+                    sink.append(capTexts != null ? capTexts[gi] : g.text, styled(g, hostSize), g.link);
                 }
             }
         }
@@ -1004,6 +1008,56 @@ final class RunBuilder {
             }
         }
         return !text.isEmpty();
+    }
+
+    // Small-caps fonts whose ToUnicode maps every letter to uppercase (common for
+    // OpenType caps fonts and LuaTeX smcp) would otherwise emit ALL-CAPS text carrying
+    // a smallCaps style, which renders as full caps again. Recover the mixed-case
+    // reading (first letter capital, the rest lower) so the style reproduces the page.
+    // Words already in mixed case, and words with fewer than two letters, are untouched.
+    static String[] smallCapsTexts(Word w) {
+        if (w.glyphs.size() < 2) {
+            return null;
+        }
+        int letters = 0;
+        for (Glyph g : w.glyphs) {
+            // Punctuation after the run (the comma in "\textsc{Smith},") sits in the
+            // host font; only the letter glyphs must be small-caps.
+            if (!g.font.smallCaps() && g.text.chars().anyMatch(Character::isLetter)) {
+                return null;
+            }
+        }
+        for (int i = 0; i < w.text.length(); ) {
+            int cp = w.text.codePointAt(i);
+            i += Character.charCount(cp);
+            if (Character.isLetter(cp)) {
+                if (Character.isLowerCase(cp)) {
+                    return null;
+                }
+                letters++;
+            }
+        }
+        if (letters < 2) {
+            return null;
+        }
+        String[] out = new String[w.glyphs.size()];
+        boolean seenLetter = false;
+        for (int gi = 0; gi < w.glyphs.size(); gi++) {
+            StringBuilder sb = new StringBuilder();
+            String t = w.glyphs.get(gi).text;
+            for (int i = 0; i < t.length(); ) {
+                int cp = t.codePointAt(i);
+                i += Character.charCount(cp);
+                if (Character.isLetter(cp)) {
+                    sb.appendCodePoint(seenLetter ? Character.toLowerCase(cp) : Character.toUpperCase(cp));
+                    seenLetter = true;
+                } else {
+                    sb.appendCodePoint(cp);
+                }
+            }
+            out[gi] = sb.toString();
+        }
+        return out;
     }
 
     static boolean isFillRun(String text) {

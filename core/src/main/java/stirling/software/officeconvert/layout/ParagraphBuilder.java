@@ -42,10 +42,11 @@ public final class ParagraphBuilder {
             return out;
         }
         LineRoom room = new LineRoom(lines, colLeft, colRight, obstacles);
+        float hangDelta = hangingDelta(room, lines, pitch);
         ParaDraft para = null;
         for (Line line : lines) {
             line.narrowed = room.narrowed(line);
-            if (para == null || breaksBefore(room, para, line, pitch)) {
+            if (para == null || breaksBefore(room, para, line, pitch, hangDelta)) {
                 para = new ParaDraft(colLeft, colRight);
                 out.add(para);
             } else if (isHardBreak(room, para.last(), line)) {
@@ -63,7 +64,7 @@ public final class ParagraphBuilder {
         return out;
     }
 
-    private boolean breaksBefore(LineRoom room, ParaDraft para, Line cur, float ownPitch) {
+    private boolean breaksBefore(LineRoom room, ParaDraft para, Line cur, float ownPitch, float hangDelta) {
         Line prev = para.last();
         float size = Math.max(prev.size, cur.size);
 
@@ -72,23 +73,36 @@ public final class ParagraphBuilder {
         if (pitch > expected * 1.28f + 0.8f || pitch < prev.size * 0.5f) {
             return true;
         }
-        if (changesLook(prev, cur, size) || startsListItem(cur) || isFillLine(cur) || isFillLine(prev)
-                || continuesNumbering(para.lines.getFirst(), cur) || continuesLineNumbers(prev, cur)) {
-            return true;
-        }
-
         boolean hyphenated = endsWithHyphen(prev);
         boolean centred = !room.narrowed(prev) && !room.narrowed(cur) && room.centred(prev) && room.centred(cur);
         boolean rtl = rtl(prev) && rtl(cur);
         float prevRel = startRel(room, prev, rtl);
         float curRel = startRel(room, cur, rtl);
         float bodyRel = para.lines.size() >= 2 ? startRel(room, para.lines.get(1), rtl) : prevRel;
+        boolean hangContinuation = hangDelta > 0 && !centred && !rtl
+                && (para.lines.size() >= 2 ? Math.abs(curRel - bodyRel) <= EDGE
+                        : Math.abs(curRel - prevRel - hangDelta) <= EDGE);
+        if (lookBreaks(prev, cur, size, hangContinuation) || startsListItem(cur) || isFillLine(cur) || isFillLine(prev)
+                || continuesNumbering(para.lines.getFirst(), cur) || continuesLineNumbers(prev, cur)) {
+            return true;
+        }
 
         if (para.lines.size() >= 2) {
             if (curRel > bodyRel + 0.6f * size && !centred) {
                 return true;
             }
             if (curRel < bodyRel - EDGE && !centred) {
+                return true;
+            }
+        } else if (hangDelta > 0 && !centred && !rtl && !prev.hasTabs() && !startsListItem(prev)) {
+            // Hanging style: an indented next line continues this paragraph however
+            // short this line is; a line back at the column edge starts a new entry
+            // however full this (single) line is.
+            float delta = curRel - prevRel;
+            if (Math.abs(delta - hangDelta) <= EDGE) {
+                return false;
+            }
+            if (delta <= EDGE && !hyphenated) {
                 return true;
             }
         } else if (curRel > prevRel + EDGE && !centred && !prev.hasTabs() && !startsListItem(prev)) {
@@ -121,7 +135,7 @@ public final class ParagraphBuilder {
         return prev.hasTabs() != cur.hasTabs() && prev.hasTabs();
     }
 
-    private static boolean changesLook(Line prev, Line cur, float size) {
+    private static boolean lookBreaks(Line prev, Line cur, float size, boolean hangContinuation) {
         if (Math.abs(cur.size - prev.size) > 0.12f * size) {
             return true;
         }
@@ -130,7 +144,79 @@ public final class ParagraphBuilder {
         if (prevAllBold != curAllBold && (prevAllBold ? noneBold(cur) : noneBold(prev))) {
             return true;
         }
-        return prev.font.mono() != cur.font.mono();
+        // A mono-majority continuation line (e.g. a typewriter URL fragment) must not
+        // split the paragraph it continues; a genuine prose-to-code switch still breaks.
+        return prev.font.mono() != cur.font.mono() && !hangContinuation && !monoContinuation(prev, cur);
+    }
+
+    private static boolean monoContinuation(Line prev, Line cur) {
+        if (LineTraits.urlContinuation(prev, cur)) {
+            return true;
+        }
+        return LineTraits.hasMonoWord(prev) && !cur.words.isEmpty() && cur.words.getFirst().first().font.mono();
+    }
+
+    // Hanging indent (bibliographies): first lines at the column edge, continuations
+    // indented by a constant delta. Detected from repeated full-line -> indented-line
+    // pairs at normal pitch; returns the delta, or 0 when no such style is present.
+    private float hangingDelta(LineRoom room, List<Line> lines, float ownPitch) {
+        List<Float> deltas = new ArrayList<>();
+        List<Boolean> strong = new ArrayList<>();
+        float minRel = Float.MAX_VALUE;
+        for (Line l : lines) {
+            minRel = Math.min(minRel, room.rel(l));
+        }
+        for (int i = 0; i + 1 < lines.size(); i++) {
+            Line a = lines.get(i);
+            Line b = lines.get(i + 1);
+            float size = Math.max(a.size, b.size);
+            if (Math.abs(b.size - a.size) > 0.12f * size) {
+                continue;
+            }
+            float pitch = b.baseline - a.baseline;
+            float expected = ownPitch > 0 ? ownPitch : stats.pitchFor(a.size);
+            if (pitch <= a.size * 0.5f || pitch > expected * 1.28f + 0.8f) {
+                continue;
+            }
+            float delta = room.rel(b) - room.rel(a);
+            if (Math.abs(room.rel(a) - minRel) > EDGE || delta <= EDGE || delta > 4f * size) {
+                continue;
+            }
+            float avail = room.wrap(a) - room.left(a);
+            if (avail <= 0 || a.width() < 0.85f * avail) {
+                continue;
+            }
+            boolean isStrong = false;
+            if (i + 2 < lines.size()) {
+                Line c = lines.get(i + 2);
+                float p2 = c.baseline - b.baseline;
+                isStrong = Math.abs(room.rel(c) - room.rel(b)) <= EDGE && p2 > b.size * 0.5f
+                        && p2 <= expected * 1.28f + 0.8f;
+            }
+            deltas.add(delta);
+            strong.add(isStrong);
+        }
+        float best = 0;
+        int bestWeak = 0;
+        int bestStrong = 0;
+        for (int i = 0; i < deltas.size(); i++) {
+            int weak = 0;
+            int str = 0;
+            for (int j = 0; j < deltas.size(); j++) {
+                if (Math.abs(deltas.get(j) - deltas.get(i)) <= EDGE) {
+                    weak++;
+                    if (strong.get(j)) {
+                        str++;
+                    }
+                }
+            }
+            if (weak > bestWeak) {
+                bestWeak = weak;
+                bestStrong = str;
+                best = deltas.get(i);
+            }
+        }
+        return bestWeak >= 4 || bestStrong >= 2 ? best : 0;
     }
 
     private static float leadingUnit(Word w) {
