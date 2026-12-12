@@ -239,6 +239,211 @@ class PdfToEpubTest {
         }
     }
 
+    private static Map<String, String> epubParts(Path pdf) throws IOException {
+        Path epub = pdf.resolveSibling(pdf.getFileName().toString().replace(".pdf", ".epub"));
+        OfficeConvert.convert(pdf, epub);
+        Map<String, String> out = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                out.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        return out;
+    }
+
+    private static void drawLines(PDPageContentStream cs, PDType1Font font, float size, float x, float top,
+            float pitch, String... lines) throws IOException {
+        float y = top;
+        for (String line : lines) {
+            text(cs, font, size, x, y, line);
+            y -= pitch;
+        }
+    }
+
+    private static Map<String, String> deepHeadingsBook() throws IOException {
+        Path pdf = dir.resolve("deep-headings.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                float y = 720;
+                text(cs, BOLD, 22, 72, y, "Handbook Title Words");
+                y -= 45;
+                text(cs, BOLD, 18, 72, y, "First Major Section");
+                y -= 35;
+                drawLines(cs, REGULAR, 11, 72, y, 15,
+                        "Alpha body line one of plain reading text here",
+                        "Alpha body line two of plain reading text here",
+                        "Alpha body line three of plain reading text here",
+                        "Alpha body line four of plain reading text here");
+                y -= 4 * 15 + 18;
+                text(cs, BOLD, 14, 72, y, "Middle Section Heading");
+                y -= 28;
+                drawLines(cs, REGULAR, 11, 72, y, 15,
+                        "Middle body line one of plain reading text here",
+                        "Middle body line two of plain reading text here",
+                        "Middle body line three of plain reading text here",
+                        "Middle body line four of plain reading text here");
+                y -= 4 * 15 + 18;
+                text(cs, BOLD, 12, 72, y, "Deep Section Heading");
+                y -= 24;
+                drawLines(cs, REGULAR, 11, 72, y, 15,
+                        "Deep body line one of plain reading text here",
+                        "Deep body line two of plain reading text here",
+                        "Deep body line three of plain reading text here",
+                        "Deep body line four of plain reading text here");
+                y -= 4 * 15 + 18;
+                text(cs, BOLD, 11, 72, y, "Finest Section Heading");
+                y -= 24;
+                drawLines(cs, REGULAR, 11, 72, y, 15,
+                        "Finest body line one of plain reading text here",
+                        "Finest body line two of plain reading text here",
+                        "Finest body line three of plain reading text here",
+                        "Finest body line four of plain reading text here",
+                        "Finest body line five of plain reading text here");
+            }
+            doc.save(pdf.toFile());
+        }
+        return epubParts(pdf);
+    }
+
+    @Test
+    void deepHeadingsAreListedInTheNavigation() throws IOException {
+        Map<String, String> book = deepHeadingsBook();
+        String chapter = book.get("OEBPS/text/ch2.xhtml");
+        assertTrue(Pattern.compile("<h4[^>]*>(<[^>]+>)*Finest Section Heading").matcher(chapter).find(), chapter);
+        assertTrue(book.get("OEBPS/nav.xhtml").contains("Finest Section Heading"), book.get("OEBPS/nav.xhtml"));
+        assertTrue(book.get("OEBPS/toc.ncx").contains("Finest Section Heading"), book.get("OEBPS/toc.ncx"));
+        assertTrue(Pattern.compile("href=\"text/ch2\\.xhtml#[^\"]+\"[^>]*>Finest Section Heading")
+                .matcher(book.get("OEBPS/nav.xhtml")).find(), book.get("OEBPS/nav.xhtml"));
+    }
+
+    @Test
+    void shallowHeadingsStayListedAlongsideDeepOnes() throws IOException {
+        Map<String, String> book = deepHeadingsBook();
+        String nav = book.get("OEBPS/nav.xhtml");
+        assertTrue(nav.contains("First Major Section"), nav);
+        assertTrue(nav.contains("Middle Section Heading"), nav);
+        assertTrue(nav.contains("Deep Section Heading"), nav);
+    }
+
+    @Test
+    void aBookWhoseOnlyHeadingsAreSmallStillListsThem() throws IOException {
+        Path pdf = dir.resolve("small-headings.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                float y = 720;
+                drawLines(cs, REGULAR, 11, 72, y, 15,
+                        "Opening body line one of plain reading text here",
+                        "Opening body line two of plain reading text here",
+                        "Opening body line three of plain reading text here",
+                        "Opening body line four of plain reading text here");
+                y -= 4 * 15 + 18;
+                text(cs, BOLD, 12, 72, y, "Only Small Heading One");
+                y -= 24;
+                drawLines(cs, REGULAR, 11, 72, y, 15,
+                        "Middle body line one of plain reading text here",
+                        "Middle body line two of plain reading text here",
+                        "Middle body line three of plain reading text here",
+                        "Middle body line four of plain reading text here");
+                y -= 4 * 15 + 18;
+                text(cs, BOLD, 12, 72, y, "Only Small Heading Two");
+                y -= 24;
+                drawLines(cs, REGULAR, 11, 72, y, 15,
+                        "Closing body line one of plain reading text here",
+                        "Closing body line two of plain reading text here",
+                        "Closing body line three of plain reading text here",
+                        "Closing body line four of plain reading text here");
+            }
+            doc.save(pdf.toFile());
+        }
+        String nav = epubParts(pdf).get("OEBPS/nav.xhtml");
+        assertTrue(nav.contains("Only Small Heading One"), nav);
+        assertTrue(nav.contains("Only Small Heading Two"), nav);
+    }
+
+    private static Path hyphenBook(String name, String... lines) throws IOException {
+        Path pdf = dir.resolve(name);
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                drawLines(cs, REGULAR, 11, 72, 720, 15, lines);
+            }
+            doc.save(pdf.toFile());
+        }
+        return pdf;
+    }
+
+    @Test
+    void raggedHyphenBreaksAreJoinedInTheBook() throws IOException {
+        Path pdf = hyphenBook("ragged-hyphens.pdf",
+                "Ordinary filler opens the page with plain lines",
+                "of body text running onward to the right margin",
+                "and onward without a hyphen at the end of a line",
+                "in the first few rows printed here. Extraor-",
+                "dinary information about hyphenation joining must",
+                "be read as one word even when the typesetter breaks",
+                "it near the margin of the narrow column. Remark-",
+                "able care over the hyphena-",
+                "tion patterns in narrow printed columns today, and",
+                "ordinary plain lines close the page here now today.");
+        String chapter = epubParts(pdf).values().stream()
+                .filter(v -> v.contains("extraor") || v.contains("Extraor")).findFirst().orElseThrow();
+        String text = chapter.replaceAll("<[^>]+>", " ");
+        assertTrue(text.contains("Extraordinary"), text);
+        assertTrue(text.contains("hyphenation"), text);
+        assertTrue(text.contains("Remarkable"), text);
+        assertFalse(text.contains("extraor-dinary"), text);
+        assertFalse(text.contains("remark-able"), text);
+    }
+
+    @Test
+    void compoundHyphenBreaksKeepTheirHyphenWhenSyllablesJoin() throws IOException {
+        Path pdf = hyphenBook("compound-hyphens.pdf",
+                "A well-known harbour town keeps the calm all day long",
+                "while observers of the morning tide noted the remark-",
+                "able care taken over the morning tide and the extraor-",
+                "dinary traffic of the harbour followed the hyphena-",
+                "tion of long words in narrow printed columns. People",
+                "travelling early in the morning started on the well-",
+                "known route along the rocky shore follow the state-",
+                "of-the-art beacon past the pier and on to the old pier",
+                "information office near the remarkable lighthouse at",
+                "the mouth of the harbour. Ordinary text holds the",
+                "column widths steady here today for checking breaks",
+                "in compound words on this narrow printed page now.");
+        String chapter = epubParts(pdf).values().stream()
+                .filter(v -> v.contains("harbour")).findFirst().orElseThrow();
+        String text = chapter.replaceAll("<[^>]+>", " ");
+        assertTrue(text.contains("well-known"), text);
+        assertTrue(text.contains("state-of-the-art"), text);
+        assertTrue(text.contains("remarkable"), text);
+        assertTrue(text.contains("extraordinary"), text);
+        assertFalse(text.contains("wellknown"), text);
+    }
+
+    @Test
+    void twoHyphenBreaksAloneDoNotJoinWords() throws IOException {
+        Path pdf = hyphenBook("two-hyphens.pdf",
+                "Every reader of this printed page follows the extraor-",
+                "dinary information about the art of joining by hyphen-",
+                "ation must be read as one whole word even when the",
+                "typesetter breaks it near the right-hand margin of",
+                "the column here. Ordinary reasons still follow below",
+                "for the record setting out the same joining rule a",
+                "second time in plain terms for every reader of this",
+                "short document page printed here today and plain",
+                "body text continues to the right margin of the narrow",
+                "column without any other break at all in the text.");
+        String chapter = epubParts(pdf).values().stream()
+                .filter(v -> v.contains("extraor")).findFirst().orElseThrow();
+        String text = chapter.replaceAll("<[^>]+>", " ");
+        assertTrue(text.contains("extraor-dinary"), text);
+    }
+
     @Test
     void kindleBooksSizeTextRelativeToTheReadersFont() throws IOException {
         Map<String, String> kindle = convertWith(EbookOptions.defaults().device(EbookOptions.Device.KINDLE));

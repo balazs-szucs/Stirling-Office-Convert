@@ -166,8 +166,14 @@ public final class DocStats {
         for (int i = 1; i < sorted.size(); i++) {
             Line a = sorted.get(i - 1);
             Line b = sorted.get(i);
+            boolean hyphenEnd = !a.words.isEmpty() && !b.words.isEmpty()
+                    && a.words.getLast().text.length() > 2 && a.words.getLast().text.endsWith("-")
+                    && Character.isLetter(a.words.getLast().text.charAt(a.words.getLast().text.length() - 2))
+                    && !b.words.getFirst().text.isEmpty()
+                    && Character.isLowerCase(b.words.getFirst().text.charAt(0));
             if (Math.abs(a.x - b.x) > 2f || Math.abs(a.size - b.size) > 0.3f
-                    || a.right < maxRight - wrapZone || a.words.size() < 4 && !LineTraits.unspaced(a)) {
+                    || a.right < maxRight - wrapZone && !hyphenEnd
+                    || a.words.size() < 4 && !LineTraits.unspaced(a)) {
                 continue;
             }
             float pitch = b.baseline - a.baseline;
