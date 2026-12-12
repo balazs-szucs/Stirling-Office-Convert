@@ -20,7 +20,6 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceGray;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
-import org.apache.pdfbox.pdmodel.graphics.color.PDICCBased;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 
 import stirling.software.officeconvert.build.RgbPixels;
@@ -56,8 +55,9 @@ final class Pictures {
                 return null;
             }
             PDColorSpace cs = image.getColorSpace();
-            boolean plain = cs instanceof PDDeviceRGB || cs instanceof PDDeviceGray
-                    || cs instanceof PDICCBased icc && icc.getNumberOfComponents() == 1;
+            // An ICCBased JPEG's profile lives in the PDF, not necessarily in the JPEG bytes, so a raw
+            // copy would be read as plain sRGB; ICC images take the decoded path instead.
+            boolean plain = cs instanceof PDDeviceRGB || cs instanceof PDDeviceGray;
             if (!plain || image.getBitsPerComponent() != 8) {
                 return null;
             }

@@ -206,8 +206,9 @@ final class MediaEncoder {
             return null;
         }
         PDColorSpace cs = x.getColorSpace();
-        boolean simple = cs instanceof PDDeviceRGB || cs instanceof PDDeviceGray
-                || cs != null && "ICCBased".equals(cs.getName()) && cs.getNumberOfComponents() != 4;
+        // An ICCBased JPEG's profile lives in the PDF, not necessarily in the JPEG bytes, so a raw
+        // copy would be read as plain sRGB; ICC images take the decoded path instead.
+        boolean simple = cs instanceof PDDeviceRGB || cs instanceof PDDeviceGray;
         if (!simple || !anySize && Math.max(x.getWidth(), x.getHeight()) > MAX_SIDE) {
             return null;
         }

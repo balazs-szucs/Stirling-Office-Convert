@@ -2,14 +2,30 @@ package stirling.software.officeconvert.build;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Color;
+import java.awt.color.ColorSpace;
+import java.awt.color.ICC_Profile;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.List;
+
+import javax.imageio.ImageIO;
 
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDStream;
+import org.apache.pdfbox.pdmodel.graphics.color.PDICCBased;
+import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
+import org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.junit.jupiter.api.Test;
 
@@ -44,6 +60,49 @@ class MediaEncoderJpegTest {
             assertNotNull(encoded);
             assertEquals("jpeg", encoded.ext());
             assertEquals(width, encoded.width());
+        }
+    }
+
+    @Test
+    void anIccJpegIsConvertedThroughItsProfileNotCopiedRaw() throws IOException {
+        // The JPEG bytes carry no profile; the PDF colours are linear-light RGB, so a raw
+        // copy would be read back as plain sRGB (128, 64, 32) instead of the converted colour.
+        BufferedImage solid = new BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB);
+        var g = solid.createGraphics();
+        g.setColor(new Color(128, 64, 32));
+        g.fillRect(0, 0, 32, 32);
+        g.dispose();
+        ByteArrayOutputStream saved = new ByteArrayOutputStream();
+        try (PDDocument doc = new PDDocument()) {
+            PDICCBased linear = new PDICCBased(doc);
+            try (OutputStream out = linear.getPDStream().createOutputStream()) {
+                out.write(ICC_Profile.getInstance(ColorSpace.CS_LINEAR_RGB).getData());
+            }
+            linear.getPDStream().getCOSObject().setInt(COSName.N, 3);
+            linear.setAlternateColorSpaces(List.of(PDDeviceRGB.INSTANCE));
+            PDImageXObject image = JPEGFactory.createFromImage(doc, solid, 0.9f);
+            image.setColorSpace(linear);
+            PDPage page = new PDPage();
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.drawImage(image, 0, 0, 32, 32);
+            }
+            doc.save(saved);
+        }
+        try (PDDocument doc = org.apache.pdfbox.Loader.loadPDF(saved.toByteArray())) {
+            PDResources resources = doc.getPage(0).getResources();
+            COSName key = resources.getXObjectNames().iterator().next();
+            PDImageXObject image = (PDImageXObject) resources.getXObject(key);
+            var stream = image.getCOSObject();
+            ImageDraw draw = new ImageDraw(0, 0, 32, 32, 0, 0, 32, 32, image, stream, 0, false, false, false, -1, 1f);
+            MediaEncoder.Encoded encoded = new MediaEncoder(doc, 150f, Pictures.LOSSLESS).image(draw);
+            assertNotNull(encoded);
+            assertEquals("png", encoded.ext(), "an ICCBased JPEG takes the decoded path, not the raw copy");
+            BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(encoded.bytes()));
+            int rgb = decoded.getRGB(16, 16) & 0xFFFFFF;
+            // linear (128, 64, 32) -> sRGB is about (188, 137, 99); the raw samples are far from it
+            assertTrue(Math.abs((rgb >> 16 & 0xFF) - 188) <= 4 && Math.abs((rgb >> 8 & 0xFF) - 137) <= 4
+                    && Math.abs((rgb & 0xFF) - 99) <= 4, "pixel was " + Integer.toHexString(rgb));
         }
     }
 }
