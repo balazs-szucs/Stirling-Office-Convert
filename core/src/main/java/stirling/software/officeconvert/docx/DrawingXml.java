@@ -101,7 +101,7 @@ final class DrawingXml {
                 .append("<a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\">")
                 .append("<wps:wsp><wps:cNvSpPr txBox=\"1\"/><wps:spPr><a:xfrm").append(rotation(t))
                 .append("><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").append(cx)
-                .append("\" cy=\"").append(cy).append("\"/></a:xfrm><a:prstGeom prst=\"").append(t.rounded() ? "roundRect" : "rect")
+                .append("\" cy=\"").append(cy).append("\"/>").append(shear(t)).append("</a:xfrm><a:prstGeom prst=\"").append(t.rounded() ? "roundRect" : "rect")
                 .append("\">").append(adjust(t.rounded(), Stacking.CORNER, t.width(), t.height())).append("</a:prstGeom>");
         if (t.fillRgb() >= 0) {
             sb.append("<a:solidFill><a:srgbClr val=\"").append(Xml.hex(t.fillRgb())).append("\"/></a:solidFill>");
@@ -125,6 +125,15 @@ final class DrawingXml {
                 .append("\" bIns=\"0\" anchor=\"t\" anchorCtr=\"0\">").append(t.grow() ? "<a:spAutoFit/>" : "<a:noAutofit/>")
                 .append("</wps:bodyPr></wps:wsp>")
                 .append("</a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>");
+    }
+
+    private static String shear(Inline.TextBox t) {
+        long v = Math.round(t.shearX() * 1000.0);
+        if (v == 0) {
+            return "";
+        }
+        return "<a:extLst><a:ext uri=\"{8F3B2A71-4D5E-4A9C-B2F1-6C7D8E9A0B1C}\">"
+                + "<so:shearX val=\"" + v + "\"/></a:ext></a:extLst>";
     }
 
     private static String rotation(Inline.TextBox t) {

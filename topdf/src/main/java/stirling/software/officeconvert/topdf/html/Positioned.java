@@ -218,14 +218,14 @@ final class Positioned {
         boolean rounded = rounded(d.get("border-radius"), em);
         boolean even = bT > 0 && bT == bB && bT == bL && bT == bR;
         int line = even ? borderColor(d, "top", look) : -1;
-        if (t.rotation() == 0) {
+        if (t.rotation() == 0 && t.shearX() == 0) {
             drawings.addAll(Backgrounds.paint(d, look, ctx.images(), x, y, sw, sh, true));
             if (!even) {
                 sides(drawings, d, look, x, y, sw, sh, bT * k, bB * k, bL * k, bR * k);
             }
         }
         boolean empty = paragraphs.isEmpty() && nested.isEmpty();
-        if (empty && t.rotation() == 0) {
+        if (empty && t.rotation() == 0 && t.shearX() == 0) {
             if (fill >= 0 || even) {
                 drawings.add(0, new Inline.Shape(x, y, sw, sh, fill, line, even ? bT * k : 0, rounded, ellipse(d),
                         true, 0, rounded ? BoxPaint.corner(d, em, sw, sh) : 0));
@@ -247,7 +247,7 @@ final class Positioned {
         }
         boolean grow = cssH == null && t.rotation() == 0 && !(top != null && bottom != null && knownHeight);
         drawings.add(new Inline.TextBox(x, y, sw, sh, fill, (pL + bL) * k, (pR + bR) * k, 0, paragraphs, line,
-                even ? bT * k : 0, rounded, true, 0, -1, false, t.rotation(), true, grow));
+                even ? bT * k : 0, rounded, true, 0, -1, false, t.rotation(), true, grow, t.shearX()));
         return new Placed(drawings, fromBottom, sw, sh);
     }
 
@@ -317,7 +317,7 @@ final class Positioned {
             out.add(in instanceof Inline.TextBox b && b.fromParagraph() ? new Inline.TextBox(b.x() + dx, b.y(),
                     b.width(), b.height(), b.fillRgb(), b.insetLeft(), b.insetRight(), b.wrapGap(), b.paragraphs(),
                     b.lineRgb(), b.lineWidth(), b.rounded(), b.overlay(), b.direction(), b.groundRgb(), b.upright(),
-                    b.rotation(), true, b.grow()) : in);
+                    b.rotation(), true, b.grow(), b.shearX()) : in);
         }
         return out;
     }
@@ -329,7 +329,7 @@ final class Positioned {
                 case Inline.TextBox b -> out.add(new Inline.TextBox(b.x() + dx, b.y() + dy, b.width(), b.height(),
                         b.fillRgb(), b.insetLeft(), b.insetRight(), b.wrapGap(), b.paragraphs(), b.lineRgb(),
                         b.lineWidth(), b.rounded(), b.overlay(), b.direction(), b.groundRgb(), b.upright(), b.rotation(),
-                        fromParagraph, b.grow()));
+                        fromParagraph, b.grow(), b.shearX()));
                 case Inline.Shape s -> out.add(new Inline.Shape(s.x() + dx, s.y() + dy, s.width(), s.height(), s.rgb(),
                         s.lineRgb(), s.lineWidth(), s.rounded(), s.ellipse(), fromParagraph, s.z(), s.radius()));
                 case Inline.Image img -> {

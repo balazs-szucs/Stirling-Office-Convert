@@ -412,6 +412,20 @@ final class DrawingReader {
         return list.isEmpty() ? null : list.get(0);
     }
 
+    private static float shearX(XEl xfrm) {
+        XEl extLst = xfrm.child("a:extLst");
+        if (extLst == null) {
+            return 0;
+        }
+        for (XEl ext : extLst.children("a:ext")) {
+            XEl oc = ext.child("so:shearX");
+            if (oc != null) {
+                return Ooxml.integer(oc.attr("val"), 0) / 1000f;
+            }
+        }
+        return 0;
+    }
+
     Drawing.Picture filledPicture(XEl spPr) {
         return spPr == null || spPr.child("a:blipFill") == null ? null : blipPicture(spPr.child("a:blipFill"), spPr);
     }
@@ -422,6 +436,7 @@ final class DrawingReader {
         float rot = 0;
         boolean fh = false;
         boolean fv = false;
+        float shear = 0;
         Color fill = null;
         Stroke stroke = null;
         if (spPr != null) {
@@ -438,13 +453,14 @@ final class DrawingReader {
                 rot = Ooxml.integer(xfrm.attr("rot"), 0) / 60000f;
                 fh = Ooxml.flag(xfrm.attr("flipH"), false);
                 fv = Ooxml.flag(xfrm.attr("flipV"), false);
+                shear = shearX(xfrm);
             }
         }
         fill = fill(spPr, style);
         stroke = stroke(spPr, style);
         Drawing.LineEnds ends = stroke == null || spPr == null ? null : ends(spPr.child("a:ln"));
         Drawing.Shade shade = fill == null ? null : shade(spPr, style);
-        return new Drawing.Shape(geometry, geom, fill, stroke, rot, fh, fv, text, ends, shade);
+        return new Drawing.Shape(geometry, geom, fill, stroke, rot, fh, fv, shear, text, ends, shade);
     }
 
     private Color fill(XEl spPr, XEl style) {

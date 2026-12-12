@@ -125,7 +125,7 @@ final class ModelJson {
                         .num("insetLeft", b.insetLeft()).num("insetRight", b.insetRight()).num("wrapGap", b.wrapGap())
                         .color("line", b.lineRgb()).num("lineWidth", b.lineWidth()).flag("rounded", b.rounded())
                         .flag("overlay", b.overlay()).integer("direction", b.direction(), 0).color("ground", b.groundRgb())
-                        .flag("upright", b.upright());
+                        .flag("upright", b.upright()).num("shearX", b.shearX());
                 paragraphs(o.key("paragraphs"), b.paragraphs());
                 o.end();
             }

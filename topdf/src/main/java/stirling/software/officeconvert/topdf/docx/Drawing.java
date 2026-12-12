@@ -23,11 +23,16 @@ final class Drawing {
     }
 
     record Shape(String geometry, XEl geom, Color fill, Stroke line, float rotation, boolean flipH, boolean flipV,
-            TextBox text, LineEnds ends, Shade shade) implements Graphic {
+            float shearX, TextBox text, LineEnds ends, Shade shade) implements Graphic {
 
         Shape(String geometry, XEl geom, Color fill, Stroke line, float rotation, boolean flipH, boolean flipV,
                 TextBox text) {
-            this(geometry, geom, fill, line, rotation, flipH, flipV, text, null, null);
+            this(geometry, geom, fill, line, rotation, flipH, flipV, 0, text, null, null);
+        }
+
+        Shape(String geometry, XEl geom, Color fill, Stroke line, float rotation, boolean flipH, boolean flipV,
+                TextBox text, LineEnds ends, Shade shade) {
+            this(geometry, geom, fill, line, rotation, flipH, flipV, 0, text, ends, shade);
         }
     }
 

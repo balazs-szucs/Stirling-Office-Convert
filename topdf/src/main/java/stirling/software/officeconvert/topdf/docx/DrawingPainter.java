@@ -65,7 +65,7 @@ final class DrawingPainter {
                 if (s.text() != null && !s.text().blocks().isEmpty()) {
                     textBox(s.text(), x, y, w, h, inner, ctx);
                 }
-                rotated(ops, inner, x, y, w, h, s.rotation(), !line && s.flipH(), !line && s.flipV());
+                rotated(ops, inner, x, y, w, h, s.rotation(), !line && s.flipH(), !line && s.flipV(), s.shearX());
             }
             case Drawing.Group grp -> {
                 List<Op> inner = new ArrayList<>();
@@ -105,10 +105,15 @@ final class DrawingPainter {
 
     private static void rotated(List<Op> ops, List<Op> inner, float x, float y, float w, float h, float rotation,
             boolean flipH, boolean flipV) {
+        rotated(ops, inner, x, y, w, h, rotation, flipH, flipV, 0);
+    }
+
+    private static void rotated(List<Op> ops, List<Op> inner, float x, float y, float w, float h, float rotation,
+            boolean flipH, boolean flipV, float shearX) {
         if (inner.isEmpty()) {
             return;
         }
-        if (rotation == 0 && !flipH && !flipV) {
+        if (rotation == 0 && !flipH && !flipV && shearX == 0) {
             ops.addAll(inner);
             return;
         }
@@ -118,6 +123,9 @@ final class DrawingPainter {
         t.translate(cx, cy);
         t.rotate(Math.toRadians(rotation));
         t.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+        if (shearX != 0) {
+            t.shear(shearX, 0);
+        }
         t.translate(-cx, -cy);
         ops.add(new Op.Group(0, 0, t, null, inner));
     }

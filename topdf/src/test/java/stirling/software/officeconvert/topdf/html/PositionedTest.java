@@ -46,7 +46,7 @@ class PositionedTest {
     @TempDir
     Path dir;
 
-    record Word(String text, int page, float x, float y, float dir) {}
+    record Word(String text, int page, float x, float y, float dir, float shear, float shearY) {}
 
     record Pdf(List<Word> words, List<BufferedImage> pages, List<String> warnings) {
 
@@ -77,7 +77,12 @@ class PositionedTest {
                         if (!clean.isEmpty() && at < positions.size()) {
                             TextPosition p = positions.get(Math.min(at + word.indexOf(clean.charAt(0)),
                                     positions.size() - 1));
-                            words.add(new Word(clean, getCurrentPageNo(), p.getXDirAdj(), p.getYDirAdj(), p.getDir()));
+                            float sy = p.getTextMatrix().getScaleY();
+                            float sx = p.getTextMatrix().getScaleX();
+                            float shear = sy != 0 ? p.getTextMatrix().getShearX() / sy : 0;
+                            float shearY = sx != 0 ? p.getTextMatrix().getShearY() / sx : 0;
+                            words.add(new Word(clean, getCurrentPageNo(), p.getXDirAdj(), p.getYDirAdj(), p.getDir(),
+                                    shear, shearY));
                         }
                         at += word.length() + 1;
                     }
@@ -435,7 +440,7 @@ class PositionedTest {
     }
 
     @Test
-    void transformsReduceToATurnAScaleAndAShift() {
+    void transformsReduceToATurnAScaleAShearAndAShift() {
         Transform r = Transform.of("rotate(-18deg)", 12, 100, 40);
         assertEquals(-18, r.rotation(), 0.01f);
         Transform m = Transform.of("matrix(0.866,0.5,-0.5,0.866,0,0)", 12, 100, 40);
@@ -447,8 +452,51 @@ class PositionedTest {
         assertEquals(1.5f, s.scaleX(), 0.01f);
         assertEquals(2, s.scaleY(), 0.01f);
         assertEquals(90, Transform.of("rotate(0.25turn)", 12, 1, 1).rotation(), 0.01f);
-        assertTrue(Transform.of("skewX(10deg)", 12, 1, 1).none());
+        Transform kx = Transform.of("skewX(10deg)", 12, 100, 40);
+        assertEquals(0, kx.rotation(), 0.01f);
+        assertEquals(Math.tan(Math.toRadians(10)), kx.shearX(), 0.001f);
+        Transform ky = Transform.of("skewY(10deg)", 12, 100, 40);
+        assertRebuilds(ky, new double[] {1, Math.tan(Math.toRadians(10)), 0, 1});
+        assertRebuilds(Transform.of("skew(15deg,-10deg)", 12, 100, 40),
+                new double[] {1, Math.tan(Math.toRadians(-10)), Math.tan(Math.toRadians(15)), 1});
+        assertRebuilds(Transform.of("matrix(1,0.3,0.5,1,0,0)", 12, 100, 40), new double[] {1, 0.3, 0.5, 1});
+        Transform planar = Transform.of("matrix3d(0.87,0.5,0,0,-0.5,0.87,0,0,0,0,1,0,10,20,0,1)", 12, 100, 40);
+        assertEquals(29.9f, planar.rotation(), 0.2f);
+        assertEquals(7.5f, planar.dx(), 0.01f);
+        assertEquals(15, planar.dy(), 0.01f);
+        assertTrue(Transform.of("matrix3d(1,0,0,0,0,1,0,0,0,0,1,-0.003,0,0,0,1)", 12, 100, 40).none());
+        assertTrue(Transform.of("perspective(300px) rotateX(40deg)", 12, 100, 40).none());
         assertTrue(Transform.of("rotate(nonsense)", 12, 1, 1).none());
+    }
+
+    private static void assertRebuilds(Transform t, double[] m) {
+        double r = Math.toRadians(t.rotation());
+        double cos = Math.cos(r);
+        double sin = Math.sin(r);
+        double[][] want = {{t.scaleX() * cos, t.scaleX() * t.shearX() * cos - t.scaleY() * sin},
+                {t.scaleX() * sin, t.scaleX() * t.shearX() * sin + t.scaleY() * cos}};
+        assertEquals(m[0], want[0][0], 0.02, "a");
+        assertEquals(m[1], want[1][0], 0.02, "b");
+        assertEquals(m[2], want[0][1], 0.02, "c");
+        assertEquals(m[3], want[1][1], 0.02, "d");
+    }
+
+    @Test
+    void aSkewedBlockIsShearedInThePdfAndAnUnskewedOneIsNot() throws IOException {
+        String head = "<html><head><style>@page{size:A4;margin:72pt}body{font-size:16pt;line-height:20pt}p{margin:0}</style></head><body>";
+        Pdf skewed = html("skewed.html", head
+                + "<div style=\"width:300pt;height:40pt;transform:skewX(20deg)\">Skewedword</div></body></html>");
+        Word w = skewed.first("Skewedword");
+        assertNotNull(w, skewed.words().toString());
+        assertEquals(-Math.tan(Math.toRadians(20)), w.shear(), 0.02,
+                "the text matrix carries the skew (sign follows PDF page space)");
+        Pdf plain = html("plain.html", head + "<p>Plainword</p></body></html>");
+        assertEquals(0, plain.first("Plainword").shear(), 0.001);
+        Pdf turned = html("turned.html", head
+                + "<div style=\"width:300pt;height:40pt;transform:skewY(10deg)\">Turnedword</div></body></html>");
+        assertNotNull(turned.first("Turnedword"), turned.words().toString());
+        assertTrue(Math.abs(turned.first("Turnedword").shearY()) > 0.05,
+                "skewY reaches the page too: " + turned.first("Turnedword"));
     }
 
     @Test
