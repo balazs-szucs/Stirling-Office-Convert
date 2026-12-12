@@ -121,6 +121,46 @@ class LineArtTest {
     }
 
     @Test
+    void floydKeepsANarrowGradientAsGrainInsteadOfACliff() {
+        // A 110..145 ramp sits entirely on one side of every hard threshold in
+        // fixed/otsu, and sauvola blanks it; error diffusion must keep each column's
+        // average tone within a few levels of the ramp.
+        int w = 512;
+        int h = 256;
+        BufferedImage ramp = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int v = Math.round(110 + 35 * x / (float) (w - 1));
+                ramp.setRGB(x, y, v << 16 | v << 8 | v);
+            }
+        }
+        Bitmap bitmap = LineArt.binarize(ramp, LineArt.Options.defaults().method(LineArt.Method.FLOYD));
+        double meanError = 0;
+        for (int x = 0; x < w; x++) {
+            int ink = 0;
+            for (int y = 0; y < h; y++) {
+                ink += bitmap.ink(x, y) ? 1 : 0;
+            }
+            double tone = 255.0 * (h - ink) / h;
+            meanError += Math.abs(tone - (110 + 35 * x / (double) (w - 1)));
+        }
+        assertTrue(meanError / w < 10, "column tone off by " + meanError / w);
+    }
+
+    @Test
+    void floydLeavesPureBlackAndWhiteUnchanged() {
+        BufferedImage drawing = new BufferedImage(300, 200, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 200; y++) {
+            for (int x = 0; x < 300; x++) {
+                drawing.setRGB(x, y, (x / 17 + y / 13) % 3 == 0 ? 0x000000 : 0xFFFFFF);
+            }
+        }
+        Bitmap fixed = LineArt.binarize(drawing, LineArt.Options.defaults().method(LineArt.Method.FIXED));
+        Bitmap floyd = LineArt.binarize(drawing, LineArt.Options.defaults().method(LineArt.Method.FLOYD));
+        assertEquals(fixed, floyd);
+    }
+
+    @Test
     void softMaskInterpolationAndOptionalContentStay() throws IOException {
         PDDocument doc = Pictures.onePage(Pictures.drawing(120, 80, Color.BLACK, Color.WHITE, 2));
         COSStream image = Pictures.firstImage(doc).getCOSObject();

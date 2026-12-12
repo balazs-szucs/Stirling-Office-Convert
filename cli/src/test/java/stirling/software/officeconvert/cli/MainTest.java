@@ -554,7 +554,7 @@ class MainTest {
     @Test
     void lineArtRefusesMixedOrUnknownOptions() throws Exception {
         Path pdf = helloPdf(dir.resolve("in.pdf"));
-        assertUsage(run(pdf.toString(), "--line-art", "magic"), "sauvola, otsu, fixed or edges");
+        assertUsage(run(pdf.toString(), "--line-art", "magic"), "sauvola, otsu, fixed, floyd or edges");
         assertUsage(run(pdf.toString(), "--threshold", "40"), "go with --line-art");
         assertUsage(run(pdf.toString(), "--line-art", "fixed", "--pdfa", "2b"), "separate runs");
         assertUsage(run(pdf.toString(), "--line-art", "edges", "--edge-level", "5"), "edgeLevel must be 1, 2 or 3");

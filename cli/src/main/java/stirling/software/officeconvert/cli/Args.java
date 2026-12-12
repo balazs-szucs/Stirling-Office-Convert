@@ -327,7 +327,7 @@ record Args(
         try {
             return LineArt.Method.valueOf(s.strip().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
-            throw new Usage("--line-art is sauvola, otsu, fixed or edges, not '" + s + "'");
+            throw new Usage("--line-art is sauvola, otsu, fixed, floyd or edges, not '" + s + "'");
         }
     }
 

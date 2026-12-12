@@ -102,6 +102,35 @@ final class Binarizer {
                     }
                 });
             }
+            case FLOYD -> {
+                double level = options.threshold() / 100 * QUANTUM;
+                double[] below = new double[w];
+                double[] carry = new double[w];
+                scan(greys, w, h, 0, (buffer, first, from, to) -> {
+                    for (int y = from; y < to; y++) {
+                        LineArt.checkpoint();
+                        int base = (y - first) * w;
+                        System.arraycopy(below, 0, carry, 0, w);
+                        Arrays.fill(below, 0);
+                        for (int x = 0; x < w; x++) {
+                            double value = buffer[base + x] + carry[x];
+                            boolean ink = value <= level;
+                            if (ink) {
+                                out.set(x, y);
+                            }
+                            double error = value - (ink ? 0 : QUANTUM);
+                            if (x + 1 < w) {
+                                carry[x + 1] += error * 7 / 16;
+                                below[x + 1] += error / 16;
+                            }
+                            if (x > 0) {
+                                below[x - 1] += error * 3 / 16;
+                            }
+                            below[x] += error * 5 / 16;
+                        }
+                    }
+                });
+            }
             case SAUVOLA -> {
                 int window = window(options.window(), w, h);
                 Paper paper = new Paper(w, h, window);
@@ -127,7 +156,7 @@ final class Binarizer {
                 yield window / 2 + 1 + Math.ceilDiv(Paper.lookahead(w, h, window), 2);
             }
             case EDGES -> 2 * options.edgeLevel() + 1;
-            case FIXED, OTSU -> 0;
+            case FIXED, FLOYD, OTSU -> 0;
         };
     }
 
