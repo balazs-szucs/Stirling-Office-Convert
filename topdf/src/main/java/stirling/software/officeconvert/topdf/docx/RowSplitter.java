@@ -109,6 +109,7 @@ final class RowSplitter {
         RowBox e = new RowBox();
         e.cantSplit = row.cantSplit;
         e.header = row.header;
+        e.footer = row.footer;
         e.exact = row.exact;
         e.minHeight = row.minHeight;
         e.finished = row.finished;

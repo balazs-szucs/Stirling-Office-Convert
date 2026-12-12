@@ -60,7 +60,19 @@ final class HtmlTables {
 
     Table table(Element table, Map<String, String> d, Look look, Flow.Frame frame, Paragraph.Align legacy, int depth)
             throws IOException {
-        Elements rows = table.select(ROW_QUERY);
+        Elements selected = table.select(ROW_QUERY);
+        // tfoot rows go last.
+        List<Element> rows = new ArrayList<>();
+        for (Element row : selected) {
+            if (!"tfoot".equals(row.parent() == null ? "" : row.parent().normalName())) {
+                rows.add(row);
+            }
+        }
+        for (Element row : selected) {
+            if ("tfoot".equals(row.parent() == null ? "" : row.parent().normalName())) {
+                rows.add(row);
+            }
+        }
         if (rows.isEmpty()) {
             return null;
         }
@@ -92,6 +104,7 @@ final class HtmlTables {
             row.splits = !BoxCss.avoidsBreaks(rowDecl);
             row.height = Math.max(0, BoxCss.length(rowDecl.get("height"), rowLook.size, 0));
             row.header = "thead".equals(tr.parent() == null ? "" : tr.parent().normalName());
+            row.footer = "tfoot".equals(tr.parent() == null ? "" : tr.parent().normalName());
             boolean allHeads = true;
             int col = 0;
             for (Element td : tr.select(CELL_QUERY)) {
@@ -808,6 +821,10 @@ final class HtmlTables {
         String given = table.hasAttr("width") ? table.attr("width") : d.getOrDefault("width", "auto");
         boolean shrinks = given.isBlank() || given.strip().equalsIgnoreCase("auto");
         for (Element tr : rows) {
+            if ("tfoot".equals(tr.parent() == null ? "" : tr.parent().normalName())) {
+                // Footer rows repeat per page.
+                return false;
+            }
             Elements cells = tr.select(CELL_QUERY);
             if (cells.size() > 1) {
                 return false;

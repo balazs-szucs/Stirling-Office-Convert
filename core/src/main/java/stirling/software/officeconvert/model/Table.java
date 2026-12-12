@@ -88,6 +88,7 @@ public final class Table implements Block {
         public final List<Cell> cells = new ArrayList<>();
         public float height;
         public boolean header;
+        public boolean footer;
         public boolean exactHeight;
         public boolean splits;
 
