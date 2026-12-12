@@ -79,7 +79,7 @@ Each item has a `type`; text is the default.
 | `pageNumber` | `style`, `total` (the page count instead) |
 | `image` | `media` (an id), `width`, `height`, `wrap` (`inline`, `square`, `topBottom`, `none`), `x`, `y` (page position when not inline), `behind`, `z` and `paintOrder` (stacking), `cropLeft`, `cropTop`, `cropRight`, `cropBottom` (fractions), `rotation` (degrees), `flipHorizontal`, `description` |
 | `textBox` | `x`, `y`, `width`, `height`, `fill`, `line`, `lineWidth`, `rounded`, `paragraphs` |
-| `shape` | `x`, `y`, `width`, `height`, `fill`, `line`, `lineWidth`, `rounded`, `ellipse` |
+| `shape` | `x`, `y`, `width`, `height`, `fill`, `line`, `lineWidth`, `rounded`, `ellipse`, `fromParagraph` (`y` is then measured from the top of its paragraph; otherwise `y` is the page position) |
 | `footnoteRef` | `id` (of a footnote), `marker` |
 | `footnoteMark` | `marker`, the mark at the start of a footnote's text |
 
@@ -87,7 +87,9 @@ Each item has a `type`; text is the default.
 
 `font` and `size` (from the paragraph's style when missing; `"font": null` takes the paragraph's font as it is laid out), `bold`, `italic`, `underline`, `strike`, `color` (black),
 `highlight`, `vertAlign` (`super` or `sub`), `smallCaps`, `spacing` (points between letters), `scale` (100 percent
-width), `border` (a box around the text in this colour). Anything else missing is off. On content, a missing
+width), `border` (a box around the text in this colour), `lineHeight` (a run's own line height in points) and
+`math` (the Office Math markup inside an equation, as `<m:sSub>...</m:sSub>`; anything outside the Office Math
+namespace is refused). Anything else missing is off. On content, a missing
 `style` is the paragraph style's look and `"style": null` is no look of its own.
 
 ## List

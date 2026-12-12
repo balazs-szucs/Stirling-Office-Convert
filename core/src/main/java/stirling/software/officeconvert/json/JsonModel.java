@@ -1,12 +1,23 @@
 package stirling.software.officeconvert.json;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+
+import javax.xml.parsers.DocumentBuilderFactory;
+
+import org.w3c.dom.Attr;
+import org.w3c.dom.Document;
+import org.w3c.dom.Node;
+import org.xml.sax.ErrorHandler;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.SAXParseException;
 
 import stirling.software.officeconvert.build.DocSink;
 import stirling.software.officeconvert.model.Block;
@@ -510,9 +521,139 @@ public final class JsonModel {
             default -> throw new IOException("\"vertAlign\" is super or sub, was " + va);
         };
         String font = in.present("font") ? in.str("font", null) : base.font();
+        String math = in.has("math") ? math(in.str("math", null)) : null;
         return new RunStyle(font, in.num("size", base.size(), 1, 1638), in.flag("bold"),
                 in.flag("italic"), in.flag("underline"), in.flag("strike"), in.color("color", 0), in.color("highlight", -1),
                 vert, in.flag("symbol"), in.num("spacing", 0, -100, 100), in.integer("scale", 100, 1, 600),
-                in.flag("smallCaps"), in.color("border", -1));
+                in.flag("smallCaps"), in.color("border", -1))
+                .withLineHeight(in.num("lineHeight", 0, 0, JsonIn.MAX_LENGTH)).withMath(math);
+    }
+
+    private static final String MATH_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+
+    private static final int MAX_MATH_CHARS = 1_000_000;
+
+    private static final int MAX_MATH_NODES = 100_000;
+
+    private static final int MAX_MATH_DEPTH = 256;
+
+    // The math is an Office Math fragment the DOCX writer emits verbatim inside an equation.
+    private static String math(String raw) throws IOException {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        if (raw.length() > MAX_MATH_CHARS) {
+            throw new IOException("The \"math\" of a run is larger than " + MAX_MATH_CHARS + " characters");
+        }
+        Document doc;
+        try {
+            var factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            factory.setXIncludeAware(false);
+            factory.setExpandEntityReferences(false);
+            var builder = factory.newDocumentBuilder();
+            builder.setErrorHandler(new ErrorHandler() {
+                @Override
+                public void warning(SAXParseException e) throws SAXException {
+                    throw e;
+                }
+
+                @Override
+                public void error(SAXParseException e) throws SAXException {
+                    throw e;
+                }
+
+                @Override
+                public void fatalError(SAXParseException e) throws SAXException {
+                    throw e;
+                }
+            });
+            doc = builder.parse(new InputSource(new StringReader(
+                    "<root xmlns:m=\"" + MATH_NS + "\">" + raw + "</root>")));
+        } catch (Exception e) {
+            throw new IOException("The \"math\" of a run is not Office Math markup: " + e.getMessage(), e);
+        }
+        StringBuilder sb = new StringBuilder(raw.length());
+        int[] nodes = {0};
+        for (Node child = doc.getDocumentElement().getFirstChild(); child != null;
+                child = child.getNextSibling()) {
+            mathNode(child, sb, 0, nodes);
+        }
+        return sb.toString();
+    }
+
+    private static void mathNode(Node node, StringBuilder sb, int depth, int[] nodes)
+            throws IOException {
+        if (++nodes[0] > MAX_MATH_NODES || depth > MAX_MATH_DEPTH) {
+            throw new IOException("The \"math\" of a run is nested too deeply");
+        }
+        switch (node.getNodeType()) {
+            case Node.TEXT_NODE, Node.CDATA_SECTION_NODE -> escapeText(sb, node.getNodeValue());
+            case Node.ELEMENT_NODE -> {
+                if (!MATH_NS.equals(node.getNamespaceURI()) || node.getLocalName() == null) {
+                    throw new IOException("The \"math\" of a run holds markup that is not Office Math");
+                }
+                sb.append("<m:").append(node.getLocalName());
+                var attrs = node.getAttributes();
+                for (int i = 0; i < attrs.getLength(); i++) {
+                    Attr attr = (Attr) attrs.item(i);
+                    String ns = attr.getNamespaceURI();
+                    if ("http://www.w3.org/2000/xmlns/".equals(ns)) {
+                        continue;
+                    }
+                    if (MATH_NS.equals(ns)) {
+                        sb.append(" m:").append(attr.getLocalName());
+                    } else if ("http://www.w3.org/XML/1998/namespace".equals(ns)) {
+                        sb.append(" ").append(attr.getNodeName());
+                    } else {
+                        throw new IOException("The \"math\" of a run holds an attribute that is not Office Math");
+                    }
+                    sb.append("=\"");
+                    escapeAttr(sb, attr.getValue());
+                    sb.append('"');
+                }
+                if (!node.hasChildNodes()) {
+                    sb.append("/>");
+                    return;
+                }
+                sb.append('>');
+                for (Node child = node.getFirstChild(); child != null; child = child.getNextSibling()) {
+                    mathNode(child, sb, depth + 1, nodes);
+                }
+                sb.append("</m:").append(node.getLocalName()).append('>');
+            }
+            default -> throw new IOException("The \"math\" of a run holds markup that is not Office Math");
+        }
+    }
+
+    private static void escapeText(StringBuilder sb, String text) {
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '&' -> sb.append("&amp;");
+                case '<' -> sb.append("&lt;");
+                case '>' -> sb.append("&gt;");
+                case '\r' -> sb.append("&#xD;");
+                default -> sb.append(c);
+            }
+        }
+    }
+
+    private static void escapeAttr(StringBuilder sb, String text) {
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '&' -> sb.append("&amp;");
+                case '<' -> sb.append("&lt;");
+                case '"' -> sb.append("&quot;");
+                case '\t' -> sb.append("&#x9;");
+                case '\n' -> sb.append("&#xA;");
+                case '\r' -> sb.append("&#xD;");
+                default -> sb.append(c);
+            }
+        }
     }
 }

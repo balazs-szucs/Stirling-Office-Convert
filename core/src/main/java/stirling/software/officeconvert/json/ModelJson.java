@@ -171,7 +171,8 @@ final class ModelJson {
             o.str("vertAlign", s.vertAlign() > 0 ? "super" : "sub");
         }
         o.flag("symbol", s.symbol()).num("spacing", s.spacing()).integer("scale", s.scale(), 100)
-                .flag("smallCaps", s.smallCaps()).color("border", s.border()).end();
+                .flag("smallCaps", s.smallCaps()).color("border", s.border()).num("lineHeight", s.lineHeight())
+                .str("math", s.math()).end();
     }
 
     private static void picture(StringBuilder sb, Picture p) {
