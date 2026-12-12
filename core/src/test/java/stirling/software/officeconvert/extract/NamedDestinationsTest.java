@@ -44,7 +44,7 @@ class NamedDestinationsTest {
                 COSDictionary a = new COSDictionary();
                 a.setItem(COSName.TYPE, COSName.ANNOT);
                 a.setItem(COSName.SUBTYPE, COSName.LINK);
-                a.setItem(COSName.RECT, new PDRectangle(i % 600, 10, 1, 1).getCOSArray());
+                a.setItem(COSName.RECT, new PDRectangle(i % 600, 10 + i / 600, 1, 1).getCOSArray());
                 a.setItem(COSName.DEST, new COSString(name));
                 annots.add(a);
             }
@@ -62,7 +62,7 @@ class NamedDestinationsTest {
                 new PageReader(d).read(0, 0, true, p -> links.addAll(p.links()));
             }
         });
-        assertEquals(PageReader.MAX_LINKS, links.size());
+        assertEquals(20_000, links.size());
         assertTrue(links.stream().allMatch(l -> l.targetPage() == 1));
     }
 

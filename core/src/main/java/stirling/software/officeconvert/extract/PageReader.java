@@ -78,7 +78,10 @@ public final class PageReader {
 
     public static final float MAX_PAGE_SIDE = 1584f;
 
-    static final int MAX_LINKS = 5_000;
+    // Per-glyph link producers emit well over 5k distinct links on one page (bug1978317.pdf:
+    // 16384 unique rects, each duplicated); the indexed link marker is log-linear, so keeping
+    // 20k bounded pages is cheap and only truly excessive pages are reported as left out.
+    static final int MAX_LINKS = 20_000;
 
     public void read(int first, int last, boolean withGraphics, PageConsumer consumer)
             throws IOException {
@@ -461,6 +464,8 @@ public final class PageReader {
     private List<PageData.Link> links(PDPage page, AffineTransform toDisplay, float width, float height)
             throws IOException {
         List<PageData.Link> out = new ArrayList<>();
+        // Exact duplicates (same rect and target) mark glyphs identically, so count them once.
+        Set<PageData.Link> unique = new HashSet<>();
         List<PDAnnotation> annotations;
         try {
             annotations = page.getAnnotations();
@@ -498,14 +503,17 @@ public final class PageReader {
             Point2D.Float p1 = new Point2D.Float();
             toDisplay.transform(new Point2D.Double(r.getLowerLeftX(), r.getLowerLeftY()), p0);
             toDisplay.transform(new Point2D.Double(r.getUpperRightX(), r.getUpperRightY()), p1);
-            out.add(
+            PageData.Link found =
                     new PageData.Link(
                             Math.min(p0.x, p1.x),
                             Math.min(p0.y, p1.y),
                             Math.max(p0.x, p1.x),
                             Math.max(p0.y, p1.y),
                             uri,
-                            target));
+                            target);
+            if (unique.add(found)) {
+                out.add(found);
+            }
         }
         return out.size() <= MAX_LINKS ? out : onPage(out, width, height);
     }
