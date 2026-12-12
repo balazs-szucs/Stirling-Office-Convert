@@ -104,11 +104,19 @@ final class ZipRepair {
 
     private void scan() throws IOException {
         long pos = 0;
+        boolean resynced = false;
         while (pos + 30 <= end) {
             checkNotInterrupted();
             ByteBuffer h = read(pos, 30);
             if (h.getInt(0) != LOCAL) {
-                return;
+                long next = findLocal(pos + 1);
+                if (next < 0) {
+                    return;
+                }
+                lost++;
+                pos = next;
+                resynced = true;
+                continue;
             }
             int flags = h.getShort(6) & 0xFFFF;
             int method = h.getShort(8) & 0xFFFF;
@@ -119,8 +127,18 @@ final class ZipRepair {
             long data = pos + 30 + nameLength + extraLength;
             if (data > end) {
                 lost++;
+                if (resynced) {
+                    long next = findLocal(pos + 1);
+                    if (next < 0) {
+                        return;
+                    }
+                    pos = next;
+                    continue;
+                }
                 return;
             }
+            boolean candidate = resynced;
+            resynced = false;
             byte[] name = bytes(pos + 30, nameLength);
             boolean zip64 = csize == MAX_ZIP32 || size == MAX_ZIP32;
             if (zip64) {
@@ -128,6 +146,15 @@ final class ZipRepair {
                         csize == MAX_ZIP32);
                 if (sizes == null) {
                     lost++;
+                    if (candidate) {
+                        long next = findLocal(pos + 1);
+                        if (next < 0) {
+                            return;
+                        }
+                        pos = next;
+                        resynced = true;
+                        continue;
+                    }
                     return;
                 }
                 size = size == MAX_ZIP32 ? sizes[0] : size;
@@ -157,6 +184,45 @@ final class ZipRepair {
             keep(name, flags, method, d, data);
             pos = sized ? data + csize : skipDescriptor(data + d.consumed(), zip64 || d.size() > MAX_ZIP32);
         }
+    }
+
+    private long findLocal(long from) throws IOException {
+        byte[] chunk = new byte[1 << 16];
+        byte[] carry = new byte[3];
+        int carryLen = 0;
+        long pos = Math.max(0, from);
+        while (pos < end) {
+            checkNotInterrupted();
+            ByteBuffer buf = ByteBuffer.wrap(chunk);
+            buf.limit((int) Math.min(buf.capacity(), end - pos));
+            int n = in.read(buf, pos);
+            if (n <= 0) {
+                return -1;
+            }
+            byte[] all = new byte[carryLen + n];
+            System.arraycopy(carry, 0, all, 0, carryLen);
+            System.arraycopy(chunk, 0, all, carryLen, n);
+            long base = pos - carryLen;
+            for (int i = 0; i + 4 <= all.length; i++) {
+                if (all[i] == 'P' && all[i + 1] == 'K' && all[i + 2] == 3 && all[i + 3] == 4) {
+                    long at = base + i;
+                    if (at < from) {
+                        continue;
+                    }
+                    if (at + 30 > end) {
+                        return at;
+                    }
+                    int nameLength = read(at, 30).getShort(26) & 0xFFFF;
+                    if (nameLength >= 1 && nameLength <= 8192) {
+                        return at;
+                    }
+                }
+            }
+            carryLen = Math.min(3, all.length);
+            System.arraycopy(all, all.length - carryLen, carry, 0, carryLen);
+            pos += n;
+        }
+        return -1;
     }
 
     // An XML part cut short keeps its well-formed start; any other part is lost

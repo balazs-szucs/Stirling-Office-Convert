@@ -805,8 +805,27 @@ public final class OfficeZip implements Closeable {
                     + " which is not supported yet");
         }
         if (head.length < 4 || head[0] != 'P' || head[1] != 'K') {
-            throw new UnsupportedFormatException("The file is not an Office document: it is not a zip package");
+            if (!hasLocalHeaderAhead(file)) {
+                throw new UnsupportedFormatException("The file is not an Office document: it is not a zip package");
+            }
         }
+    }
+
+    private static boolean hasLocalHeaderAhead(Path file) throws IOException {
+        byte[] window = new byte[1 << 16];
+        int n;
+        try (InputStream in = Files.newInputStream(file)) {
+            n = in.readNBytes(window, 0, window.length);
+        }
+        for (int i = 0; i + 30 <= n; i++) {
+            if (window[i] == 'P' && window[i + 1] == 'K' && window[i + 2] == 3 && window[i + 3] == 4) {
+                int nameLength = (window[i + 26] & 0xFF) | (window[i + 27] & 0xFF) << 8;
+                if (nameLength >= 1 && nameLength <= 8192) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean encrypted(Path file) {
