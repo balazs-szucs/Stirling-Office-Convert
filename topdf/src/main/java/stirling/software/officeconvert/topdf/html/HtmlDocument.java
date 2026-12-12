@@ -210,7 +210,7 @@ public final class HtmlDocument {
     }
 
     private static float viewportPx(Section page) {
-        return (page.pageWidth - page.marginLeft - page.marginRight) / 0.75f;
+        return page.pageWidth / 0.75f;
     }
 
     private static Laid convert(Path source, DocSink writer, float zoom, float scale, Linked linked,
