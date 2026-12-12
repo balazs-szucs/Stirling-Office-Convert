@@ -226,6 +226,61 @@ final class FontPrograms {
                 strings, gsubrs, charset.toByteArray(), charstrings, priv);
     }
 
+    static byte[] nestedSeacCff(String fontName) {
+        java.util.List<String> names = new java.util.ArrayList<>(NAMES);
+        names.add("AE");
+        int n = names.size() + 1;
+        byte[][] glyphs = new byte[n][];
+        glyphs[0] = concat(num2(250), new byte[] {14});
+        for (int i = 1; i < n; i++) {
+            String name = names.get(i - 1);
+            glyphs[i] = switch (name) {
+                case "space" -> concat(num2(250), new byte[] {14});
+                case "A" -> box(600, 0, 0, 500, 700);
+                case "E" -> box(600, 600, 0, 500, 700);
+                case "acute" -> box(300, 100, 800, 150, 150);
+                case "AE" -> concat(num2(600), num2(0), num2(0), num2(65), num2(69), new byte[] {14});
+                case "B" -> concat(num2(600), num2(0), num2(0), num2(225), num2(194), new byte[] {14});
+                default -> {
+                    java.util.Random r = new java.util.Random(name.hashCode());
+                    ByteArrayOutputStream noise = new ByteArrayOutputStream();
+                    for (int k = 0; k < 60; k++) {
+                        noise.writeBytes(concat(num2(r.nextInt(400) - 200), num2(r.nextInt(400) - 200),
+                                new byte[] {5}));
+                    }
+                    yield concat(num2(width(name)), num2(50), num2(0), new byte[] {21}, num2(300), num2(0),
+                            new byte[] {5}, num2(0), num2(700), new byte[] {5}, num2(-300), num2(0), new byte[] {5},
+                            noise.toByteArray(), new byte[] {14});
+                }
+            };
+        }
+        byte[] name = index(new byte[][] {fontName.getBytes(StandardCharsets.US_ASCII)});
+        byte[] strings = index(new byte[0][]);
+        byte[] gsubrs = index(new byte[0][]);
+        ByteArrayOutputStream charset = new ByteArrayOutputStream();
+        charset.write(0);
+        for (String g : names) {
+            int sid = sid(g);
+            charset.write(sid >> 8);
+            charset.write(sid);
+        }
+        byte[] charstrings = index(glyphs);
+        byte[] priv = concat(num2(0), new byte[] {20}, num2(0), new byte[] {21});
+        byte[] probe = index(new byte[][] {top(0, 0, 0, 0)});
+        int charsetAt = 4 + name.length + probe.length + strings.length + gsubrs.length;
+        int charstringsAt = charsetAt + charset.size();
+        int privateAt = charstringsAt + charstrings.length;
+        byte[] topIndex = index(new byte[][] {top(charsetAt, charstringsAt, priv.length, privateAt)});
+        return concat(new byte[] {1, 0, 4, 4}, name, topIndex, strings, gsubrs, charset.toByteArray(), charstrings,
+                priv);
+    }
+
+    private static byte[] box(int w, int x, int y, int bw, int bh) {
+        return concat(num2(w), num2(x), num2(y), new byte[] {21}, num2(bw), num2(0), new byte[] {5}, num2(0),
+                num2(bh), new byte[] {5}, num2(-bw), num2(0), new byte[] {5}, num2(0), num2(-bh), new byte[] {5},
+                new byte[] {14});
+    }
+
     static byte[] real(double v) {
         String t = Double.toString(v).replace("E", "e");
         ByteArrayOutputStream nibbles = new ByteArrayOutputStream();

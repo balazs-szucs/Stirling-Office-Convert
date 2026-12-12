@@ -116,17 +116,15 @@ final class OutlineCompaction {
             return null;
         }
         if (simple) {
-            List<Integer> accents = CffSubset.seacComponents(data, gids);
-            if (accents == null) {
+            CFFFont font = ((PDType1CFont) fonts.get(0)).getCFFType1Font();
+            TreeSet<Integer> expanded = CffSubset.withSeacComponents(data, gids, code -> {
+                String name = StandardEncoding.INSTANCE.getName(code);
+                return name != null && font instanceof CFFType1Font t ? t.nameToGID(name) : -1;
+            });
+            if (expanded == null) {
                 return null;
             }
-            CFFFont font = ((PDType1CFont) fonts.get(0)).getCFFType1Font();
-            for (int code : accents) {
-                String name = StandardEncoding.INSTANCE.getName(code);
-                if (name != null && font instanceof CFFType1Font t) {
-                    gids.add(t.nameToGID(name));
-                }
-            }
+            gids = expanded;
         }
         byte[] out = CffSubset.hollow(data, gids);
         if (out == null || !smaller(program, out)) {

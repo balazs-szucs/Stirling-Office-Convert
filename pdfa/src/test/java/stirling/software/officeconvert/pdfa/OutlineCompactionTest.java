@@ -96,6 +96,51 @@ class OutlineCompactionTest {
         assertTrue(Files.size(out) > 0);
     }
 
+    @org.junit.jupiter.api.Test
+    void nestedSeacComponentsSurviveCffHollowing() throws Exception {
+        Path in = dir.resolve("nested.pdf");
+        try (PDDocument d = new PDDocument()) {
+            COSStream file = d.getDocument().createCOSStream();
+            try (OutputStream o = file.createOutputStream(COSName.FLATE_DECODE)) {
+                o.write(FontPrograms.nestedSeacCff("TestNested"));
+            }
+            file.setItem(COSName.SUBTYPE, COSName.getPDFName("Type1C"));
+            COSDictionary f = new COSDictionary();
+            f.setItem(COSName.TYPE, COSName.FONT);
+            f.setItem(COSName.SUBTYPE, COSName.TYPE1);
+            f.setName(COSName.BASE_FONT, "TestNested");
+            f.setItem(COSName.ENCODING, COSName.WIN_ANSI_ENCODING);
+            f.setInt(COSName.FIRST_CHAR, 66);
+            f.setInt(COSName.LAST_CHAR, 66);
+            COSArray w = new COSArray();
+            w.add(COSInteger.get(600));
+            f.setItem(COSName.WIDTHS, w);
+            PDFontDescriptor fd = new PDFontDescriptor(new COSDictionary());
+            fd.setFontName("TestNested");
+            fd.setFlags(32);
+            fd.setFontBoundingBox(new org.apache.pdfbox.pdmodel.common.PDRectangle(0, -10, 900, 970));
+            fd.setItalicAngle(0);
+            fd.setAscent(960);
+            fd.setDescent(-10);
+            fd.setCapHeight(700);
+            fd.setStemV(80);
+            fd.getCOSObject().setItem(COSName.FONT_FILE3, file);
+            f.setItem(COSName.FONT_DESC, fd.getCOSObject());
+            PDPage p = Samples.page(d);
+            PDResources res = new PDResources();
+            res.put(COSName.getPDFName("T"), PDFontFactory.createFont(f));
+            p.setResources(res);
+            Samples.raw(p, d, "BT /T 40 Tf 50 700 Td (B) Tj ET");
+            d.save(in.toFile());
+        }
+        Path out = dir.resolve("nested-out.pdf");
+        PdfToPdfA.convert(in, out, PdfToPdfA.Options.defaults().level(PdfALevel.A2B));
+        VeraPdf.assertCompliant(out, PdfALevel.A2B);
+        assertTrue(program(out) < program(in) / 2, program(in) + " to " + program(out));
+        assertEquals(0, ColourRenderingTest.differing(ColourRenderingTest.render(in),
+                ColourRenderingTest.render(out)), 0.0005);
+    }
+
     static long program(Path pdf) throws Exception {
         try (PDDocument d = Loader.loadPDF(pdf.toFile())) {
             COSDictionary f = d.getPage(0).getResources().getFont(COSName.getPDFName("T")).getCOSObject();
