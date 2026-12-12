@@ -427,8 +427,10 @@ final class Look {
     }
 
     RunStyle run() {
+        // lang rides on the run so the DOCX it is written to carries w:lang per run:
+        // hyphens:auto is decided per run in the drawer, not only per paragraph here
         return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false, spacing, 100,
-                smallCaps);
+                smallCaps).withLang(lang);
     }
 
     String transform(String text) {

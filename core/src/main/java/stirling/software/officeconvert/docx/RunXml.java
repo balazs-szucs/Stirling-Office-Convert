@@ -119,15 +119,21 @@ final class RunXml {
         if (rtl) {
             r.append("<w:rtl/>");
         }
-        language(r, text);
+        language(r, text, style);
         if (!r.isEmpty()) {
             sb.append("<w:rPr>").append(r).append("</w:rPr>");
         }
     }
 
-    private void language(StringBuilder sb, String text) {
+    private void language(StringBuilder sb, String text, RunStyle style) {
         Scripts.Languages lang = Scripts.languages(text, ctx.scripts);
-        String latin = lang.latin() != null && !lang.latin().equals(StylesPart.latinLanguage(ctx.scripts)) ? lang.latin() : null;
+        // A language the source named (HTML lang/xml:lang on the run) is authoritative
+        // for the latin slot: script detection cannot tell French from English, and
+        // the drawer's English-only hyphen patterns must never split a non-English
+        // run. East-Asian and complex-script slots still follow the script profile.
+        String explicit = style == null ? null : StylesPart.langTag(style.lang());
+        String latin = explicit != null ? explicit
+                : lang.latin() != null && !lang.latin().equals(StylesPart.latinLanguage(ctx.scripts)) ? lang.latin() : null;
         String eastAsian = lang.eastAsian() != null && !lang.eastAsian().equals(StylesPart.eastAsianLanguage(ctx.scripts))
                 ? lang.eastAsian() : null;
         String complex = lang.complex() != null && !lang.complex().equals(StylesPart.complexLanguage(ctx.scripts))

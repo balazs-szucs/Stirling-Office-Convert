@@ -25,7 +25,7 @@ final class StylesPart {
         String hp = Xml.size(normal.size(), exactSizes);
         sb.append(sheet.kerning ? "<w:kern w:val=\"1\"/>" : "");
         sb.append("<w:sz w:val=\"").append(hp).append("\"/><w:szCs w:val=\"").append(hp).append("\"/>")
-                .append("<w:lang w:val=\"").append(latinLanguage(sheet.scripts)).append("\" w:eastAsia=\"")
+                .append("<w:lang w:val=\"").append(Xml.esc(latinLanguage(sheet))).append("\" w:eastAsia=\"")
                 .append(eastAsianLanguage(sheet.scripts))
                 .append("\" w:bidi=\"").append(complexLanguage(sheet.scripts)).append("\"/>")
                 .append("</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr>")
@@ -105,6 +105,48 @@ final class StylesPart {
         }
         sb.append("</w:styles>");
         return sb.toString();
+    }
+
+    /** The document default language: the normal style's own lang when the source named
+     * one (an HTML document's {@code lang} reaches it through the body look), else the
+     * script profile's. Runs without their own lang inherit this in the drawer. */
+    static String latinLanguage(StyleSheet sheet) {
+        String own = langTag(sheet.normal.lang());
+        return own != null ? own : latinLanguage(sheet.scripts);
+    }
+
+    /** A language tag in canonical case ({@code en-GB}, {@code fr}), or null when blank
+     * or not a plain alphanumeric-and-hyphen tag of at most 35 characters. */
+    static String langTag(String tag) {
+        if (tag == null) {
+            return null;
+        }
+        String t = tag.strip().replace('_', '-');
+        if (t.isEmpty() || t.length() > 35) {
+            return null;
+        }
+        String[] parts = t.split("-", -1);
+        StringBuilder out = new StringBuilder(t.length());
+        for (int part = 0; part < parts.length; part++) {
+            String sub = parts[part];
+            if (sub.isEmpty() || !sub.chars().allMatch(Character::isLetterOrDigit)) {
+                return null;
+            }
+            if (part > 0) {
+                out.append('-');
+            }
+            if (part == 0) {
+                out.append(sub.toLowerCase(java.util.Locale.ROOT));
+            } else if (sub.length() == 2 && sub.chars().allMatch(Character::isLetter)) {
+                out.append(sub.toUpperCase(java.util.Locale.ROOT));
+            } else if (sub.length() == 4 && sub.chars().allMatch(Character::isLetter)) {
+                out.append(sub.substring(0, 1).toUpperCase(java.util.Locale.ROOT))
+                        .append(sub.substring(1).toLowerCase(java.util.Locale.ROOT));
+            } else {
+                out.append(sub.toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        return out.toString();
     }
 
     static String latinLanguage(Scripts.Profile profile) {

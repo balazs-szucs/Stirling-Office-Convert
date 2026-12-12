@@ -65,6 +65,11 @@ final class Hyphenator {
         longest = Math.max(longest, letters.length());
     }
 
+    /** The bundled patterns are English only: {@code en-GB} (and AU/NZ/IE/ZA/IN) take
+     * the British set, every other {@code en} the US set. Any other language, and an
+     * empty tag, get no patterns at all, so the word wraps whole instead of being
+     * split at English points. A null tag (a DOCX run naming no language) falls back
+     * to the US set, as the document defaults this converter writes are en-US. */
     static synchronized Hyphenator forLanguage(String lang) {
         String l = lang == null ? "en-us" : lang.toLowerCase(Locale.ROOT).replace('_', '-');
         if (!l.equals("en") && !l.startsWith("en-")) {
