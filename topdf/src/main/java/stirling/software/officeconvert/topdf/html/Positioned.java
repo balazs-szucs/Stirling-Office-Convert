@@ -295,9 +295,12 @@ final class Positioned {
 
     static Hung hang(HtmlContext ctx, List<Item> items, float x0, float y0, float cbWidth, float cbHeight, int depth)
             throws IOException {
+        // Positioned siblings paint in z-index order (auto counts as 0), stable for ties
+        List<Item> ordered = new ArrayList<>(items);
+        ordered.sort(java.util.Comparator.comparingInt(Positioned::zIndex));
         List<Inline> top = new ArrayList<>();
         List<Inline> bottom = new ArrayList<>();
-        for (Item item : items) {
+        for (Item item : ordered) {
             if (ctx.stopped()) {
                 break;
             }
@@ -309,6 +312,26 @@ final class Positioned {
             }
         }
         return new Hung(top, bottom);
+    }
+
+    private static int zIndex(Item item) {
+        Map<String, String> d = item.declared();
+        String v = d.get("z-index");
+        if (v == null) {
+            v = d.get(Css.IMPORTANT_MARK + "z-index");
+        }
+        if (v == null) {
+            return 0;
+        }
+        v = v.strip().toLowerCase(Locale.ROOT);
+        if (v.endsWith("!important")) {
+            v = v.substring(0, v.length() - "!important".length()).strip();
+        }
+        try {
+            return Integer.parseInt(v);
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
     }
 
     static List<Inline> boxesShifted(List<Inline> drawings, float dx) {

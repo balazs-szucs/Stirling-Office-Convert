@@ -234,6 +234,19 @@ class PositionedTest {
     }
 
     @Test
+    void positionedSiblingsPaintInZIndexOrder() throws IOException {
+        Pdf pdf = html("zindex.html", "<html><head><style>@page{size:360pt 280pt;margin:18pt}body{margin:0}"
+                + ".box{position:relative;width:280px;height:150px}"
+                + ".a{position:absolute;left:0;top:0;width:170px;height:100px;background:#ff0000;z-index:2}"
+                + ".b{position:absolute;left:100px;top:40px;width:170px;height:100px;background:#0000ff;z-index:1}"
+                + "</style></head><body><div class=box><div class=a></div><div class=b></div></div></body></html>");
+        BufferedImage page = pdf.pages().get(0);
+        assertTrue(near(at(page, 119, 70), Color.RED), "overlap shows " + at(page, 119, 70));
+        assertTrue(near(at(page, 168, 63), Color.BLUE), "b only shows " + at(page, 168, 63));
+        assertTrue(near(at(page, 48, 38), Color.RED), "a only shows " + at(page, 48, 38));
+    }
+
+    @Test
     void wrappingRowsPlaceItemsOfDifferentWidthsSideBySide() throws IOException {
         Pdf pdf = html("wrap.html", "<html><head><style>.row{display:flex;flex-wrap:wrap}.a{width:66%}.b{width:33%}"
                 + "</style></head><body><div class=row><div class=a><table><tr><td>Storage</td><td>10 GB</td></tr>"
