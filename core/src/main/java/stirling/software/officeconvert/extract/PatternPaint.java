@@ -13,6 +13,7 @@ import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.pattern.PDAbstractPattern;
 import org.apache.pdfbox.pdmodel.graphics.pattern.PDShadingPattern;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
+import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType1;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType2;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType3;
 
@@ -35,6 +36,9 @@ final class PatternPaint {
 
     private static int shadingAt(PDShadingPattern pattern, float x, float y) throws IOException {
         PDShading shading = pattern.getShading();
+        if (shading instanceof PDShadingType1 type1) {
+            return type1At(pattern, type1, x, y);
+        }
         if (!(shading instanceof PDShadingType2) && !(shading instanceof PDShadingType3)) {
             return -1;
         }
@@ -76,6 +80,42 @@ final class PatternPaint {
             t1 = d[1];
         }
         float[] rgb = shading.getColorSpace().toRGB(shading.evalFunction(t0 + t * (t1 - t0)));
+        return pack(rgb);
+    }
+
+    // Type 1 (function-based): the shading /Matrix maps its /Domain
+    // rectangle ([xmin xmax ymin ymax], default [0 1 0 1]) into pattern
+    // space, so the domain point is the pattern point mapped back through
+    // both matrices (ISO 32000-2 8.7.4.5.2). Outside the rectangle the
+    // shading paints nothing.
+    private static int type1At(PDShadingPattern pattern, PDShadingType1 shading, float x, float y) throws IOException {
+        AffineTransform toDomain;
+        try {
+            toDomain = shading.getMatrix().createAffineTransform().createInverse();
+            toDomain.concatenate(pattern.getMatrix().createAffineTransform().createInverse());
+        } catch (NoninvertibleTransformException e) {
+            return -1;
+        }
+        Point2D p = toDomain.transform(new Point2D.Float(x, y), null);
+        float[] domain = {0, 1, 0, 1};
+        COSArray declared = shading.getDomain();
+        if (declared != null) {
+            if (declared.size() < 4) {
+                return -1;
+            }
+            domain = declared.toFloatArray();
+        }
+        double dx = p.getX();
+        double dy = p.getY();
+        if (dx < Math.min(domain[0], domain[1]) || dx > Math.max(domain[0], domain[1])
+                || dy < Math.min(domain[2], domain[3]) || dy > Math.max(domain[2], domain[3])) {
+            return -1;
+        }
+        float[] rgb = shading.getColorSpace().toRGB(shading.evalFunction(new float[] {(float) dx, (float) dy}));
+        return pack(rgb);
+    }
+
+    private static int pack(float[] rgb) {
         int out = 0;
         for (float v : rgb) {
             out = out << 8 | Math.round(Math.clamp(v, 0f, 1f) * 255);

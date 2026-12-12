@@ -8,15 +8,18 @@ import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBoolean;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.pdfparser.PDFStreamParser;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.graphics.pattern.PDAbstractPattern;
 import org.apache.pdfbox.pdmodel.graphics.pattern.PDShadingPattern;
 import org.apache.pdfbox.pdmodel.graphics.pattern.PDTilingPattern;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
+import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType1;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType2;
 
 final class PatternTone {
@@ -116,6 +119,9 @@ final class PatternTone {
     private static final int ALIKE = 2;
 
     private static int flat(PDShading shading) throws IOException {
+        if (shading instanceof PDShadingType1 type1) {
+            return flatType1(type1);
+        }
         if (!(shading instanceof PDShadingType2 axial) || !(axial.getExtend() instanceof COSArray ends) || ends.size() < 2
                 || !ends.getObject(0).equals(COSBoolean.TRUE) || !ends.getObject(1).equals(COSBoolean.TRUE)) {
             return -1;
@@ -128,6 +134,41 @@ final class PatternTone {
                 return -1;
             }
             tone = tone < 0 ? c : tone;
+        }
+        return tone;
+    }
+
+    // Type 1 (function-based) shadings paint only their /Domain rectangle
+    // ([xmin xmax ymin ymax], default [0 1 0 1]); flatness is judged over
+    // that rectangle alone, never over the function's wider domain
+    // (ISO 32000-2 8.7.4.5.2).
+    private static int flatType1(PDShadingType1 shading) throws IOException {
+        float[] domain = {0, 1, 0, 1};
+        COSArray declared = shading.getDomain();
+        if (declared != null) {
+            if (declared.size() < 4 || !(declared.getObject(0) instanceof COSNumber)
+                    || !(declared.getObject(1) instanceof COSNumber)
+                    || !(declared.getObject(2) instanceof COSNumber)
+                    || !(declared.getObject(3) instanceof COSNumber)) {
+                return -1;
+            }
+            domain = declared.toFloatArray();
+        }
+        PDColorSpace space = shading.getColorSpace();
+        int tone = -1;
+        for (int ix = 0; ix <= 4; ix++) {
+            for (int iy = 0; iy <= 4; iy++) {
+                float x = domain[0] + (domain[1] - domain[0]) * ix / 4f;
+                float y = domain[2] + (domain[3] - domain[2]) * iy / 4f;
+                float[] rgb = space.toRGB(shading.evalFunction(new float[] {x, y}));
+                int c = Math.round(Math.clamp(rgb[0], 0f, 1f) * 255) << 16
+                        | Math.round(Math.clamp(rgb[1], 0f, 1f) * 255) << 8
+                        | Math.round(Math.clamp(rgb[2], 0f, 1f) * 255);
+                if (tone >= 0 && !alike(tone, c)) {
+                    return -1;
+                }
+                tone = tone < 0 ? c : tone;
+            }
         }
         return tone;
     }
