@@ -1,7 +1,10 @@
 package stirling.software.officeconvert.extract;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -15,6 +18,7 @@ import org.apache.fontbox.ttf.PostScriptTable;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.fontbox.ttf.WGL4Names;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDTrueTypeFont;
@@ -42,6 +46,9 @@ final class UnicodeRecovery {
         }
     };
 
+    // Lead bytes held back while pairing two-byte CJK codes (see pairedCjk).
+    private final Map<COSDictionary, Integer> pendingLeads = new HashMap<>();
+
     private final Map<COSDictionary, Optional<CollectionText>> collections = new LinkedHashMap<>(16, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<COSDictionary, Optional<CollectionText>> eldest) {
@@ -67,6 +74,10 @@ final class UnicodeRecovery {
             if (collected != null) {
                 return collected;
             }
+        }
+        String paired = pairedCjk(tp, unicode);
+        if (paired != null) {
+            return paired;
         }
         boolean pua = privateUse(unicode);
         boolean mark = !pua && unicode.codePointCount(0, unicode.length()) == 1;
@@ -96,6 +107,72 @@ final class UnicodeRecovery {
         }
         String found = lookup.text(code);
         return found == null ? unicode : found;
+    }
+
+    private String pairedCjk(TextPosition tp, String unicode) {
+        if (!(tp.getFont() instanceof PDTrueTypeFont tt) || privateUse(unicode)) {
+            return null;
+        }
+        String charset = cjkCharset(tt);
+        if (charset == null) {
+            return null;
+        }
+        int code = tp.getCharacterCodes()[0];
+        COSDictionary font = tt.getCOSObject();
+        Integer lead = pendingLeads.remove(font);
+        if (lead == null) {
+            if (code < 0xA1 || decodedCjk(unicode)) {
+                return null;
+            }
+            pendingLeads.put(font, code);
+            return "";
+        }
+        if (code < 0xA1 || code > 0xFE) {
+            return winAnsi(lead) + unicode;
+        }
+        String decoded = new String(new byte[] {(byte) (int) lead, (byte) code}, Charset.forName(charset));
+        return decoded.indexOf('\uFFFD') >= 0 ? winAnsi(lead) + unicode : decoded;
+    }
+
+    private static boolean decodedCjk(String unicode) {
+        if (unicode.codePointCount(0, unicode.length()) != 1) {
+            return false;
+        }
+        Character.UnicodeScript script = Character.UnicodeScript.of(unicode.codePointAt(0));
+        return script == Character.UnicodeScript.HAN || script == Character.UnicodeScript.HIRAGANA
+                || script == Character.UnicodeScript.KATAKANA || script == Character.UnicodeScript.HANGUL;
+    }
+
+    private static String winAnsi(int code) {
+        return new String(new byte[] {(byte) code}, Charset.forName("windows-1252"));
+    }
+
+    private static String cjkCharset(PDTrueTypeFont tt) {
+        try {
+            if (tt.getCOSObject().containsKey(COSName.TO_UNICODE)) {
+                return null;
+            }
+            String name = tt.getBaseFont();
+            if (name == null) {
+                return null;
+            }
+            String upper = name.toUpperCase(Locale.ROOT);
+            if (upper.contains("BIG5")) {
+                return "Big5";
+            }
+            if (upper.contains("GBK")) {
+                return "GBK";
+            }
+            if (upper.contains("GB2312") || upper.contains("EUC-CN")) {
+                return "GB2312";
+            }
+            String decoded = new String(name.getBytes(StandardCharsets.ISO_8859_1), Charset.forName("GB2312"));
+            return decoded.indexOf('\uFFFD') < 0 && !decoded.isEmpty()
+                    && decoded.codePoints().allMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN)
+                    ? "GB2312" : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     static boolean privateUse(String s) {
