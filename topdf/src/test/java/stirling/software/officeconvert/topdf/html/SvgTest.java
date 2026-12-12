@@ -44,6 +44,22 @@ class SvgTest {
     }
 
     @Test
+    void rootPresentationPropertiesInherit() throws IOException {
+        Svg.Painted filled = paint(
+                "<svg viewBox=\"0 0 30 30\" fill=\"#00ff00\"><rect x=\"5\" y=\"5\" width=\"20\" height=\"20\"/></svg>",
+                30, 30);
+        assertNotNull(filled);
+        assertEquals(0x00FF00, pixel(filled, 0.5f, 0.5f));
+
+        Svg.Painted stroked = paint("<svg viewBox=\"0 0 30 30\" fill=\"none\" stroke=\"#0000ff\" stroke-width=\"4\">"
+                + "<rect x=\"5\" y=\"5\" width=\"20\" height=\"20\"/></svg>", 30, 30);
+        assertNotNull(stroked);
+        assertEquals(0, pixel(stroked, 0.5f, 0.5f), "fill none inherited: hollow centre");
+        int edge = pixel(stroked, 0.5f, 5f / 30f);
+        assertTrue((edge & 0xFF) > 0x80 && (edge >> 16 & 0xFF) < 0x80, "stroke inherited on the edge: " + Integer.toHexString(edge));
+    }
+
+    @Test
     void pathsWithEveryCommandParse() {
         Rectangle2D b = SvgPath.parse("M10 10 h20 v20 H10 Z m40 0 l10 10 c5 5 10 5 15 0 s10-5 15 0 q5 5 10 0 t10 0"
                 + " a10 10 0 0 1 20 0 A5 5 0 1 0 100 40 z").getBounds2D();
