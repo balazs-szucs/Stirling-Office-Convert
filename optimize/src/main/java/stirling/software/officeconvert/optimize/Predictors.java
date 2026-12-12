@@ -117,7 +117,45 @@ final class Predictors {
             }
             return out;
         }
-        throw new Filters.Undecodable("TIFF prediction below 8 bits is not decoded");
+        return tiffPacked(out, layout);
+    }
+
+    private static byte[] tiffPacked(byte[] out, Layout layout) {
+        int row = layout.rowBytes();
+        int bpc = layout.bitsPerComponent();
+        int mask = (1 << bpc) - 1;
+        int colors = layout.colors();
+        int samples = colors * layout.columns();
+        byte[] copy = new byte[row];
+        int[] prev = new int[colors];
+        for (int start = 0; start < out.length; start += row) {
+            System.arraycopy(out, start, copy, 0, row);
+            int bit = 0;
+            int acc = 0;
+            int accBits = 0;
+            int pos = start;
+            int slot = 0;
+            for (int i = 0; i < samples; i++) {
+                int v = (copy[bit >>> 3] >>> (8 - bpc - (bit & 7))) & mask;
+                bit += bpc;
+                if (i >= colors) {
+                    v = (v + prev[slot]) & mask;
+                }
+                prev[slot] = v;
+                slot = (slot + 1) % colors;
+                acc = acc << bpc | v;
+                accBits += bpc;
+                if (accBits == 8) {
+                    out[pos++] = (byte) acc;
+                    acc = 0;
+                    accBits = 0;
+                }
+            }
+            if (accBits > 0) {
+                out[pos] = (byte) (acc << (8 - accBits));
+            }
+        }
+        return out;
     }
 
     static int paeth(int a, int b, int c) {
