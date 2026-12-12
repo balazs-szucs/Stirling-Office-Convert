@@ -52,6 +52,7 @@ public final class LineArt {
     public enum Method {
         EDGES,
         FIXED,
+        FLOYD,
         OTSU,
         SAUVOLA
     }

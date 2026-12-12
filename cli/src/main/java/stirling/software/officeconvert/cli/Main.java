@@ -542,7 +542,7 @@ public final class Main {
                         + "       office-convert split-photos <scan.png|scan.pdf>... [-o dir] (finds the photos on a flatbed scan;"
                         + " office-convert split-photos --help lists its options)"
                         + System.lineSeparator()
-                        + "       office-convert <in.pdf|dir>... --line-art sauvola|otsu|fixed|edges [-o out.pdf|dir] [--threshold 0-100]"
+                        + "       office-convert <in.pdf|dir>... --line-art sauvola|otsu|fixed|floyd|edges [-o out.pdf|dir] [--threshold 0-100]"
                         + " [--edge-level 1|2|3] [--window px] [--sauvola-k 0-1] [--codec smallest|jbig2|g4|flate] [--ink-colour]"
                         + " [--password p] [--timeout s] [--overwrite] [-q]"
                         + System.lineSeparator()
@@ -587,7 +587,8 @@ public final class Main {
                         + "--line-art makes every picture 1-bit black and white (in.lineart.pdf unless -o names it). sauvola, the"
                         + " choice for scans, picks a threshold for each neighbourhood (--window, default from the picture size;"
                         + " --sauvola-k, default 0.5, higher keeps less ink); otsu picks one for the whole picture; fixed uses --threshold percent of"
-                        + " white (default 50); edges draws outlines like ImageMagick's -edge (--edge-level, default 1), as"
+                        + " white (default 50); floyd thresholds fixed-style but diffuses the error (Floyd-Steinberg), so smooth tones and"
+                        + " gradients survive as grain instead of a cliff, at a larger file; edges draws outlines like ImageMagick's -edge (--edge-level, default 1), as"
                         + " Stirling-PDF's compress tool does, and cuts them at --threshold (higher keeps more ink). --codec picks the compression, smallest by default; --ink-colour keeps"
                         + " a coloured ink instead of black."
                         + System.lineSeparator()
