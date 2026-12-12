@@ -128,6 +128,50 @@ class ScanAndBlockTest {
         assertTrue(body.contains("readable OCR layer line 5"), body);
     }
 
+    @Test
+    void garbageHiddenLayerDoesNotDominateVisibleText() throws Exception {
+        BufferedImage img = blank();
+        String body = body(scan(img, cs -> {
+            plain(cs, 72, 640, "Invoice total is due Friday");
+            hidden(cs, 72, 792 - 180, "FlTEgarbageOCRjunktextZZZZZZZZZZZZxx");
+            hidden(cs, 72, 792 - 196, "Xqzzwvkjqwzxvbnmrtyplkgjhfdszxcwvkjqwzx");
+            hidden(cs, 72, 792 - 212, "ZZZZqqqqxxxxvvvvccccbnmmjjkkhhggffddssaa");
+            hidden(cs, 72, 792 - 228, "FlTEgarbageOCRjunktextZZZZZZZZZZZZxx");
+        }));
+        assertTrue(body.contains("Invoice total is due Friday"), body);
+        assertFalse(body.contains("FlTEgarbage"), body);
+        assertFalse(body.contains("Xqzzwvkj"), body);
+    }
+
+    @Test
+    void coherentHiddenLayerIsKeptInAScan() throws Exception {
+        BufferedImage img = blank();
+        String body = body(scan(img, cs -> {
+            plain(cs, 72, 640, "Invoice total is due Friday");
+            hidden(cs, 72, 792 - 180, "The invoice total is due on Friday and");
+            hidden(cs, 72, 792 - 196, "payment should be made before the end of");
+            hidden(cs, 72, 792 - 212, "the week please remit the full amount to");
+            hidden(cs, 72, 792 - 228, "the accounts department office today");
+        }));
+        assertTrue(body.contains("Invoice total is due Friday"), body);
+        assertTrue(body.contains("accounts department office today"), body);
+    }
+
+    @Test
+    void duplicatedHiddenLayerAppearsOnceInAScan() throws Exception {
+        BufferedImage img = blank();
+        String body = body(scan(img, cs -> {
+            for (int i = 0; i < 2; i++) {
+                hidden(cs, 72, 792 - 180, "The invoice total is due on Friday and");
+                hidden(cs, 72, 792 - 196, "payment should be made before the end of");
+                hidden(cs, 72, 792 - 212, "the week please remit the full amount to");
+                hidden(cs, 72, 792 - 228, "the accounts department office today");
+            }
+        }));
+        assertFalse(body.contains("TThhee"), body);
+        assertTrue(body.contains("accounts department office today"), body);
+    }
+
     private interface Layer {
         void draw(PDPageContentStream cs) throws IOException;
     }
