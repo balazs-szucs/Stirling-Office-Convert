@@ -179,7 +179,12 @@ final class OdsStyles {
     private void date(String name, NumberFormat f) {
         String element = f.hasDay() ? "number:date-style" : "number:time-style";
         numberXml.append('<').append(element).append(" style:name=\"").append(name).append('"');
-        if (f.monthNames() || f.date().stream().anyMatch(p -> p.field() == NumberFormat.Field.AM_PM)) {
+        boolean elapsed = f.date().stream().anyMatch(p -> p.field() == NumberFormat.Field.ELAPSED_HOUR);
+        if (elapsed) {
+            numberXml.append(" number:truncate-on-overflow=\"false\"");
+        }
+        if (f.monthNames() || f.date().stream().anyMatch(p -> p.field() == NumberFormat.Field.AM_PM
+                || p.field() == NumberFormat.Field.WEEKDAY)) {
             numberXml.append(" number:language=\"en\" number:country=\"US\"");
         }
         numberXml.append('>');
@@ -193,7 +198,11 @@ final class OdsStyles {
                     default -> "<number:month number:textual=\"true\" number:style=\"long\"/>";
                 });
                 case DAY -> numberXml.append(p.width() <= 1 ? "<number:day/>" : "<number:day number:style=\"long\"/>");
+                case WEEKDAY -> numberXml.append(p.width() <= 3 ? "<number:day-of-week/>"
+                        : "<number:day-of-week number:style=\"long\"/>");
                 case HOUR -> numberXml.append(p.width() <= 1 ? "<number:hours/>" : "<number:hours number:style=\"long\"/>");
+                case ELAPSED_HOUR -> numberXml.append(p.width() <= 1 ? "<number:hours/>"
+                        : "<number:hours number:style=\"long\"/>");
                 case MINUTE -> numberXml.append("<number:minutes number:style=\"long\"/>");
                 case SECOND -> numberXml.append("<number:seconds number:style=\"long\"/>");
                 case AM_PM -> numberXml.append("<number:am-pm/>");

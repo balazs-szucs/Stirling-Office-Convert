@@ -91,6 +91,32 @@ class OdsWriterTest {
     }
 
     @Test
+    void elapsedTimesAndWeekdayDatesKeepTheirKindInOds() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        CellValue elapsed = CellTyper.type("25:30:00", Conventions.UNKNOWN);
+        CellValue weekday = CellTyper.type("Friday, January 5, 2024", Conventions.UNKNOWN);
+        try (OdsWriter w = new OdsWriter(out)) {
+            w.startSheet(new SheetSetup("S", false, true, "", ""));
+            w.row(new Row(0, Float.NaN, List.of(new Row.Cell(0, elapsed, CellStyle.DEFAULT.withFormat(elapsed.format())))));
+            w.row(new Row(1, Float.NaN, List.of(new Row.Cell(0, weekday, CellStyle.DEFAULT.withFormat(weekday.format())))));
+            w.endSheet(new SheetEnd(List.of(90f), 0, List.of()));
+            w.finish("T", "A");
+        }
+        try (ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(out.toByteArray()))) {
+            String content = "";
+            for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
+                if (e.getName().equals("content.xml")) {
+                    content = new String(z.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+            assertTrue(content.contains("office:time-value=\"PT25H30M0S\""), content);
+            assertTrue(content.contains("number:truncate-on-overflow=\"false\""), content);
+            assertTrue(content.contains("office:date-value=\"2024-01-05\""), content);
+            assertTrue(content.contains("<number:day-of-week"), content);
+        }
+    }
+
+    @Test
     void sheetsWiderThanThePageFitToOnePageWide() throws Exception {
         Element props = pageLayout(sheet(true, List.of(400f, 400f)));
         String style = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
