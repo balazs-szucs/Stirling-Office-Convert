@@ -541,6 +541,8 @@ class PdfCanvasTest {
             assertEquals(Math.round(doc.getPage(1).getMediaBox().getHeight() - 400), dest.getTop());
             assertEquals("Stirling Office Convert", doc.getDocumentInformation().getCreator());
             assertEquals("Title here", doc.getDocumentInformation().getTitle());
+            assertNotNull(doc.getDocumentCatalog().getViewerPreferences());
+            assertTrue(doc.getDocumentCatalog().getViewerPreferences().displayDocTitle());
             assertNotNull(doc.getDocumentCatalog().getDocumentOutline());
             assertEquals("Chapter", doc.getDocumentCatalog().getDocumentOutline().getFirstChild().getTitle());
         }
