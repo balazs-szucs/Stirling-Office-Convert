@@ -300,12 +300,12 @@ final class Flow {
                 break;
             }
             float h = estimatedHeight(more, look, rest, false);
-            if (used + h / 2 > tall) {
-                break;
-            }
             beside.add(more);
             used += h;
             n = more.nextSibling();
+            if (used >= tall) {
+                break;
+            }
         }
         return new FloatRun(run, beside);
     }
@@ -511,6 +511,7 @@ final class Flow {
         Table.Cell flowing = beside.size() == 1
                 ? cell(beside.getFirst(), look, frame, rest, 0, depth, left ? width : 0, left ? 0 : width)
                 : column(beside, look, frame, rest, depth, left ? width : 0, left ? 0 : width);
+        List<Block> afterFloat = pastFloat(flowing, rest, Measure.height(floated.blocks(), width), frame);
         Table t = new Table();
         t.indent = frame.left();
         t.cellMarginLeft = 0;
@@ -532,6 +533,135 @@ final class Flow {
         sectionStarted = false;
         ctx.count();
         emit(t);
+        for (Block b : afterFloat) {
+            ctx.count();
+            emit(b);
+        }
+    }
+
+    private List<Block> pastFloat(Table.Cell flowing, float rest, float floatHeight, Frame frame) {
+        if (flowing.tables.isEmpty() && floatHeight > 0) {
+            float used = 0;
+            for (int i = 0; i < flowing.paragraphs.size(); i++) {
+                Paragraph p = flowing.paragraphs.get(i);
+                float h = Measure.height(List.of(p), rest);
+                if (used + h <= floatHeight + 0.5f) {
+                    used += h;
+                    continue;
+                }
+                List<Block> after = new ArrayList<>();
+                Paragraph rest2 = used < floatHeight - 0.5f
+                        ? splitBeside(p, floatHeight - used - p.spaceBefore, rest - p.indentLeft - p.indentRight) : null;
+                int from = rest2 == null ? i : i + 1;
+                if (rest2 != null) {
+                    widen(rest2, frame);
+                    after.add(rest2);
+                }
+                for (int j = from; j < flowing.paragraphs.size(); j++) {
+                    Paragraph moved = flowing.paragraphs.get(j);
+                    widen(moved, frame);
+                    after.add(moved);
+                }
+                flowing.paragraphs.subList(from, flowing.paragraphs.size()).clear();
+                return after;
+            }
+        }
+        return List.of();
+    }
+
+    private static void widen(Paragraph p, Frame frame) {
+        p.indentLeft += frame.left();
+        p.indentRight += frame.right();
+        p.textWidth = 0;
+    }
+
+    private static Paragraph splitBeside(Paragraph p, float lineBudget, float width) {
+        if (lineBudget <= 0 || width <= 0 || p.list != null || !p.tabs.isEmpty() || p.borderBottom > 0) {
+            return null;
+        }
+        float x = Math.max(0, p.indentFirst);
+        float done = 0;
+        float tallest = 0;
+        float lineSize = 0;
+        int words = 0;
+        int cutInline = -1;
+        int cutAt = -1;
+        outer: for (int i = 0; i < p.inlines.size(); i++) {
+            if (!(p.inlines.get(i) instanceof Inline.Text t)) {
+                return null;
+            }
+            int offset = 0;
+            for (String word : t.text().split("(?<= )")) {
+                float w = Measure.width(word, t.style());
+                if (x + w > width && x > 0) {
+                    float line = switch (p.lineRule) {
+                        case EXACT -> p.lineHeight;
+                        case AT_LEAST -> Math.max(p.lineHeight,
+                                Math.max(tallest, (lineSize > 0 ? lineSize : 12) * 1.15f));
+                        case AUTO -> Math.max(tallest, (lineSize > 0 ? lineSize : 12) * 1.15f);
+                    };
+                    if (done + line > lineBudget + 0.5f) {
+                        if (words == 0) {
+                            return null;
+                        }
+                        cutInline = i;
+                        cutAt = offset;
+                        break outer;
+                    }
+                    done += line;
+                    tallest = 0;
+                    lineSize = 0;
+                    x = 0;
+                }
+                tallest = Math.max(tallest, Math.max(t.style().lineHeight(), Glyphs.lineHeight(t.style().size(),
+                        t.style().font(), t.style().bold(), t.style().italic())));
+                lineSize = Math.max(lineSize, t.style().size());
+                x += w;
+                words++;
+                offset += word.length();
+            }
+        }
+        if (cutInline < 0) {
+            return null;
+        }
+        Inline.Text cut = (Inline.Text) p.inlines.get(cutInline);
+        String kept = cut.text().substring(0, cutAt).stripTrailing();
+        Paragraph remainder = new Paragraph();
+        remainder.style = p.style;
+        remainder.align = p.align;
+        remainder.indentLeft = p.indentLeft;
+        remainder.indentRight = p.indentRight;
+        remainder.spaceAfter = p.spaceAfter;
+        remainder.lineHeight = p.lineHeight;
+        remainder.lineRule = p.lineRule;
+        remainder.halfLeading = p.halfLeading;
+        remainder.bidi = p.bidi;
+        remainder.noHangingPunctuation = p.noHangingPunctuation;
+        remainder.autoSpaceLetters = p.autoSpaceLetters;
+        remainder.autoSpaceDigits = p.autoSpaceDigits;
+        remainder.hyphenate = p.hyphenate;
+        remainder.widows = p.widows;
+        remainder.orphans = p.orphans;
+        remainder.shading = p.shading;
+        remainder.markStyle = p.markStyle;
+        p.spaceAfter = 0;
+        String rest = cut.text().substring(cutAt).stripLeading();
+        if (!rest.isEmpty()) {
+            remainder.inlines.add(new Inline.Text(rest, cut.style(), cut.link(), cut.anchorPage()));
+        }
+        remainder.inlines.addAll(p.inlines.subList(cutInline + 1, p.inlines.size()));
+        TextFit.trimStart(remainder.inlines);
+        if (kept.isEmpty()) {
+            p.inlines.subList(cutInline, p.inlines.size()).clear();
+        } else {
+            p.inlines.set(cutInline, new Inline.Text(kept, cut.style(), cut.link(), cut.anchorPage()));
+            p.inlines.subList(cutInline + 1, p.inlines.size()).clear();
+        }
+        TextFit.trimEnd(p.inlines);
+        if (p.inlines.isEmpty() || remainder.inlines.isEmpty()) {
+            return null;
+        }
+        return remainder;
     }
 
     private void element(Element e, Look parentLook, Frame frame, int depth) throws IOException {

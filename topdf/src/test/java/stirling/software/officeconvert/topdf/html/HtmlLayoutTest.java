@@ -137,6 +137,48 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void aParagraphCrossingAFloatsBottomWidensBelowIt() throws IOException {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(8, 4, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "png", png);
+        String src = "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(png.toByteArray());
+        String filler = "filler ".repeat(160).strip();
+        Laid l = lay("""
+                <html><head><style>@page{size:300pt 400pt;margin:36pt}body{margin:0}p{margin:0}</style></head><body>
+                <figure style="float:right;margin:0 0 8px 12px"><img src="SRC" width="200" height="300"><figcaption>Caption</figcaption></figure>
+                <p>Straddle FILLER Endmark</p></body></html>""".replace("SRC", src).replace("FILLER", filler));
+        float edge = l.word("Caption").left();
+        assertTrue(l.words().stream().anyMatch(w -> w.text().equals("filler") && w.top() < l.word("Caption").top()
+                && w.right() < edge), l.words().toString());
+        assertTrue(l.words().stream().anyMatch(w -> w.text().equals("filler") && w.top() > l.word("Caption").top()
+                && w.right() > edge && w.page() == 1), l.words().toString());
+        assertEquals(2, l.pages(), l.words().toString());
+    }
+
+    @Test
+    void theParagraphThatCrossesAFloatsBottomStartsBesideIt() throws IOException {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(8, 4, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "png", png);
+        String src = "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(png.toByteArray());
+        String tail = "tailword ".repeat(40).strip();
+        Laid l = lay("""
+                <html><head><style>@page{size:300pt 400pt;margin:36pt}body{margin:0}p{margin:0}</style></head><body>
+                <figure style="float:right;margin:0 0 8px 12px"><img src="SRC" width="200" height="300"><figcaption>Caption</figcaption></figure>
+                <p>Alpha one two three four five six.</p>
+                <p>Beta seven eight nine ten eleven twelve.</p>
+                <p>Gamma thirteen fourteen fifteen sixteen seventeen.</p>
+                <p>Delta TAIL</p></body></html>""".replace("SRC", src).replace("TAIL", tail));
+        float edge = l.word("Caption").left();
+        assertTrue(l.word("Alpha").right() < edge && l.word("Beta").right() < edge && l.word("Gamma").right() < edge,
+                l.words().toString());
+        assertTrue(l.word("Delta").top() < l.word("Caption").top(), l.words().toString());
+        assertTrue(l.word("Delta").top() > l.word("Gamma").top(), l.words().toString());
+        assertTrue(l.words().stream().anyMatch(w -> w.text().equals("tailword") && w.top() > l.word("Caption").top()
+                && w.right() > edge), l.words().toString());
+    }
+
+    @Test
     void blocksBesideAFloatDoNotIndentByTheFloatTwice() throws IOException {
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(8, 4, java.awt.image.BufferedImage.TYPE_INT_RGB);
         java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
