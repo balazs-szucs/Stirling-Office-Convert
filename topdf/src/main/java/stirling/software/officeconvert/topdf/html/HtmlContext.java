@@ -107,8 +107,33 @@ final class HtmlContext {
         return id.isEmpty() ? null : labels.get(id);
     }
 
+    // One element is probed from several passes (flow, flex/grid plans, table measuring) under the same parent look;
+    // the computed declarations are the same each time, so they are kept and handed out as copies callers may amend.
+    private final Map<Element, Map<Look, Map<String, String>>> declaredCache = new IdentityHashMap<>();
+
+    private int declaredCached;
+
+    private static final int MAX_DECLARED_CACHE = 262_144;
+
     /** What {@code e} declares, with the custom properties it inherits from {@code parent} filled in. */
     Map<String, String> declared(Element e, Look parent) {
+        Map<Look, Map<String, String>> byLook = declaredCache.get(e);
+        if (byLook != null) {
+            Map<String, String> known = byLook.get(parent);
+            if (known != null) {
+                return new HashMap<>(known);
+            }
+        }
+        Map<String, String> d = computeDeclared(e, parent);
+        if (declaredCached >= MAX_DECLARED_CACHE) {
+            return d;
+        }
+        declaredCache.computeIfAbsent(e, k -> new IdentityHashMap<>()).put(parent, d);
+        declaredCached++;
+        return new HashMap<>(d);
+    }
+
+    private Map<String, String> computeDeclared(Element e, Look parent) {
         Map<String, String> d = cascade.declared(e);
         Vars.resolve(d, Vars.scope(parent.vars, d));
         Css.expandShorthands(d);

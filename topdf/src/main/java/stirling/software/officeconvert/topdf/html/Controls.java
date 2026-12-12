@@ -43,11 +43,25 @@ final class Controls {
         return !(e.normalName().equals("input") && NOT_DRAWN.contains(type(e)));
     }
 
+    // The first drawn control below {@code e} that is not a checkbox, radio or button, if any; the walk stops
+    // there instead of collecting every control in the subtree through a fresh selector parse
     static boolean holdsBox(Element e) {
-        for (Element c : e.select("input, select, textarea")) {
-            String kind = kind(c);
-            if (drawn(c) && !kind.equals("checkbox") && !kind.equals("radio") && !kind.equals("button")) {
-                return true;
+        java.util.ArrayDeque<Node> stack = new java.util.ArrayDeque<>();
+        for (int i = e.childNodeSize() - 1; i >= 0; i--) {
+            stack.push(e.childNode(i));
+        }
+        while (!stack.isEmpty()) {
+            Node n = stack.pop();
+            if (n instanceof Element c) {
+                if (TAGS.contains(c.normalName()) && !c.normalName().equals("button")) {
+                    String kind = kind(c);
+                    if (drawn(c) && !kind.equals("checkbox") && !kind.equals("radio") && !kind.equals("button")) {
+                        return true;
+                    }
+                }
+                for (int i = c.childNodeSize() - 1; i >= 0; i--) {
+                    stack.push(c.childNode(i));
+                }
             }
         }
         return false;

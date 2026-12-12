@@ -334,10 +334,7 @@ final class HtmlTables {
                 natural[c] = Math.max(natural[c], Math.min(room, Glyphs.estimate(text, size, s.look().font, s.look().bold)
                         + across + 2));
                 natural[c] = Math.max(natural[c], Math.min(room, measured.widestLine + across + 2));
-                float longest = 0;
-                for (String word : text.split("\\s+")) {
-                    longest = Math.max(longest, Glyphs.word(word, size, s.look().bold, s.look().font));
-                }
+                float longest = longestWord(text, size, s.look().bold, s.look().font);
                 longest = Math.max(longest, measured.widestWord + 1);
                 least[c] = Math.max(least[c], Math.min(room / 2, longest + across));
                 least[c] = Math.max(least[c], Math.min(room, leastInside(s.element(), s.look(), 1) + across));
@@ -527,10 +524,7 @@ final class HtmlTables {
                     break;
                 }
                 if (span == 1) {
-                    float longest = 0;
-                    for (String word : td.text().split("\\s+")) {
-                        longest = Math.max(longest, Glyphs.word(word, look.size, look.bold, look.font));
-                    }
+                    float longest = longestWord(td.text(), look.size, look.bold, look.font);
                     columns[col] = Math.max(columns[col], Math.max(longest, leastInside(td, look, level)));
                 }
                 col += span;
@@ -638,14 +632,59 @@ final class HtmlTables {
         return left == Float.MAX_VALUE ? new float[] {1.5f, 1.5f} : new float[] {left, right};
     }
 
+    // The widest word of {@code text} as {@code text.split("\\s+")} would split it, without the regex or substrings:
+    // a leading space (or empty text) splits into one empty word too, and that word is measured as well.
+    private static float longestWord(String text, float size, boolean bold, String family) {
+        float longest = 0;
+        int n = text.length();
+        if (n == 0 || space(text.charAt(0))) {
+            longest = Glyphs.word(text, 0, 0, size, bold, family);
+        }
+        int i = 0;
+        while (i < n) {
+            while (i < n && space(text.charAt(i))) {
+                i++;
+            }
+            if (i >= n) {
+                break;
+            }
+            int from = i;
+            while (i < n && !space(text.charAt(i))) {
+                i++;
+            }
+            longest = Math.max(longest, Glyphs.word(text, from, i, size, bold, family));
+        }
+        return longest;
+    }
+
+    private static boolean space(char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\f' || c == '\r';
+    }
+
     private float[] pictures(Slot s, float room) {
         float widest = 0;
         float all = 0;
-        for (Element img : s.element().select("img, svg")) {
-            Float w = pictureWidth(img, s.look(), room);
-            if (w != null) {
-                widest = Math.max(widest, w);
-                all += w;
+        // every picture below the cell, found by walking it: parsed afresh for every cell, a selector costs
+        // more than the walk; widest and total do not depend on the order pictures are found in
+        ArrayDeque<Node> stack = new ArrayDeque<>();
+        Element root = s.element();
+        for (int i = root.childNodeSize() - 1; i >= 0; i--) {
+            stack.push(root.childNode(i));
+        }
+        while (!stack.isEmpty()) {
+            Node node = stack.pop();
+            if (node instanceof Element img) {
+                String tag = img.normalName();
+                if (tag.equals("img") || tag.equals("svg")) {
+                    Float w = pictureWidth(img, s.look(), room);
+                    if (w != null) {
+                        widest = Math.max(widest, w);
+                        all += w;
+                    }
+                }
+                for (int i = img.childNodeSize() - 1; i >= 0; i--) {
+                    stack.push(img.childNode(i));
+                }
             }
         }
         return new float[] {Math.min(room, widest), Math.min(room, all)};

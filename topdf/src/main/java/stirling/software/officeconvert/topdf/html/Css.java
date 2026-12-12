@@ -41,6 +41,12 @@ final class Css {
         ROOT_SIZE.remove();
     }
 
+    // Colour values repeat across a document's borders and backgrounds, and parsing one lowercases and
+    // tokenizes it each time; the parse depends only on the string, so it is kept (bounded, per thread)
+    private static final ThreadLocal<Map<String, Integer>> COLORS = ThreadLocal.withInitial(java.util.HashMap::new);
+
+    private static final int MAX_COLORS = 8_192;
+
     static List<Rule> rules(String sheet, List<Rule> into, float viewportPx) {
         return rules(stripComments(sheet), into, viewportPx, 0);
     }
@@ -515,6 +521,19 @@ final class Css {
         if (v == null) {
             return null;
         }
+        Map<String, Integer> known = COLORS.get();
+        if (known.containsKey(v)) {
+            return known.get(v);
+        }
+        Integer parsed = parseColor(v);
+        if (known.size() >= MAX_COLORS) {
+            known.clear();
+        }
+        known.put(v, parsed);
+        return parsed;
+    }
+
+    private static Integer parseColor(String v) {
         String s = v.strip().toLowerCase(Locale.ROOT);
         if (s.equals("transparent")) {
             return -1;

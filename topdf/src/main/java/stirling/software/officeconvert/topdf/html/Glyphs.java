@@ -14,16 +14,37 @@ final class Glyphs {
 
     private static final ThreadLocal<Map<String, Float>> FACTORS = ThreadLocal.withInitial(HashMap::new);
 
+    // Measuring asks for a word's face once per word; the library's own cache still normalizes the family
+    // and hashes it each time, so the face itself is kept here too, cleared whenever the library changes
+    private static final ThreadLocal<Map<String, FontFace>> FACES = ThreadLocal.withInitial(HashMap::new);
+
     private Glyphs() {}
 
     static void fonts(FontLibrary fonts) {
         FONTS.set(fonts);
         FACTORS.get().clear();
+        FACES.get().clear();
     }
 
     static void clearFonts() {
         FONTS.remove();
         FACTORS.remove();
+        FACES.remove();
+    }
+
+    private static FontFace face(String family, boolean bold, boolean italic) {
+        FontLibrary fonts = FONTS.get();
+        if (fonts == null || family == null) {
+            return null;
+        }
+        String key = family + '\u0000' + (bold ? 2 : 0) + (italic ? 1 : 0);
+        Map<String, FontFace> known = FACES.get();
+        if (known.containsKey(key)) {
+            return known.get(key);
+        }
+        FontFace found = fonts.find(family, bold, italic);
+        known.put(key, found);
+        return found;
     }
 
     static float factor(String family, boolean bold) {
@@ -54,16 +75,20 @@ final class Glyphs {
     }
 
     static float word(String word, float size, boolean bold, String family) {
-        float estimate = word(word, size, bold) * Math.max(1f, factor(family, bold));
-        FontLibrary fonts = FONTS.get();
-        FontFace face = fonts == null ? null : fonts.find(family, bold, false);
+        return word(word, 0, word.length(), size, bold, family);
+    }
+
+    /** {@link #word(String, float, boolean, String)} over a range, so measuring a cell's words needs no substrings. */
+    static float word(String text, int from, int to, float size, boolean bold, String family) {
+        float estimate = word(text, from, to, size, bold) * Math.max(1f, factor(family, bold));
+        FontFace face = face(family, bold, false);
         if (face == null) {
             return estimate;
         }
         float widest = 0;
         float run = 0;
-        for (int i = 0; i < word.length();) {
-            int cp = word.codePointAt(i);
+        for (int i = from; i < to;) {
+            int cp = text.codePointAt(i);
             i += Character.charCount(cp);
             float width = face.advance(cp, size);
             if (wide(cp)) {
@@ -77,8 +102,7 @@ final class Glyphs {
     }
 
     static float lineHeight(float size, String family, boolean bold, boolean italic) {
-        FontLibrary fonts = FONTS.get();
-        FontFace face = fonts == null || family == null ? null : fonts.find(family, bold, italic);
+        FontFace face = face(family, bold, italic);
         if (face == null) {
             return 0;
         }
@@ -95,8 +119,7 @@ final class Glyphs {
     }
 
     static float measured(String text, float size, String family, boolean bold, boolean italic) {
-        FontLibrary fonts = FONTS.get();
-        FontFace face = fonts == null || family == null ? null : fonts.find(family, bold, italic);
+        FontFace face = face(family, bold, italic);
         return face == null ? 0 : face.width(text, size);
     }
 
@@ -111,10 +134,14 @@ final class Glyphs {
     }
 
     static float word(String word, float size, boolean bold) {
+        return word(word, 0, word.length(), size, bold);
+    }
+
+    private static float word(String text, int from, int to, float size, boolean bold) {
         float widest = 0;
         float run = 0;
-        for (int i = 0; i < word.length(); ) {
-            int cp = word.codePointAt(i);
+        for (int i = from; i < to; ) {
+            int cp = text.codePointAt(i);
             i += Character.charCount(cp);
             if (wide(cp)) {
                 widest = Math.max(Math.max(widest, run), 1f);
@@ -144,6 +171,11 @@ final class Glyphs {
     }
 
     static boolean wide(int cp) {
+        // no Han, kana or Hangul code point sits below U+1100 (checked against the full range), so ordinary
+        // text skips the script binary search this is asked about once per character, in every measuring pass
+        if (cp < 0x1100) {
+            return false;
+        }
         Character.UnicodeScript s = Character.UnicodeScript.of(cp);
         return s == Character.UnicodeScript.HAN || s == Character.UnicodeScript.HIRAGANA
                 || s == Character.UnicodeScript.KATAKANA || s == Character.UnicodeScript.HANGUL

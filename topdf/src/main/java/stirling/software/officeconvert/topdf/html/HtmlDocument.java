@@ -169,9 +169,13 @@ public final class HtmlDocument {
         Document doc = Jsoup.parse(new ByteArrayInputStream(bytes), null, "");
         Element baseTag = doc.selectFirst("base[href]");
         linked.rebase(baseTag == null ? null : baseTag.attr("href"));
-        Section page = page(new Cascade(doc, viewportPx(JsonModel.defaultPage()), linked).page());
-        // media queries see the printed page, however wide the layout grows
-        Cascade cascade = new Cascade(doc, viewportPx(page), linked);
+        float printedViewport = viewportPx(page(Map.of()));
+        Cascade initial = new Cascade(doc, printedViewport, linked);
+        Section page = page(initial.page());
+        // media queries see the printed page, however wide the layout grows; when @page asks for the default
+        // paper the first cascade already saw that viewport, so it is kept instead of parsing every sheet again
+        Cascade cascade = viewportPx(page) == printedViewport ? initial
+                : new Cascade(doc, viewportPx(page), linked);
         Generated.Result generated = Generated.apply(doc, cascade, targetPages);
         float[] inset = inset(page, cascade, doc);
         List<String> warnings = new ArrayList<>();

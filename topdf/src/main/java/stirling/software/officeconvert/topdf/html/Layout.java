@@ -34,8 +34,6 @@ final class Layout {
 
     private static final int SHORT_ITEM = 48;
 
-    private static final String BLOCKS = "p, h1, h2, h3, h4, h5, h6, ul, ol, dl, table, pre, blockquote";
-
     private Layout() {}
 
     static Plan of(Element e, Map<String, String> d, Look look, float room, HtmlContext ctx) {
@@ -80,11 +78,12 @@ final class Layout {
         }
         // each item's words are measured once, so trying fewer columns costs only arithmetic
         List<Words> words = items.stream().map(Layout::words).toList();
+        int[] textLengths = items.stream().mapToInt(item -> text(item, 200).length()).toArray();
         for (; columns >= 2; columns--) {
             if (room / columns < 36) {
                 continue;
             }
-            float[] widths = widths(items, columns, look, room, ctx, grid ? d : null);
+            float[] widths = widths(items, columns, look, room, ctx, grid ? d : null, textLengths);
             if (widths == null) {
                 return null;
             }
@@ -300,9 +299,33 @@ final class Layout {
         return false;
     }
 
+    private static final Set<String> BLOCK_TAGS = Set.of("p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "dl",
+            "table", "pre", "blockquote");
+
+    // The first block below {@code c}, if any: a deep item is asked about by every flex ancestor, so the walk stops
+    // at the first hit instead of collecting every block in the subtree through a fresh selector parse
+    private static boolean holdsBlock(Element c) {
+        java.util.ArrayDeque<Node> stack = new java.util.ArrayDeque<>();
+        for (int i = c.childNodeSize() - 1; i >= 0; i--) {
+            stack.push(c.childNode(i));
+        }
+        while (!stack.isEmpty()) {
+            Node n = stack.pop();
+            if (n instanceof Element el) {
+                if (BLOCK_TAGS.contains(el.normalName())) {
+                    return true;
+                }
+                for (int i = el.childNodeSize() - 1; i >= 0; i--) {
+                    stack.push(el.childNode(i));
+                }
+            }
+        }
+        return false;
+    }
+
     private static boolean allShort(List<Element> items) {
         for (Element c : items) {
-            if (text(c, SHORT_ITEM + 1).length() > SHORT_ITEM || !c.select(BLOCKS).isEmpty() || Controls.holdsBox(c)) {
+            if (text(c, SHORT_ITEM + 1).length() > SHORT_ITEM || holdsBlock(c) || Controls.holdsBox(c)) {
                 return false;
             }
         }
@@ -391,7 +414,7 @@ final class Layout {
     }
 
     private static float[] widths(List<Element> items, int columns, Look look, float room, HtmlContext ctx,
-            Map<String, String> grid) {
+            Map<String, String> grid, int[] textLengths) {
         float[] w = new float[columns];
         float[] weight = new float[columns];
         if (grid != null && grid.get("grid-template-columns") != null) {
@@ -418,7 +441,7 @@ final class Layout {
                 if (pt != null && pt > 0) {
                     w[c] = pt;
                 } else {
-                    weight[c] = grows(cd) ? 3f : Math.max(0.5f, Math.min(3f, text(items.get(c), 200).length() / 60f));
+                    weight[c] = grows(cd) ? 3f : Math.max(0.5f, Math.min(3f, textLengths[c] / 60f));
                 }
             }
         }
