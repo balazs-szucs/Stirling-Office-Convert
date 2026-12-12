@@ -295,7 +295,7 @@ final class Kf8Writer {
                         2, new long[] {chunks.text("P-//*[@aid='" + bodyAid + "']")},
                         3, new long[] {f},
                         4, new long[] {fragments.size()},
-                        6, new long[] {within, bytes.length}));
+                        6, new long[] {fr.layout(), bytes.length}));
                 fragments.add(fr);
                 flow0.writeBytes(bytes);
                 within += bytes.length;
