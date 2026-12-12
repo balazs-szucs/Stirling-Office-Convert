@@ -80,9 +80,15 @@ public final class PageReader {
 
     static final int MAX_LINKS = 5_000;
 
+    // Structure-tree /ActualText map, walked once per reader session instead of per read.
+    private Map<COSDictionary, Map<Integer, String>> actualTexts;
+
     public void read(int first, int last, boolean withGraphics, PageConsumer consumer)
             throws IOException {
         reading = true;
+        if (actualTexts == null) {
+            actualTexts = ActualTexts.of(document);
+        }
         GlyphCollector.read(
                 document,
                 first,
@@ -90,6 +96,7 @@ public final class PageReader {
                 fonts,
                 withGraphics ? parsed : null,
                 slantAsArt,
+                actualTexts,
                 (index, page, raw, annotationSeq) -> consumer.accept(build(index, page, raw, annotationSeq, withGraphics)));
     }
 

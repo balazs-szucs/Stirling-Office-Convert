@@ -214,3 +214,54 @@ tasks.named("generateLicenseReport") {
 tasks.named("checkLicensePreparation") {
     inputs.file(moduleLicenseOverridesFile)
 }
+
+val moduleLayers = mapOf(
+    ":core" to 0,
+    ":legacy" to 1,
+    ":lineart" to 1,
+    ":optimize" to 1,
+    ":topdf" to 2,
+    ":pdfa" to 3,
+)
+val sidewaysEdges = setOf(":pdfa" to ":topdf")
+val facadeModules = setOf(":cli", ":app")
+
+tasks.register("verifyLayering") {
+    group = "verification"
+    description = "Fail if a module depends on an equal or higher layer (docs/architecture.md)"
+    doLast {
+        val violations = mutableListOf<String>()
+        for (sub in subprojects) {
+            val deps = sub.configurations.flatMap { cfg ->
+                cfg.dependencies.filterIsInstance<ProjectDependency>().map { it.path }
+            }.toSortedSet()
+            for (dep in deps) {
+                if (dep == sub.path) continue
+                val fromLayer = moduleLayers[sub.path]
+                val toLayer = moduleLayers[dep]
+                when {
+                    sub.path in facadeModules -> Unit
+                    fromLayer == null ->
+                        violations += "${sub.path}: unregistered module; add it to moduleLayers in build.gradle.kts"
+                    toLayer == null ->
+                        violations += "${sub.path} -> $dep: target is not a registered layer module"
+                    (sub.path to dep) in sidewaysEdges -> Unit
+                    toLayer >= fromLayer ->
+                        violations += "${sub.path} (L$fromLayer) -> $dep (L$toLayer): may only depend on lower layers"
+                }
+            }
+        }
+        if (violations.isEmpty()) {
+            println("verifyLayering: OK, no layering violations")
+        } else {
+            violations.forEach { println("  - $it") }
+            throw GradleException("verifyLayering: ${violations.size} violation(s); see docs/architecture.md")
+        }
+    }
+}
+
+subprojects {
+    tasks.matching { it.name == "check" }.configureEach {
+        dependsOn(rootProject.tasks.named("verifyLayering"))
+    }
+}
