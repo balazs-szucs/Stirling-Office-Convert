@@ -1,0 +1,18 @@
+<!doctype html>
+<html><head><style>
+@page { margin: 0; }
+body { margin: 0; font-family: sans-serif; }
+.label { margin: 8px 0 2px; }
+.box { font-size: 10px; line-height: 10px; width: 200px; height: 26px; }
+.clip { overflow: clip; }
+.margin { overflow: clip; overflow-clip-margin: 22px; }
+.hidden { overflow: hidden; overflow-clip-margin: 22px; }
+p { margin: 0; }
+</style></head><body>
+<p class="label">overflow: clip, no margin (two lines)</p>
+<div class="box clip"><p>Clipone line</p><p>Cliptwo line</p><p>Clipthree line</p><p>Clipfour line</p><p>Clipfive line</p></div>
+<p class="label">overflow: clip + overflow-clip-margin: 22px (four lines)</p>
+<div class="box margin"><p>Clipone line</p><p>Cliptwo line</p><p>Clipthree line</p><p>Clipfour line</p><p>Clipfive line</p></div>
+<p class="label">overflow: hidden + margin, no effect (two lines)</p>
+<div class="box hidden"><p>Clipone line</p><p>Cliptwo line</p><p>Clipthree line</p><p>Clipfour line</p><p>Clipfive line</p></div>
+</body></html>

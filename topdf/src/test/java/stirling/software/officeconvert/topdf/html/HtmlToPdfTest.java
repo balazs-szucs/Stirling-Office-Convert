@@ -236,6 +236,23 @@ class HtmlToPdfTest {
     }
 
     @Test
+    void overflowClipMarginExpandsOnlyTheClipEdge() throws IOException {
+        String lines = "<p style=\"margin:0\">Clipone line</p><p style=\"margin:0\">Cliptwo line</p>"
+                + "<p style=\"margin:0\">Clipthree line</p><p style=\"margin:0\">Clipfour line</p>"
+                + "<p style=\"margin:0\">Clipfive line</p>";
+        String plain = "font-size:10px;line-height:10px;width:200px;height:26px;";
+        Pdf clipped = convert("clip-no-margin.html", "<div style=\"" + plain + "overflow:clip\">" + lines + "</div>");
+        assertFalse(clipped.text().contains("Clipthree"), clipped.text());
+        Pdf widened = convert("clip-with-margin.html",
+                "<div style=\"" + plain + "overflow:clip;overflow-clip-margin:22px\">" + lines + "</div>");
+        assertTrue(widened.text().contains("Clipthree") && widened.text().contains("Clipfour"), widened.text());
+        assertFalse(widened.text().contains("Clipfive"), widened.text());
+        Pdf hidden = convert("hidden-with-margin.html",
+                "<div style=\"" + plain + "overflow:hidden;overflow-clip-margin:22px\">" + lines + "</div>");
+        assertFalse(hidden.text().contains("Clipthree"), hidden.text());
+    }
+
+    @Test
     void scriptsAndHiddenContentAreNotDrawn() throws IOException {
         Pdf p = convert("hidden.html", "<html><head><script>document.write('SCRIPTED')</script>"
                 + "<style>.gone{display:none}</style></head><body><p>Shown</p><p class=gone>CLASSHIDDEN</p>"
