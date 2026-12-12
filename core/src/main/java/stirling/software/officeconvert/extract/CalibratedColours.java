@@ -15,7 +15,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
 
-final class CalibratedColours {
+public final class CalibratedColours {
 
     private static final int MAX_DEPTH = 8;
 
@@ -45,7 +45,7 @@ final class CalibratedColours {
 
     private CalibratedColours() {}
 
-    static void seed(PDDocument document) {
+    public static void seed(PDDocument document) {
         CalibratedColours walk = new CalibratedColours();
         try {
             for (PDPage page : document.getPages()) {

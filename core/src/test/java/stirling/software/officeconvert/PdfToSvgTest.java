@@ -34,6 +34,8 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.common.function.PDFunctionType2;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.apache.pdfbox.pdmodel.graphics.color.PDCalRGB;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
@@ -223,6 +225,34 @@ class PdfToSvgTest {
         assertEquals("0.75", table[table.length - 1]);
         assertEquals("alpha", all(d, "mask").get(0).getAttribute("mask-type"));
         assertTrue(all(d, "image").isEmpty(), "no picture stands in for the mask");
+    }
+
+    @Test
+    void aCalRgbFillIsCalibratedBeforeItBecomesSvg() throws Exception {
+        // Identity-matrix CalRGB at gamma 2.2 / D65: viewers gamma-decode the operands,
+        // while an uncalibrated render copies them straight into the SVG fill.
+        COSDictionary dict = new COSDictionary();
+        dict.setItem(COSName.WHITE_POINT, array(0.9505f, 1f, 1.089f));
+        dict.setItem(COSName.getPDFName("Gamma"), array(2.2f, 2.2f, 2.2f));
+        dict.setItem(COSName.MATRIX, array(1, 0, 0, 0, 1, 0, 0, 0, 1));
+        COSArray spaceArray = new COSArray();
+        spaceArray.add(COSName.CALRGB);
+        spaceArray.add(dict);
+        PDCalRGB space = new PDCalRGB(spaceArray);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(new PDRectangle(200, 100));
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.setNonStrokingColor(new PDColor(new float[] {0.2f, 0.4f, 0.8f}, space));
+                cs.addRect(10, 10, 50, 50);
+                cs.fill();
+            }
+            PdfToSvg.writePage(doc, 0, out, PdfToSvg.Options.defaults());
+        }
+        String svg = out.toString(StandardCharsets.UTF_8);
+        assertTrue(svg.contains("#0088cf"), "calibrated fill: " + svg);
+        assertFalse(svg.contains("#3366cc"), "raw operands must not reach the fill: " + svg);
     }
 
     private static COSArray array(float... v) {

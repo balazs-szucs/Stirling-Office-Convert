@@ -16,6 +16,7 @@ import java.util.zip.ZipOutputStream;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 
+import stirling.software.officeconvert.extract.CalibratedColours;
 import stirling.software.officeconvert.extract.FontGuard;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.html.FixedHtml;
@@ -150,6 +151,7 @@ public final class PdfToSvg {
         PdfFiles.checkOpen(doc);
         JpxImageIO.install();
         FontGuard.check(doc);
+        CalibratedColours.seed(doc);
         return new SvgPages(doc, options.fonts());
     }
 
