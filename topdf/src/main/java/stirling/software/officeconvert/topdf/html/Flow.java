@@ -2246,6 +2246,11 @@ final class Flow {
             float slack = room - (margins < room ? Math.min(width, room - margins) : width);
             float left = StackedTables.stackIndent(e, d, look, legacy, room, slack);
             Frame inside = frame.inner(left, slack - left, fill == null ? -1 : fill);
+            Element caption = captionOf(e);
+            boolean below = caption != null && captionBelow(caption, look);
+            if (caption != null && !below) {
+                element(caption, look, inside, depth + 1);
+            }
             for (Element tr : e.select(HtmlTables.ROW_QUERY)) {
                 for (Element cell : tr.select(HtmlTables.CELL_QUERY)) {
                     stackedCell = cell;
@@ -2253,12 +2258,22 @@ final class Flow {
                 }
             }
             flush();
+            if (below) {
+                element(caption, look, inside, depth + 1);
+            }
             return;
         }
         float em = look.size;
+        Element caption = captionOf(e);
+        boolean below = caption != null && captionBelow(caption, look);
         margin(BoxCss.length(d.get("margin-top"), em, frame.width()));
         if (BoxCss.isPageBreak(d.get("break-before"))) {
             pendingBreak = true;
+        }
+        if (caption != null && !below) {
+            // after the break-before above, so the caption starts the new page with its table
+            // (capturing pendingBreak) instead of being stranded on the previous one
+            element(caption, look, frame, depth + 1);
         }
         Table t = ctx.tables().table(e, d, look, frame, legacy, depth);
         if (t == null) {
@@ -2274,6 +2289,23 @@ final class Flow {
         breakBefore(t, newPage, frame);
         ctx.count();
         emit(t);
+        if (below) {
+            element(caption, look, frame, depth + 1);
+        }
+    }
+
+    private Element captionOf(Element e) {
+        for (Element child : e.children()) {
+            if (child.normalName().equals("caption")) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    private boolean captionBelow(Element caption, Look look) {
+        return "bottom".equalsIgnoreCase(
+                ctx.declared(caption, look).getOrDefault("caption-side", "").strip());
     }
 
     // A table nested past the limit: each row becomes a line, its cells side by side with their own formatting
