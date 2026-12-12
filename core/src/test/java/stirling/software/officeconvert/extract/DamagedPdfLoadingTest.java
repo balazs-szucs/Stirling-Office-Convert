@@ -62,6 +62,20 @@ class DamagedPdfLoadingTest {
     }
 
     @Test
+    void anObjectGluedToThePreviousEndobjIsSalvaged() throws IOException {
+        String text = new String(DamagedPdf.hello().trailer("/Root 4 0 R").bytes(),
+                StandardCharsets.ISO_8859_1);
+        String glued = text.replace("\nendobj\n2 0 obj\n", "\nendobj2 0 obj\n");
+        Path in = dir.resolve("glued.pdf");
+        Files.write(in, glued.getBytes(StandardCharsets.ISO_8859_1));
+        try (PDDocument doc = PdfFiles.open(in, null)) {
+            assertEquals(1, doc.getNumberOfPages());
+            assertEquals("Hello PDF-world!", text(doc));
+            assertTrue(PdfFiles.repairs(doc).salvaged() != null);
+        }
+    }
+
+    @Test
     void theSalvagedCopyIsDeletedWhenTheDocumentCloses() throws IOException {
         Path in = write(DamagedPdf.hello().without(5));
         Path temp = Path.of(System.getProperty("java.io.tmpdir"));
