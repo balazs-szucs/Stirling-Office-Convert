@@ -104,7 +104,7 @@ final class Svg {
             float[] size = size(svg);
             painter.viewportW = vb.length == 4 ? vb[2] : size[0];
             painter.viewportH = vb.length == 4 ? vb[3] : size[1];
-            painter.children(g, svg, Style.initial(textColor), 0, 0);
+            painter.children(g, svg, painter.style(Style.initial(textColor), props(svg)), 0, 0);
             if (painter.drawn == 0) {
                 return null;
             }
