@@ -980,6 +980,10 @@ final class Flow {
             edgeTop = false;
         }
         pad(BoxCss.padding(d.get("padding-top"), em, frame.width()));
+        boolean bfc = !tag.equals("body") && !tag.equals("html") && newBfc(d);
+        if (bfc) {
+            pendingMargin = 0;
+        }
         if (tag.equals("td") || tag.equals("th")) {
             edgeTop = true;
         }
@@ -1097,6 +1101,9 @@ final class Flow {
             pendingMargin = 0;
         }
         pad(padBottom);
+        if (bfc) {
+            pendingMargin = 0;
+        }
         float was = pendingMargin;
         margin(bottom);
         if (pendingMargin > was) {
@@ -1185,6 +1192,20 @@ final class Flow {
         float collapsed = Math.max(pendingMargin, m);
         pendingSpace += collapsed - pendingMargin;
         pendingMargin = collapsed;
+    }
+
+    private static boolean newBfc(Map<String, String> d) {
+        if (d.getOrDefault("display", "").strip().toLowerCase(Locale.ROOT).contains("flow-root")) {
+            return true;
+        }
+        for (String key : new String[] {"overflow-x", "overflow-y", "overflow"}) {
+            String v = d.getOrDefault(key, "").strip().toLowerCase(Locale.ROOT);
+            if (v.startsWith("hidden") || v.startsWith("auto") || v.startsWith("scroll")
+                    || v.startsWith("overlay")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean quirks(Element e) {

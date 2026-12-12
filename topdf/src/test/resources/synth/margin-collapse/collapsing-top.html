@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html><head><style>
+@page { size: A4; margin: 0 }
+body { margin: 0; font-size: 16px; line-height: 20px }
+div { margin: 0 }
+</style></head><body>
+<!-- No BFC, border or padding: the parent's 15px top margin collapses with the child's 35px,
+     so Below sits max(15, 35) = 35px below Above's line box. -->
+<div>Above</div>
+<div style="margin-top: 15px">
+  <div style="margin-top: 35px">Below</div>
+</div>
+</body></html>

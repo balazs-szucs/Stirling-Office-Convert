@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html><head><style>
+@page { size: A4; margin: 0 }
+body { margin: 0; font-size: 16px; line-height: 20px }
+div { margin: 0 }
+</style></head><body>
+<!-- overflow:hidden establishes a BFC: the child's 35px top margin does not collapse with the
+     parent's 15px top margin. Below sits 15 + 35 = 50px below Above's line box. -->
+<div>Above</div>
+<div style="margin-top: 15px; overflow: hidden">
+  <div style="margin-top: 35px">Below</div>
+</div>
+</body></html>
