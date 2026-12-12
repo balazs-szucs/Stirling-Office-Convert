@@ -74,7 +74,125 @@ final class TableFinder {
             }
         }
         joinSplitColumns(page, found, claimed, segments, rules, fills, strong);
+        nestInsideFrames(rules, segments, found);
         return found;
+    }
+
+    /** A ruled frame that holds a detected table but was not itself detected. */
+    private void nestInsideFrames(List<Rule> rules, List<Line> segments, List<TableDetection.Found> found) {
+        for (RuleFrame frame : ruleFrames(rules)) {
+            if (!frame.gridded()) {
+                continue;
+            }
+            Box fb = frame.box();
+            boolean isFrameTable = found.stream()
+                    .anyMatch(t -> boxOf(t).area() >= 0.8f * fb.area() && Regions.overlapsMostly(boxOf(t), List.of(fb)));
+            if (isFrameTable) {
+                continue;
+            }
+            List<TableDetection.Found> inside = new ArrayList<>();
+            for (TableDetection.Found t : found) {
+                Box b = boxOf(t);
+                if (b.x() >= fb.x() && b.right() <= fb.right() && b.top() >= fb.top() && b.bottom() <= fb.bottom()
+                        && b.area() < 0.8f * fb.area()) {
+                    inside.add(t);
+                }
+            }
+            if (inside.isEmpty()) {
+                continue;
+            }
+            TableDetection.Found outer = outerFrame(fb, rules, segments, inside);
+            if (outer != null) {
+                found.add(outer);
+            }
+        }
+    }
+
+    private static TableDetection.Found outerFrame(Box fb, List<Rule> rules, List<Line> segments,
+            List<TableDetection.Found> inside) {
+        List<Float> hs = fullSpanEdges(rules, true, fb);
+        List<Float> vs = fullSpanEdges(rules, false, fb);
+        if (hs.size() < 2 || vs.size() < 2) {
+            return null;
+        }
+        float left = vs.getFirst();
+        float right = vs.getLast();
+        float top = hs.getFirst();
+        float bottom = hs.getLast();
+        if (hs.size() < 3 && !hasWordsOutside(segments, left, top, right, bottom, inside)) {
+            return null;
+        }
+        int cols = vs.size() - 1;
+        int rows = hs.size() - 1;
+        List<TableDetection.FoundCell> cells = new ArrayList<>();
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < cols; c++) {
+                float cl = vs.get(c);
+                float cr = vs.get(c + 1);
+                float ct = hs.get(r);
+                float cb = hs.get(r + 1);
+                cells.add(new TableDetection.FoundCell(r, c, 1, 1, cl, ct, cr, cb,
+                        covers(rules, true, ct, cl, cr), covers(rules, true, cb, cl, cr),
+                        covers(rules, false, cl, ct, cb), covers(rules, false, cr, ct, cb),
+                        null, TableDetection.HAlign.GENERAL, TableDetection.VAlign.TOP, ""));
+            }
+        }
+        float[] edges = new float[vs.size()];
+        for (int i = 0; i < vs.size(); i++) {
+            edges[i] = vs.get(i);
+        }
+        return new TableDetection.Found(rows, cols, edges, true, 0, 0f, cells, left, top, right, bottom);
+    }
+
+    private static List<Float> fullSpanEdges(List<Rule> rules, boolean horizontal, Box fb) {
+        List<Float> out = new ArrayList<>();
+        for (Rule r : rules) {
+            if (r.horizontal() != horizontal) {
+                continue;
+            }
+            boolean spans = horizontal ? r.start() <= fb.x() + 6 && r.end() >= fb.right() - 6
+                    && r.pos() >= fb.top() - 2 && r.pos() <= fb.bottom() + 2
+                    : r.start() <= fb.top() + 6 && r.end() >= fb.bottom() - 6
+                    && r.pos() >= fb.x() - 2 && r.pos() <= fb.right() + 2;
+            if (spans) {
+                out.add(r.pos());
+            }
+        }
+        out.sort(Float::compareTo);
+        List<Float> deduped = new ArrayList<>();
+        for (float p : out) {
+            if (deduped.isEmpty() || p - deduped.getLast() > 2f) {
+                deduped.add(p);
+            }
+        }
+        return deduped;
+    }
+
+    private static boolean covers(List<Rule> rules, boolean horizontal, float pos, float from, float to) {
+        for (Rule r : rules) {
+            if (r.horizontal() == horizontal && Math.abs(r.pos() - pos) <= 2f) {
+                float overlap = Math.min(r.end(), to) - Math.max(r.start(), from);
+                if (overlap >= 0.8f * (to - from)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasWordsOutside(List<Line> segments, float left, float top, float right, float bottom,
+            List<TableDetection.Found> inside) {
+        for (Line seg : segments) {
+            for (Word w : seg.words) {
+                float cx = Regions.wordX(w);
+                float cy = Regions.wordY(seg);
+                if (cx >= left && cx <= right && cy >= top && cy <= bottom
+                        && inside.stream().noneMatch(t -> contains(t, cx, cy))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private void joinSplitColumns(PageData page, List<TableDetection.Found> found, List<Box> claimed,

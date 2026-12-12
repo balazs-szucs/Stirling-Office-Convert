@@ -564,7 +564,10 @@ public final class PageAnalyzer {
             for (Word w : seg.words) {
                 float cx = Regions.wordX(w);
                 float cy = Regions.wordY(seg);
-                TableDetection.Found owner = tables.stream().filter(t -> TableFinder.contains(t, cx, cy)).findFirst().orElse(null);
+                // Smallest containing table owns the word, so an inner grid keeps its words even when an outer frame table contains.
+                TableDetection.Found owner = tables.stream().filter(t -> TableFinder.contains(t, cx, cy))
+                        .min(Comparator.comparingDouble(t -> (double) (t.right() - t.left()) * (t.bottom() - t.top())))
+                        .orElse(null);
                 if (owner != null) {
                     tableWords.get(owner).add(w);
                 } else if (!Regions.insideAny(cx, cy, figures, 0.5f)) {

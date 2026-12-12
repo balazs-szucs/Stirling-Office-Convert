@@ -223,6 +223,9 @@ final class SlideBuilder {
 
     private void table(PageLayout.TableItem ti, PageLayout layout, AffineTransform toDisplay, Stack stack)
             throws IOException {
+        if (content.nested(ti)) {
+            return;
+        }
         TableShape t = new TableShape(ti.x(), ti.top(), content.table(ti, layout));
         Box area = box(frameOf(t));
         int order = stack.paint.lastInside(area, Kind.FILL, Kind.STROKE, Kind.TEXT);
