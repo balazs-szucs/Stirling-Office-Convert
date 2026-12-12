@@ -74,7 +74,7 @@ final class TextFrames {
 
     List<Framed> frames(List<ParaDraft> paras, List<SlideShape> icons, PaintOrder paint) throws IOException {
         List<Draft> drafts = new ArrayList<>();
-        for (ParaDraft d : paras) {
+        for (ParaDraft d : splitTabs(paras)) {
             if (!d.lines.isEmpty() && d.chars() > 0) {
                 drafts.add(draft(d, paint));
             }
@@ -95,16 +95,25 @@ final class TextFrames {
         return out;
     }
 
-    Framed boxed(PageLayout.TextBoxItem tb, List<SlideShape> icons, PaintOrder paint) throws IOException {
+    List<Framed> boxed(PageLayout.TextBoxItem tb, List<SlideShape> icons, PaintOrder paint) throws IOException {
+        boolean plain = tb.turn() == null && tb.fillRgb() < 0 && tb.lineRgb() < 0;
+        List<ParaDraft> source = plain ? splitTabs(tb.paras()) : tb.paras();
         List<Draft> drafts = new ArrayList<>();
-        for (ParaDraft d : tb.paras()) {
+        for (ParaDraft d : source) {
             if (!d.lines.isEmpty() && d.chars() > 0) {
                 drafts.add(draft(d, tb.turn() == null ? paint : null));
             }
         }
         Box box = tb.box();
         if (drafts.isEmpty()) {
-            return null;
+            return List.of();
+        }
+        if (plain && source.size() != tb.paras().size()) {
+            List<Framed> out = new ArrayList<>();
+            for (Draft g : drafts) {
+                out.add(new Framed(shape(List.of(g), icons), g.order));
+            }
+            return out;
         }
         float textLeft = Math.min(tb.textLeft(), minLeft(drafts));
         float textRight = Math.max(tb.textRight(), maxRight(drafts));
@@ -149,7 +158,73 @@ final class TextFrames {
         TextShape shape = new TextShape(frame, paras, insetLeft, insetTop, insetRight, fill, line, tb.lineWidth(), radius,
                 wraps(drafts), false, vertical, drafts.stream().allMatch(Draft::ocr));
         int order = tb.turn() == null ? order(drafts) : paint.textOver(SlideBuilder.box(frame));
-        return new Framed(shape, order, drawn);
+        return List.of(new Framed(shape, order, drawn));
+    }
+
+    // A tab stop positions the next run only where the renderer honours a:tabLst.
+    private static List<ParaDraft> splitTabs(List<ParaDraft> paras) {
+        List<ParaDraft> out = new ArrayList<>(paras.size());
+        for (ParaDraft d : paras) {
+            List<ParaDraft> parts = tabParts(d);
+            out.addAll(parts.isEmpty() ? List.of(d) : parts);
+        }
+        return out;
+    }
+
+    private static List<ParaDraft> tabParts(ParaDraft d) {
+        if (d.lines.size() != 1 || d.rtl) {
+            return List.of();
+        }
+        Line line = d.first();
+        if (!line.hasTabs()) {
+            return List.of();
+        }
+        boolean marker = Marker.leading(line) != null;
+        List<Integer> cuts = new ArrayList<>();
+        for (int i = 1; i < line.gaps.length; i++) {
+            if (line.gaps[i] != Line.SPACE && !(marker && i < 2)) {
+                cuts.add(i);
+            }
+        }
+        if (cuts.isEmpty()) {
+            return List.of();
+        }
+        for (int k = 0; k < cuts.size(); k++) {
+            int from = cuts.get(k);
+            int to = k + 1 < cuts.size() ? cuts.get(k + 1) : line.words.size();
+            if (Marker.leading(line.slice(from, to)) != null) {
+                return List.of();
+            }
+        }
+        List<ParaDraft> parts = new ArrayList<>();
+        for (int k = 0; k <= cuts.size(); k++) {
+            int from = k == 0 ? 0 : cuts.get(k - 1);
+            int to = k < cuts.size() ? cuts.get(k) : line.words.size();
+            if (from >= to) {
+                return List.of();
+            }
+            parts.add(tabPart(d, line.slice(from, to), k == 0));
+        }
+        return parts;
+    }
+
+    private static ParaDraft tabPart(ParaDraft d, Line line, boolean first) {
+        ParaDraft p = new ParaDraft(d.colLeft, d.colRight);
+        p.lines.add(line);
+        p.align = Align.LEFT;
+        p.left = line.x;
+        p.first = line.x;
+        p.right = line.right;
+        p.pitch = d.pitch;
+        if (first) {
+            p.role = d.role;
+            p.headingLevel = d.headingLevel;
+            p.marker = d.marker;
+            p.markerTextX = d.markerTextX;
+            p.numId = d.numId;
+            p.continuation = d.continuation;
+        }
+        return p;
     }
 
     private static boolean wraps(List<Draft> drafts) {
