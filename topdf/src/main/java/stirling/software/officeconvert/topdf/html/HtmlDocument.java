@@ -331,6 +331,7 @@ public final class HtmlDocument {
                     page.pageWidth - page.marginLeft - page.marginRight + inset[0] + inset[1],
                     page.pageHeight - page.marginTop - page.marginBottom, canvas));
         }
+        pagePainting(declared, page, fixedLayer);
         if (ctx.positions()) {
             fixedLayer.addAll(Flow.fixedLayer(ctx, body, bodyLook, page));
         }
@@ -522,7 +523,49 @@ public final class HtmlDocument {
             s.marginRight = bookMargin(s.marginRight, half);
             s.tailStretch = Math.max(0, Math.min(s.marginBottom - BOOK_TAIL_MARGIN, BOOK_MARGIN - BOOK_TAIL_MARGIN));
         }
+        // Border sits inside the page margin.
+        s.marginTop += BoxCss.border(d, "top");
+        s.marginBottom += BoxCss.border(d, "bottom");
+        s.marginLeft += BoxCss.border(d, "left");
+        s.marginRight += BoxCss.border(d, "right");
         return s;
+    }
+
+    private static int pageBorderColor(Map<String, String> d, String side) {
+        String token = d.get("border-" + side + "-color");
+        if (token == null) {
+            token = BoxCss.colorOf(d.get("border-" + side));
+        }
+        Integer color = Css.color(token);
+        return color == null || color < 0 ? 0 : color;
+    }
+
+    private static void pagePainting(Map<String, String> d, Section page, List<Inline> layer) {
+        Integer background = Css.color(d.get("background-color"));
+        if (background != null && background >= 0) {
+            layer.add(0, new Inline.Shape(0, 0, page.pageWidth, page.pageHeight, background));
+        }
+        float top = BoxCss.border(d, "top");
+        float bottom = BoxCss.border(d, "bottom");
+        float left = BoxCss.border(d, "left");
+        float right = BoxCss.border(d, "right");
+        float x = page.marginLeft - left;
+        float y = page.marginTop - top;
+        float w = page.pageWidth - page.marginLeft - page.marginRight + left + right;
+        float h = page.pageHeight - page.marginTop - page.marginBottom + top + bottom;
+        if (top > 0) {
+            layer.add(new Inline.Shape(x, y, w, top, pageBorderColor(d, "top")));
+        }
+        if (bottom > 0) {
+            layer.add(new Inline.Shape(x, y + h - bottom, w, bottom, pageBorderColor(d, "bottom")));
+        }
+        if (left > 0) {
+            layer.add(new Inline.Shape(x, y + top, left, h - top - bottom, pageBorderColor(d, "left")));
+        }
+        if (right > 0) {
+            layer.add(new Inline.Shape(x + w - right, y + top, right, h - top - bottom,
+                    pageBorderColor(d, "right")));
+        }
     }
 
     private static float bookMargin(float margin, float max) {
