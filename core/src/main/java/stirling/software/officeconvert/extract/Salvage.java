@@ -119,7 +119,7 @@ public final class Salvage {
                 try {
                     int number = Integer.parseInt(m.group(1));
                     int generation = Integer.parseInt(m.group(2));
-                    if (number > 0 && number < 8_000_000 && generation >= 0 && generation < 65535
+                    if (number > 0 && number < 8_000_000 && generation >= 0 && generation <= 65535
                             && number != catalog && !pages.contains(number)) {
                         pagesNumber = number;
                         pagesGeneration = generation;
@@ -501,7 +501,7 @@ public final class Salvage {
             }
             int number = Integer.parseInt(new String(d, p + 1, numEnd - p, StandardCharsets.ISO_8859_1));
             int gen = Integer.parseInt(new String(d, genStart, genEnd - genStart + 1, StandardCharsets.ISO_8859_1));
-            if (number > 0 && number < 8_000_000 && gen < 65535) {
+            if (number > 0 && number < 8_000_000 && gen <= 65535) {
                 found.put(number, p + 1);
                 generations.put(number, gen);
                 if (found.size() > MAX_OBJECTS) {
