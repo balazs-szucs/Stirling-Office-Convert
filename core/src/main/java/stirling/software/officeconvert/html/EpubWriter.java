@@ -10,6 +10,7 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -88,6 +89,10 @@ public final class EpubWriter implements DocSink, Closeable {
     private final List<Chapter> chapters = new ArrayList<>();
     private final List<Entry> toc = new ArrayList<>();
     private final Map<String, String> idFile = new HashMap<>();
+    private final ArrayDeque<Paragraph.ListRef> lists = new ArrayDeque<>();
+    private Numbering numbering = new Numbering();
+    private String pendingLabel;
+    private String pendingKey;
     private int chapterChars;
     private int headings;
     private final byte[] cover;
@@ -172,12 +177,24 @@ public final class EpubWriter implements DocSink, Closeable {
         String html = xhtml(sb.toString());
         Matcher h = HEADING.matcher(html);
         int level = h.find() ? Integer.parseInt(h.group(1)) : 0;
+        boolean split = !chapters.isEmpty()
+                && (options.chapters() && level == 1 && chapterChars > 0 || chapterChars > CHAPTER_CHARS);
         if (chapters.isEmpty()) {
             chapters.add(new Chapter(chapterFile(1), null));
-        } else if (options.chapters() && level == 1 && chapterChars > 0 || chapterChars > CHAPTER_CHARS) {
-            body.placeholder("C");
+        }
+        StringBuilder before = new StringBuilder();
+        StringBuilder prefix = new StringBuilder();
+        if (split) {
+            closeLists(before);
             chapters.add(new Chapter(chapterFile(chapters.size() + 1), null));
             chapterChars = 0;
+        }
+        list(before, prefix, block instanceof Paragraph p ? p.list : null);
+        if (!before.isEmpty()) {
+            body.append(before);
+        }
+        if (split) {
+            body.placeholder("C");
         }
         String file = chapters.get(chapters.size() - 1).file();
         if (level >= 1 && level <= 3) {
@@ -203,8 +220,43 @@ public final class EpubWriter implements DocSink, Closeable {
         }
         html = LOCAL_LINK.matcher(html).replaceAll(m -> Matcher.quoteReplacement(
                 "href=\"\0A" + m.group(1) + "\0\""));
+        if (!prefix.isEmpty()) {
+            html = prefix.toString() + html;
+        }
         body.append(html);
         chapterChars += html.length();
+    }
+
+    private void list(StringBuilder before, StringBuilder sb, Paragraph.ListRef ref) {
+        if (ref == null) {
+            closeLists(before);
+            return;
+        }
+        while (!lists.isEmpty() && (lists.peek().level() > ref.level()
+                || lists.peek().level() == ref.level() && lists.peek().numId() != ref.numId())) {
+            closeList(before);
+        }
+        if (!lists.isEmpty() && lists.peek().level() == ref.level()) {
+            sb.append("</li>\n");
+        } else {
+            sb.append(HtmlBlocks.MARK).append('o').append(ref.numId()).append(':').append(ref.level())
+                    .append(HtmlBlocks.MARK).append('\n');
+            lists.push(ref);
+        }
+        sb.append(HtmlBlocks.MARK).append('i').append(ref.numId()).append(':').append(ref.level())
+                .append(HtmlBlocks.MARK);
+    }
+
+    private void closeLists(StringBuilder sb) {
+        while (!lists.isEmpty()) {
+            closeList(sb);
+        }
+    }
+
+    private void closeList(StringBuilder sb) {
+        Paragraph.ListRef ref = lists.pop();
+        sb.append("</li>").append(HtmlBlocks.MARK).append('x').append(ref.numId()).append(':').append(ref.level())
+                .append(HtmlBlocks.MARK).append('\n');
     }
 
     private void script(int c) {
@@ -252,7 +304,13 @@ public final class EpubWriter implements DocSink, Closeable {
                 idFile.put("fn-" + id, notesFile);
             }
         }
-        ListLabels labels = new ListLabels(numbering == null ? new Numbering() : numbering);
+        this.numbering = numbering == null ? new Numbering() : numbering;
+        ListLabels labels = new ListLabels(this.numbering);
+        StringBuilder closing = new StringBuilder();
+        closeLists(closing);
+        if (!closing.isEmpty()) {
+            body.append(closing);
+        }
         Writer w = new BufferedWriter(new OutputStreamWriter(new KeepOpen(zip), StandardCharsets.UTF_8), 1 << 16);
         int[] current = {0};
         open(w, chapters.get(0), bookTitle);
@@ -305,7 +363,40 @@ public final class EpubWriter implements DocSink, Closeable {
             HtmlText.escape(sb, id);
             return sb.toString();
         }
-        return label(labels, key);
+        if (key.isEmpty()) {
+            return "";
+        }
+        try {
+            return switch (key.charAt(0)) {
+                case 'o' -> ordered(key) ? "<ol class=\"list\">" : "<ul class=\"list\">";
+                case 'i' -> item(labels, key);
+                case 'x' -> ordered(key) ? "</ol>" : "</ul>";
+                default -> label(labels, key);
+            };
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    private static int[] ref(String key) {
+        int colon = key.indexOf(':');
+        return new int[] {Integer.parseInt(key.substring(1, colon)), Integer.parseInt(key.substring(colon + 1))};
+    }
+
+    private boolean ordered(String key) {
+        int[] r = ref(key);
+        if (r[0] < 1 || r[0] > numbering.instances.size() || r[1] < 0 || r[1] > 8) {
+            return false;
+        }
+        Numbering.Level def = numbering.instances.get(r[0] - 1).definition.levels[r[1]];
+        return def != null && !"bullet".equals(def.format()) && !"none".equals(def.format());
+    }
+
+    private String item(ListLabels labels, String key) {
+        int[] r = ref(key);
+        pendingLabel = labels.next(r[0], r[1]);
+        pendingKey = key.substring(1);
+        return ordered(key) ? "<li value=\"" + labels.value(r[0], r[1]) + "\">" : "<li>";
     }
 
     private void open(Writer w, Chapter chapter, String bookTitle) throws IOException {
@@ -320,6 +411,8 @@ public final class EpubWriter implements DocSink, Closeable {
     }
 
     private void writeNotes(Writer w, String file, ListLabels labels) throws IOException {
+        pendingLabel = null;
+        pendingKey = null;
         zip.putNextEntry(new ZipEntry("OEBPS/" + file));
         StringBuilder sb = new StringBuilder(xhtmlHead("Notes", "../styles/book.css"));
         sb.append("<section class=\"footnotes\" epub:type=\"footnotes\">\n");
@@ -464,6 +557,7 @@ public final class EpubWriter implements DocSink, Closeable {
                 .append("td,th{font-weight:inherit;text-align:inherit;vertical-align:top}\n")
                 .append("img{max-width:100%;height:auto}\n")
                 .append(".marker{display:inline-block;min-width:1.5em;text-indent:0}\n")
+                .append("ul.list,ol.list{list-style:none;margin:0;padding:0}\n")
                 .append(".float-left{float:left;margin:2pt 9pt 6pt 0}.float-right{float:right;margin:2pt 0 6pt 9pt}\n")
                 .append(".box{margin:6pt 0;padding:4pt}\n")
                 .append(".footnotes{font-size:0.85em}\n")
@@ -634,13 +728,17 @@ public final class EpubWriter implements DocSink, Closeable {
         return sb.toString();
     }
 
-    private static String label(ListLabels labels, String key) {
+    private String label(ListLabels labels, String key) {
         if (!key.startsWith("L")) {
             return "";
         }
-        int colon = key.indexOf(':');
         try {
-            String label = labels.next(Integer.parseInt(key.substring(1, colon)), Integer.parseInt(key.substring(colon + 1)));
+            int[] r = ref(key);
+            boolean pending = pendingLabel != null && key.substring(1).equals(pendingKey);
+            String label = pending ? pendingLabel : labels.next(r[0], r[1]);
+            if (pending) {
+                pendingLabel = null;
+            }
             boolean symbol = !label.isEmpty() && label.chars().allMatch(c -> c >= 0xE000 && c <= 0xF8FF);
             StringBuilder sb = new StringBuilder();
             HtmlText.escape(sb, symbol ? BULLET : label);

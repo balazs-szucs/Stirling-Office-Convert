@@ -215,6 +215,81 @@ class PdfToEpubTest {
         assertTrue(part("OEBPS/nav.xhtml").contains("<a epub:type=\"bodymatter\" href=\"text/ch1.xhtml\">"));
     }
 
+    @Test
+    void listsBecomeListMarkup() throws Exception {
+        Path pdf = dir.resolve("lists.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, BOLD, 18, 72, 700, "List Chapter");
+                text(cs, REGULAR, 12, 72, 660, "Intro paragraph before the lists.");
+                bullet(cs, 72, 92, 625, "BULLETONE apples are fruit");
+                bullet(cs, 72, 92, 607, "BULLETTWO pears are fruit");
+                text(cs, REGULAR, 12, 72, 552, "Interlude paragraph closes the first list.");
+                numbered(cs, 1, 520, "NUMONE first numbered step");
+                numbered(cs, 2, 502, "NUMTWO second numbered step");
+                numbered(cs, 3, 484, "NUMTHREE third numbered step");
+                bullet(cs, 72, 92, 452, "NESTPARENT parent item");
+                bullet(cs, 108, 128, 432, "NESTCHILD child item");
+                bullet(cs, 108, 128, 414, "NESTCHILD2 second child");
+                text(cs, REGULAR, 12, 72, 360, "Closing paragraph after all lists.");
+            }
+            doc.getDocumentInformation().setTitle("Lists Book");
+            doc.save(pdf.toFile());
+        }
+        Path epub = dir.resolve("lists.epub");
+        OfficeConvert.convert(pdf, epub);
+        Map<String, String> book = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                book.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        String chapter = book.get("OEBPS/text/ch1.xhtml");
+        assertTrue(chapter.contains("<ul class=\"list\">"), chapter);
+        assertTrue(chapter.contains("<ol class=\"list\">"), chapter);
+        Matcher items = Pattern.compile("<li[ >]").matcher(chapter);
+        int count = 0;
+        while (items.find()) {
+            count++;
+        }
+        assertEquals(8, count, chapter);
+        assertTrue(chapter.contains("<li value=\"1\">"), chapter);
+        assertTrue(chapter.contains("<li value=\"2\">"), chapter);
+        assertTrue(chapter.contains("<li value=\"3\">"), chapter);
+        assertTrue(chapter.contains("class=\"marker\">\u2022 </span>BULLETONE"), chapter);
+        assertTrue(chapter.contains("class=\"marker\">1. </span>NUMONE"), chapter);
+        assertTrue(chapter.indexOf("<ul class=\"list\">") < chapter.indexOf("BULLETONE")
+                && chapter.indexOf("BULLETONE") < chapter.indexOf("</ul>")
+                && chapter.indexOf("</ul>") < chapter.indexOf("Interlude paragraph")
+                && chapter.indexOf("Interlude paragraph") < chapter.indexOf("<ol class=\"list\">")
+                && chapter.indexOf("<ol class=\"list\">") < chapter.indexOf("NUMONE")
+                && chapter.indexOf("NUMTHREE") < chapter.indexOf("</ol>")
+                && chapter.indexOf("</ol>") < chapter.indexOf("NESTPARENT")
+                && chapter.indexOf("NESTPARENT") < chapter.lastIndexOf("<ul class=\"list\">")
+                && chapter.lastIndexOf("<ul class=\"list\">") < chapter.indexOf("NESTCHILD")
+                && chapter.indexOf("NESTCHILD2") < chapter.indexOf("Closing paragraph"), chapter);
+        DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+        f.setNamespaceAware(true);
+        for (Map.Entry<String, String> e : book.entrySet()) {
+            if (e.getKey().matches(".*\\.(xhtml|opf|ncx|xml)")) {
+                f.newDocumentBuilder().parse(new ByteArrayInputStream(e.getValue().getBytes(StandardCharsets.UTF_8)));
+            }
+        }
+    }
+
+    private static void bullet(PDPageContentStream cs, float markerX, float textX, float y, String s)
+            throws IOException {
+        text(cs, REGULAR, 12, markerX, y, "\u2022");
+        text(cs, REGULAR, 12, textX, y, s);
+    }
+
+    private static void numbered(PDPageContentStream cs, int n, float y, String s) throws IOException {
+        text(cs, REGULAR, 12, 72, y, n + ".");
+        text(cs, REGULAR, 12, 92, y, s);
+    }
+
     private static Map<String, String> convertWith(EbookOptions book) throws IOException {
         Path epub = dir.resolve(book.device() + "-" + book.chapters() + ".epub");
         OfficeConvert.convert(dir.resolve("manual.pdf"), epub, OfficeConvert.Settings.defaults().ebook(book));
