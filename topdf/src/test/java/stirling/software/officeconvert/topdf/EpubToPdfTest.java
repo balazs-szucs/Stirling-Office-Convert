@@ -696,6 +696,40 @@ class EpubToPdfTest {
     }
 
     @Test
+    void runningHeaderAndFooterStayOffTheCoverPage() throws IOException {
+        Map<String, byte[]> book = book();
+        book.put("OEBPS/styles/book.css", utf8("@page { margin: 72pt; "
+                + "@top-center { content: \"RUNNINGHEAD\"; font-size: 8pt } "
+                + "@bottom-center { content: \"RUNNINGFOOT\"; font-size: 8pt } }"));
+        Path out = dir.resolve("coverhead.pdf");
+        OfficeToPdf.convert(epub("coverhead.epub", book), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(3, doc.getNumberOfPages());
+            String cover = pageText(doc, 1);
+            assertFalse(cover.contains("RUNNINGHEAD"), cover);
+            assertFalse(cover.contains("RUNNINGFOOT"), cover);
+            String second = pageText(doc, 2);
+            assertTrue(second.contains("RUNNINGHEAD"), second);
+            assertTrue(second.contains("RUNNINGFOOT"), second);
+            assertTrue(pageText(doc, 3).contains("RUNNINGHEAD"), pageText(doc, 3));
+        }
+        // a first page the book styles itself keeps its own margin boxes
+        book.put("OEBPS/styles/book.css", utf8("@page { margin: 72pt; "
+                + "@top-center { content: \"RUNNINGHEAD\"; font-size: 8pt } "
+                + "@bottom-center { content: \"RUNNINGFOOT\"; font-size: 8pt } } "
+                + "@page :first { @top-center { content: \"FIRSTONLY\" } }"));
+        OfficeToPdf.convert(epub("firsthead.epub", book), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String cover = pageText(doc, 1);
+            assertTrue(cover.contains("FIRSTONLY"), cover);
+            assertFalse(cover.contains("RUNNINGHEAD"), cover);
+            assertTrue(pageText(doc, 2).contains("RUNNINGHEAD"), pageText(doc, 2));
+        }
+    }
+
+    @Test
     void theCoverKeepsTheBooksOwnNarrowMargins() throws IOException {
         Map<String, byte[]> book = book();
         book.put("OEBPS/styles/book.css", utf8(".secret { display: none } @page { margin: 5pt }"));

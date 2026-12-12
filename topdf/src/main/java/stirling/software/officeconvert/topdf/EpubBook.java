@@ -144,6 +144,7 @@ final class EpubBook {
         boolean coverShown = false;
         boolean afterCover = false;
         boolean covered = false;
+        boolean firstCover = false;
         for (int i = 0; i < chapters.size(); i++) {
             OfficeToPdf.stopIfInterrupted();
             String path = chapters.get(i);
@@ -190,6 +191,9 @@ final class EpubBook {
                 }
             }
             covered |= coverPage;
+            if (i == 0 && coverPage) {
+                firstCover = true;
+            }
             String style = (i == 0 || !afterCover && brief(b) ? "" : "page-break-before:always;")
                     + (coverPage ? "page:" + HtmlDocument.BOOK_COVER + ";" : covered ? "page:auto;" : "") + b.attr("style");
             afterCover = coverPage;
@@ -239,7 +243,9 @@ final class EpubBook {
         if (!styles.isEmpty()) {
             html.append("<style>").append(styles.toString().replace("</style", "<\\/style")).append("</style>");
         }
-        html.append("<style>@page{").append(HtmlDocument.BOOK_PAGE).append(":1}</style>");
+        boolean coverFirst = firstCover || cover != null && !coverShown;
+        html.append("<style>@page{").append(HtmlDocument.BOOK_PAGE).append(':')
+                .append(coverFirst ? HtmlDocument.BOOK_FIRST_COVER : "1").append("}</style>");
         html.append("</head><body>");
         if (cover != null && !coverShown) {
             html.append("<div style=\"page:").append(HtmlDocument.BOOK_COVER)

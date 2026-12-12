@@ -68,6 +68,9 @@ public final class HtmlDocument {
 
     public static final String BOOK_PAGE = "-office-convert-book";
 
+    /** The {@link #BOOK_PAGE} value of a book whose first printed page is its cover. */
+    public static final String BOOK_FIRST_COVER = "2";
+
     public static final String BOOK_COVER = "office-convert-cover";
 
     static final float BOOK_LEAST_MARGIN = 36;
@@ -226,6 +229,7 @@ public final class HtmlDocument {
         linked.rebase(baseTag == null ? null : baseTag.attr("href"));
         Map<String, String> declared = new Cascade(doc, viewportPx(JsonModel.defaultPage()), linked).page();
         Section page = page(declared);
+        boolean bookCover = BOOK_FIRST_COVER.equals(declared.getOrDefault(BOOK_PAGE, "").strip());
         float[] widened = null;
         if (declared.containsKey(BOOK_PAGE)) {
             Map<String, String> own = new HashMap<>(declared);
@@ -289,10 +293,13 @@ public final class HtmlDocument {
         styles.kerning = true;
         DocSink.HeaderFooterSet running = new DocSink.HeaderFooterSet(List.of(), List.of(), List.of(), List.of(), false);
         boolean sided = cascade.styledPages("left") || cascade.styledPages("right");
-        boolean first = cascade.styledPages("first");
+        boolean authorFirst = cascade.styledPages("first");
+        // a book cover is not a page of the book: no running header or footer on it,
+        // unless the book styles its first page itself
+        boolean first = authorFirst || bookCover;
         Map<String, Map<String, String>> odd = cascade.margins("right");
         Map<String, Map<String, String>> even = cascade.margins("left");
-        Map<String, Map<String, String>> opening = cascade.margins("right", "first");
+        Map<String, Map<String, String>> opening = authorFirst ? cascade.margins("right", "first") : Map.of();
         if (MarginBoxes.any(odd) || sided && MarginBoxes.any(even) || first && MarginBoxes.any(opening)) {
             DocSink.HeaderFooterSet right = MarginBoxes.running(odd, root, width);
             DocSink.HeaderFooterSet left = sided ? MarginBoxes.running(even, root, width) : null;
