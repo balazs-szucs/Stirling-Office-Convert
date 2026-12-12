@@ -218,6 +218,11 @@ final class Roles {
         if (d.getItem(COSName.FONT_DESC) instanceof COSObject o && o.getKey() != null) {
             indirect.add(index.id(o.getKey()));
         }
+        // An ExtGState /Font array holds its font dictionary by reference; some viewers.
+        if (d.getItem(COSName.FONT) instanceof COSArray font && font.size() > 0
+                && font.get(0) instanceof COSObject fo && fo.getKey() != null) {
+            indirect.add(index.id(fo.getKey()));
+        }
         if (d.getItem(COSName.FONT_FILE2) instanceof COSObject o && o.getKey() != null) {
             trueType.add(index.id(o.getKey()));
             fontPrograms = true;

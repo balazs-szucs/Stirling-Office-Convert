@@ -75,6 +75,19 @@ final class Cleanup {
                 }
                 used.computeIfAbsent(sub.loc, k -> new HashSet<>())
                         .addAll(usage.names().getOrDefault(category, Set.of()));
+                if (category == Content.Category.EXT_G_STATE) {
+                    // An ExtGState /Font entry can select the text font (by name or by dictionary); content scanning sees no Tf for it.
+                    Sub fonts = sub(resolver, index, r.loc(), res, COSName.FONT);
+                    if (fonts != null) {
+                        for (COSName state : usage.names().getOrDefault(category, Set.of())) {
+                            if (sub.dict().getDictionaryObject(state) instanceof COSDictionary gs
+                                    && gs.containsKey(COSName.FONT)) {
+                                unsafe.add(fonts.loc());
+                                break;
+                            }
+                        }
+                    }
+                }
             }
         }
         List<Roles.Loc> outside = new ArrayList<>();
