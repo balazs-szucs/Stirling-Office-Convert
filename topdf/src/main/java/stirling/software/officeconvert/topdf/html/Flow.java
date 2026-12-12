@@ -29,8 +29,7 @@ import stirling.software.officeconvert.model.Table;
 import stirling.software.officeconvert.sink.Links;
 import stirling.software.officeconvert.topdf.docx.BlockFlow;
 
-/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space
- * before the next paragraph, and padding and nesting add up to its indents. */
+/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space */
 final class Flow {
 
     // Compiled once: String.matches compiles its pattern again on every call, once per element here
@@ -946,7 +945,8 @@ final class Flow {
             plan = null;
         }
         boolean tall = !absolutes.isEmpty() && BoxCss.height(d, look) > 0 && e.selectFirst("table") == null;
-        if (plan == null && (tall || boxed(e, tag, d, fill, paddedCell)) && !ctx.holdsRow(e, look, inner.width())) {
+        if (plan == null && (tall || boxed(e, tag, d, fill, paddedCell, BoxPaint.corner(d, em, 400, 400) > 0))
+                && !ctx.holdsRow(e, look, inner.width())) {
             box(e, d, look, frame, depth, fill, top, bottom, absolutes);
             return;
         }
@@ -1283,6 +1283,9 @@ final class Flow {
     private static final Set<String> NOT_BOXES = Set.of("p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li",
             "menu", "dl", "dt", "dd", "table", "tr", "td", "th", "caption", "body", "html");
 
+    // Of those, text lines with a border-radius: shading their lines paints square corners, so they take the box path and its rounded shape
+    private static final Set<String> ROUNDED_LINES = Set.of("p", "h1", "h2", "h3", "h4", "h5", "h6");
+
     private static final int BOX_TEXT = 4_000;
 
     private static final int MAX_ANCHORS = 100_000;
@@ -1301,8 +1304,10 @@ final class Flow {
     }
 
     // A container drawn as a box (a coloured panel, a bordered card) keeps its background and edges in one piece
-    private boolean boxed(Element e, String tag, Map<String, String> d, int fill, boolean paddedCell) {
-        if (inCell || forceInline > 0 || NOT_BOXES.contains(tag) && !paddedCell) {
+    private boolean boxed(Element e, String tag, Map<String, String> d, int fill, boolean paddedCell,
+            boolean rounded) {
+        if (inCell || forceInline > 0
+                || NOT_BOXES.contains(tag) && !paddedCell && !(rounded && ROUNDED_LINES.contains(tag))) {
             return false;
         }
         int edges = 0;

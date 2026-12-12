@@ -1268,6 +1268,22 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void paragraphsAndHeadingsPaintTheirBorderRadius() throws IOException {
+        for (String html : new String[] {
+                "<p style=\"background:#2050c0;color:#fff;padding:24px;border-radius:24px\">Cardpara</p>",
+                "<h2 style=\"background:#2050c0;color:#fff;padding:24px;border-radius:24px\">Headcard</h2>",
+                "<p style=\"background:#2050c0;color:#fff;padding:24px;border-radius:24px;"
+                        + "border:3px solid #000000\">Bordcard</p>"}) {
+            Laid l = lay("<html><body>" + html + "</body></html>");
+            int[] b = box(l.first(), 0x2050c0);
+            assertTrue((l.first().getRGB(b[0], b[1]) & 0xFFFFFF) != 0x2050c0, html);
+            assertTrue((l.first().getRGB(b[2], b[3]) & 0xFFFFFF) != 0x2050c0, html);
+            assertEquals(0x2050c0, l.first().getRGB((b[0] + b[2]) / 2, b[1] + 1) & 0xFFFFFF, html);
+            assertEquals(0x2050c0, l.first().getRGB(b[0] + 1, (b[1] + b[3]) / 2) & 0xFFFFFF, html);
+        }
+    }
+
+    @Test
     void boxShadowsFadeOutBelowTheBox() throws IOException {
         Laid l = lay("""
                 <html><body><div style="background:#dde0ff;padding:12px;border-radius:8px;
