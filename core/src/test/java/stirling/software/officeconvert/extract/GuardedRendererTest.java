@@ -137,6 +137,76 @@ public class GuardedRendererTest {
         }
     }
 
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aChainOfFormsPastTheDepthCapIsLeftOut() throws IOException {
+        try (PDDocument doc = deepChain(200)) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertEquals(0xFF0000, image.getRGB(350, 792 - 350) & 0xFFFFFF);
+            assertEquals(0xFFFFFF, image.getRGB(5, 792 - 5) & 0xFFFFFF);
+            assertTrue(r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aShallowChainOfFormsDrawsToTheLeafUnreported() throws IOException {
+        try (PDDocument doc = deepChain(3)) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertEquals(0x000000, image.getRGB(5, 792 - 5) & 0xFFFFFF);
+            assertTrue(!r.drawer.leftOut());
+        }
+    }
+
+    public static PDDocument deepChain(int depth) throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        java.util.List<Long> offsets = new ArrayList<>();
+        java.util.function.LongConsumer object = n -> {
+            offsets.add((long) out.size());
+            byte[] head = ("SIZE 0 obj\n").replace("SIZE", Long.toString(n)).getBytes(StandardCharsets.UTF_8);
+            out.writeBytes(head);
+        };
+        java.util.function.BiConsumer<String, String> stream = (dict, body) -> {
+            byte[] data = body.getBytes(StandardCharsets.UTF_8);
+            byte[] head = (dict.replace("LEN", Integer.toString(data.length)) + "\nstream\n")
+                    .getBytes(StandardCharsets.UTF_8);
+            out.writeBytes(head);
+            out.writeBytes(data);
+            out.writeBytes("\nendstream\nendobj\n".getBytes(StandardCharsets.UTF_8));
+        };
+        out.writeBytes("%PDF-1.7\n".getBytes(StandardCharsets.UTF_8));
+        object.accept(1);
+        out.writeBytes("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".getBytes(StandardCharsets.UTF_8));
+        object.accept(2);
+        out.writeBytes("<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".getBytes(StandardCharsets.UTF_8));
+        object.accept(3);
+        out.writeBytes(("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+                + "/Resources << /XObject << /F0 5 0 R >> >> >>\nendobj\n").getBytes(StandardCharsets.UTF_8));
+        object.accept(4);
+        stream.accept("<< /Length LEN >>", "/F0 Do 1 0 0 rg 300 300 100 100 re f");
+        for (int i = 0; i < depth; i++) {
+            object.accept(5L + i);
+            if (i + 1 < depth) {
+                stream.accept("<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources "
+                        + "<< /XObject << /N " + (6 + i) + " 0 R >> >> /Length LEN >>", "/N Do");
+            } else {
+                stream.accept("<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /Length LEN >>",
+                        "0 0 10 10 re f");
+            }
+        }
+        long xref = out.size();
+        StringBuilder tail = new StringBuilder("xref\n0 " + (5 + depth) + "\n0000000000 65535 f \n");
+        for (long at : offsets) {
+            tail.append(String.format("%010d 00000 n \n", at));
+        }
+        tail.append("trailer\n<< /Size ").append(5 + depth)
+                .append(" /Root 1 0 R >>\nstartxref\n").append(xref).append("\n%%EOF\n");
+        out.writeBytes(tail.toString().getBytes(StandardCharsets.UTF_8));
+        return org.apache.pdfbox.Loader.loadPDF(out.toByteArray());
+    }
+
     public static PDDocument fanOut() throws IOException {
         PDDocument doc = new PDDocument();
         PDFormXObject a = form(doc);
