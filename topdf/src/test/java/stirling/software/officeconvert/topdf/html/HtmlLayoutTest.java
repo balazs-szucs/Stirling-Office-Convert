@@ -847,6 +847,118 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void gridSpansLeaveAHoleWhenSparseAndFillItWhenDense() throws IOException {
+        String items = "<div style=\"grid-column:span 2\">AlphaA</div>"
+                + "<div style=\"grid-column:span 2\">BravoB</div><div>CharC</div><div>DeltaD</div>";
+        Laid sparse = lay("<!doctype html><html><body>"
+                + "<div style=\"display:grid;grid-template-columns:80pt 80pt 80pt\">" + items + "</div></body></html>");
+        assertTrue(sparse.word("CharC").top() > sparse.word("AlphaA").top() + 5
+                && Math.abs(sparse.word("CharC").top() - sparse.word("BravoB").top()) < 3
+                && sparse.word("CharC").left() > sparse.word("BravoB").left() + 100, sparse.words().toString());
+        Laid dense = lay("<!doctype html><html><body>"
+                + "<div style=\"display:grid;grid-template-columns:80pt 80pt 80pt;grid-auto-flow:dense\">"
+                + items + "</div></body></html>");
+        assertTrue(Math.abs(dense.word("CharC").top() - dense.word("AlphaA").top()) < 3
+                && dense.word("CharC").left() > dense.word("BravoB").left() + 100
+                && Math.abs(dense.word("DeltaD").top() - dense.word("BravoB").top()) < 3
+                && dense.word("DeltaD").left() > dense.word("BravoB").left() + 100, dense.words().toString());
+    }
+
+    @Test
+    void gridDefinitePlacementAndOrderAreHonoured() throws IOException {
+        Laid both = lay("""
+                <!doctype html><html><body><div style="display:grid;grid-template-columns:80pt 80pt 80pt">
+                <div>AlphaA</div><div style="grid-column:2;grid-row:2">BravoB</div><div>CharC</div><div>DeltaD</div>
+                </div></body></html>""");
+        assertTrue(Math.abs(both.word("BravoB").left() - both.word("CharC").left()) < 2
+                && both.word("BravoB").top() > both.word("CharC").top() + 5
+                && both.word("DeltaD").left() > both.word("CharC").left() + 40, both.words().toString());
+        Laid col = lay("""
+                <!doctype html><html><body><div style="display:grid;grid-template-columns:80pt 80pt 80pt">
+                <div>AlphaA</div><div style="grid-column:3">BravoB</div><div>CharC</div><div>DeltaD</div>
+                </div></body></html>""");
+        assertTrue(Math.abs(col.word("BravoB").top() - col.word("AlphaA").top()) < 3
+                && col.word("BravoB").left() > col.word("CharC").left() + 100
+                && col.word("CharC").top() > col.word("BravoB").top() + 5, col.words().toString());
+        Laid ordered = lay("""
+                <!doctype html><html><body><div style="display:grid;grid-template-columns:80pt 80pt 80pt">
+                <div style="order:3">AlphaA</div><div style="order:1">BravoB</div><div style="order:2">CharC</div>
+                </div></body></html>""");
+        assertTrue(ordered.word("BravoB").left() < ordered.word("CharC").left() - 40
+                && ordered.word("CharC").left() < ordered.word("AlphaA").left() - 40
+                && Math.abs(ordered.word("BravoB").top() - ordered.word("AlphaA").top()) < 3,
+                ordered.words().toString());
+    }
+
+    @Test
+    void gridNamedAreasApplyWithTemplateColumnsAndSpanningHeaders() throws IOException {
+        Laid areas = lay("""
+                <!doctype html><html><head><style>
+                .g{display:grid;grid-template-columns:80pt 80pt 80pt;grid-template-areas:"b b a" "b b c"}
+                .a{grid-area:a}.b{grid-area:b}.c{grid-area:c}
+                </style></head><body><div class=g>
+                <div class=a>AlphaA</div><div class=c>CharC</div><div class=b>BravoB</div>
+                </div></body></html>""");
+        assertTrue(areas.word("AlphaA").left() > areas.word("BravoB").left() + 100
+                && Math.abs(areas.word("CharC").left() - areas.word("AlphaA").left()) < 2
+                && areas.word("CharC").top() > areas.word("AlphaA").top() + 5, areas.words().toString());
+        Laid header = lay("""
+                <!doctype html><html><body><div style="display:grid;grid-template-columns:80pt 80pt 80pt">
+                <div style="grid-column:1/-1">HeadH</div><div>AlphaA</div><div>BravoB</div><div>CharC</div>
+                </div></body></html>""");
+        assertTrue(header.word("AlphaA").top() > header.word("HeadH").top() + 5
+                && header.word("AlphaA").left() < header.word("BravoB").left() - 40
+                && header.word("BravoB").left() < header.word("CharC").left() - 40
+                && Math.abs(header.word("AlphaA").top() - header.word("CharC").top()) < 3,
+                header.words().toString());
+    }
+
+    @Test
+    void gridSubgridChildrenAlignToParentTracks() throws IOException {
+        Laid all = lay("""
+                <!doctype html><html><head><style>
+                .g{display:grid;grid-template-columns:80pt 80pt 80pt}
+                .sub{display:grid;grid-template-columns:subgrid;grid-column:1/-1}
+                </style></head><body><div class=g>
+                <div class=sub><div>SubA</div><div>SubB</div><div>SubC</div></div>
+                <div>ParD</div><div>ParE</div><div>ParF</div></div></body></html>""");
+        assertTrue(Math.abs(all.word("SubB").left() - all.word("ParE").left()) < 3
+                && Math.abs(all.word("SubC").left() - all.word("ParF").left()) < 3
+                && Math.abs(all.word("SubA").top() - all.word("SubC").top()) < 3
+                && all.word("SubA").top() < all.word("ParD").top() - 3, all.words().toString());
+        Laid partial = lay("""
+                <!doctype html><html><head><style>
+                .g{display:grid;grid-template-columns:80pt 80pt 80pt}
+                .sub{display:grid;grid-template-columns:subgrid;grid-column:2/span 2}
+                </style></head><body><div class=g><div>ParA</div>
+                <div class=sub><div>SubB</div><div>SubC</div></div></div></body></html>""");
+        assertTrue(partial.word("SubB").left() > partial.word("ParA").left() + 60
+                && Math.abs(partial.word("SubB").top() - partial.word("ParA").top()) < 3
+                && partial.word("SubC").left() > partial.word("SubB").left() + 60, partial.words().toString());
+    }
+
+    @Test
+    void gridImplicitTracksAndColumnFlowCreateTracks() throws IOException {
+        Laid implicit = lay("""
+                <!doctype html><html><body><div style="display:grid;grid-template-columns:80pt;
+                grid-auto-columns:40pt">
+                <div>AlphaA</div><div style="grid-column:3">BravoB</div><div>CharC</div>
+                </div></body></html>""");
+        assertTrue(implicit.word("BravoB").left() - implicit.word("AlphaA").left() > 100
+                && Math.abs(implicit.word("BravoB").top() - implicit.word("AlphaA").top()) < 3
+                && implicit.word("CharC").top() > implicit.word("AlphaA").top() + 5, implicit.words().toString());
+        Laid column = lay("""
+                <!doctype html><html><body><div style="display:grid;grid-auto-flow:column;
+                grid-auto-columns:60pt;grid-template-rows:20pt">
+                <div>AlphaA</div><div>BravoB</div><div>CharC</div><div>DeltaD</div>
+                </div></body></html>""");
+        assertTrue(column.word("BravoB").left() > column.word("AlphaA").left() + 40
+                && column.word("DeltaD").left() > column.word("CharC").left() + 40
+                && Math.abs(column.word("AlphaA").top() - column.word("DeltaD").top()) < 3,
+                column.words().toString());
+    }
+
+    @Test
     void anEmptySpacerKeepsItsHeightInAndOutOfTableCells() throws IOException {
         Laid l = lay("""
                 <!doctype html><html><body style="margin:0"><table><tr><td>

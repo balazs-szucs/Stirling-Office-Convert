@@ -1,0 +1,31 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+@page { size: 420pt 620pt; margin: 24pt; }
+body { margin: 0; font-family: sans-serif; font-size: 12pt; line-height: 14pt; }
+p { margin: 0 0 8pt 0; }
+.g { display: grid; grid-template-columns: 80pt 80pt 80pt; margin-bottom: 20pt; }
+.g div { border: 1pt solid #888; padding: 4pt; }
+.areas { grid-template-areas: "b b a" "b b c"; }
+.a { grid-area: a; } .b { grid-area: b; } .c { grid-area: c; }
+.slot { grid-column: 2; grid-row: 2; }
+.sub { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
+</style></head><body>
+<p>Named areas: b spans two rows and the first two columns.</p>
+<div class="g areas">
+  <div class="a">AlphaA</div>
+  <div class="c">CharC</div>
+  <div class="b">BravoB</div>
+</div>
+<p>Definite placement: BravoB sits in column 2, row 2.</p>
+<div class="g">
+  <div>AlphaA</div>
+  <div class="slot">BravoB</div>
+  <div>CharC</div>
+  <div>DeltaD</div>
+</div>
+<p>Subgrid: SubA, SubB and SubC align with the parent tracks below.</p>
+<div class="g">
+  <div class="sub"><div>SubA</div><div>SubB</div><div>SubC</div></div>
+  <div>ParD</div><div>ParE</div><div>ParF</div>
+</div>
+</body></html>

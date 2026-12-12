@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -64,9 +65,18 @@ final class Layout {
         if (flex && allShort(items) && (inCell || !framed(items, look, ctx) || !placed(items, look, ctx))) {
             return new Plan(items, true, items.size(), null, gap);
         }
-        int columns = grid ? gridColumns(d.get("grid-template-columns"), look, room) : items.size();
+        int columns = grid ? gridColumns(colsRaw(d), look, room) : items.size();
+        if (grid && subgridColumns(d)) {
+            return subgridPlan(items, d, look, room, ctx, gap);
+        }
+        if (grid && placementWanted(items, d, columns, look, ctx)) {
+            if (columns >= 2 && spanAll(items, columns, look, ctx)) {
+                return null;
+            }
+            return placedPlan(items, d, look, room, ctx, gap, null, -1);
+        }
         if (grid && columns < 2) {
-            return areas(items, d.get("grid-template-areas"), look, room, ctx, gap);
+            return areas(items, areasRaw(d), look, room, ctx, gap);
         }
         if (columns < 2 || grid && spanAll(items, columns, look, ctx)) {
             return null;
@@ -171,6 +181,643 @@ final class Layout {
             }
         }
         return true;
+    }
+
+    private record Placed(int colStart, int colSpan, int rowStart, int rowSpan, int order) {}
+
+    static String colsRaw(Map<String, String> d) {
+        String v = d.get("grid-template-columns");
+        if (v != null) {
+            return v;
+        }
+        String t = d.getOrDefault("grid-template", d.get("grid"));
+        if (t == null) {
+            return null;
+        }
+        String s = t.strip().toLowerCase(Locale.ROOT);
+        if (s.startsWith("subgrid")) {
+            return "subgrid";
+        }
+        List<String> parts = Css.splitTopLevel(s, '/');
+        return parts.size() >= 2 ? parts.getLast() : null;
+    }
+
+    private static String rowsRaw(Map<String, String> d) {
+        String v = d.get("grid-template-rows");
+        if (v != null) {
+            return v;
+        }
+        String t = d.getOrDefault("grid-template", d.get("grid"));
+        if (t == null) {
+            return null;
+        }
+        String s = t.strip().toLowerCase(Locale.ROOT);
+        if (s.startsWith("subgrid")) {
+            return "subgrid";
+        }
+        List<String> parts = Css.splitTopLevel(s, '/');
+        return parts.isEmpty() ? null : parts.get(0);
+    }
+
+    static String areasRaw(Map<String, String> d) {
+        String v = d.get("grid-template-areas");
+        if (v != null) {
+            return v;
+        }
+        String t = d.getOrDefault("grid-template", d.get("grid"));
+        return t != null && t.contains("\"") ? t : null;
+    }
+
+    static boolean subgridColumns(Map<String, String> d) {
+        String v = colsRaw(d);
+        return v != null && v.strip().toLowerCase(Locale.ROOT).startsWith("subgrid");
+    }
+
+    private static String autoFlowRaw(Map<String, String> d) {
+        String v = d.getOrDefault("grid-auto-flow", "").strip().toLowerCase(Locale.ROOT);
+        if (!v.isEmpty()) {
+            return v;
+        }
+        String g = d.getOrDefault("grid", "").strip().toLowerCase(Locale.ROOT);
+        int slash = g.indexOf('/');
+        String head = slash >= 0 ? g.substring(0, slash) : g;
+        return head.contains("dense") || head.contains("column") || head.contains("row") ? head : "";
+    }
+
+    private static boolean placementWanted(List<Element> items, Map<String, String> d, int columns, Look look,
+            HtmlContext ctx) {
+        String flow = autoFlowRaw(d);
+        if (flow.contains("dense") || flow.contains("column")) {
+            return true;
+        }
+        String areas = areasRaw(d);
+        if (columns >= 2 && areas != null && areas.contains("\"")) {
+            return true;
+        }
+        for (Element item : items) {
+            if (rawPlaced(ctx.declared(item, look))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean rawPlaced(Map<String, String> cd) {
+        try {
+            if (Integer.parseInt(cd.getOrDefault("order", "0").strip()) != 0) {
+                return true;
+            }
+        } catch (NumberFormatException ignored) {
+        }
+        String area = cd.get("grid-area");
+        if (area != null && !area.strip().equalsIgnoreCase("auto") && !area.strip().isEmpty()) {
+            return true;
+        }
+        for (String key : new String[] {"grid-column", "grid-row", "grid-column-start", "grid-column-end",
+                "grid-row-start", "grid-row-end"}) {
+            String v = cd.get(key);
+            if (v == null) {
+                continue;
+            }
+            for (String token : v.toLowerCase(Locale.ROOT).split("/")) {
+                String t = token.strip();
+                if (t.isEmpty() || t.equals("auto") || t.equals("span") || t.equals("span 1")) {
+                    continue;
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Plan subgridPlan(List<Element> items, Map<String, String> d, Look look, float room,
+            HtmlContext ctx, float gap) {
+        float[] slice = ctx.inheritedTracks();
+        if (slice == null || slice.length < 1) {
+            return areas(items, areasRaw(d), look, room, ctx, gap);
+        }
+        return placedPlan(items, d, look, room, ctx, gap, slice.clone(), slice.length);
+    }
+
+    private static Map<String, int[]> areaRects(String template) {
+        Map<String, int[]> rects = new LinkedHashMap<>();
+        if (template == null) {
+            return rects;
+        }
+        List<String[]> rows = new ArrayList<>();
+        Matcher m = AREA_ROW.matcher(template);
+        while (m.find() && rows.size() <= 24) {
+            rows.add(m.group(1).strip().split("\\s+"));
+        }
+        if (rows.isEmpty()) {
+            return rects;
+        }
+        int n = rows.get(0).length;
+        if (rows.stream().anyMatch(r -> r.length != n)) {
+            return null;
+        }
+        for (int r = 0; r < rows.size(); r++) {
+            for (int c = 0; c < n; c++) {
+                String name = rows.get(r)[c];
+                if (name.matches("[.]+")) {
+                    continue;
+                }
+                int[] rect = rects.get(name);
+                if (rect == null) {
+                    rects.put(name, new int[] {r, c, r + 1, c + 1});
+                } else {
+                    rect[0] = Math.min(rect[0], r);
+                    rect[1] = Math.min(rect[1], c);
+                    rect[2] = Math.max(rect[2], r + 1);
+                    rect[3] = Math.max(rect[3], c + 1);
+                }
+            }
+        }
+        return rects;
+    }
+
+    private static List<String> expandTracks(String template, Look look, float room, Map<String, Integer> lineNames) {
+        List<String> out = new ArrayList<>();
+        if (template == null) {
+            return out;
+        }
+        String t = template.strip().toLowerCase(Locale.ROOT);
+        if (t.isEmpty() || t.equals("none") || t.startsWith("subgrid")) {
+            return out;
+        }
+        expandInto(Css.tokens(t), look, room, out, lineNames, 0);
+        return out;
+    }
+
+    private static void expandInto(List<String> tokens, Look look, float room, List<String> out,
+            Map<String, Integer> lineNames, int depth) {
+        if (depth > 8) {
+            return;
+        }
+        for (String token : tokens) {
+            if (out.size() > 4 * MAX_COLUMNS + 8) {
+                return;
+            }
+            if (token.startsWith("[") && token.endsWith("]")) {
+                for (String name : token.substring(1, token.length() - 1).strip().split("\\s+")) {
+                    if (!name.isEmpty()) {
+                        lineNames.putIfAbsent(name, out.size());
+                    }
+                }
+            } else if (token.startsWith("repeat(") && token.endsWith(")")) {
+                List<String> parts = Css.splitTopLevel(token.substring(7, token.length() - 1), ',');
+                if (parts.size() < 2) {
+                    continue;
+                }
+                String n = parts.get(0).strip();
+                List<String> inner = Css.tokens(parts.get(1).strip());
+                int times;
+                if (n.matches("[0-9]{1,3}")) {
+                    times = Integer.parseInt(n);
+                } else {
+                    times = autoRepeat(parts.get(1).strip(), look, room);
+                }
+                for (int i = 0; i < times && out.size() <= 4 * MAX_COLUMNS + 8; i++) {
+                    expandInto(inner, look, room, out, lineNames, depth + 1);
+                }
+            } else if (!token.startsWith("[")) {
+                out.add(token);
+            }
+        }
+    }
+
+    private static Integer lineIndex(String token, int explicitTracks, Map<String, Integer> names) {
+        String t = token.strip().toLowerCase(Locale.ROOT);
+        String[] words = t.split("\\s+");
+        if (words.length == 2 && words[0].matches("[0-9]+")) {
+            t = words[1];
+        }
+        try {
+            int n = Integer.parseInt(t);
+            if (n == 0) {
+                return null;
+            }
+            return n > 0 ? n - 1 : Math.max(0, explicitTracks + 1 + n);
+        } catch (NumberFormatException ignored) {
+            return names.get(t);
+        }
+    }
+
+    private static int[] axisSpan(String startTok, String endTok, int explicitTracks, Map<String, Integer> names) {
+        String s = startTok == null ? "auto" : startTok.strip().toLowerCase(Locale.ROOT);
+        String e = endTok == null ? "auto" : endTok.strip().toLowerCase(Locale.ROOT);
+        Integer start = lineIndex(s, explicitTracks, names);
+        Integer end = lineIndex(e, explicitTracks, names);
+        Integer spanS = spanToken(s);
+        Integer spanE = spanToken(e);
+        if (start != null && spanE != null) {
+            return new int[] {start, Math.max(1, Math.min(MAX_COLUMNS, spanE))};
+        }
+        if (end != null && spanS != null) {
+            int span = Math.max(1, Math.min(MAX_COLUMNS, spanS));
+            return new int[] {Math.max(0, end - span), span};
+        }
+        if (start != null && end != null) {
+            return new int[] {start, Math.max(1, Math.min(MAX_COLUMNS, end - start))};
+        }
+        if (start != null) {
+            return new int[] {start, 1};
+        }
+        if (end != null) {
+            return new int[] {Math.max(0, end - 1), 1};
+        }
+        if (spanS != null) {
+            return new int[] {-1, Math.max(1, Math.min(MAX_COLUMNS, spanS))};
+        }
+        if (spanE != null) {
+            return new int[] {-1, Math.max(1, Math.min(MAX_COLUMNS, spanE))};
+        }
+        return new int[] {-1, 1};
+    }
+
+    private static Integer spanToken(String t) {
+        if (!t.startsWith("span")) {
+            return null;
+        }
+        String rest = t.substring(4).strip();
+        if (rest.isEmpty()) {
+            return 1;
+        }
+        try {
+            return Integer.parseInt(rest.split("\\s+")[0]);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private static String[] axisTokens(Map<String, String> cd, String axis) {
+        String start = cd.get("grid-" + axis + "-start");
+        String end = cd.get("grid-" + axis + "-end");
+        if (start != null || end != null) {
+            return new String[] {start == null ? "auto" : start, end == null ? "auto" : end};
+        }
+        String v = cd.get("grid-" + axis);
+        if (v != null) {
+            String[] p = v.split("/", -1);
+            return new String[] {p[0], p.length > 1 ? p[1] : "auto"};
+        }
+        return null;
+    }
+
+    private static Placed placedOf(Map<String, String> cd, int colsExplicit, int rowsExplicit,
+            Map<String, Integer> colNames, Map<String, Integer> rowNames, Map<String, int[]> rects) {
+        int order = 0;
+        try {
+            order = Integer.parseInt(cd.getOrDefault("order", "0").strip());
+        } catch (NumberFormatException ignored) {
+        }
+        String[] colTok = axisTokens(cd, "column");
+        String[] rowTok = axisTokens(cd, "row");
+        String area = cd.get("grid-area");
+        if (colTok == null && rowTok == null && area != null) {
+            String a = area.strip().toLowerCase(Locale.ROOT);
+            String[] p = a.split("/", -1);
+            if (p.length == 1) {
+                int[] rect = rects == null ? null : rects.get(p[0]);
+                if (rect != null) {
+                    return new Placed(rect[1], rect[3] - rect[1], rect[0], rect[2] - rect[0], order);
+                }
+                colTok = new String[] {p[0], "auto"};
+                rowTok = new String[] {p[0], "auto"};
+            } else {
+                rowTok = new String[] {p[0], p.length > 2 ? p[2] : "auto"};
+                colTok = new String[] {p[1], p.length > 3 ? p[3] : "auto"};
+            }
+        }
+        if (colTok == null && rowTok == null && area != null) {
+            colTok = new String[] {"auto", "auto"};
+            rowTok = new String[] {"auto", "auto"};
+        }
+        for (String[] tok : new String[][] {colTok, rowTok}) {
+            if (tok != null && rects != null) {
+                String t = tok[0].strip().toLowerCase(Locale.ROOT);
+                if (!t.equals("auto") && !t.startsWith("span") && rects.containsKey(t)
+                        && tok[1].strip().equalsIgnoreCase("auto")) {
+                    int[] rect = rects.get(t);
+                    return new Placed(rect[1], rect[3] - rect[1], rect[0], rect[2] - rect[0], order);
+                }
+            }
+        }
+        int[] col = colTok == null ? new int[] {-1, 1}
+                : axisSpan(colTok[0], colTok[1], colsExplicit, colNames);
+        int[] row = rowTok == null ? new int[] {-1, 1}
+                : axisSpan(rowTok[0], rowTok[1], rowsExplicit, rowNames);
+        return new Placed(col[0], col[1], row[0], row[1], order);
+    }
+
+    private static Plan placedPlan(List<Element> items, Map<String, String> d, Look look, float room,
+            HtmlContext ctx, float gap, float[] forcedWidths, int colsOverride) {
+        Map<String, int[]> rects = areaRects(areasRaw(d));
+        if (rects == null) {
+            rects = Map.of();
+        }
+        Map<String, Integer> colNames = new LinkedHashMap<>();
+        Map<String, Integer> rowNames = new LinkedHashMap<>();
+        List<String> colTracks = expandTracks(colsRaw(d), look, room, colNames);
+        List<String> rowTracks = expandTracks(rowsRaw(d), look, room, rowNames);
+        int areasCols = rects.values().stream().mapToInt(r -> r[3]).max().orElse(0);
+        int areasRows = rects.values().stream().mapToInt(r -> r[2]).max().orElse(0);
+        int colsExplicit = colsOverride >= 0 ? colsOverride : Math.max(colTracks.size(), areasCols);
+        int rowsExplicit = Math.max(rowTracks.size(), areasRows);
+        for (Map.Entry<String, int[]> e : rects.entrySet()) {
+            colNames.putIfAbsent(e.getKey() + "-start", e.getValue()[1]);
+            colNames.putIfAbsent(e.getKey() + "-end", e.getValue()[3]);
+            colNames.putIfAbsent(e.getKey(), e.getValue()[1]);
+            rowNames.putIfAbsent(e.getKey() + "-start", e.getValue()[0]);
+            rowNames.putIfAbsent(e.getKey() + "-end", e.getValue()[2]);
+            rowNames.putIfAbsent(e.getKey(), e.getValue()[0]);
+        }
+        int n = items.size();
+        Placed[] spec = new Placed[n];
+        for (int i = 0; i < n; i++) {
+            spec[i] = placedOf(ctx.declared(items.get(i), look), colsExplicit, rowsExplicit, colNames, rowNames,
+                    rects);
+            if (spec[i].colSpan() > MAX_COLUMNS || spec[i].rowSpan() > 24 || spec[i].rowStart() > 256
+                    || spec[i].colStart() > MAX_COLUMNS) {
+                return null;
+            }
+        }
+        String flow = autoFlowRaw(d);
+        boolean columnFlow = flow.contains("column");
+        boolean dense = flow.contains("dense");
+        List<Integer> seq = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            seq.add(i);
+        }
+        seq.sort(java.util.Comparator.comparingInt(i -> spec[i].order()));
+        int[] posR = new int[n];
+        int[] posC = new int[n];
+        Arrays.fill(posR, -1);
+        Arrays.fill(posC, -1);
+        int coreColsExplicit = columnFlow ? rowsExplicit : colsExplicit;
+        int[] cStart = new int[n];
+        int[] cSpan = new int[n];
+        int[] rStart = new int[n];
+        int[] rSpan = new int[n];
+        for (int i = 0; i < n; i++) {
+            Placed p = spec[i];
+            cStart[i] = columnFlow ? p.rowStart() : p.colStart();
+            cSpan[i] = columnFlow ? p.rowSpan() : p.colSpan();
+            rStart[i] = columnFlow ? p.colStart() : p.rowStart();
+            rSpan[i] = columnFlow ? p.colSpan() : p.rowSpan();
+        }
+        Set<Long> occupied = new HashSet<>();
+        for (int i : seq) {
+            if (rStart[i] >= 0 && cStart[i] >= 0) {
+                put(i, posR, posC, rStart[i], cStart[i]);
+                mark(occupied, rStart[i], cStart[i], rSpan[i], cSpan[i]);
+            }
+        }
+        Map<Integer, Integer> rowNext = new HashMap<>();
+        for (int i : seq) {
+            if (posR[i] >= 0 || rStart[i] < 0) {
+                continue;
+            }
+            int c = dense ? 0 : rowNext.getOrDefault(rStart[i], 0);
+            while (overlaps(occupied, rStart[i], c, rSpan[i], cSpan[i])) {
+                c++;
+            }
+            put(i, posR, posC, rStart[i], c);
+            mark(occupied, rStart[i], c, rSpan[i], cSpan[i]);
+            if (!dense) {
+                rowNext.put(rStart[i], c);
+            }
+        }
+        int totalCoreCols = Math.max(1, coreColsExplicit);
+        for (int i = 0; i < n; i++) {
+            if (cStart[i] >= 0) {
+                totalCoreCols = Math.max(totalCoreCols, cStart[i] + cSpan[i]);
+            } else {
+                totalCoreCols = Math.max(totalCoreCols, cSpan[i]);
+            }
+            if (posC[i] >= 0) {
+                totalCoreCols = Math.max(totalCoreCols, posC[i] + cSpan[i]);
+            }
+        }
+        if (totalCoreCols > MAX_COLUMNS) {
+            return null;
+        }
+        int cursorR = 0;
+        int cursorC = 0;
+        for (int i : seq) {
+            if (posR[i] >= 0) {
+                continue;
+            }
+            if (cStart[i] >= 0) {
+                int r = dense ? 0 : cursorR;
+                if (!dense && cStart[i] < cursorC) {
+                    r = cursorR + 1;
+                }
+                while (overlaps(occupied, r, cStart[i], rSpan[i], cSpan[i])) {
+                    r++;
+                }
+                put(i, posR, posC, r, cStart[i]);
+                mark(occupied, r, cStart[i], rSpan[i], cSpan[i]);
+                cursorR = r;
+                cursorC = cStart[i];
+            } else if (dense) {
+                int r = 0;
+                int c = 0;
+                while (true) {
+                    if (c + cSpan[i] > totalCoreCols) {
+                        r++;
+                        c = 0;
+                        continue;
+                    }
+                    if (!overlaps(occupied, r, c, rSpan[i], cSpan[i])) {
+                        break;
+                    }
+                    c++;
+                }
+                put(i, posR, posC, r, c);
+                mark(occupied, r, c, rSpan[i], cSpan[i]);
+            } else {
+                int r = cursorR;
+                int c = cursorC;
+                while (true) {
+                    if (c + cSpan[i] > totalCoreCols) {
+                        r++;
+                        c = 0;
+                        continue;
+                    }
+                    if (!overlaps(occupied, r, c, rSpan[i], cSpan[i])) {
+                        break;
+                    }
+                    c++;
+                }
+                put(i, posR, posC, r, c);
+                mark(occupied, r, c, rSpan[i], cSpan[i]);
+                cursorR = r;
+                cursorC = c;
+            }
+            if (posR[i] > 256) {
+                return null;
+            }
+        }
+        int totalCols = 0;
+        int totalRows = 0;
+        int[] oR = new int[n];
+        int[] oC = new int[n];
+        for (int i = 0; i < n; i++) {
+            if (posR[i] < 0) {
+                return null;
+            }
+            oR[i] = columnFlow ? posC[i] : posR[i];
+            oC[i] = columnFlow ? posR[i] : posC[i];
+            totalCols = Math.max(totalCols, oC[i] + spec[i].colSpan());
+            totalRows = Math.max(totalRows, oR[i] + spec[i].rowSpan());
+        }
+        if (totalCols < 2 || totalCols > MAX_COLUMNS || totalRows > 256) {
+            return null;
+        }
+        if (forcedWidths != null && totalCols > forcedWidths.length) {
+            return null;
+        }
+        float[] widths = forcedWidths != null ? forcedWidths
+                : trackWidths(d, colTracks, totalCols, items, oC, spec, look, room, ctx);
+        if (widths == null) {
+            return null;
+        }
+        for (int i = 0; i < n; i++) {
+            float spanned = 0;
+            for (int c = oC[i]; c < oC[i] + spec[i].colSpan() && c < widths.length; c++) {
+                spanned += widths[c];
+            }
+            if (cramped(words(items.get(i)), spanned, look)) {
+                return null;
+            }
+        }
+        int[][] cover = new int[totalRows][Math.max(1, totalCols)];
+        for (int[] row : cover) {
+            Arrays.fill(row, -1);
+        }
+        for (int i = 0; i < n; i++) {
+            for (int r = oR[i]; r < oR[i] + spec[i].rowSpan(); r++) {
+                for (int c = oC[i]; c < oC[i] + spec[i].colSpan(); c++) {
+                    if (r < totalRows && c < totalCols) {
+                        cover[r][c] = i;
+                    }
+                }
+            }
+        }
+        List<List<int[]>> matrix = new ArrayList<>();
+        for (int r = 0; r < totalRows; r++) {
+            List<int[]> cells = new ArrayList<>();
+            for (int c = 0; c < totalCols; ) {
+                int id = cover[r][c];
+                int span = 1;
+                while (c + span < totalCols && cover[r][c + span] == id) {
+                    span++;
+                }
+                int flag = id >= 0 && oR[id] < r ? 2 : id >= 0 && spec[id].rowSpan() > 1 ? 1 : 0;
+                cells.add(new int[] {id, span, flag});
+                c += span;
+            }
+            matrix.add(cells);
+        }
+        return new Plan(items, false, totalCols, widths, gap, matrix);
+    }
+
+    private static void put(int i, int[] posR, int[] posC, int r, int c) {
+        posR[i] = r;
+        posC[i] = c;
+    }
+
+    private static boolean overlaps(Set<Long> occupied, int r, int c, int rowSpan, int colSpan) {
+        for (int rr = r; rr < r + rowSpan; rr++) {
+            for (int cc = c; cc < c + colSpan; cc++) {
+                if (occupied.contains(((long) rr << 32) | (cc & 0xffffffffL))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void mark(Set<Long> occupied, int r, int c, int rowSpan, int colSpan) {
+        for (int rr = r; rr < r + rowSpan; rr++) {
+            for (int cc = c; cc < c + colSpan; cc++) {
+                occupied.add(((long) rr << 32) | (cc & 0xffffffffL));
+            }
+        }
+    }
+
+    private static float[] trackWidths(Map<String, String> d, List<String> colTracks, int totalCols,
+            List<Element> items, int[] oC, Placed[] spec, Look look, float room, HtmlContext ctx) {
+        List<String> autoCols = new ArrayList<>();
+        String autoRaw = d.get("grid-auto-columns");
+        if (autoRaw != null) {
+            expandInto(Css.tokens(autoRaw.strip().toLowerCase(Locale.ROOT)), look, room, autoCols, new HashMap<>(), 0);
+        }
+        if (autoCols.isEmpty()) {
+            autoCols.add("auto");
+        }
+        float[] widths = new float[totalCols];
+        float[] weight = new float[totalCols];
+        float fixed = 0;
+        for (int c = 0; c < totalCols; c++) {
+            String tr = c < colTracks.size() ? colTracks.get(c) : autoCols.get((c - colTracks.size()) % autoCols.size());
+            Float pt = null;
+            if (tr.startsWith("minmax(") && tr.endsWith(")")) {
+                List<String> parts = Css.splitTopLevel(tr.substring(7, tr.length() - 1), ',');
+                if (parts.size() >= 2) {
+                    String max = parts.get(1).strip();
+                    if (max.endsWith("fr")) {
+                        weight[c] = number(max.substring(0, max.length() - 2));
+                    } else {
+                        pt = Css.length(max, look.size, room);
+                        if (pt == null) {
+                            pt = Css.length(parts.get(0).strip(), look.size, room);
+                        }
+                    }
+                }
+            } else if (tr.startsWith("fit-content(")) {
+                pt = Css.length(tr.substring(12, tr.length() - 1), look.size, room);
+            } else if (tr.endsWith("fr")) {
+                weight[c] = number(tr.substring(0, tr.length() - 2));
+            } else if (!tr.equals("auto") && !tr.equals("min-content") && !tr.equals("max-content")
+                    && !tr.equals("content")) {
+                pt = Css.length(tr, look.size, room);
+            }
+            if (pt != null && pt > 0) {
+                widths[c] = pt;
+                fixed += pt;
+            } else if (weight[c] <= 0) {
+                float longest = 0;
+                for (int i = 0; i < items.size(); i++) {
+                    if (oC[i] == c && spec[i].colSpan() == 1) {
+                        longest = Math.max(longest, text(items.get(i), 200).length());
+                    }
+                }
+                weight[c] = longest > 0 ? Math.max(0.5f, Math.min(3f, longest / 60f)) : 1f;
+            }
+        }
+        float weights = 0;
+        for (float w : weight) {
+            weights += w;
+        }
+        if (fixed > room && fixed > 0) {
+            float scale = room / fixed;
+            for (int c = 0; c < totalCols; c++) {
+                widths[c] = Math.max(1, widths[c] * scale);
+            }
+            return widths;
+        }
+        float rest = Math.max(0, room - fixed);
+        for (int c = 0; c < totalCols; c++) {
+            if (widths[c] <= 0 && weight[c] > 0) {
+                widths[c] = rest * weight[c] / Math.max(0.01f, weights);
+            }
+        }
+        for (int c = 0; c < totalCols; c++) {
+            widths[c] = Math.max(1, widths[c]);
+        }
+        return widths;
     }
 
     /** The longest word of an item's text, and how long that text is, both capped at 2,000 characters. */

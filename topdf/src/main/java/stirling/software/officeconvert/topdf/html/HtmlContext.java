@@ -82,6 +82,22 @@ final class HtmlContext {
 
     private int cells;
 
+    private final java.util.ArrayDeque<float[]> inheritedTracks = new java.util.ArrayDeque<>();
+
+    void pushTracks(float[] tracks) {
+        if (inheritedTracks.size() < 16) {
+            inheritedTracks.push(tracks);
+        }
+    }
+
+    void popTracks() {
+        inheritedTracks.poll();
+    }
+
+    float[] inheritedTracks() {
+        return inheritedTracks.peek();
+    }
+
     int cells() {
         return cells;
     }
