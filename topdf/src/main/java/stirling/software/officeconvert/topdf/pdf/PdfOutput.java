@@ -15,13 +15,18 @@ import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
 import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBoolean;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.io.MemoryUsageSetting;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -56,7 +61,9 @@ public final class PdfOutput implements Closeable {
 
     private record Target(int page, float x, float yTop) {}
 
-    private record Link(PDPage page, PDRectangle rect, Target target, String destination) {}
+    private record Link(PDPage page, PDRectangle rect, Target target, String destination, StructNode node) {}
+
+    private record Objr(StructNode node, int page, COSDictionary annotation) {}
 
     private record Entry(String title, int level, Target target, String destination) {}
 
@@ -77,6 +84,14 @@ public final class PdfOutput implements Closeable {
     private final AcroForms forms = new AcroForms();
 
     private final Map<Integer, Optional<DecodedPicture>> emoji = new HashMap<>();
+
+    private final List<StructNode> structRoots = new ArrayList<>();
+
+    private final Map<Integer, Integer> mcidNext = new HashMap<>();
+
+    private final List<Objr> objrs = new ArrayList<>();
+
+    private boolean structuring;
 
     private DocumentInfo info = DocumentInfo.EMPTY;
 
@@ -216,6 +231,47 @@ public final class PdfOutput implements Closeable {
         return info;
     }
 
+    /** Sets whether pages carry a structure tree. Off by default. */
+    public void structuring(boolean on) {
+        structuring = on;
+    }
+
+    public boolean structuring() {
+        return structuring;
+    }
+
+    /** Registers a top-level structure element. */
+    public StructNode newStruct(String type, String alt) {
+        Objects.requireNonNull(type, "type");
+        checkWritable();
+        StructNode node = new StructNode(type, alt);
+        structRoots.add(node);
+        return node;
+    }
+
+    public StructNode newStructChild(StructNode parent, String type, String alt) {
+        Objects.requireNonNull(parent, "parent");
+        Objects.requireNonNull(type, "type");
+        checkWritable();
+        StructNode node = new StructNode(type, alt);
+        parent.addChild(node);
+        return node;
+    }
+
+    int nextMcid(int pageIndex) {
+        int mcid = mcidNext.getOrDefault(pageIndex, 0);
+        mcidNext.put(pageIndex, mcid + 1);
+        return mcid;
+    }
+
+    /** Records an annotation reference on a node. */
+    public void structObjr(StructNode node, int page, COSDictionary annotation) {
+        Objects.requireNonNull(node, "node");
+        Objects.requireNonNull(annotation, "annotation");
+        node.addObjr(page, annotation);
+        objrs.add(new Objr(node, page, annotation));
+    }
+
     public void finish() throws IOException {
         if (finished) {
             return;
@@ -236,8 +292,13 @@ public final class PdfOutput implements Closeable {
             link.setDestination(dest);
             link.setPrinted(true);
             CanvasLinks.addAnnotation(l.page(), link);
+            if (l.node() != null) {
+                int page = document.getPages().indexOf(l.page());
+                structObjr(l.node(), page, link.getCOSObject());
+            }
         }
         forms.write(document);
+        writeStructTree();
         writeOutline();
         writeInfo();
         finished = true;
@@ -280,11 +341,15 @@ public final class PdfOutput implements Closeable {
     }
 
     void link(PDPage page, PDRectangle rect, int pageIndex, float x, float yTop) {
-        links.add(new Link(page, rect, new Target(pageIndex, x, yTop), null));
+        links.add(new Link(page, rect, new Target(pageIndex, x, yTop), null, null));
     }
 
     void link(PDPage page, PDRectangle rect, String destination) {
-        links.add(new Link(page, rect, null, destination));
+        links.add(new Link(page, rect, null, destination, null));
+    }
+
+    void link(PDPage page, PDRectangle rect, String destination, StructNode node) {
+        links.add(new Link(page, rect, null, destination, node));
     }
 
     void field(AcroForms.Widget widget) {
@@ -326,6 +391,160 @@ public final class PdfOutput implements Closeable {
         dest.setTop(Math.round(page.getMediaBox().getHeight() - Math.max(0, t.yTop())));
         dest.setZoom(0);
         return dest;
+    }
+
+    private void writeStructTree() {
+        if (!structuring) {
+            return;
+        }
+        List<StructNode> roots = new ArrayList<>();
+        for (StructNode root : structRoots) {
+            if (root.usable()) {
+                roots.add(root);
+            }
+        }
+        if (roots.isEmpty()) {
+            return;
+        }
+        int pages = document.getNumberOfPages();
+        Map<Integer, Map<Integer, StructNode>> owners = new HashMap<>();
+        collectOwners(roots, owners);
+        COSObject rootRef = new COSObject(new COSDictionary());
+        Map<StructNode, COSObject> elems = new IdentityHashMap<>();
+        COSArray nums = new COSArray();
+        for (int page = 0; page < pages; page++) {
+            Map<Integer, StructNode> onPage = owners.get(page);
+            if (onPage == null || onPage.isEmpty()) {
+                continue;
+            }
+            COSArray byMcid = new COSArray();
+            for (int mcid = 0; mcid <= maxMcid(onPage); mcid++) {
+                StructNode owner = onPage.get(mcid);
+                byMcid.add(owner == null ? org.apache.pdfbox.cos.COSNull.NULL : elem(owner, rootRef, elems));
+            }
+            nums.add(COSInteger.get(page));
+            nums.add(byMcid);
+            COSDictionary pageDict = document.getPage(page).getCOSObject();
+            pageDict.setInt(COSName.getPDFName("StructParents"), page);
+            pageDict.setName(COSName.getPDFName("Tabs"), "S");
+        }
+        int nextKey = pages;
+        for (Objr objr : objrs) {
+            if (!objr.node().usable()) {
+                continue;
+            }
+            objr.annotation().setInt(COSName.getPDFName("StructParent"), nextKey);
+            nums.add(COSInteger.get(nextKey));
+            nums.add(elem(objr.node(), rootRef, elems));
+            nextKey++;
+        }
+        COSDictionary root = (COSDictionary) rootRef.getObject();
+        root.setItem(COSName.TYPE, COSName.getPDFName("StructTreeRoot"));
+        root.setItem(COSName.K, kidsOf(roots, rootRef, elems));
+        COSDictionary parentTree = new COSDictionary();
+        parentTree.setItem(COSName.getPDFName("Nums"), nums);
+        root.setItem(COSName.getPDFName("ParentTree"), parentTree);
+        root.setInt(COSName.getPDFName("ParentTreeNextKey"), nextKey);
+        root.setItem(COSName.getPDFName("RoleMap"), new COSDictionary());
+        for (StructNode node : roots) {
+            elem(node, rootRef, elems);
+        }
+        COSDictionary catalog = document.getDocumentCatalog().getCOSObject();
+        catalog.setItem(COSName.getPDFName("StructTreeRoot"), rootRef);
+        COSDictionary markInfo = new COSDictionary();
+        markInfo.setItem(COSName.getPDFName("Marked"), COSBoolean.TRUE);
+        catalog.setItem(COSName.getPDFName("MarkInfo"), markInfo);
+    }
+
+    private static int maxMcid(Map<Integer, StructNode> onPage) {
+        int max = -1;
+        for (int mcid : onPage.keySet()) {
+            max = Math.max(max, mcid);
+        }
+        return max;
+    }
+
+    private static void collectOwners(List<StructNode> roots, Map<Integer, Map<Integer, StructNode>> owners) {
+        for (StructNode root : roots) {
+            collectOwners(root, owners);
+        }
+    }
+
+    private static void collectOwners(StructNode node, Map<Integer, Map<Integer, StructNode>> owners) {
+        for (Object kid : node.kids()) {
+            if (kid instanceof StructNode.Mcr mcr) {
+                owners.computeIfAbsent(mcr.page(), p -> new HashMap<>()).put(mcr.mcid(), node);
+            } else if (kid instanceof StructNode child && child.usable()) {
+                collectOwners(child, owners);
+            }
+        }
+    }
+
+    private org.apache.pdfbox.cos.COSBase kidsOf(List<StructNode> nodes, COSObject rootRef,
+            Map<StructNode, COSObject> elems) {
+        if (nodes.size() == 1) {
+            return elem(nodes.get(0), rootRef, elems);
+        }
+        COSArray all = new COSArray();
+        for (StructNode node : nodes) {
+            all.add(elem(node, rootRef, elems));
+        }
+        return all;
+    }
+
+    private COSObject elem(StructNode node, COSObject parentRef, Map<StructNode, COSObject> elems) {
+        COSObject known = elems.get(node);
+        if (known != null) {
+            return known;
+        }
+        COSDictionary dict = new COSDictionary();
+        COSObject ref = new COSObject(dict);
+        elems.put(node, ref);
+        dict.setItem(COSName.TYPE, COSName.getPDFName("StructElem"));
+        dict.setItem(COSName.S, COSName.getPDFName(node.type()));
+        dict.setItem(COSName.P, parentRef);
+        if (node.alt() != null && !node.alt().isBlank()) {
+            dict.setString(COSName.getPDFName("Alt"), node.alt());
+        }
+        List<Object> kids = new ArrayList<>();
+        for (Object kid : node.kids()) {
+            if (kid instanceof StructNode child) {
+                if (child.usable()) {
+                    kids.add(child);
+                }
+            } else {
+                kids.add(kid);
+            }
+        }
+        if (kids.size() == 1) {
+            dict.setItem(COSName.K, kid(kids.get(0), ref, elems));
+        } else if (!kids.isEmpty()) {
+            COSArray all = new COSArray();
+            for (Object kid : kids) {
+                all.add(kid(kid, ref, elems));
+            }
+            dict.setItem(COSName.K, all);
+        }
+        return ref;
+    }
+
+    private org.apache.pdfbox.cos.COSBase kid(Object kid, COSObject parentRef, Map<StructNode, COSObject> elems) {
+        if (kid instanceof StructNode child) {
+            return elem(child, parentRef, elems);
+        }
+        if (kid instanceof StructNode.Mcr mcr) {
+            COSDictionary dict = new COSDictionary();
+            dict.setItem(COSName.TYPE, COSName.getPDFName("MCR"));
+            dict.setItem(COSName.PG, document.getPage(mcr.page()).getCOSObject());
+            dict.setInt(COSName.getPDFName("MCID"), mcr.mcid());
+            return dict;
+        }
+        StructNode.Objr objr = (StructNode.Objr) kid;
+        COSDictionary dict = new COSDictionary();
+        dict.setItem(COSName.TYPE, COSName.getPDFName("OBJR"));
+        dict.setItem(COSName.PG, document.getPage(objr.page()).getCOSObject());
+        dict.setItem(COSName.getPDFName("Obj"), objr.annotation());
+        return dict;
     }
 
     private void writeOutline() {

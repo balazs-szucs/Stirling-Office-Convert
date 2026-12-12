@@ -174,7 +174,33 @@ final class VmlReader {
             }
         }
         d.graphic = graphic(s, st, d.width, d.height, 0);
+        if (d.graphic instanceof Drawing.Picture) {
+            d.alt = pictureAlt(s);
+        }
         return d.graphic == null ? null : d;
+    }
+
+    // Legacy picture alt text: the imagedata (or the v:image itself) carries alt, else descr/title; the shape is the fallback
+    private static String pictureAlt(XEl s) {
+        XEl image = s.child("v:imagedata");
+        XEl src = image != null ? image : s;
+        String alt = DrawingReader.altText(src.attr("alt"));
+        if (alt == null) {
+            alt = DrawingReader.altText(src.attr("descr"));
+        }
+        if (alt == null) {
+            alt = DrawingReader.altText(src.attr("title"));
+        }
+        if (alt == null && src != s) {
+            alt = DrawingReader.altText(s.attr("alt"));
+            if (alt == null) {
+                alt = DrawingReader.altText(s.attr("descr"));
+            }
+            if (alt == null) {
+                alt = DrawingReader.altText(s.attr("title"));
+            }
+        }
+        return alt;
     }
 
     private static float orZero(Float f) {

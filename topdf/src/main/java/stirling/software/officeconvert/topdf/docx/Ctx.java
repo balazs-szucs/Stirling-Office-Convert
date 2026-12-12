@@ -11,6 +11,8 @@ import stirling.software.officeconvert.topdf.RenderJob;
 import stirling.software.officeconvert.topdf.font.ColorEmoji;
 import stirling.software.officeconvert.topdf.io.DecodedPicture;
 import stirling.software.officeconvert.topdf.io.PictureDecoder;
+import stirling.software.officeconvert.topdf.pdf.PdfOutput;
+import stirling.software.officeconvert.topdf.pdf.StructNode;
 
 final class Ctx {
 
@@ -100,6 +102,16 @@ final class Ctx {
     Map<Integer, Integer> knownSectionPages = Map.of();
 
     int depth;
+
+    private final Map<Para, StructNode> paraStructs = new IdentityHashMap<>();
+
+    private final Map<Drawing, StructNode> figureStructs = new IdentityHashMap<>();
+
+    private final Map<Para, Map<Inline.Link, StructNode>> linkStructs = new IdentityHashMap<>();
+
+    boolean structsActive;
+
+    private boolean structsPrepared;
 
     Ctx(DocxPackage pkg) {
         this.pkg = pkg;
@@ -213,5 +225,138 @@ final class Ctx {
 
     float charGrid() {
         return headerDepth > 0 ? 0 : charGrid;
+    }
+
+    boolean structuring() {
+        return job.options().structuring();
+    }
+
+    // Top-level paragraphs only; idempotent.
+    void prepareStructs() {
+        if (structsPrepared) {
+            return;
+        }
+        structsPrepared = true;
+        if (!structuring()) {
+            return;
+        }
+        PdfOutput output = job.output();
+        boolean any = false;
+        int prevHeadingOrig = -1;
+        int prevHeadingLevel = 1;
+        for (Section section : pkg.sections) {
+            for (Block block : section.blocks()) {
+                if (block instanceof Para para && structisable(para)) {
+                    int headingLevel = 0;
+                    if (para.heading != null) {
+                        int orig = Math.min(6, Math.max(1, para.heading.level()));
+                        headingLevel = normalizeHeading(orig, prevHeadingOrig, prevHeadingLevel);
+                        prevHeadingOrig = orig;
+                        prevHeadingLevel = headingLevel;
+                    }
+                    register(output, para, headingLevel);
+                    any = true;
+                }
+            }
+        }
+        structsActive = any;
+        if (!any) {
+            paraStructs.clear();
+            figureStructs.clear();
+            linkStructs.clear();
+            output.structuring(false);
+        }
+    }
+
+    // PDF/UA 7.4.2: first heading is H1 and a descending sequence never skips a level.
+    // Authored levels (HTML h3-first, h1->h3) are renumbered onto the nearest valid
+    // sequence preserving relative depth; the outline/bookmarks keep authored levels.
+    private static int normalizeHeading(int orig, int prevOrig, int prevLevel) {
+        if (prevOrig < 0) {
+            return 1;
+        }
+        if (orig == prevOrig) {
+            return prevLevel;
+        }
+        if (orig > prevOrig) {
+            return Math.min(6, prevLevel + 1);
+        }
+        return Math.max(1, prevLevel - (prevOrig - orig));
+    }
+
+    private void register(PdfOutput output, Para para, int headingLevel) {
+        String type = headingLevel > 0 ? "H" + headingLevel : "P";
+        StructNode node = output.newStruct(type, null);
+        paraStructs.put(para, node);
+        Map<Inline.Link, StructNode> links = null;
+        for (Inline item : para.items) {
+            Inline.Link link = switch (item) {
+                case Inline.Text t -> t.link();
+                case Inline.Tab t -> t.link();
+                case Inline.Field f -> f.link();
+                case Inline.Obj o -> o.link();
+                default -> null;
+            };
+            StructNode parent = node;
+            if (link != null) {
+                if (links == null) {
+                    links = new HashMap<>();
+                    linkStructs.put(para, links);
+                }
+                parent = links.computeIfAbsent(link, l -> output.newStructChild(node, "Link", null));
+            }
+            if (item instanceof Inline.Obj obj && obj.drawing() != null && obj.drawing().inline
+                    && obj.drawing().graphic instanceof Drawing.Picture && obj.drawing().alt != null) {
+                figureStructs.put(obj.drawing(), output.newStructChild(parent, "Figure", obj.drawing().alt));
+            }
+        }
+    }
+
+    // True if the paragraph paints content.
+    private static boolean structisable(Para para) {
+        if (para.sectionMark()) {
+            return false;
+        }
+        for (Inline item : para.items) {
+            switch (item) {
+                case Inline.Text t -> {
+                    if (!t.rp().hidden() && !t.text().isBlank()) {
+                        return true;
+                    }
+                }
+                case Inline.Field f -> {
+                    if (!f.rp().hidden() && f.cached() != null && !f.cached().isBlank()) {
+                        return true;
+                    }
+                }
+                case Inline.Obj o -> {
+                    if (o.drawing() != null && o.drawing().graphic != null) {
+                        return true;
+                    }
+                }
+                case Inline.NoteRef n -> {
+                    return true;
+                }
+                default -> {
+                }
+            }
+        }
+        return para.label != null && !para.label.isBlank();
+    }
+
+    StructNode structFor(Para para) {
+        return structsActive ? paraStructs.get(para) : null;
+    }
+
+    StructNode figureFor(Drawing drawing) {
+        return structsActive ? figureStructs.get(drawing) : null;
+    }
+
+    StructNode linkFor(Para para, Inline.Link link) {
+        if (!structsActive || para == null || link == null) {
+            return null;
+        }
+        Map<Inline.Link, StructNode> links = linkStructs.get(para);
+        return links == null ? null : links.get(link);
     }
 }

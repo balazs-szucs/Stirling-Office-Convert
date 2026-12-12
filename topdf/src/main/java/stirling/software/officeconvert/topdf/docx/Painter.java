@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 
 import stirling.software.officeconvert.model.FormField;
 import stirling.software.officeconvert.topdf.RenderJob;
@@ -41,6 +42,8 @@ final class Painter {
     private final Set<Integer> marked = new HashSet<>();
 
     private boolean body;
+
+    private int structDepth;
 
     Painter(RenderJob job) {
         this.job = job;
@@ -80,8 +83,18 @@ final class Painter {
     }
 
     private void page(PdfCanvas c, PageBox p) throws IOException {
+        structDepth = 0;
         if (background != null && !Color.WHITE.equals(background)) {
-            c.rect(0, 0, p.w, p.h, Fill.solid(background), null);
+            if (c.output().structuring()) {
+                c.beginArtifact();
+                try {
+                    c.rect(0, 0, p.w, p.h, Fill.solid(background), null);
+                } finally {
+                    c.endArtifact();
+                }
+            } else {
+                c.rect(0, 0, p.w, p.h, Fill.solid(background), null);
+            }
         }
         List<PageBox.FloatBox> headerFloats = new ArrayList<>(p.headerFloats);
         headerFloats.sort(Comparator.comparingLong(PageBox.FloatBox::z));
@@ -197,13 +210,51 @@ final class Painter {
     private void ops(PdfCanvas c, List<Op> ops) throws IOException {
         for (Op op : ops) {
             try {
-                op(c, op);
+                emit(c, op);
             } catch (RuntimeException e) {
                 if (e instanceof RenderJob.PageLimitReached r) {
                     throw r;
                 }
                 if (failures++ < 3) {
                     job.warn("Part of a page could not be drawn: " + e);
+                }
+            }
+        }
+    }
+
+    // Outside an open element, paint as artifact.
+    private void emit(PdfCanvas c, Op op) throws IOException {
+        if (!c.output().structuring() || c.page() == null) {
+            op(c, op);
+            return;
+        }
+        switch (op) {
+            case Op.StructOpen o -> {
+                c.setNode(o.node());
+                structDepth++;
+            }
+            case Op.StructClose s -> {
+                structDepth--;
+                c.clearNode();
+            }
+            case Op.LinkOpen o -> {
+                c.setNode(o.node());
+                structDepth++;
+            }
+            case Op.LinkClose s -> {
+                structDepth--;
+                c.clearNode();
+            }
+            default -> {
+                if (structDepth > 0) {
+                    op(c, op);
+                } else {
+                    c.beginArtifact();
+                    try {
+                        op(c, op);
+                    } finally {
+                        c.endArtifact();
+                    }
                 }
             }
         }
@@ -290,14 +341,30 @@ final class Painter {
                     i.flipV(), i.alpha());
             case Op.Link l -> {
                 if (l.url() != null) {
-                    c.link(l.x(), l.y(), l.w(), l.h(), l.url());
+                    PDAnnotationLink annot = c.linkAnnot(l.x(), l.y(), l.w(), l.h(), l.url());
+                    if (annot != null && l.struct() != null) {
+                        c.output().structObjr(l.struct(), c.pageIndex(), annot.getCOSObject());
+                    }
                 } else if (l.anchor() != null) {
-                    c.linkTo(l.x(), l.y(), l.w(), l.h(), "bm:" + l.anchor());
+                    if (l.struct() != null) {
+                        c.linkTo(l.x(), l.y(), l.w(), l.h(), "bm:" + l.anchor(), l.struct());
+                    } else {
+                        c.linkTo(l.x(), l.y(), l.w(), l.h(), "bm:" + l.anchor());
+                    }
                 }
             }
             case Op.Dest d -> c.destination("bm:" + d.name(), d.x(), d.y());
             case Op.Field f -> field(c, f);
             case Op.Outline o -> outline(c, o);
+            case Op.StructOpen o -> {
+                // Structuring off or form canvas.
+            }
+            case Op.StructClose s -> {
+            }
+            case Op.LinkOpen o -> {
+            }
+            case Op.LinkClose s -> {
+            }
             case Op.Chart ch -> chart(c, ch);
             case Op.Group g -> {
                 if (g.transform() == null && g.clip() == null) {
@@ -324,6 +391,19 @@ final class Painter {
     }
 
     private void borders(PdfCanvas c, PageBox p) throws IOException {
+        if (c.output().structuring()) {
+            c.beginArtifact();
+            try {
+                bordersBody(c, p);
+            } finally {
+                c.endArtifact();
+            }
+            return;
+        }
+        bordersBody(c, p);
+    }
+
+    private void bordersBody(PdfCanvas c, PageBox p) throws IOException {
         XEl pb = p.sect.pageBorders;
         if (pb == null) {
             return;

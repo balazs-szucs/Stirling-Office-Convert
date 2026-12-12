@@ -512,7 +512,7 @@ final class ParaFlow {
         }
         List<Op> lineOps = new ArrayList<>();
         List<Inline.NoteRef> notes = new ArrayList<>();
-        LinePainter.paint(line, lineOps, ctx, notes);
+        LinePainter.paint(line, lineOps, ctx, notes, pi.para);
         Para.Heading heading = pi.para.heading;
         if (firstLine && heading != null) {
             String title = pi.para.headingTitle();
@@ -527,6 +527,12 @@ final class ParaFlow {
                 }
             }
         }
+        // Paragraph element wraps the line content.
+        stirling.software.officeconvert.topdf.pdf.StructNode node = ctx.structFor(pi.para);
+        if (node != null && painted(lineOps)) {
+            lineOps.add(0, new Op.StructOpen(node));
+            lineOps.add(new Op.StructClose());
+        }
         if (topExtra != 0) {
             s.ops.add(new Op.Group(0, topExtra, null, null, lineOps));
         } else {
@@ -536,6 +542,42 @@ final class ParaFlow {
             s.note(n);
         }
         return s;
+    }
+
+    // True if any op paints a mark.
+    private static boolean painted(List<Op> ops) {
+        for (Op op : ops) {
+            switch (op) {
+                case Op.Text t -> {
+                    if (!t.text().isBlank()) {
+                        return true;
+                    }
+                }
+                case Op.Glyphs g -> {
+                    return true;
+                }
+                case Op.HiddenGlyphs g -> {
+                    return true;
+                }
+                case Op.Emoji e -> {
+                    return true;
+                }
+                case Op.Image i -> {
+                    return true;
+                }
+                case Op.Group g -> {
+                    if (painted(g.ops())) {
+                        return true;
+                    }
+                }
+                case Op.StructOpen o -> {
+                    return true;
+                }
+                default -> {
+                }
+            }
+        }
+        return false;
     }
 
     private static void decorate(Strip s, Box box, boolean firstLine, boolean lastLine, float up, float down) {

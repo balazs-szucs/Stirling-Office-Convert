@@ -161,7 +161,8 @@ public final class OfficeToPdf {
      * {@link #toString()}. A null {@code locale}, {@code zone} or {@code clock} means the host's. */
     public record Options(Duration timeout, List<Path> fontDirs, int maxPages, long maxScratchBytes, FontSet fonts,
             String displayName, String password, HtmlAssets htmlAssets, boolean allowPackages, boolean tableOfContents,
-            boolean pageNumbers, float zoom, Locale locale, ZoneId zone, Clock clock, MailAttachments mailAttachments) {
+            boolean pageNumbers, float zoom, Locale locale, ZoneId zone, Clock clock, MailAttachments mailAttachments,
+            boolean structuring) {
 
         public static final float MIN_ZOOM = 0.1f;
 
@@ -202,7 +203,7 @@ public final class OfficeToPdf {
                 String displayName, String password, HtmlAssets htmlAssets, boolean allowPackages,
                 boolean tableOfContents, boolean pageNumbers, float zoom) {
             this(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets, allowPackages,
-                    tableOfContents, pageNumbers, zoom, null, null, null, null);
+                    tableOfContents, pageNumbers, zoom, null, null, null, null, false);
         }
 
         public Options(Duration timeout, List<Path> fontDirs, int maxPages, long maxScratchBytes, FontSet fonts,
@@ -247,87 +248,93 @@ public final class OfficeToPdf {
 
         public Options timeout(Duration limit) {
             return new Options(limit, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, structuring);
         }
 
         public Options fontDirs(List<Path> dirs) {
             return new Options(timeout, dirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, structuring);
         }
 
         public Options fonts(FontSet set) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, set, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, structuring);
         }
 
         public Options maxPages(int pages) {
             return new Options(timeout, fontDirs, pages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, structuring);
         }
 
         /** Bounds the PDF being written; temporary copies of the input are not counted. */
         public Options maxScratchBytes(long bytes) {
             return new Options(timeout, fontDirs, maxPages, bytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, structuring);
         }
 
         public Options displayName(String name) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, name, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, structuring);
         }
 
         public Options password(String secret) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, secret, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, structuring);
         }
 
         public Options htmlAssets(HtmlAssets assets) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, assets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, structuring);
         }
 
         /** Gates a plain .zip of a page; .htmlz, .fbz and .epub are their own formats and need no flag. */
         public Options allowPackages(boolean allow) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allow, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allow, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, structuring);
         }
 
         public Options tableOfContents(boolean add) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, add, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, add, pageNumbers, zoom, locale, zone, clock, mailAttachments, structuring);
         }
 
         public Options pageNumbers(boolean add) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, add, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, add, zoom, locale, zone, clock, mailAttachments, structuring);
         }
 
         public Options zoom(float scale) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, scale, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, scale, locale, zone, clock, mailAttachments, structuring);
         }
 
         public Options mailAttachments(MailAttachments limits) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, limits);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, limits, structuring);
+        }
+
+        /** Opt-in tagged PDF. Off by default. */
+        public Options structuring(boolean on) {
+            return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, on);
         }
 
         /** The short date order of built-in spreadsheet date formats. */
         public Options locale(Locale formats) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, formats, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, formats, zone, clock, mailAttachments, structuring);
         }
 
         /** The time zone of header dates and the PDF's creation date. */
         public Options zone(ZoneId id) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, id, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, id, clock, mailAttachments, structuring);
         }
 
         /** The conversion's time; a given clock also fixes the PDF's /ID, so the same input gives the same bytes. */
         public Options clock(Clock time) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, time, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, time, mailAttachments, structuring);
         }
 
         /** The locale whose short date order built-in spreadsheet formats follow: {@code locale}, else the host's. */
@@ -353,7 +360,7 @@ public final class OfficeToPdf {
                     + (htmlAssets == HtmlAssets.NONE ? "none" : "given") + ", allowPackages=" + allowPackages
                     + ", tableOfContents=" + tableOfContents + ", pageNumbers=" + pageNumbers + ", zoom=" + zoom
                     + ", locale=" + locale + ", zone=" + zone + ", clock=" + clock
-                    + ", mailAttachments=" + mailAttachments + "]";
+                    + ", mailAttachments=" + mailAttachments + ", structuring=" + structuring + "]";
         }
     }
 
@@ -933,6 +940,7 @@ public final class OfficeToPdf {
                     PdfOutput output = new PdfOutput(fonts, options.maxScratchBytes())) {
                 output.timestamp(options.now(), idSeed(source, options));
                 output.info(DocumentInfo.read(zip));
+                output.structuring(options.structuring());
                 RenderJob job = new RenderJob(zip, format, options, fonts, output);
                 job.admitted(ticket);
                 Throwable failed = null;
@@ -1020,6 +1028,7 @@ public final class OfficeToPdf {
         try (Admission.Ticket ticket = Admission.jvm().enter(Footprint.legacy(Files.size(source)));
                 PdfOutput output = new PdfOutput(fonts, options.maxScratchBytes())) {
             output.timestamp(options.now(), idSeed(source, options));
+            output.structuring(options.structuring());
             RenderJob job = new RenderJob(source, format, options, fonts, output);
             job.admitted(ticket);
             Throwable failed = null;
