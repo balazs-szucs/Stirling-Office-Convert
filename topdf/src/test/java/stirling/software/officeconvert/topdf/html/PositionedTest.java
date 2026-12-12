@@ -374,6 +374,56 @@ class PositionedTest {
     }
 
     @Test
+    void aStickyBoxIsShiftedLikeARelativeBoxInPrint() throws IOException {
+        String head = "<style>@page{size:A4;margin:72pt}p{margin:0}</style><p>Above</p>";
+        Word stickyTop = html("sticky-top.html", head
+                + "<div style='position:sticky;top:20pt'>StickyTop</div><p>Below</p>").first("StickyTop");
+        Word relativeTop = html("relative-top.html", head
+                + "<div style='position:relative;top:20pt'>StickyTop</div><p>Below</p>").first("StickyTop");
+        Word staticTop = html("static-top.html", head
+                + "<div style='position:static;top:20pt'>StickyTop</div><p>Below</p>").first("StickyTop");
+        assertNotNull(stickyTop);
+        assertEquals(relativeTop.y(), stickyTop.y(), 2);
+        assertTrue(stickyTop.y() - staticTop.y() > 16, stickyTop + " vs " + staticTop);
+        Word stickyLeft = html("sticky-left.html", head
+                + "<div style='position:sticky;left:60pt'>StickyLeft</div><p>Below</p>").first("StickyLeft");
+        Word relativeLeft = html("relative-left.html", head
+                + "<div style='position:relative;left:60pt'>StickyLeft</div><p>Below</p>").first("StickyLeft");
+        Word staticLeft = html("static-left.html", head
+                + "<div style='position:static;left:60pt'>StickyLeft</div><p>Below</p>").first("StickyLeft");
+        assertNotNull(stickyLeft);
+        assertEquals(relativeLeft.x(), stickyLeft.x(), 2);
+        assertTrue(stickyLeft.x() - staticLeft.x() > 50, stickyLeft + " vs " + staticLeft);
+    }
+
+    @Test
+    void fixedAndStickyBoxesOnPrintPages() throws IOException {
+        Path in = dir.resolve("print-positioned.html");
+        try (var resource = PositionedTest.class.getResourceAsStream("/synth/fixed-sticky/print-positioned.html")) {
+            assertNotNull(resource);
+            Files.copy(resource, in);
+        }
+        Pdf pdf = convert(in);
+        assertTrue(pdf.pages().size() >= 3, "pages: " + pdf.pages().size());
+        List<Word> heads = pdf.all("FixedHeaderNote");
+        assertEquals(pdf.pages().size(), heads.size(), heads.toString());
+        for (Word w : heads) {
+            assertEquals(heads.get(0).y(), w.y(), 0.5f);
+            assertTrue(w.y() < 72, "in the top margin: " + w);
+        }
+        List<Word> foots = pdf.all("FixedFooterNote");
+        assertEquals(pdf.pages().size(), foots.size(), foots.toString());
+        for (Word w : foots) {
+            assertEquals(foots.get(0).y(), w.y(), 0.5f);
+            assertTrue(w.y() > 800, "in the bottom margin: " + w);
+        }
+        List<Word> nav = pdf.all("StickyNavNote");
+        assertEquals(1, nav.size(), nav.toString());
+        assertEquals(1, nav.get(0).page());
+        assertTrue(nav.get(0).y() > 98 && nav.get(0).y() < 112, "sticky top:20pt offset: " + nav.get(0));
+    }
+
+    @Test
     void aBackgroundPictureFromADataUriCoversItsBox() throws IOException {
         String pic = dataUri(png(40, 40, new Color(200, 30, 30), new Color(200, 30, 30)));
         Pdf p = html("bg.html", "<html><head><style>@page{size:A4;margin:72pt}"
