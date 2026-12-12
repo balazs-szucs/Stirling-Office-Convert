@@ -234,6 +234,107 @@ class PositionedTest {
     }
 
     @Test
+    void positionedSiblingsPaintInZIndexOrder() throws IOException {
+        Pdf pdf = html("zindex.html", "<html><head><style>@page{size:360pt 280pt;margin:18pt}body{margin:0}"
+                + ".box{position:relative;width:280px;height:150px}"
+                + ".a{position:absolute;left:0;top:0;width:170px;height:100px;background:#ff0000;z-index:2}"
+                + ".b{position:absolute;left:100px;top:40px;width:170px;height:100px;background:#0000ff;z-index:1}"
+                + "</style></head><body><div class=box><div class=a></div><div class=b></div></div></body></html>");
+        BufferedImage page = pdf.pages().get(0);
+        assertTrue(near(at(page, 119, 70), Color.RED), "overlap shows " + at(page, 119, 70));
+        assertTrue(near(at(page, 168, 63), Color.BLUE), "b only shows " + at(page, 168, 63));
+        assertTrue(near(at(page, 48, 38), Color.RED), "a only shows " + at(page, 48, 38));
+    }
+
+    @Test
+    void stackingContextsTrapPositionedDescendants() throws IOException {
+        for (String group : new String[] {"opacity:.5", "isolation:isolate", "will-change:transform"}) {
+            Pdf pdf = html("trap-" + group.hashCode() + ".html",
+                    "<html><head><style>@page{size:360pt 280pt;margin:18pt}body{margin:0}"
+                            + ".box{position:relative;width:280px;height:150px}"
+                            + ".inner{position:absolute;left:0;top:0;width:170px;height:100px;background:#ff0000;z-index:999}"
+                            + ".sib{position:absolute;left:100px;top:40px;width:170px;height:100px;background:#0000ff;z-index:1}"
+                            + "</style></head><body><div class=box><div style=\"" + group + "\"><div class=inner></div></div>"
+                            + "<div class=sib></div></div></body></html>");
+            BufferedImage page = pdf.pages().get(0);
+            assertTrue(near(at(page, 119, 70), Color.BLUE), group + " overlap shows " + at(page, 119, 70));
+            Color only = group.startsWith("opacity") ? new Color(255, 128, 128) : Color.RED;
+            assertTrue(near(at(page, 48, 38), only), group + " inner only shows " + at(page, 48, 38));
+        }
+    }
+
+    @Test
+    void stackingContextKeepsOrderInsideTheGroup() throws IOException {
+        Pdf pdf = html("trap-inside.html", "<html><head><style>@page{size:360pt 280pt;margin:18pt}body{margin:0}"
+                + ".box{position:relative;width:280px;height:150px}"
+                + ".a{position:absolute;left:0;top:0;width:170px;height:100px;background:#ff0000;z-index:2}"
+                + ".b{position:absolute;left:100px;top:40px;width:170px;height:100px;background:#0000ff;z-index:1}"
+                + "</style></head><body><div class=box><div style=\"opacity:.5\"><div class=a></div><div class=b></div></div>"
+                + "</div></body></html>");
+        BufferedImage page = pdf.pages().get(0);
+        assertTrue(near(at(page, 119, 70), new Color(255, 128, 128)), "overlap shows " + at(page, 119, 70));
+        assertTrue(near(at(page, 200, 110), new Color(128, 128, 255)), "b only shows " + at(page, 200, 110));
+    }
+
+    @Test
+    void stackingComparatorSurvivesMixedDepths() throws IOException {
+        // Keys: 0 = direct z-index:0 ([0]), 1 = opacity-trapped z-index:0 ([0,0]),
+        // 2 = opacity-trapped z-index:1 ([0,1]). The old prefix-only comparator
+        // rated [0] equal to both [0,0] and [0,1] while [0,0] < [0,1], so
+        // TimSort threw IllegalArgumentException on this ordering.
+        int[] seq = {2, 2, 2, 1, 2, 0, 1, 1, 2, 2, 1, 0, 0, 2, 1, 0, 1, 0, 0, 2, 2, 1, 2, 2, 1, 0, 1, 0, 1, 1, 1, 0, 0, 1,
+                0, 2, 0, 1, 2, 2, 2, 1, 0, 1};
+        StringBuilder items = new StringBuilder();
+        for (int kind : seq) {
+            if (kind == 0) {
+                items.append("<div class=\"p a\"></div>");
+            } else if (kind == 1) {
+                items.append("<div style=\"opacity:.5\"><div class=\"p b\"></div></div>");
+            } else {
+                items.append("<div style=\"opacity:.5\"><div class=\"p c\"></div></div>");
+            }
+        }
+        Pdf pdf = html("mixed-depths.html", "<html><head><style>@page{size:360pt 280pt;margin:18pt}body{margin:0}"
+                + ".box{position:relative;width:280px;height:150px}"
+                + ".p{position:absolute;left:0;top:0;width:20px;height:20px;background:#ff0000}"
+                + ".a{z-index:0}.b{z-index:0}.c{z-index:1}"
+                + "</style></head><body><div class=box>" + items + "</div></body></html>");
+        assertEquals(1, pdf.pages().size());
+    }
+
+    @Test
+    void equalStackLevelsPaintInTreeOrderAcrossContexts() throws IOException {
+        String head = "<html><head><style>@page{size:360pt 280pt;margin:18pt}body{margin:0}"
+                + ".box{position:relative;width:280px;height:150px}"
+                + ".in{position:absolute;left:0;top:0;width:170px;height:100px;background:#ff0000;z-index:0}"
+                + ".sib{position:absolute;left:100px;top:40px;width:170px;height:100px;background:#0000ff;z-index:0}"
+                + "</style></head><body><div class=box>";
+        String trapped = "<div style=\"isolation:isolate\"><div class=in></div></div>";
+        String direct = "<div class=sib></div>";
+        Pdf trappedFirst = html("level-traced-first.html", head + trapped + direct + "</div></body></html>");
+        assertTrue(near(at(trappedFirst.pages().get(0), 119, 70), Color.BLUE),
+                "later direct sibling on top: " + at(trappedFirst.pages().get(0), 119, 70));
+        Pdf directFirst = html("level-direct-first.html", head + direct + trapped + "</div></body></html>");
+        assertTrue(near(at(directFirst.pages().get(0), 119, 70), Color.RED),
+                "later trapped sibling on top: " + at(directFirst.pages().get(0), 119, 70));
+    }
+
+    @Test
+    void siblingContextsPaintAtomicallyInTreeOrder() throws IOException {
+        Pdf pdf = html("sibling-contexts.html", "<html><head><style>@page{size:360pt 280pt;margin:18pt}body{margin:0}"
+                + ".box{position:relative;width:280px;height:150px}"
+                + ".a{position:absolute;left:0;top:0;width:170px;height:100px;background:#ff0000;z-index:1}"
+                + ".b{position:absolute;left:100px;top:40px;width:170px;height:100px;background:#0000ff;z-index:0}"
+                + "</style></head><body><div class=box>"
+                + "<div style=\"isolation:isolate\"><div class=a></div></div>"
+                + "<div style=\"isolation:isolate\"><div class=b></div></div>"
+                + "</div></body></html>");
+        BufferedImage page = pdf.pages().get(0);
+        assertTrue(near(at(page, 119, 70), Color.BLUE), "later group on top despite inner z: " + at(page, 119, 70));
+        assertTrue(near(at(page, 48, 38), Color.RED), "a only shows " + at(page, 48, 38));
+    }
+
+    @Test
     void wrappingRowsPlaceItemsOfDifferentWidthsSideBySide() throws IOException {
         Pdf pdf = html("wrap.html", "<html><head><style>.row{display:flex;flex-wrap:wrap}.a{width:66%}.b{width:33%}"
                 + "</style></head><body><div class=row><div class=a><table><tr><td>Storage</td><td>10 GB</td></tr>"
