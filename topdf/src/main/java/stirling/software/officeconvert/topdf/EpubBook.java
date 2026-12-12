@@ -51,6 +51,23 @@ final class EpubBook {
         }
     }
 
+    /** One spine item: path, pre-paginated, linear, page-spread side ("", left, right, center), spread mode. */
+    record Chapter(String path, boolean fixed, boolean linear, String spread, String spreadMode) {}
+
+    /** A fixed-layout page size: the named page it is declared under, and its CSS size. */
+    record FixedSize(String name, String size) {}
+
+    // Cascade keeps at most 64 named pages; stay under it so every generated size is honoured
+    private static final int MAX_FIXED_PAGES = 60;
+
+    private static final Pattern LEADING_NUMBER = Pattern.compile("^\\s*([0-9]*\\.?[0-9]+)");
+
+    private static final Pattern VIEWPORT_PAIR = Pattern
+            .compile("(?:^|[\\s,;])(width|height)\\s*=\\s*([^\\s,;]+)", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern ORIGINAL_RESOLUTION =
+            Pattern.compile("([0-9]+(?:\\.[0-9]+)?)[x×]([0-9]+(?:\\.[0-9]+)?)");
+
     static final int MAX_FONT_FACES = 64;
 
     private static final Pattern FONT_FACE = Pattern.compile("@font-face\\s*\\{([^}]{0,4000})}", Pattern.CASE_INSENSITIVE);
@@ -98,7 +115,9 @@ final class EpubBook {
         for (Element item : opf.select("manifest > item, opf|manifest > opf|item")) {
             manifest.putIfAbsent(item.attr("id"), item);
         }
-        List<String> chapters = new ArrayList<>();
+        boolean bookFixed = fixedLayout(opf);
+        String bookSpread = renditionSpread(opf);
+        List<Chapter> chapters = new ArrayList<>();
         Set<String> folded = new HashSet<>();
         for (Element ref : opf.select("spine > itemref, opf|spine > opf|itemref")) {
             Element item = manifest.get(ref.attr("idref"));
@@ -114,28 +133,46 @@ final class EpubBook {
                 if (chapters.size() >= MAX_CHAPTERS) {
                     throw new IOException("The EPUB has more than " + MAX_CHAPTERS + " chapters");
                 }
-                chapters.add(path);
+                chapters.add(new Chapter(path, fixedItem(ref, bookFixed),
+                        !ref.attr("linear").strip().equalsIgnoreCase("no"), spread(ref),
+                        spreadMode(ref, bookSpread)));
             }
         }
         if (chapters.isEmpty()) {
             throw new IOException("The EPUB's reading order (spine) lists no documents");
         }
-        refuseDrm(pkg, opfPath, manifest.values(), chapters);
+        refuseDrm(pkg, opfPath, manifest.values(),
+                chapters.stream().map(Chapter::path).toList());
         String title = text(opf, "dc|title, title");
         String author = text(opf, "dc|creator, creator");
         String cover = cover(opf, manifest, opfPath);
-        return assemble(pkg, chapters, title, author, cover);
+        return assembleBook(pkg, readingOrder(chapters), title, author, cover, rightToLeft(opf),
+                originalResolution(opf));
     }
 
     static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover)
             throws IOException {
+        List<Chapter> pages = new ArrayList<>(chapters.size());
+        for (String chapter : chapters) {
+            pages.add(new Chapter(chapter, false, true, "", "auto"));
+        }
+        return assembleBook(files, pages, title, author, cover, false, null);
+    }
+
+    private static Book assembleBook(HtmlAssets files, List<Chapter> chapters, String title, String author,
+            String cover, boolean rtl, double[] bookViewport) throws IOException {
         if (chapters.size() > MAX_CHAPTERS) {
             throw new IOException("The eBook has more than " + MAX_CHAPTERS + " chapters");
         }
         Map<String, Integer> chapterOf = new HashMap<>();
         for (int i = 0; i < chapters.size(); i++) {
-            chapterOf.put(chapters.get(i), i);
+            chapterOf.put(chapters.get(i).path(), i);
         }
+        Map<String, String> fixedPages = new LinkedHashMap<>();
+        double[] lastViewport = null;
+        String lastFixedName = null;
+        String firstFixedName = null;
+        long slot = 1;
         Map<String, List<Integer>> linkedBy = new LinkedHashMap<>();
         int linking = 0;
         StringBuilder styles = new StringBuilder();
@@ -146,12 +183,34 @@ final class EpubBook {
         boolean covered = false;
         for (int i = 0; i < chapters.size(); i++) {
             OfficeToPdf.stopIfInterrupted();
-            String path = chapters.get(i);
+            Chapter chapter = chapters.get(i);
+            String path = chapter.path();
             byte[] bytes = files.read(path);
             if (bytes == null) {
                 throw new IOException("The eBook chapter " + path + " is missing or exceeds the asset size limit");
             }
             Document doc = Jsoup.parse(xhtmlAsHtml(markup(bytes)), "");
+            double[] viewport = chapter.fixed() ? viewport(doc) : null;
+            if (viewport == null && chapter.fixed()) {
+                viewport = lastViewport != null ? lastViewport : bookViewport;
+            }
+            String fixedName = null;
+            if (viewport != null) {
+                lastViewport = viewport;
+                FixedSize size = fixedSize(viewport[0], viewport[1]);
+                if (fixedPages.containsKey(size.name()) || fixedPages.size() < MAX_FIXED_PAGES) {
+                    fixedPages.putIfAbsent(size.name(), size.size());
+                    fixedName = size.name();
+                } else {
+                    fixedName = lastFixedName;
+                }
+                if (fixedName != null) {
+                    lastFixedName = fixedName;
+                    if (firstFixedName == null) {
+                        firstFixedName = fixedName;
+                    }
+                }
+            }
             List<Element> links = doc.select("link[rel~=(?i)stylesheet][href]");
             if (!links.isEmpty()) {
                 linking++;
@@ -190,8 +249,33 @@ final class EpubBook {
                 }
             }
             covered |= coverPage;
-            String style = (i == 0 || !afterCover && brief(b) ? "" : "page-break-before:always;")
-                    + (coverPage ? "page:" + HtmlDocument.BOOK_COVER + ";" : covered ? "page:auto;" : "") + b.attr("style");
+            boolean blank = false;
+            if (chapter.fixed() && !"none".equals(chapter.spreadMode())) {
+                int[] advance = spreadAdvance(slot, chapter.spread(), rtl);
+                for (int k = 0; k < advance[0]; k++) {
+                    if (body.length() > 0) {
+                        body.append("<section style=\"page-break-before:always;");
+                        if (fixedName != null) {
+                            body.append("page:").append(fixedName).append(';');
+                        }
+                        body.append("\"><p>&nbsp;</p></section>\n");
+                    } else {
+                        body.append("<section");
+                        if (fixedName != null) {
+                            body.append(" style=\"page:").append(fixedName).append('"');
+                        }
+                        body.append("><p>&nbsp;</p></section>\n");
+                    }
+                    blank = true;
+                }
+                slot += advance[1];
+            } else if (chapter.fixed()) {
+                slot++;
+            }
+            boolean breakBefore = blank || (chapter.fixed() ? i > 0 : !(i == 0 || !afterCover && brief(b)));
+            String pageProp = fixedName != null ? "page:" + fixedName + ";"
+                    : coverPage ? "page:" + HtmlDocument.BOOK_COVER + ";" : covered ? "page:auto;" : "";
+            String style = (breakBefore ? "page-break-before:always;" : "") + pageProp + b.attr("style");
             afterCover = coverPage;
             body.append("<section id=\"epub-c").append(i).append("\"");
             if (!b.attr("class").isBlank()) {
@@ -240,9 +324,18 @@ final class EpubBook {
             html.append("<style>").append(styles.toString().replace("</style", "<\\/style")).append("</style>");
         }
         html.append("<style>@page{").append(HtmlDocument.BOOK_PAGE).append(":1}</style>");
+        if (!fixedPages.isEmpty()) {
+            StringBuilder rules = new StringBuilder();
+            for (Map.Entry<String, String> fixed : fixedPages.entrySet()) {
+                rules.append("@page ").append(fixed.getKey()).append("{size:").append(fixed.getValue())
+                        .append(";margin:0}");
+            }
+            html.append("<style>").append(rules).append("</style>");
+        }
         html.append("</head><body>");
         if (cover != null && !coverShown) {
-            html.append("<div style=\"page:").append(HtmlDocument.BOOK_COVER)
+            html.append("<div style=\"page:")
+                    .append(firstFixedName != null ? firstFixedName : HtmlDocument.BOOK_COVER)
                     .append(";page-break-after:always;text-align:center\"><img src=\"/").append(escape(cover))
                     .append("\" alt=\"\" style=\"max-width:100%\"></div><div style=\"page:auto\"></div>");
         }
@@ -251,6 +344,198 @@ final class EpubBook {
             throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
         }
         return new Book(html.toString(), title, author, fonts);
+    }
+
+    private static boolean fixedLayout(Document opf) {
+        // Kindle's fixed-layout guides accept the EPUB 2 style name="fixed-layout" content="true"
+        // as the alternative to rendition:layout=pre-paginated.
+        return "pre-paginated".equalsIgnoreCase(renditionMeta(opf, "rendition:layout"))
+                || "true".equalsIgnoreCase(renditionMeta(opf, "fixed-layout"));
+    }
+
+    // Kindle fixed-layout books declare their design resolution book-wide; it is the page size
+    // for chapters whose viewport meta is missing or only names device-width/device-height.
+    static double[] originalResolution(Document opf) {
+        String value = renditionMeta(opf, "original-resolution");
+        if (value == null) {
+            return null;
+        }
+        Matcher m = ORIGINAL_RESOLUTION.matcher(value.strip());
+        if (!m.matches()) {
+            return null;
+        }
+        double w = Double.parseDouble(m.group(1));
+        double h = Double.parseDouble(m.group(2));
+        return w > 0 && h > 0 ? new double[] {w, h} : null;
+    }
+
+    private static String renditionSpread(Document opf) {
+        String value = renditionMeta(opf, "rendition:spread");
+        return value == null ? "auto" : value.strip().toLowerCase(Locale.ROOT);
+    }
+
+    private static String renditionMeta(Document opf, String property) {
+        for (Element meta : opf.select("meta")) {
+            boolean byProperty = meta.attr("property").equalsIgnoreCase(property);
+            boolean byName = meta.attr("name").equalsIgnoreCase(property);
+            if (byProperty || byName) {
+                return (byProperty ? meta.text() : meta.attr("content")).strip();
+            }
+        }
+        return null;
+    }
+
+    private static String spreadMode(Element ref, String bookSpread) {
+        List<String> tokens = propertyTokens(ref);
+        for (String mode : new String[] {"none", "both", "landscape", "portrait", "auto"}) {
+            if (tokens.contains("rendition:spread-" + mode)) {
+                return mode;
+            }
+        }
+        return bookSpread;
+    }
+
+    private static boolean fixedItem(Element ref, boolean bookFixed) {
+        List<String> tokens = propertyTokens(ref);
+        if (tokens.contains("rendition:layout-pre-paginated")) {
+            return true;
+        }
+        return !tokens.contains("rendition:layout-reflowable") && bookFixed;
+    }
+
+    private static String spread(Element ref) {
+        List<String> tokens = propertyTokens(ref);
+        if (tokens.contains("page-spread-left") || tokens.contains("rendition:page-spread-left")) {
+            return "left";
+        }
+        if (tokens.contains("page-spread-right") || tokens.contains("rendition:page-spread-right")) {
+            return "right";
+        }
+        if (tokens.contains("page-spread-center") || tokens.contains("rendition:page-spread-center")
+                || tokens.contains("page-spread-centre") || tokens.contains("rendition:page-spread-centre")
+                || tokens.contains("spread-none")) {
+            return "center";
+        }
+        return "";
+    }
+
+    private static List<String> propertyTokens(Element ref) {
+        List<String> tokens = new ArrayList<>();
+        for (String token : ref.attr("properties").strip().toLowerCase(Locale.ROOT).split("\\s+")) {
+            if (!token.isEmpty()) {
+                tokens.add(token);
+            }
+        }
+        return tokens;
+    }
+
+    private static boolean rightToLeft(Document opf) {
+        Element spine = opf.selectFirst("spine, opf|spine");
+        return spine != null && spine.attr("page-progression-direction").strip().equalsIgnoreCase("rtl");
+    }
+
+    // In a fixed-layout book a non-linear item after the first linear one leaves the linear
+    // progression for the end, where links still reach it; a leading run (a cover) stays put.
+    // Reflowable books keep their spine order unchanged.
+    static List<Chapter> readingOrder(List<Chapter> chapters) {
+        if (chapters.stream().noneMatch(Chapter::fixed)) {
+            return chapters;
+        }
+        List<Chapter> main = new ArrayList<>();
+        List<Chapter> appendix = new ArrayList<>();
+        boolean seenLinear = false;
+        for (Chapter chapter : chapters) {
+            if (chapter.linear()) {
+                seenLinear = true;
+                main.add(chapter);
+            } else if (seenLinear) {
+                appendix.add(chapter);
+            } else {
+                main.add(chapter);
+            }
+        }
+        main.addAll(appendix);
+        return main;
+    }
+
+    static double[] viewport(Document doc) {
+        // EPUB: only the first viewport meta counts, and its properties may be separated by
+        // commas, semicolons or spaces — device-width/device-height leave the value unknown.
+        for (Element meta : doc.select("meta")) {
+            if (!meta.attr("name").equalsIgnoreCase("viewport")) {
+                continue;
+            }
+            Double width = null;
+            Double height = null;
+            Matcher pairs = VIEWPORT_PAIR.matcher(meta.attr("content"));
+            while (pairs.find()) {
+                Double value = leadingNumber(pairs.group(2));
+                if ("width".equalsIgnoreCase(pairs.group(1))) {
+                    width = value == null ? width : value;
+                } else {
+                    height = value == null ? height : value;
+                }
+            }
+            if (width != null && height != null && width > 0 && height > 0) {
+                return new double[] {width, height};
+            }
+            break;
+        }
+        Element svg = doc.selectFirst("svg");
+        if (svg != null) {
+            String[] box = svg.attr("viewBox").strip().split("[\\s,]+");
+            if (box.length == 4 && positive(box[2]) && positive(box[3])) {
+                return new double[] {Double.parseDouble(box[2]), Double.parseDouble(box[3])};
+            }
+        }
+        return null;
+    }
+
+    private static Double leadingNumber(String value) {
+        Matcher m = LEADING_NUMBER.matcher(value);
+        return m.find() ? Double.parseDouble(m.group(1)) : null;
+    }
+
+    // CSS pixels are 96 to the inch and points 72, so a pixel is three quarters of a point.
+    static FixedSize fixedSize(double widthPx, double heightPx) {
+        long w = Math.round(Math.max(96, Math.min(19200, widthPx)) * 75);
+        long h = Math.round(Math.max(96, Math.min(19200, heightPx)) * 75);
+        return new FixedSize("fxl-" + w + "x" + h, hundredths(w) + "pt " + hundredths(h) + "pt");
+    }
+
+    private static String hundredths(long value) {
+        long whole = value / 100;
+        long fraction = value % 100;
+        if (fraction == 0) {
+            return Long.toString(whole);
+        }
+        return whole + "." + (fraction < 10 ? "0" : "") + fraction;
+    }
+
+    /** Blank slots to insert before a spread item, and the slots it then consumes, at the next slot (1-based). */
+    static int[] spreadAdvance(long slot, String spread, boolean rtl) {
+        boolean rightSlot = ((slot & 1) == 1) != rtl;
+        int blanks;
+        int consumed;
+        switch (spread) {
+            case "left" -> {
+                blanks = rightSlot ? 1 : 0;
+                consumed = blanks + 1;
+            }
+            case "right" -> {
+                blanks = rightSlot ? 0 : 1;
+                consumed = blanks + 1;
+            }
+            case "center" -> {
+                blanks = rightSlot ? 0 : 1;
+                consumed = blanks + 2;
+            }
+            default -> {
+                blanks = 0;
+                consumed = 1;
+            }
+        }
+        return new int[] {blanks, consumed};
     }
 
     private static final int BRIEF_TEXT = 600;

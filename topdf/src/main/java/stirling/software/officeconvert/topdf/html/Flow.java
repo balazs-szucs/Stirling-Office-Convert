@@ -1512,9 +1512,10 @@ final class Flow {
         if (next.equals(ctx.pageName()) || !back && ctx.section(next) == null) {
             return frame;
         }
+        String before = ctx.pageName();
         if (ctx.nothingWritten()) {
             ctx.pageName(next);
-            return cover(next, frame);
+            return sectionFrame(before, next, frame);
         }
         Section ending = ctx.section(ctx.pageName());
         Paragraph mark = new Paragraph();
@@ -1527,17 +1528,32 @@ final class Flow {
         ctx.pageName(next);
         // the new section starts a page already, so a forced break right after it is the same break
         sectionStarted = true;
-        return cover(next, frame);
+        return sectionFrame(before, next, frame);
     }
 
-    private Frame cover(String name, Frame frame) {
-        if (!HtmlDocument.BOOK_COVER.equals(name)) {
+    // A new section lays its content out at its own usable width: scale the frame from the
+    // width it was sized for (the default page, or the section being left when nested in it).
+    private Frame sectionFrame(String before, String next, Frame frame) {
+        Section to = next.isEmpty() ? ctx.defaultSection() : ctx.section(next);
+        if (to == null) {
             return frame;
         }
-        Section from = ctx.defaultSection();
-        Section to = ctx.section(name);
-        float extra = from.marginLeft + from.marginRight - to.marginLeft - to.marginRight;
-        return new Frame(frame.left(), frame.right(), frame.width() + extra, frame.shading());
+        float basisRoom = room(ctx.defaultSection());
+        if (before != null && !before.isEmpty()) {
+            Section current = ctx.section(before);
+            if (current != null && Math.abs(frame.width() - room(current)) < Math.abs(frame.width() - basisRoom)) {
+                basisRoom = room(current);
+            }
+        }
+        float target = room(to);
+        if (basisRoom <= 0 || target <= 0 || basisRoom == target) {
+            return frame;
+        }
+        return new Frame(frame.left(), frame.right(), frame.width() * target / basisRoom, frame.shading());
+    }
+
+    private static float room(Section section) {
+        return section.pageWidth - section.marginLeft - section.marginRight;
     }
 
     private void inlineRow(Layout.Plan plan, Map<String, String> d, Look look, Frame frame, int depth)
