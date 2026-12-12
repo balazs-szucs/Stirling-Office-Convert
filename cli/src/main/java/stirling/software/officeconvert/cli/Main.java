@@ -79,12 +79,28 @@ public final class Main {
         } catch (Usage | IllegalArgumentException e) {
             System.err.println("office-convert: " + e.getMessage());
             System.err.println("Run office-convert --help for the options.");
-            return 2;
+            // The --pdfa-check contract reserves 64 for usage errors (no report on stdout).
+            return isPdfaCheck(argv) ? 64 : 2;
+        }
+        if (batch.args().pdfaCheck()) {
+            return pdfaCheck(batch.args());
         }
         return convert(batch);
     }
 
+    private static boolean isPdfaCheck(String[] argv) {
+        for (String arg : argv) {
+            if ("--pdfa-check".equals(arg)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static void checkUrl(Args a) throws Usage {
+        if (a.pdfaCheck()) {
+            throw new Usage("--pdfa-check checks a local PDF file; give it a path, not a URL");
+        }
         if (!a.rewrites().isEmpty() || a.lineArtTuned() || a.effort() != null || a.keepPrivateData()
                 || a.images() != null || a.grayscale()) {
             throw new Usage("--pdfa, --line-art and --optimize rewrite PDF input; a URL converts to PDF without them");
@@ -125,6 +141,23 @@ public final class Main {
         if ((a.effort() != null || a.keepPrivateData() || a.images() != null || a.grayscale())
                 && mode != Mode.OPTIMIZE) {
             throw new Usage("--effort, --keep-private-data, --image-dpi and --grayscale go with --optimize");
+        }
+        if (a.pdfaCheck()) {
+            if (a.pdfaLevel() == null) {
+                throw new Usage("--pdfa-check needs a level: give --pdfa-check <level> or --pdfa <level> --pdfa-check");
+            }
+            if (a.inputs().size() != 1 || Files.isDirectory(a.inputs().get(0))) {
+                throw new Usage("--pdfa-check checks exactly one PDF file");
+            }
+            if (a.output() != null) {
+                throw new Usage("--pdfa-check writes nothing; do not give -o");
+            }
+            if ("-".equals(a.inputs().get(0).toString())) {
+                throw new Usage("--pdfa-check does not read stdin; give a PDF file path");
+            }
+            if (anyOffice || a.asksForOfficeFormat() || a.pagesGiven()) {
+                throw new Usage("--pdfa-check checks PDF input without --pages or --format");
+            }
         }
         if (mode.rewritesPdf() && (anyOffice || a.asksForOfficeFormat() || a.pagesGiven())) {
             throw new Usage(mode.flag() + " " + mode.purpose() + "; give it PDF input without --pages or --format");
@@ -290,6 +323,76 @@ public final class Main {
 
     private static Outcome notes(List<String> notes) {
         return new Outcome(List.of(), notes);
+    }
+
+    // Check-only audit: one JSON report on stdout, nothing written.
+    private static int pdfaCheck(Args a) {
+        Path in = a.inputs().get(0);
+        String level = a.pdfaLevel().part() + a.pdfaLevel().conformance().toLowerCase(Locale.ROOT);
+        if (!Files.isRegularFile(in)) {
+            System.err.println("office-convert: cannot open " + in);
+            return 2;
+        }
+        PdfToPdfA.Options options = PdfToPdfA.Options.defaults().level(a.pdfaLevel()).password(a.password())
+                .timeout(a.office().timeout());
+        try {
+            PdfToPdfA.Check check = PdfToPdfA.check(in, options);
+            StringBuilder json = new StringBuilder();
+            json.append("{\"file\":").append(jsonString(in.toString()))
+                    .append(",\"ok\":").append(check.compliant())
+                    .append(",\"level\":").append(jsonString(level))
+                    .append(",\"engine\":\"office-convert\",\"mode\":\"check\"")
+                    .append(",\"compliant\":").append(check.compliant())
+                    .append(",\"findings\":").append(check.findingsCount())
+                    .append(",\"issues\":[");
+            for (int i = 0; i < check.findings().size(); i++) {
+                if (i > 0) {
+                    json.append(',');
+                }
+                json.append("{\"code\":\"NOT_PDFA\",\"detail\":").append(jsonString(check.findings().get(i)))
+                        .append(",\"fixed\":false}");
+            }
+            json.append("]}");
+            System.out.println(json);
+            return check.compliant() ? 0 : 1;
+        } catch (InvalidPasswordException e) {
+            return pdfaCheckRejected(in, level, "PASSWORD_REQUIRED", describe(e));
+        } catch (NoSuchFileException e) {
+            System.err.println("office-convert: cannot open " + in);
+            return 2;
+        } catch (IOException | RuntimeException e) {
+            String error = e instanceof IOException io ? describe(io) : String.valueOf(e.getMessage());
+            return pdfaCheckRejected(in, level, "PARSE_ERROR", oneLine(error));
+        }
+    }
+
+    private static int pdfaCheckRejected(Path in, String level, String code, String error) {
+        System.out.println("{\"file\":" + jsonString(in.toString()) + ",\"ok\":false,\"level\":" + jsonString(level)
+                + ",\"engine\":\"office-convert\",\"mode\":\"check\",\"errorCode\":" + jsonString(code)
+                + ",\"error\":" + jsonString(error) + ",\"issues\":[]}");
+        return 2;
+    }
+
+    private static String jsonString(String s) {
+        StringBuilder b = new StringBuilder(s.length() + 2).append('"');
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '"' -> b.append("\\\"");
+                case '\\' -> b.append("\\\\");
+                case '\n' -> b.append("\\n");
+                case '\r' -> b.append("\\r");
+                case '\t' -> b.append("\\t");
+                default -> {
+                    if (c < 0x20) {
+                        b.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+                    } else {
+                        b.append(c);
+                    }
+                }
+            }
+        }
+        return b.append('"').toString();
     }
 
     private static Outcome archivalNotes(PdfToPdfA.Result r) {
@@ -539,6 +642,8 @@ public final class Main {
                         + "       office-convert <in.pdf|dir>... --pdfa 1a|1b|2a|2b|2u|3a|3b|3u|4 [-o out.pdf|dir] [--password p]"
                         + " [--timeout s] [--fonts dir]... [--font-map Family=Installed]... [--no-system-fonts] [--overwrite] [-q]"
                         + System.lineSeparator()
+                        + "       office-convert <in.pdf> --pdfa-check 1a|1b|2a|2b|2u|3a|3b|3u|4 [--password p] [--timeout s] (or --pdfa <level> --pdfa-check)"
+                        + System.lineSeparator()
                         + "       office-convert split-photos <scan.png|scan.pdf>... [-o dir] (finds the photos on a flatbed scan;"
                         + " office-convert split-photos --help lists its options)"
                         + System.lineSeparator()
@@ -582,7 +687,8 @@ public final class Main {
                         + System.lineSeparator()
                         + "--pdfa makes an archival PDF/A copy of each PDF (in.pdfa.pdf unless -o names it): fonts are embedded,"
                         + " scripts and actions removed, colours given an sRGB output intent; 1a and 1b draw transparency as pictures;"
-                        + " the a levels need a tagged PDF."
+                        + " the a levels need a tagged PDF. --pdfa-check instead audits one PDF against the level and writes"
+                        + " nothing: one JSON report on stdout, exit 0 when compliant, 1 when findings, 2 when it cannot be checked."
                         + System.lineSeparator()
                         + "--line-art makes every picture 1-bit black and white (in.lineart.pdf unless -o names it). sauvola, the"
                         + " choice for scans, picks a threshold for each neighbourhood (--window, default from the picture size;"

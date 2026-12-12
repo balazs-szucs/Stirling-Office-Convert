@@ -1,0 +1,5 @@
+$ office-convert --pdfa-check 2b cli/src/test/resources/synth/pdfa-check/input.pdf
+exit=1
+--- stdout ---
+{"file":"cli/src/test/resources/synth/pdfa-check/input.pdf","ok":false,"level":"2b","engine":"office-convert","mode":"check","compliant":false,"findings":5,"issues":[{"code":"NOT_PDFA","detail":"The PDF version 1.4 is not the 1.7 that PDF/A-2b needs","fixed":false},{"code":"NOT_PDFA","detail":"The font /Helvetica is not embedded","fixed":false},{"code":"NOT_PDFA","detail":"The font /Courier is not embedded","fixed":false},{"code":"NOT_PDFA","detail":"The output has no output intent to anchor its colours","fixed":false},{"code":"NOT_PDFA","detail":"The output has no XMP metadata packet declaring its PDF/A level","fixed":false}]}
+--- stderr ---
