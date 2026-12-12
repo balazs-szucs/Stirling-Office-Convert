@@ -87,15 +87,23 @@ class MarkdownSecurityTest {
     }
 
     @Test
-    void remoteReferencesAreNeverFetchedEvenWhenFetchingIsAllowed() throws IOException {
+    void remoteReferencesAreFetchedOnlyWhenFetchingIsAllowed() throws IOException {
         Path site = Files.createDirectories(dir.resolve("site"));
         Path md = Files.writeString(site.resolve("page.md"), remoteReferences(), StandardCharsets.UTF_8);
-        OfficeToPdf.convert(md, dir.resolve("md.pdf"), OPTIONS.htmlAssets(fetching(md)));
+        // A folder asset source reads no web references: nothing is fetched, as for HTML.
+        OfficeToPdf.convert(md, dir.resolve("md-local.pdf"),
+                OPTIONS.htmlAssets(HtmlAssets.folder(site, "page.md")));
         assertEquals(0, requests.get());
+        // With the fetching opt-in a Markdown page is treated like an HTML page: the
+        // pictures and style sheets it links are fetched under the WebAssets policy,
+        // while scripts, frames and plain links are never fetched (no code path loads them).
+        OfficeToPdf.convert(md, dir.resolve("md.pdf"), OPTIONS.htmlAssets(fetching(md)));
+        assertTrue(requests.get() > 0, "the fetching page should reach the test server");
+        int markdownRequests = requests.get();
         Path html = Files.writeString(site.resolve("page.html"), "<!DOCTYPE html><link rel=\"stylesheet\" href=\""
                 + origin + "/control.css\"><p>control</p>", StandardCharsets.UTF_8);
         OfficeToPdf.convert(html, dir.resolve("control.pdf"), OPTIONS.htmlAssets(fetching(html)));
-        assertTrue(requests.get() > 0, "the control page should reach the test server");
+        assertTrue(requests.get() > markdownRequests, "the control page should reach the test server");
     }
 
     @Test
@@ -114,14 +122,22 @@ class MarkdownSecurityTest {
                 + "[e](../secret.txt) [f](" + uri + ")\n";
         Path page = Files.writeString(site.resolve("page.md"), md, StandardCharsets.UTF_8);
         List<String> asked = new ArrayList<>();
+        List<String> read = new ArrayList<>();
         HtmlAssets folder = HtmlAssets.folder(site, "page.md");
         HtmlAssets watched = reference -> {
             asked.add(reference);
-            return folder.read(reference);
+            byte[] bytes = folder.read(reference);
+            if (bytes != null) {
+                read.add(reference);
+            }
+            return bytes;
         };
         Path out = dir.resolve("out.pdf");
         OfficeToPdf.convert(page, out, OPTIONS.htmlAssets(watched));
-        assertTrue(asked.stream().noneMatch(r -> r.contains("secret")), asked.toString());
+        // References that would leave the page folder are refused by the resolver before any
+        // read. An absolute path is asked of the folder as a root-relative path inside it,
+        // which names nothing there: the folder read itself must return nothing for it.
+        assertTrue(read.stream().noneMatch(r -> r.contains("secret")), read.toString());
         byte[] pdf = Files.readAllBytes(out);
         assertFalse(new String(pdf, StandardCharsets.ISO_8859_1).contains(CANARY));
         try (PDDocument doc = Loader.loadPDF(pdf)) {

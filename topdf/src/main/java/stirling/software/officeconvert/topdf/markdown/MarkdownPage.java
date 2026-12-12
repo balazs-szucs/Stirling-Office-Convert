@@ -194,7 +194,17 @@ public final class MarkdownPage {
                 case ListItem item when item.getFirstChild() instanceof Paragraph p
                         && p.getFirstChild() instanceof TaskListItemMarker -> attributes.put("class", "task-list-item");
                 case BlockQuote quote when headed(quote) -> attributes.put("class", "headed");
-                case Image image when attributes.getOrDefault("alt", "").isEmpty() -> attributes.remove("alt");
+                case Image image when attributes.getOrDefault("alt", "").isEmpty() -> {
+                    // A title is the only words a picture with no alt text may have: it becomes
+                    // the description of a drawn picture and the placeholder of a missing one.
+                    // Without either, an empty alt attribute is dropped entirely.
+                    String title = attributes.getOrDefault("title", "");
+                    if (title.isBlank()) {
+                        attributes.remove("alt");
+                    } else {
+                        attributes.put("alt", title);
+                    }
+                }
                 default -> { }
             }
             if (node instanceof Paragraph || node instanceof Heading || node instanceof ListItem

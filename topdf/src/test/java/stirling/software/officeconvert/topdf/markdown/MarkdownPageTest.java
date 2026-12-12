@@ -102,6 +102,60 @@ class MarkdownPageTest {
     }
 
     @Test
+    void remoteAndRootRelativePictureUrlsAreKept() {
+        String html = body("![a](https://example.com/r.png) ![b](http://example.com/r.png) "
+                + "![c](HTTPS://example.com/r.png) ![d](/pics/r.png) ![e](//cdn.example/r.png)\n");
+        assertTrue(html.contains("src=\"https://example.com/r.png\""), html);
+        assertTrue(html.contains("src=\"http://example.com/r.png\""), html);
+        assertTrue(html.contains("src=\"HTTPS://example.com/r.png\""), html);
+        assertTrue(html.contains("src=\"/pics/r.png\""), html);
+        assertTrue(html.contains("src=\"//cdn.example/r.png\""), html);
+    }
+
+    @Test
+    void relativeLinksAreKept() {
+        String html = body("[a](page.md) [b](./page.md) [c](../page.md) [d](/abs/path) [e](?q=1) "
+                + "[f](#sec) [g](tel:+123456) [h](mailto:a@b.c) [i](https://example.com/ok)\n");
+        assertTrue(html.contains("href=\"page.md\""), html);
+        assertTrue(html.contains("href=\"./page.md\""), html);
+        assertTrue(html.contains("href=\"../page.md\""), html);
+        assertTrue(html.contains("href=\"/abs/path\""), html);
+        assertTrue(html.contains("href=\"?q=1\""), html);
+        assertTrue(html.contains("href=\"#sec\""), html);
+        assertTrue(html.contains("href=\"tel:+123456\""), html);
+        assertTrue(html.contains("href=\"mailto:a@b.c\""), html);
+        assertTrue(html.contains("href=\"https://example.com/ok\""), html);
+    }
+
+    @Test
+    void dangerousSchemesAreStillDropped() {
+        String html = body("[a](javascript:alert(1)) [b](JaVaScRiPt:alert(1)) [c](jav&#x09;ascript:alert(1)) "
+                + "[d](&#106;avascript:alert(1)) [e](data:text/html,<script>x</script>) [f](file:///etc/passwd) "
+                + "[g](ftp://example.com/x) [h](vbscript:x)\n\n"
+                + "![a](javascript:alert(1)) ![b](data:text/html,<script>x</script>) ![c](file:///etc/passwd)\n"
+                + "<img src=\"javascript:alert(1)\" alt=\"raw\">\n");
+        assertEquals(8, occurrences(html, "href=\"\""), html);
+        assertEquals(4, occurrences(html, "src=\"\""), html);
+        assertFalse(html.contains("javascript:"), html);
+        assertFalse(html.contains("data:text/html"), html);
+    }
+
+    private static int occurrences(String text, String needle) {
+        int found = 0;
+        for (int at = 0; (at = text.indexOf(needle, at)) >= 0; at += needle.length()) {
+            found++;
+        }
+        return found;
+    }
+
+    @Test
+    void imageTitleStandsInForMissingAltText() {
+        String html = body("![](red.png \"The Title\") ![alt](red.png \"Other\")\n");
+        assertTrue(html.contains("alt=\"The Title\""), html);
+        assertTrue(html.contains("alt=\"alt\""), html);
+    }
+
+    @Test
     void alertsBecomeTitledPanels() {
         String html = body("> [!WARNING]\n> Mind the **gap**.\n\n> [!NOTE] not alone\n");
         assertTrue(html.contains("<div class=\"alert alert-warning\"><p class=\"alert-title\">Warning</p>"), html);
@@ -210,18 +264,20 @@ class MarkdownPageTest {
     @Test
     void rawPicturesFollowTheMarkdownPicturePolicy() {
         String html = body("<img src=\"https://x.example/a.png\" alt=\"A\"> <img src='pics/b.png'> <img src=/etc/c.png>"
-                + " <img alt=\"d\" src=\"data:image/png;base64,AAAA\">\n");
-        assertTrue(html.contains("<img src=\"\" alt=\"A\">"), html);
+                + " <img alt=\"d\" src=\"data:image/png;base64,AAAA\"> <img src=\"javascript:alert(1)\" alt=\"e\">\n");
+        assertTrue(html.contains("<img src=\"https://x.example/a.png\" alt=\"A\">"), html);
         assertTrue(html.contains("<img src='pics/b.png'>"), html);
-        assertTrue(html.contains("<img src=\"\">"), html);
+        // A leading slash is kept: the resolver reads it from the page folder's root, never from the file system.
+        assertTrue(html.contains("<img src=/etc/c.png>"), html);
         assertTrue(html.contains("src=\"data:image/png;base64,AAAA\""), html);
+        assertTrue(html.contains("<img src=\"\" alt=\"e\">"), html);
     }
 
     @Test
     void picturesWithoutAltTextKeepNoEmptyAlt() {
         String html = body("![](https://x.example/a.png) ![b](https://x.example/b.png)\n");
-        assertTrue(html.contains("<img src=\"\" />"), html);
-        assertTrue(html.contains("<img src=\"\" alt=\"b\" />"), html);
+        assertTrue(html.contains("<img src=\"https://x.example/a.png\" />"), html);
+        assertTrue(html.contains("<img src=\"https://x.example/b.png\" alt=\"b\" />"), html);
     }
 
     @Test

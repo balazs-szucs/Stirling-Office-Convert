@@ -168,6 +168,14 @@ final class HtmlInput {
         }
     }
 
+    /**
+     * The generated page sits in a scratch folder, so its pictures must be read through the
+     * caller's assets (the Markdown file's folder, and the web only when fetching was opted
+     * into) and never from beside the scratch file. Local references are the resolver's
+     * normalized package paths; web references are handed on unchanged and each assets
+     * implementation applies its own policy to them (a folder reads none, a fetching
+     * session applies its network policy).
+     */
     private static HtmlAssets besidePage(HtmlAssets assets) {
         return new HtmlAssets() {
             @Override
@@ -177,7 +185,23 @@ final class HtmlInput {
 
             @Override
             public byte[] read(String reference) throws IOException {
-                return HtmlAssets.packagePath(reference) ? assets.read(reference) : null;
+                if (reference == null) {
+                    return null;
+                }
+                String r = reference.strip();
+                boolean web = r.regionMatches(true, 0, "http://", 0, 7)
+                        || r.regionMatches(true, 0, "https://", 0, 8);
+                return web || HtmlAssets.packagePath(reference) ? assets.read(reference) : null;
+            }
+
+            @Override
+            public boolean absoluteWeb() {
+                return assets.absoluteWeb();
+            }
+
+            @Override
+            public boolean contentIds() {
+                return assets.contentIds();
             }
         };
     }

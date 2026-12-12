@@ -533,7 +533,7 @@ public final class Main {
                         + " [--no-system-fonts] [--allow-packages] [--allow-local-files] [--toc] [--page-numbers] [--zoom n] [--attach-files [--attachment-limit MB[,MB]]] [--overwrite] [-q]"
                         + System.lineSeparator()
                         + "       office-convert <http(s)://url> -o out.pdf --allow-network [--follow-redirects] [--allow-cookies]"
-                        + " [--allow-private-addresses] [--timeout s] [--overwrite] [-q]; an HTML file with"
+                        + " [--allow-private-addresses] [--timeout s] [--overwrite] [-q]; an HTML or Markdown file with"
                         + " --allow-network --fetch-linked draws http(s) pictures, style sheets and fonts it links"
                         + System.lineSeparator()
                         + "       office-convert <in.pdf|dir>... --pdfa 1a|1b|2a|2b|2u|3a|3b|3u|4 [-o out.pdf|dir] [--password p]"

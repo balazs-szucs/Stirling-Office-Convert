@@ -685,11 +685,13 @@ and ```` ```math ```` blocks is typeset as text (Greek letters, operators, scrip
 `cases` and `aligned` in columns in display math); it is not laid out as a formula. Raw HTML is drawn as HTML is,
 except that `<details>` is printed open and a `name` on a heading or other element also makes it a link target.
 Pictures, written in Markdown or as raw `<img>`, are drawn from `data:` URIs, and from files beside the page only with
-`HtmlAssets` (`--allow-local-files`), never outside the page's folder; pictures, style sheets and fonts on the web are
-never fetched, even with `--fetch-linked`, and show their alt text, or a grey box that keeps its link when they have
-none. Links keep only `http`, `https`,
-`mailto` and `#` targets. Text is read as UTF-8, or UTF-16 with a byte order mark, else Windows-1252; files over
-16 MB are refused.
+`HtmlAssets` (`--allow-local-files`), never outside the page's folder: a leading `/` counts from that folder, and a
+`../` that would leave it (however spelled, `%2e%2e` included) is refused, as is an absolute file path. Pictures,
+style sheets and fonts on the web are fetched only with `--allow-network --fetch-linked`, as for an HTML page, and
+otherwise show their alt text — a picture's `title` stands in for missing alt text — or a grey box that keeps its link
+when they have none. Links keep `http`, `https`, `mailto`, `tel` and relative targets (`#anchor`, `?query`, `/root`,
+`../`, plain paths); only web and mail targets become PDF links, so a relative link stays visible text in print.
+Text is read as UTF-8, or UTF-16 with a byte order mark, else Windows-1252; files over 16 MB are refused.
 
 EPUB (`.epub`, EPUB 2 and 3) is read in its reading order (the package document's spine) into one HTML page: each
 document starts a new page, its own `<style>` rules apply only to it, links between documents become links inside

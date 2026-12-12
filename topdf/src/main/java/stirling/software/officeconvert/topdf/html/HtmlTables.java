@@ -535,8 +535,7 @@ final class HtmlTables {
                 if (block || tag.equals("br") || tag.equals("table")) {
                     into.lineEnd();
                 }
-                if (tag.equals("img") && element.attr("src").isBlank() && element.attr("srcset").isBlank()
-                        && !element.attr("alt").isBlank()) {
+                if (tag.equals("img") && !element.attr("alt").isBlank() && missingPicture(element, look, room)) {
                     into.text("[" + element.attr("alt").strip() + "]", look.child(declared, room, true));
                 } else if (!tag.equals("table") && !tag.equals("br")) {
                     measureChildren(element, look.child(declared, room, !block), room, into, depth + 1);
@@ -696,11 +695,23 @@ final class HtmlTables {
         StringBuilder alt = new StringBuilder();
         for (Element img : s.element().select("img[alt]")) {
             String a = img.attr("alt").strip();
-            if (!a.isEmpty() && alt.length() < 2_000 && pictureWidth(img, s.look(), room) == null) {
+            if (!a.isEmpty() && alt.length() < 2_000 && missingPicture(img, s.look(), room)) {
                 alt.append(" [").append(a).append(']');
             }
         }
         return alt.toString();
+    }
+
+    /** Whether a picture cannot be drawn (no source, unreadable, or not fetched): its alt text is shown instead. */
+    private boolean missingPicture(Element img, Look look, float room) {
+        if (img.attr("src").isBlank() && img.attr("srcset").isBlank()) {
+            return true;
+        }
+        try {
+            return ctx.images().picture(img, ctx.declared(img, look), look, room, ctx.pageRoom()) == null;
+        } catch (IOException e) {
+            return true;
+        }
     }
 
     private float[] pictures(Slot s, float room) {
