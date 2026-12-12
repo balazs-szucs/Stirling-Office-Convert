@@ -232,6 +232,13 @@ public final class Scripts {
 
         private Answers counted;
 
+        // A language the document itself declares (a PDF catalog /Lang): it wins over counting
+        // for its own slot only, so counted slots for other scripts still stood.
+        private String declaredTag;
+        private int declaredSlot;
+        private Character.UnicodeScript declaredScript;
+        private boolean declaredRightToLeft;
+
         /** What a profile concluded, to carry it without the text it counted. */
         public record Answers(String latin, String eastAsian, String complex, Character.UnicodeScript latinScript,
                 Character.UnicodeScript complexScript, boolean rightToLeft) {}
@@ -246,9 +253,86 @@ public final class Scripts {
                 Character.UnicodeScript complex = top(letters, COMPLEX_LANGUAGES.keySet());
                 a = new Answers(latin == null ? null : language(latin), countedEastAsian(),
                         complex == null ? null : language(complex), latin, complex, countedRightToLeft());
+                if (declaredTag != null) {
+                    a = switch (declaredSlot) {
+                        case 1 -> new Answers(a.latin(), declaredTag, a.complex(), a.latinScript(),
+                                a.complexScript(), a.rightToLeft());
+                        case 2 -> new Answers(a.latin(), a.eastAsian(), declaredTag, a.latinScript(),
+                                declaredScript, declaredRightToLeft || a.rightToLeft());
+                        default -> new Answers(declaredTag, a.eastAsian(), a.complex(), declaredScript,
+                                a.complexScript(), a.rightToLeft());
+                    };
+                }
                 counted = a;
             }
             return a;
+        }
+
+        /**
+         * Records a declared language tag (such as a PDF catalog {@code /Lang}) as the document
+         * language for its script slot. Invalid tags, and tags whose primary subtag is under two
+         * letters ({@code x-default} and the like), are ignored and counting decides as before.
+         */
+        public void declared(String tag) {
+            String clean = languageTag(tag);
+            if (clean == null) {
+                return;
+            }
+            String primary = clean.split("-", 2)[0];
+            declaredTag = clean;
+            declaredRightToLeft = false;
+            if (primary.equals("ja") || primary.equals("ko") || primary.equals("zh")) {
+                declaredSlot = 1;
+                declaredScript = null;
+            } else if (scriptFor(COMPLEX_LANGUAGES, primary) != null) {
+                declaredSlot = 2;
+                declaredScript = scriptFor(COMPLEX_LANGUAGES, primary);
+                declaredRightToLeft = switch (declaredScript) {
+                    case ARABIC, HEBREW, SYRIAC, THAANA, NKO -> true;
+                    default -> false;
+                };
+            } else {
+                declaredSlot = 0;
+                Character.UnicodeScript script = scriptFor(OTHER_LANGUAGES, primary);
+                declaredScript = script == null ? Character.UnicodeScript.LATIN : script;
+            }
+            counted = null;
+        }
+
+        private static Character.UnicodeScript scriptFor(Map<Character.UnicodeScript, String> byScript,
+                String primary) {
+            for (Map.Entry<Character.UnicodeScript, String> e : byScript.entrySet()) {
+                if (e.getValue().split("-", 2)[0].equals(primary)) {
+                    return e.getKey();
+                }
+            }
+            return null;
+        }
+
+        private static final java.util.regex.Pattern LANGUAGE_TAG = java.util.regex.Pattern
+                .compile("[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,8}");
+
+        /** A declared tag in BCP 47 case ({@code fr-FR}, {@code zh-Hans-CN}), or null when it is not one. */
+        static String languageTag(String tag) {
+            if (tag == null || !LANGUAGE_TAG.matcher(tag.trim()).matches()) {
+                return null;
+            }
+            String[] parts = tag.trim().split("-");
+            StringBuilder clean = new StringBuilder(parts[0].toLowerCase(Locale.ROOT));
+            for (int i = 1; i < parts.length; i++) {
+                String part = parts[i];
+                clean.append('-');
+                if (part.length() == 4 && part.chars().allMatch(Character::isLetter)) {
+                    clean.append(part.substring(0, 1).toUpperCase(Locale.ROOT))
+                            .append(part.substring(1).toLowerCase(Locale.ROOT));
+                } else if (part.length() == 2 && part.chars().allMatch(Character::isLetter)
+                        || part.length() == 3 && part.chars().allMatch(Character::isDigit)) {
+                    clean.append(part.toUpperCase(Locale.ROOT));
+                } else {
+                    clean.append(part.toLowerCase(Locale.ROOT));
+                }
+            }
+            return clean.toString();
         }
 
         public static Profile of(Answers answers) {

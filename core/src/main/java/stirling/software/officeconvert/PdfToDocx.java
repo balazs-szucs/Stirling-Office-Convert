@@ -184,6 +184,14 @@ public final class PdfToDocx {
         }
 
         DocStats stats = new DocStats();
+        try {
+            String declared = doc.getDocumentCatalog().getLanguage();
+            if (declared != null) {
+                stats.scripts.declared(declared);
+            }
+        } catch (RuntimeException e) {
+            LOG.debug("No declared language in the catalog", e);
+        }
         Map<Integer, PageData> cache = new HashMap<>();
         int count = last - first + 1;
         boolean cacheAll = count <= SAMPLE_ALL_BELOW;
