@@ -7,11 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.zip.DeflaterOutputStream;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -250,6 +252,104 @@ class DamagedPdfLoadingTest {
         Path in = write(DamagedPdf.hello().without(5));
         IOException e = assertThrows(IOException.class, () -> PdfFiles.openUnrepaired(in, null));
         assertTrue(e.getMessage().startsWith("The PDF could not be opened"), e.getMessage());
+    }
+
+    // The catalog/pages/page/font live in an object stream reached only through the xref stream.
+    @Test
+    void anXrefStreamSizeThatUndercountsKeepsTheCompressedObjects() throws IOException {
+        Path in = dir.resolve("xref-size-lie.pdf");
+        Files.write(in, xrefStreamPdf(0));
+        try (PDDocument doc = PdfFiles.openUnrepaired(in, null)) {
+            assertEquals(1, doc.getNumberOfPages());
+            assertEquals("HelloXrefSize", text(doc));
+        }
+        try (PDDocument doc = PdfFiles.open(in, null)) {
+            assertEquals(1, doc.getNumberOfPages());
+            assertEquals("HelloXrefSize", text(doc));
+            assertNull(PdfFiles.repairs(doc).salvaged());
+        }
+        Path ok = dir.resolve("xref-size-ok.pdf");
+        Files.write(ok, xrefStreamPdf(8));
+        try (PDDocument doc = PdfFiles.openUnrepaired(ok, null)) {
+            assertEquals(1, doc.getNumberOfPages());
+            assertEquals("HelloXrefSize", text(doc));
+        }
+    }
+
+    private static byte[] xrefStreamPdf(int xrefSize) throws IOException {
+        byte[] content = "BT /F1 24 Tf 100 700 Td (HelloXrefSize) Tj ET".getBytes(StandardCharsets.ISO_8859_1);
+        String[] bodies = {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >>"
+                    + " /Contents 5 0 R >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        };
+        StringBuilder header = new StringBuilder();
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        int at = 0;
+        for (int i = 0; i < bodies.length; i++) {
+            header.append(i + 1).append(' ').append(at).append(' ');
+            byte[] b = (bodies[i] + "\n").getBytes(StandardCharsets.ISO_8859_1);
+            body.write(b);
+            at += b.length;
+        }
+        byte[] objStmData = concat(header.toString().getBytes(StandardCharsets.ISO_8859_1), body.toByteArray());
+        byte[] objStm = deflate(objStmData);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write("%PDF-1.5\n%\u00e2\u00e3\u00cf\u00d3\n".getBytes(StandardCharsets.ISO_8859_1));
+        long contentAt = out.size();
+        writeAscii(out, "5 0 obj\n<< /Length " + content.length + " >>\nstream\n");
+        out.write(content);
+        writeAscii(out, "\nendstream\nendobj\n");
+        long objStmAt = out.size();
+        writeAscii(out, "6 0 obj\n<< /Type /ObjStm /N 4 /First " + header.length() + " /Length " + objStm.length
+                + " /Filter /FlateDecode >>\nstream\n");
+        out.write(objStm);
+        writeAscii(out, "\nendstream\nendobj\n");
+        long xrefAt = out.size();
+        ByteArrayOutputStream entries = new ByteArrayOutputStream();
+        entry(entries, 0, 0, 65535);
+        for (int i = 0; i < 4; i++) {
+            entry(entries, 2, 6, i);
+        }
+        entry(entries, 1, contentAt, 0);
+        entry(entries, 1, objStmAt, 0);
+        entry(entries, 1, xrefAt, 0);
+        byte[] xrefData = deflate(entries.toByteArray());
+        writeAscii(out, "7 0 obj\n<< /Type /XRef /Size " + xrefSize + " /W [1 4 2] /Root 1 0 R /Length "
+                + xrefData.length + " /Filter /FlateDecode >>\nstream\n");
+        out.write(xrefData);
+        writeAscii(out, "\nendstream\nendobj\nstartxref\n" + xrefAt + "\n%%EOF\n");
+        return out.toByteArray();
+    }
+
+    private static void entry(ByteArrayOutputStream out, int type, long second, long third) {
+        out.write(type);
+        for (int shift = 24; shift >= 0; shift -= 8) {
+            out.write((int) (second >>> shift) & 0xff);
+        }
+        out.write((int) (third >>> 8) & 0xff);
+        out.write((int) third & 0xff);
+    }
+
+    private static byte[] deflate(byte[] data) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (DeflaterOutputStream z = new DeflaterOutputStream(out)) {
+            z.write(data);
+        }
+        return out.toByteArray();
+    }
+
+    private static byte[] concat(byte[] a, byte[] b) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(a);
+        out.write(b);
+        return out.toByteArray();
+    }
+
+    private static void writeAscii(ByteArrayOutputStream out, String s) throws IOException {
+        out.write(s.getBytes(StandardCharsets.ISO_8859_1));
     }
 
     @Test

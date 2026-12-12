@@ -1,12 +1,15 @@
 package stirling.software.officeconvert.extract;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSDocument;
+import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSObjectKey;
 import org.apache.pdfbox.cos.COSStream;
@@ -114,11 +117,55 @@ final class KeyedPdfParser extends PDFParser {
     @Override
     protected COSStream parseCOSStream(COSDictionary dic) throws IOException {
         COSStream stream = super.parseCOSStream(dic);
-        if (COSName.XREF.equals(dic.getItem(COSName.TYPE)) && BrotliStreams.uses(stream)) {
-            decodeBrotli(stream);
+        if (COSName.XREF.equals(dic.getItem(COSName.TYPE))) {
+            if (BrotliStreams.uses(stream)) {
+                decodeBrotli(stream);
+            }
+            repairXrefStreamSize(stream);
         }
         return stream;
     }
+
+    // Without /Index an xref stream defaults to [0 /Size], so a /Size that undercounts the entries actually present.
+    private static void repairXrefStreamSize(COSStream stream) {
+        try {
+            if (stream.getItem(COSName.INDEX) != null) {
+                return;
+            }
+            COSArray w = stream.getCOSArray(COSName.W);
+            if (w == null || w.size() != 3) {
+                return;
+            }
+            int width = w.getInt(0, 0) + w.getInt(1, 0) + w.getInt(2, 0);
+            if (width <= 0) {
+                return;
+            }
+            long decoded = 0;
+            byte[] buf = new byte[8192];
+            try (InputStream in = stream.createInputStream()) {
+                int n;
+                while ((n = in.read(buf)) >= 0) {
+                    decoded += n;
+                    if (decoded > MAX_XREF_STREAM_BYTES) {
+                        return;
+                    }
+                }
+            }
+            long entries = decoded / width;
+            if (entries <= 0 || entries == stream.getInt(COSName.SIZE, 0)) {
+                return;
+            }
+            COSArray index = new COSArray();
+            index.add(COSInteger.ZERO);
+            index.add(COSInteger.get(entries));
+            stream.setItem(COSName.INDEX, index);
+            stream.setItem(COSName.SIZE, COSInteger.get(entries));
+        } catch (IOException | RuntimeException e) {
+            // Leave the damaged dictionary as stored; the caller/salvage path handles the rest.
+        }
+    }
+
+    private static final long MAX_XREF_STREAM_BYTES = 1L << 26;
 
     @Override
     protected synchronized COSBase parseObjectDynamically(COSObjectKey objKey, boolean requireExistingNotCompressedObj)
