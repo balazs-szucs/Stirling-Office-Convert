@@ -117,7 +117,7 @@ final class Controls {
         Paragraph shown = new Paragraph();
         shown.align = look.align == Paragraph.Align.JUSTIFY ? Paragraph.Align.LEFT : look.align;
         RunStyle style = new RunStyle(look.font, look.size, look.bold, look.italic, look.underline, look.strike,
-                look.color, -1, 0, false, look.spacing, 100, look.smallCaps);
+                look.textRgb(), -1, 0, false, look.spacing, 100, look.smallCaps);
         shown.markStyle = style;
         if (bottomOnly) {
             shown.borderBottom = borders[2].width();
@@ -173,6 +173,7 @@ final class Controls {
         float outerW = Math.min(MAX_SIDE, contentW + outsideX);
         float outerH = Math.min(MAX_SIDE, contentH + outsideY);
         Integer fill = Css.color(d.get("background-color"));
+        float fillAlpha = fill != null && fill >= 0 ? Css.alpha(d.get("background-color")) : 1;
         boolean round = kind.equals("radio");
         Float radius = cssLength(d.get("border-radius"), em, outerW);
         float corner = round || radius == null || radius < 0.5f ? 0 : Math.min(radius, Math.min(outerW, outerH) / 2);
@@ -188,7 +189,7 @@ final class Controls {
         return new Inline.FormControl(field, shown, outerW, outerH, padLeft + edge, padTop + edge, padRight + edge,
                 padBottom + edge + (bottomOnly ? shown.borderBottom : 0), fill == null ? -1 : fill,
                 line.visible() ? line.rgb() : -1, edge, corner, round, lower, own != null,
-                own != null && height != null);
+                own != null && height != null, fillAlpha, 1);
     }
 
     private static FormField field(Element e, String kind, String label) {

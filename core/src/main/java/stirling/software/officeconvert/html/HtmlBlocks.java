@@ -352,9 +352,15 @@ final class HtmlBlocks {
                 }
             }
             sb.append(" fill=\"").append(s.rgb() >= 0 ? HtmlText.hex(s.rgb()) : "none").append('"');
+            if (s.rgb() >= 0 && s.alpha() < 1) {
+                sb.append(" fill-opacity=\"").append(num(s.alpha())).append('"');
+            }
             if (s.lineRgb() >= 0 && s.lineWidth() > 0) {
                 sb.append(" stroke=\"").append(HtmlText.hex(s.lineRgb())).append("\" stroke-width=\"").append(num(s.lineWidth()))
                         .append('"');
+                if (s.lineAlpha() < 1) {
+                    sb.append(" stroke-opacity=\"").append(num(s.lineAlpha())).append('"');
+                }
             }
             sb.append("/>");
         }

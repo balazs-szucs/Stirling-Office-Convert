@@ -926,7 +926,7 @@ final class Flow {
         float[] narrow = narrowed(e, d, look, frame.width());
         left += narrow[0];
         right += narrow[1];
-        int fill = fill(d, look);
+        int fill = fill(d, look, under(frame));
         boolean paddedCell = e == stackedCell && BoxCss.hasPadding(d) && StackedTables.holdsContent(e);
         if (paddedCell && fill < 0) {
             fill = frame.shading();
@@ -1064,8 +1064,9 @@ final class Flow {
         Block last = lastBlock();
         if (borderBottom > 0 && last != null && last != before && !inCell
                 && (!held.isEmpty() || BoxCss.border(d, "left") <= 0 && BoxCss.border(d, "right") <= 0)) {
-            Integer c = Css.color(d.getOrDefault("border-bottom-color", BoxCss.colorOf(d.get("border-bottom"))));
-            int rgb = c == null || c < 0 ? 0 : c;
+            String borderValue = d.getOrDefault("border-bottom-color", BoxCss.colorOf(d.get("border-bottom")));
+            Integer c = Css.color(borderValue);
+            int rgb = c == null || c < 0 ? 0 : Css.over(c, Css.alpha(borderValue), under(frame));
             boolean doubled = BoxCss.doubled(d, "bottom");
             if (last instanceof Paragraph p) {
                 p.borderBottom = borderBottom;
@@ -1079,7 +1080,9 @@ final class Flow {
                 boolean padded = false;
                 for (Table.Cell cell : t.rows.getLast().cells) {
                     if (!cell.bottom.visible()) {
-                        cell.bottom = new Table.Border(borderBottom, rgb, doubled);
+                        int cellRgb = c == null || c < 0 ? 0
+                                : Css.over(c, Css.alpha(borderValue), cell.shading >= 0 ? cell.shading : under(frame));
+                        cell.bottom = new Table.Border(borderBottom, cellRgb, doubled);
                         if (padBottom > 0 && !cell.paragraphs.isEmpty()) {
                             cell.paragraphs.getLast().spaceAfter += padBottom;
                             padded = true;
@@ -1287,13 +1290,22 @@ final class Flow {
 
     private static final int MAX_ANCHORS = 100_000;
 
-    // The background a block paints: its colour, or for a picture we never load under light text, a dark stand-in
-    private int fill(Map<String, String> d, Look look) {
+    /** The effective colour under a frame: its ancestors' blended background, then the canvas, then white. */
+    private int under(Frame frame) {
+        if (frame.shading() >= 0) {
+            return frame.shading();
+        }
+        return ctx.canvas() >= 0 ? ctx.canvas() : 0xFFFFFF;
+    }
+
+    // The background a block paints, blended over the frame beneath it: its colour, or for a picture we
+    // never load under light text, a dark stand-in. Shading carries no alpha, so blending happens here.
+    private int fill(Map<String, String> d, Look look, int backdrop) {
         Integer c = Css.color(d.get("background-color"));
         if (c != null && c >= 0) {
-            return c;
+            return Css.over(c, Css.alpha(d.get("background-color")), backdrop);
         }
-        if ("picture".equals(d.get("background-image")) && BoxCss.light(look.color)
+        if ("picture".equals(d.get("background-image")) && BoxCss.light(look.textRgb())
                 && !(Backgrounds.url(d) != null && Backgrounds.drawable(d, ctx.images()))) {
             return 0x2B2B2B;
         }
@@ -1381,10 +1393,11 @@ final class Flow {
         float width = Math.max(36, frame.width() - marginLeft - marginRight);
         Table.Cell cell = new Table.Cell();
         cell.shading = fill >= 0 && (fill != 0xFFFFFF || ctx.canvas() >= 0) ? fill : -1;
-        cell.top = HtmlTables.border(d, "top", 0);
-        cell.bottom = HtmlTables.border(d, "bottom", 0);
-        cell.left = HtmlTables.border(d, "left", 0);
-        cell.right = HtmlTables.border(d, "right", 0);
+        int on = cell.shading >= 0 ? cell.shading : under(frame);
+        cell.top = HtmlTables.border(d, "top", 0, on);
+        cell.bottom = HtmlTables.border(d, "bottom", 0, on);
+        cell.left = HtmlTables.border(d, "left", 0, on);
+        cell.right = HtmlTables.border(d, "right", 0, on);
         Flow inner = new Flow(ctx, cell::add, true);
         inner.pad(Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width())));
         ctx.enterCell();
@@ -1428,12 +1441,13 @@ final class Flow {
             Integer color = Css.color(od.get("background-color"));
             String share = od.getOrDefault("width", "").strip();
             if (color != null && color >= 0 && padLeft + padRight < 1 && SHARE.matcher(share).matches()) {
+                int effective = Css.over(color, Css.alpha(od.get("background-color")), under(frame));
                 float done = Math.min(1, Float.parseFloat(share.substring(0, share.length() - 1)) / 100f) * width;
                 if (width - done < 1) {
-                    cell.shading = color;
+                    cell.shading = effective;
                 } else if (done >= 1) {
                     Table.Cell part = new Table.Cell();
-                    part.shading = color;
+                    part.shading = effective;
                     part.top = cell.top;
                     part.bottom = cell.bottom;
                     part.left = cell.left;
@@ -1657,11 +1671,13 @@ final class Flow {
             }
             Integer fill = Css.color(d.get("background-color"));
             // an item with no background of its own shows the row's
-            cell.shading = fill == null || fill < 0 ? frame.shading() : fill;
-            cell.top = HtmlTables.border(d, "top", 0);
-            cell.bottom = HtmlTables.border(d, "bottom", 0);
-            cell.left = HtmlTables.border(d, "left", 0);
-            cell.right = HtmlTables.border(d, "right", 0);
+            cell.shading = fill == null || fill < 0 ? frame.shading()
+                    : Css.over(fill, Css.alpha(d.get("background-color")), under(frame));
+            int on = cell.shading >= 0 ? cell.shading : under(frame);
+            cell.top = HtmlTables.border(d, "top", 0, on);
+            cell.bottom = HtmlTables.border(d, "bottom", 0, on);
+            cell.left = HtmlTables.border(d, "left", 0, on);
+            cell.right = HtmlTables.border(d, "right", 0, on);
             if (BoxCss.shadowed(d) && cell.top.width() <= 0 && cell.bottom.width() <= 0 && cell.left.width() <= 0
                     && cell.right.width() <= 0) {
                 Table.Border edge = new Table.Border(0.5f, BoxCss.SHADOW_EDGE);
@@ -2220,8 +2236,9 @@ final class Flow {
         p.lineHeight = 0.75f;
         p.borderBottom = 0.75f;
         p.borderBottomSpace = 0;
-        Integer c = Css.color(d.getOrDefault("border-top-color", d.getOrDefault("color", d.get("background-color"))));
-        p.borderBottomRgb = c == null || c < 0 ? 0xA0A0A0 : c;
+        String ruleValue = d.getOrDefault("border-top-color", d.getOrDefault("color", d.get("background-color")));
+        Integer c = Css.color(ruleValue);
+        p.borderBottomRgb = c == null || c < 0 ? 0xA0A0A0 : Css.over(c, Css.alpha(ruleValue), under(frame));
         p.inlines.add(new Inline.Text("\u00a0", look.run().withSize(1), null, -1));
         space(BoxCss.length(d.get("margin-bottom"), em, frame.width()));
         ctx.count();
@@ -2245,7 +2262,9 @@ final class Flow {
             float width = StackedTables.stackWidth(e, d, look, room);
             float slack = room - (margins < room ? Math.min(width, room - margins) : width);
             float left = StackedTables.stackIndent(e, d, look, legacy, room, slack);
-            Frame inside = frame.inner(left, slack - left, fill == null ? -1 : fill);
+            int effective = fill != null && fill >= 0
+                    ? Css.over(fill, Css.alpha(d.get("background-color")), under(frame)) : -1;
+            Frame inside = frame.inner(left, slack - left, effective);
             for (Element tr : e.select(HtmlTables.ROW_QUERY)) {
                 for (Element cell : tr.select(HtmlTables.CELL_QUERY)) {
                     stackedCell = cell;

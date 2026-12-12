@@ -312,11 +312,13 @@ public final class JsonModel {
                     in.num("height", 0, 0, JsonIn.MAX_LENGTH), in.color("fill", -1), in.length("insetLeft"),
                     in.length("insetRight"), in.length("wrapGap"), paragraphs(in.list("paragraphs")), in.color("line", -1),
                     in.num("lineWidth", 0, 0, 100), in.flag("rounded"), in.flag("overlay"), in.integer("direction", 0, -360, 360),
-                    in.color("ground", -1), in.flag("upright"));
+                    in.color("ground", -1), in.flag("upright"), 0, false, false,
+                    in.num("fillAlpha", 1, 0, 1), in.num("lineAlpha", 1, 0, 1));
             case "shape" -> new Inline.Shape(in.length("x"), in.length("y"), in.num("width", 0, 0, JsonIn.MAX_LENGTH),
                     in.num("height", 0, 0, JsonIn.MAX_LENGTH), in.color("fill", -1), in.color("line", -1),
                     in.num("lineWidth", 0, 0, 100), in.flag("rounded"), in.flag("ellipse"), in.flag("fromParagraph"),
-                    in.integer("z", 0, 0, 0x1E000000), in.num("radius", 0, 0, JsonIn.MAX_LENGTH));
+                    in.integer("z", 0, 0, 0x1E000000), in.num("radius", 0, 0, JsonIn.MAX_LENGTH),
+                    in.num("fillAlpha", 1, 0, 1), in.num("lineAlpha", 1, 0, 1));
             default -> throw new IOException("Unknown paragraph content type \"" + type + "\"");
         };
     }

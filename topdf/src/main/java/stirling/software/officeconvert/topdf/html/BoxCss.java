@@ -142,7 +142,7 @@ final class BoxCss {
         return border(d, side, true) >= DOUBLE_LEAST;
     }
 
-    record Shorthand(String width, String style, Integer color) {}
+    record Shorthand(String width, String style, Integer color, float colorAlpha) {}
 
     private static final int MAX_SHORTHANDS = 1024;
 
@@ -158,11 +158,13 @@ final class BoxCss {
         String width = null;
         String style = null;
         Integer color = null;
+        float colorAlpha = 1;
         for (String token : Css.tokens(all)) {
             String t = token.toLowerCase(Locale.ROOT);
             Integer c = Css.color(token);
             if (c != null) {
                 color = c;
+                colorAlpha = Css.alpha(token);
             }
             if (t.equals("none") || t.equals("hidden")) {
                 style = style == null ? "none" : style;
@@ -172,7 +174,7 @@ final class BoxCss {
                 style = style == null ? t : style;
             }
         }
-        Shorthand parsed = new Shorthand(width, style, color);
+        Shorthand parsed = new Shorthand(width, style, color, colorAlpha);
         if (all.length() <= MAX_SHORTHAND_LENGTH && SHORTHANDS.size() < MAX_SHORTHANDS && !relative(all)) {
             SHORTHANDS.put(all, parsed);
         }

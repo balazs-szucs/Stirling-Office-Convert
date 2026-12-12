@@ -115,8 +115,8 @@ final class RtfShapes {
             prop(sb, "rotation", Long.toString(180L * 65536));
             prop(sb, "fRotateText", "1");
         }
-        fill(sb, t.fillRgb());
-        line(sb, t.lineRgb(), t.lineWidth());
+        fill(sb, t.fillRgb(), t.fillAlpha());
+        line(sb, t.lineRgb(), t.lineWidth(), t.lineAlpha());
         long gap = RtfText.emu(WrapGap.clear(t.wrapGap()));
         prop(sb, "dxWrapDistLeft", Long.toString(gap));
         prop(sb, "dxWrapDistRight", Long.toString(gap));
@@ -143,8 +143,8 @@ final class RtfShapes {
             long adjust = Math.round(Math.min(0.5f, s.corner() / Math.min(w, h)) * 21600);
             prop(sb, "adjustValue", Long.toString(adjust));
         }
-        fill(sb, s.rgb());
-        line(sb, s.lineRgb(), s.lineWidth());
+        fill(sb, s.rgb(), s.alpha());
+        line(sb, s.lineRgb(), s.lineWidth(), s.lineAlpha());
         prop(sb, "fBehindDocument", "1");
         prop(sb, "posrelh", "1");
         prop(sb, "posrelv", s.fromParagraph() ? "2" : "1");
@@ -178,23 +178,37 @@ final class RtfShapes {
                 .append("\\shplid").append(1025 + id);
     }
 
-    private void fill(StringBuilder sb, int rgb) {
+    private void fill(StringBuilder sb, int rgb, float alpha) {
         if (rgb >= 0) {
-            prop(sb, "fillColor", Integer.toString(RtfText.bgr(rgb)));
+            prop(sb, "fillColor", Integer.toString(RtfText.bgr(overWhite(rgb, alpha))));
             prop(sb, "fFilled", "1");
         } else {
             prop(sb, "fFilled", "0");
         }
     }
 
-    private void line(StringBuilder sb, int rgb, float width) {
+    private void line(StringBuilder sb, int rgb, float width, float alpha) {
         if (rgb < 0 || width <= 0) {
             prop(sb, "fLine", "0");
             return;
         }
-        prop(sb, "lineColor", Integer.toString(RtfText.bgr(rgb)));
+        prop(sb, "lineColor", Integer.toString(RtfText.bgr(overWhite(rgb, alpha))));
         prop(sb, "lineWidth", Long.toString(RtfText.emu(width)));
         prop(sb, "fLine", "1");
+    }
+
+    // RTF shape fills carry no opacity here, so a translucent paint is shown blended on white paper
+    private static int overWhite(int rgb, float alpha) {
+        float a = Math.max(0, Math.min(1, alpha));
+        if (a >= 1 || rgb < 0) {
+            return rgb;
+        }
+        int out = 0;
+        for (int shift = 16; shift >= 0; shift -= 8) {
+            int c = rgb >> shift & 0xFF;
+            out = out << 8 | Math.round(c * a + 255 * (1 - a));
+        }
+        return out;
     }
 
     private static void prop(StringBuilder sb, String name, String value) {

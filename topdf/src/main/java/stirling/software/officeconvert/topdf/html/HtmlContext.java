@@ -134,7 +134,7 @@ final class HtmlContext {
         boolean inheritsColor = !d.containsKey("color");
         Css.fade(d, parent.opacity * own);
         if (own < 1 && inheritsColor) {
-            d.put("color", Css.faded(Css.hex(parent.color), own));
+            d.put("color", Css.rgba(parent.color, parent.colorAlpha * own));
         }
         String direction = d.get("direction");
         boolean rtl = direction == null ? parent.rightToLeft : "rtl".equalsIgnoreCase(direction.strip());

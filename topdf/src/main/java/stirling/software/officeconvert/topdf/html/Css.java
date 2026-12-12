@@ -588,13 +588,46 @@ final class Css {
         return Float.isFinite(pt) ? Math.max(-14_400f, Math.min(14_400f, pt)) : null;
     }
 
-    /** An RGB colour, -1 for transparent, null when not a colour. */
+    /**
+     * An RGB colour with its alpha left attached (read it with {@link #alpha}), -1 for a fully
+     * transparent colour, null when not a colour. Alpha is never flattened over white here: a
+     * translucent colour over a coloured backdrop is not the colour it shows on white paper.
+     */
     static Integer color(String v) {
         return color(v, true);
     }
 
+    /** The colour's RGB even when fully transparent (shape shadows read the alpha separately). */
     static Integer opaque(String v) {
         return color(v, false);
+    }
+
+    /** {@code rgb} at {@code alpha} over an opaque {@code backdrop}: the colour a viewer ends up seeing. */
+    static int over(int rgb, float alpha, int backdrop) {
+        float a = Math.max(0, Math.min(1, Float.isFinite(alpha) ? alpha : 1));
+        if (a >= 1) {
+            return rgb & 0xFFFFFF;
+        }
+        if (a <= 0) {
+            return backdrop & 0xFFFFFF;
+        }
+        int out = 0;
+        for (int shift = 16; shift >= 0; shift -= 8) {
+            int c = rgb >> shift & 0xFF;
+            int b = backdrop >> shift & 0xFF;
+            out = out << 8 | Math.round(c * a + b * (1 - a));
+        }
+        return out;
+    }
+
+    /** An {@code rgba()} spelling of {@code rgb} at {@code alpha}, for carrying both through a style map. */
+    static String rgba(int rgb, float alpha) {
+        float a = Math.max(0, Math.min(1, Float.isFinite(alpha) ? alpha : 1));
+        if (a >= 1) {
+            return hex(rgb);
+        }
+        String rendered = String.format(Locale.ROOT, "%.4f", a).replaceAll("0+$", "").replaceAll("[.]$", "");
+        return "rgba(" + (rgb >> 16 & 0xFF) + ", " + (rgb >> 8 & 0xFF) + ", " + (rgb & 0xFF) + ", " + rendered + ")";
     }
 
     static float alpha(String v) {
@@ -676,7 +709,7 @@ final class Css {
         List<String> out = new ArrayList<>();
         for (String token : tokens(value)) {
             Integer c = color(token);
-            out.add(c == null || c < 0 ? token : hex(withAlpha(c, alpha)));
+            out.add(c == null || c < 0 ? token : rgba(c, alpha(token) * alpha));
         }
         return String.join(" ", out);
     }
@@ -696,26 +729,10 @@ final class Css {
         try {
             int rgb = Integer.parseInt(full.substring(0, 6), 16);
             float alpha = full.length() == 8 ? Integer.parseInt(full.substring(6), 16) / 255f : 1f;
-            return flatten ? withAlpha(rgb, alpha) : rgb;
+            return flatten && alpha <= 0 ? -1 : rgb;
         } catch (NumberFormatException e) {
             return null;
         }
-    }
-
-    // A see-through colour is drawn as it shows on white paper; one nearly invisible is no colour at all
-    private static int withAlpha(int rgb, float alpha) {
-        if (alpha < 0.1f) {
-            return -1;
-        }
-        if (alpha >= 0.99f) {
-            return rgb;
-        }
-        int out = 0;
-        for (int shift = 16; shift >= 0; shift -= 8) {
-            int c = rgb >> shift & 0xFF;
-            out = out << 8 | Math.round(255 - (255 - c) * alpha);
-        }
-        return out;
     }
 
     private static List<String> args(String s) {
@@ -763,7 +780,7 @@ final class Css {
             }
             rgb = rgb << 8 | Math.max(0, Math.min(255, Math.round(f)));
         }
-        return flatten ? withAlpha(rgb, alpha(parts)) : rgb;
+        return flatten && alpha(parts) <= 0 ? -1 : rgb;
     }
 
     private static Integer hsl(String s, boolean flatten) {
@@ -786,7 +803,7 @@ final class Css {
         for (float t : new float[] {hue + 1f / 3, hue, hue - 1f / 3}) {
             rgb = rgb << 8 | Math.round(255 * channel(p, q, t));
         }
-        return flatten ? withAlpha(rgb, alpha(parts)) : rgb;
+        return flatten && alpha(parts) <= 0 ? -1 : rgb;
     }
 
     private static float channel(float p, float q, float t) {

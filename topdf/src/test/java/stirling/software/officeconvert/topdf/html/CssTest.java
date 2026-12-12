@@ -198,11 +198,14 @@ class CssTest {
     }
 
     @Test
-    void coloursWithAlphaShowAsOnWhitePaper() {
+    void coloursKeepTheirAlphaAndBlendWhereTheyLand() {
         assertEquals(-1, Css.color("#0000"));
         assertEquals(-1, Css.color("#00000000"));
-        assertEquals(-1, Css.color("rgba(0, 0, 0, 0.05)"));
-        assertEquals(0x808080, Css.color("rgb(0 0 0 / 50%)"), 0x010101);
+        assertEquals(-1, Css.color("rgba(0, 0, 0, 0)"));
+        assertEquals(0x000000, Css.color("rgba(0, 0, 0, 0.05)"));
+        assertEquals(0.05f, Css.alpha("rgba(0, 0, 0, 0.05)"), 0.001);
+        assertEquals(0x000000, Css.color("rgb(0 0 0 / 50%)"));
+        assertEquals(0.5f, Css.alpha("rgb(0 0 0 / 50%)"), 0.001);
         assertEquals(0xFF0000, Css.color("#f00f"));
         assertEquals(0x336699, Css.color("#336699ff"));
         assertEquals(0xFF0000, Css.color("hsl(0, 100%, 50%)"));
@@ -210,6 +213,13 @@ class CssTest {
         assertEquals(0x0000FF, Css.color("light-dark(#00f, #fff)"));
         assertNull(Css.color("currentcolor"));
         assertNull(Css.color("#12345"));
+        // blending happens over the backdrop actually beneath, not over white
+        assertEquals(0xF2F2F2, Css.over(0x000000, 0.05f, 0xFFFFFF));
+        assertEquals(0x8040C0, Css.over(0x0000FF, 0.5f, 0xFF8080));
+        assertEquals(0xFF0000, Css.over(0xFF0000, 1, 0x0000FF));
+        assertEquals(0x0000FF, Css.over(0xFF0000, 0, 0x0000FF));
+        assertEquals("rgba(255, 0, 0, 0.5)", Css.faded("rgba(255, 0, 0, 0.5)", 1));
+        assertEquals("rgba(255, 0, 0, 0.25) 10px", Css.faded("rgba(255, 0, 0, 0.5) 10px", 0.5f));
     }
 
     @Test

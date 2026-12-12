@@ -34,7 +34,11 @@ final class Look {
     boolean underline;
     boolean strike;
     int color;
+    float colorAlpha = 1;
     int highlight = -1;
+    float highlightAlpha = 1;
+    /** The opaque colour the backgrounds of this element and its ancestors blend into, root first. */
+    int backdrop = 0xFFFFFF;
     int vertAlign;
     boolean smallCaps;
     float spacing;
@@ -71,7 +75,10 @@ final class Look {
         l.underline = underline;
         l.strike = strike;
         l.color = color;
+        l.colorAlpha = colorAlpha;
         l.highlight = highlight;
+        l.highlightAlpha = highlightAlpha;
+        l.backdrop = backdrop;
         l.vertAlign = vertAlign;
         l.smallCaps = smallCaps;
         l.spacing = spacing;
@@ -105,9 +112,14 @@ final class Look {
         l.vars = Vars.scope(vars, d);
         l.opacity = opacity * Css.opacity(d.get("opacity"));
         if (!inline) {
-            // A background is painted by the box that sets it, so a block inside an inline does not inherit it
+            // A background is painted by the box that sets it, so a block inside an inline does not inherit it;
+            // the inline background still lies under everything inside, so it joins the backdrop stack
+            if (l.highlight >= 0) {
+                l.backdrop = Css.over(l.highlight, l.highlightAlpha, l.backdrop);
+            }
             l.vertAlign = 0;
             l.highlight = -1;
+            l.highlightAlpha = 1;
         }
         String v;
         if ((v = d.get("hyphens")) != null || (v = d.get("-webkit-hyphens")) != null) {
@@ -154,9 +166,24 @@ final class Look {
         Integer c;
         if ((c = Css.color(d.get("color"))) != null && c >= 0) {
             l.color = c;
+            l.colorAlpha = Css.alpha(d.get("color"));
         }
-        if (inline && (c = Css.color(d.get("background-color"))) != null) {
-            l.highlight = c;
+        Integer bg = Css.color(d.get("background-color"));
+        if (bg != null && bg >= 0) {
+            float bgAlpha = Css.alpha(d.get("background-color"));
+            if (inline) {
+                // the nearer inline background supersedes the inherited one, which drops into the stack
+                if (l.highlight >= 0) {
+                    l.backdrop = Css.over(l.highlight, l.highlightAlpha, l.backdrop);
+                }
+                l.highlight = bg;
+                l.highlightAlpha = bgAlpha;
+            } else {
+                l.backdrop = Css.over(bg, bgAlpha, l.backdrop);
+            }
+        } else if (inline && bg != null) {
+            l.highlight = -1;
+            l.highlightAlpha = 1;
         }
         if (inline && (v = d.get("vertical-align")) != null) {
             l.vertAlign = switch (v.strip().toLowerCase(Locale.ROOT)) {
@@ -426,9 +453,24 @@ final class Look {
         };
     }
 
+    /** The highlight as an opaque colour over the backdrop stack, or -1 when there is none. */
+    int highlightRgb() {
+        return highlight >= 0 ? Css.over(highlight, highlightAlpha, backdrop) : -1;
+    }
+
+    /**
+     * The text colour as a viewer sees it: translucent text blended over the backdrop beneath it (its own
+     * highlight, then the backgrounds of its ancestors, then white paper). Run colours carry no alpha of
+     * their own through a Word package, so blending happens here, over the actual stack, not over white.
+     */
+    int textRgb() {
+        int ground = highlightRgb();
+        return Css.over(color, colorAlpha, ground >= 0 ? ground : backdrop);
+    }
+
     RunStyle run() {
-        return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false, spacing, 100,
-                smallCaps);
+        return new RunStyle(font, size, bold, italic, underline, strike, textRgb(), highlightRgb(), vertAlign, false,
+                spacing, 100, smallCaps);
     }
 
     String transform(String text) {

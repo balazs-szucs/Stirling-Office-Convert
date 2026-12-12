@@ -369,10 +369,17 @@ public final class HtmlDocument {
 
     private static int canvasColor(Map<String, String> htmlStyle, Map<String, String> bodyStyle) {
         Integer color = Css.color(htmlStyle.get("background-color"));
+        String chosen = htmlStyle.get("background-color");
         if (color == null || color < 0) {
             color = Css.color(bodyStyle.get("background-color"));
+            chosen = bodyStyle.get("background-color");
         }
-        return color == null || color < 0 || color == 0xFFFFFF ? -1 : color;
+        if (color == null || color < 0) {
+            return -1;
+        }
+        // the page canvas stands on white paper, so a translucent html/body background blends into it there
+        int effective = Css.over(color, Css.alpha(chosen), 0xFFFFFF);
+        return effective == 0xFFFFFF ? -1 : effective;
     }
 
     private static boolean fullWidth(Map<String, String> bodyStyle) {
@@ -394,10 +401,12 @@ public final class HtmlDocument {
     private static int bodyBoxColor(Map<String, String> htmlStyle, Map<String, String> bodyStyle, int canvas) {
         Integer own = Css.color(htmlStyle.get("background-color"));
         Integer color = Css.color(bodyStyle.get("background-color"));
-        if (own == null || own < 0 || color == null || color < 0 || color == canvas) {
+        if (own == null || own < 0 || color == null || color < 0) {
             return -1;
         }
-        return color;
+        int backdrop = canvas >= 0 ? canvas : 0xFFFFFF;
+        int effective = Css.over(color, Css.alpha(bodyStyle.get("background-color")), backdrop);
+        return effective == backdrop ? -1 : effective;
     }
 
     private static DocSink.HeaderFooterSet withFixed(DocSink.HeaderFooterSet running, List<Inline> drawings,

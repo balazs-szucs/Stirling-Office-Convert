@@ -79,9 +79,9 @@ final class OdtFrames {
         g.append(" fo:padding-left=\"").append(OdtXml.pt(Math.max(0, t.insetLeft()))).append("\" fo:padding-right=\"")
                 .append(OdtXml.pt(Math.max(0, t.insetRight()))).append("\" fo:padding-top=\"").append(OdtXml.pt(lead))
                 .append("\" fo:padding-bottom=\"0pt\"");
-        fill(g, t.fillRgb());
+        fill(g, t.fillRgb(), t.fillAlpha());
         boolean line = t.lineRgb() >= 0 && t.lineWidth() > 0;
-        g.append(" fo:border=\"").append(line ? OdtXml.pt(t.lineWidth()) + " solid " + OdtXml.colour(t.lineRgb()) : "none")
+        g.append(" fo:border=\"").append(line ? OdtXml.pt(t.lineWidth()) + " solid " + OdtXml.colour(overWhite(t.lineRgb(), t.lineAlpha())) : "none")
                 .append("\" draw:textarea-vertical-align=\"top\" style:shadow=\"none\"")
                 .append(t.upright() ? " style:writing-mode=\"tb-rl\"/>" : "/>");
         String style = styles.get("graphic", "Frame", g.toString());
@@ -132,8 +132,8 @@ final class OdtFrames {
         StringBuilder g = new StringBuilder("<style:graphic-properties style:wrap=\"run-through\" style:run-through=\"background\"");
         g.append(" style:vertical-pos=\"from-top\" style:vertical-rel=\"").append(s.fromParagraph() ? "paragraph" : "page")
                 .append("\" style:horizontal-pos=\"from-left\" style:horizontal-rel=\"page\" style:flow-with-text=\"false\"");
-        fill(g, s.rgb());
-        stroke(g, s.lineRgb(), s.lineWidth());
+        fill(g, s.rgb(), s.alpha());
+        stroke(g, s.lineRgb(), s.lineWidth(), s.lineAlpha());
         g.append(" draw:shadow=\"hidden\"/>");
         String style = styles.get("graphic", null, g.toString());
         float w = Math.max(0.25f, s.width());
@@ -150,21 +150,35 @@ final class OdtFrames {
         sb.append(" draw:z-index=\"").append(Stacking.shape(s, z++) - Stacking.BACKDROP).append("\"/>");
     }
 
-    private static void fill(StringBuilder g, int rgb) {
+    private static void fill(StringBuilder g, int rgb, float alpha) {
         if (rgb >= 0) {
-            String c = OdtXml.colour(rgb);
+            String c = OdtXml.colour(overWhite(rgb, alpha));
             g.append(" draw:fill=\"solid\" draw:fill-color=\"").append(c).append("\" fo:background-color=\"").append(c).append('"');
         } else {
             g.append(" draw:fill=\"none\" fo:background-color=\"transparent\" style:background-transparency=\"100%\"");
         }
     }
 
-    private static void stroke(StringBuilder g, int rgb, float width) {
+    private static void stroke(StringBuilder g, int rgb, float width, float alpha) {
         if (rgb < 0 || width <= 0) {
             g.append(" draw:stroke=\"none\"");
         } else {
             g.append(" draw:stroke=\"solid\" svg:stroke-width=\"").append(OdtXml.pt(width)).append("\" svg:stroke-color=\"")
-                    .append(OdtXml.colour(rgb)).append('"');
+                    .append(OdtXml.colour(overWhite(rgb, alpha))).append('"');
         }
+    }
+
+    // ODF frames here carry no fill/stroke opacity, so a translucent paint is shown blended on white paper
+    private static int overWhite(int rgb, float alpha) {
+        float a = Math.max(0, Math.min(1, alpha));
+        if (a >= 1 || rgb < 0) {
+            return rgb;
+        }
+        int out = 0;
+        for (int shift = 16; shift >= 0; shift -= 8) {
+            int c = rgb >> shift & 0xFF;
+            out = out << 8 | Math.round(c * a + 255 * (1 - a));
+        }
+        return out;
     }
 }

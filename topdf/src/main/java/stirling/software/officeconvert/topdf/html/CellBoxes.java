@@ -43,7 +43,8 @@ final class CellBoxes {
     static boolean decorate(HtmlContext ctx, Look blockLook, Table.Cell cell, Map<String, String> d, Look look, float x,
             float width, float height, int backdrop) throws IOException {
         float corner = BoxCss.corner(d, look, width, height);
-        List<BoxPaint.Shadow> shadows = ctx.shadowsLeft() ? BoxPaint.shadows(d.get("box-shadow"), look.size, look.color)
+        List<BoxPaint.Shadow> shadows = ctx.shadowsLeft()
+                ? BoxPaint.shadows(d.get("box-shadow"), look.size, look.color, look.colorAlpha)
                 : List.of();
         Gradient gradient = Gradient.parse(d.get("background-gradient"));
         if (corner <= 0 && shadows.isEmpty() && gradient == null || cell.empty() || !(height >= 1)
@@ -64,6 +65,7 @@ final class CellBoxes {
         Integer own = Css.color(d.get("background-color"));
         int cover = fill >= 0 ? fill : own != null && own >= 0 ? own : shadows.isEmpty() ? -1
                 : ground >= 0 ? ground : 0xFFFFFF;
+        float coverAlpha = fill < 0 && own != null && own >= 0 ? Css.alpha(d.get("background-color")) : 1;
         if (pic == null && cover < 0 && !stroked) {
             return false;
         }
@@ -79,7 +81,7 @@ final class CellBoxes {
             float inset = stroked ? edge.width() / 2 : 0;
             drawn.add(new Inline.Shape(x + inset, inset, width - 2 * inset, height - 2 * inset, cover,
                     stroked ? edge.rgb() : -1, stroked ? edge.width() : 0, corner > 0, false, true, 0,
-                    Math.max(0, corner - inset)));
+                    Math.max(0, corner - inset), coverAlpha, 1));
             if (stroked) {
                 cell.top = Table.Border.NONE;
                 cell.bottom = Table.Border.NONE;
@@ -198,7 +200,7 @@ final class CellBoxes {
             }
             boolean shadowEdge = cell.top.equals(new Table.Border(0.5f, BoxCss.SHADOW_EDGE))
                     && cell.top.equals(cell.bottom) && cell.top.equals(cell.left) && cell.top.equals(cell.right);
-            if (shadowEdge && !BoxPaint.shadows(d.get("box-shadow"), look.size, look.color).isEmpty()) {
+            if (shadowEdge && !BoxPaint.shadows(d.get("box-shadow"), look.size, look.color, look.colorAlpha).isEmpty()) {
                 cell.top = Table.Border.NONE;
                 cell.bottom = Table.Border.NONE;
                 cell.left = Table.Border.NONE;

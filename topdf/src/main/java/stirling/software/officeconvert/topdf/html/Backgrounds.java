@@ -99,7 +99,7 @@ final class Backgrounds {
     private static Picture tiled(HtmlImages.Source src, Look look, HtmlImages images, float[] at, float[] tile,
             float width, float height, boolean[] repeat) throws IOException {
         String key = "bgtile:" + src.key() + "|" + tile[0] + "x" + tile[1] + "|" + at[0] + "," + at[1] + "|" + width
-                + "x" + height + "|" + repeat[0] + repeat[1] + "|" + look.color;
+                + "x" + height + "|" + repeat[0] + repeat[1] + "|" + look.color + "|" + look.colorAlpha;
         Picture.MediaRef known = images.tile(key);
         if (known != null) {
             return new Picture(known, width, height);

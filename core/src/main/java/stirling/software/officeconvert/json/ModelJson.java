@@ -122,8 +122,10 @@ final class ModelJson {
             case Inline.TextBox b -> {
                 JsonOut o = new JsonOut(sb).str("type", "textBox").always("x", b.x()).always("y", b.y())
                         .always("width", b.width()).always("height", b.height()).color("fill", b.fillRgb())
+                        .num("fillAlpha", b.fillAlpha(), 1f)
                         .num("insetLeft", b.insetLeft()).num("insetRight", b.insetRight()).num("wrapGap", b.wrapGap())
-                        .color("line", b.lineRgb()).num("lineWidth", b.lineWidth()).flag("rounded", b.rounded())
+                        .color("line", b.lineRgb()).num("lineAlpha", b.lineAlpha(), 1f)
+                        .num("lineWidth", b.lineWidth()).flag("rounded", b.rounded())
                         .flag("overlay", b.overlay()).integer("direction", b.direction(), 0).color("ground", b.groundRgb())
                         .flag("upright", b.upright());
                 paragraphs(o.key("paragraphs"), b.paragraphs());
@@ -144,7 +146,9 @@ final class ModelJson {
             }
             case Inline.Shape s -> new JsonOut(sb).str("type", "shape").always("x", s.x()).always("y", s.y())
                     .always("width", s.width()).always("height", s.height()).color("fill", s.rgb())
-                    .color("line", s.lineRgb()).num("lineWidth", s.lineWidth()).flag("rounded", s.rounded())
+                    .num("fillAlpha", s.alpha(), 1f)
+                    .color("line", s.lineRgb()).num("lineAlpha", s.lineAlpha(), 1f)
+                    .num("lineWidth", s.lineWidth()).flag("rounded", s.rounded())
                     .flag("ellipse", s.ellipse()).flag("fromParagraph", s.fromParagraph()).integer("z", s.z(), 0)
                     .num("radius", s.radius()).end();
         }

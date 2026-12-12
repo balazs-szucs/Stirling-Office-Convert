@@ -281,7 +281,7 @@ final class HtmlImages {
                     return null;
                 }
                 svgs++;
-                Svg.Painted p = Svg.paint(s.svg(), s.ids(), width, height, look.color, svgWork);
+                Svg.Painted p = Svg.paint(s.svg(), s.ids(), width, height, look.textRgb(), svgWork);
                 if (p == null) {
                     return null;
                 }
@@ -412,11 +412,11 @@ final class HtmlImages {
             warn("Only the first SVG pictures of a very large page were drawn");
             return null;
         }
-        String cacheKey = key == null ? null : key + "|" + box[0] + "x" + box[1] + "|" + look.color;
+        String cacheKey = key == null ? null : key + "|" + box[0] + "x" + box[1] + "|" + look.color + "|" + look.colorAlpha;
         Svg.Painted p = cacheKey == null ? null : painted.get(cacheKey);
         if (p == null) {
             svgs++;
-            p = Svg.paint(svg, ids, box[0], box[1], look.color, svgWork, labels != null);
+            p = Svg.paint(svg, ids, box[0], box[1], look.textRgb(), svgWork, labels != null);
             if (p == null) {
                 return null;
             }

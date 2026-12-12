@@ -426,7 +426,7 @@ final class Svg {
         int color = p.color();
         Integer c = Css.color(props.get("color"));
         if (c != null && c >= 0) {
-            color = c;
+            color = Css.over(c, Css.alpha(props.get("color")), 0xFFFFFF);
         }
         Color fill = paint(props.get("fill"), p.fill(), color, number(props.get("fill-opacity"), 1f));
         Color stroke = paint(props.get("stroke"), p.stroke(), color, number(props.get("stroke-opacity"), 1f));
@@ -457,7 +457,7 @@ final class Svg {
         if (c == null) {
             return withOpacity(inherited, opacity);
         }
-        return c < 0 ? null : withOpacity(new Color(c), opacity);
+        return c < 0 ? null : withOpacity(new Color(c), opacity * Css.alpha(s));
     }
 
     private static Color withOpacity(Color c, float opacity) {

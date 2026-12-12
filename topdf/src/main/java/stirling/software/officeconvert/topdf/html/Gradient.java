@@ -80,7 +80,9 @@ final class Gradient {
             if (c == null) {
                 continue;
             }
-            Color color = c < 0 ? Color.WHITE : new Color(c);
+            int alpha = c < 0 ? 0 : Math.round(255 * Css.alpha(parts.get(0)));
+            Color color = c < 0 ? new Color(255, 255, 255, 0)
+                    : new Color(c >> 16 & 0xFF, c >> 8 & 0xFF, c & 0xFF, alpha);
             Float pos = parts.size() > 1 ? position(parts.get(1)) : null;
             stops.add(color);
             at.add(pos);
@@ -213,7 +215,12 @@ final class Gradient {
         int w = px[0];
         int h = px[1];
         boolean rounded = cornerPt > 0;
-        BufferedImage img = new BufferedImage(w, h, rounded ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
+        boolean translucent = false;
+        for (Color stop : colors) {
+            translucent |= stop.getAlpha() < 255;
+        }
+        BufferedImage img = new BufferedImage(w, h,
+                rounded || translucent ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
         try {
             g.setPaint(paint(w, h));
@@ -228,7 +235,7 @@ final class Gradient {
             g.dispose();
         }
         try {
-            return rounded ? new Painted(png(img), "png", w, h) : new Painted(jpeg(img), "jpeg", w, h);
+            return rounded || translucent ? new Painted(png(img), "png", w, h) : new Painted(jpeg(img), "jpeg", w, h);
         } catch (IOException e) {
             return null;
         }

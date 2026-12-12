@@ -215,9 +215,11 @@ final class Positioned {
         }
         Integer fillColor = Css.color(d.get("background-color"));
         int fill = fillColor == null ? -1 : fillColor;
+        float fillAlpha = fill >= 0 ? Css.alpha(d.get("background-color")) : 1;
         boolean rounded = rounded(d.get("border-radius"), em);
         boolean even = bT > 0 && bT == bB && bT == bL && bT == bR;
         int line = even ? borderColor(d, "top", look) : -1;
+        float lineAlpha = even ? borderAlpha(d, "top", look) : 1;
         if (t.rotation() == 0) {
             drawings.addAll(Backgrounds.paint(d, look, ctx.images(), x, y, sw, sh, true));
             if (!even) {
@@ -228,7 +230,7 @@ final class Positioned {
         if (empty && t.rotation() == 0) {
             if (fill >= 0 || even) {
                 drawings.add(0, new Inline.Shape(x, y, sw, sh, fill, line, even ? bT * k : 0, rounded, ellipse(d),
-                        true, 0, rounded ? BoxPaint.corner(d, em, sw, sh) : 0));
+                        true, 0, rounded ? BoxPaint.corner(d, em, sw, sh) : 0, fillAlpha, lineAlpha));
             }
             return new Placed(drawings, fromBottom, sw, sh);
         }
@@ -247,7 +249,7 @@ final class Positioned {
         }
         boolean grow = cssH == null && t.rotation() == 0 && !(top != null && bottom != null && knownHeight);
         drawings.add(new Inline.TextBox(x, y, sw, sh, fill, (pL + bL) * k, (pR + bR) * k, 0, paragraphs, line,
-                even ? bT * k : 0, rounded, true, 0, -1, false, t.rotation(), true, grow));
+                even ? bT * k : 0, rounded, true, 0, -1, false, t.rotation(), true, grow, fillAlpha, lineAlpha));
         return new Placed(drawings, fromBottom, sw, sh);
     }
 
@@ -317,7 +319,7 @@ final class Positioned {
             out.add(in instanceof Inline.TextBox b && b.fromParagraph() ? new Inline.TextBox(b.x() + dx, b.y(),
                     b.width(), b.height(), b.fillRgb(), b.insetLeft(), b.insetRight(), b.wrapGap(), b.paragraphs(),
                     b.lineRgb(), b.lineWidth(), b.rounded(), b.overlay(), b.direction(), b.groundRgb(), b.upright(),
-                    b.rotation(), true, b.grow()) : in);
+                    b.rotation(), true, b.grow(), b.fillAlpha(), b.lineAlpha()) : in);
         }
         return out;
     }
@@ -329,9 +331,10 @@ final class Positioned {
                 case Inline.TextBox b -> out.add(new Inline.TextBox(b.x() + dx, b.y() + dy, b.width(), b.height(),
                         b.fillRgb(), b.insetLeft(), b.insetRight(), b.wrapGap(), b.paragraphs(), b.lineRgb(),
                         b.lineWidth(), b.rounded(), b.overlay(), b.direction(), b.groundRgb(), b.upright(), b.rotation(),
-                        fromParagraph, b.grow()));
+                        fromParagraph, b.grow(), b.fillAlpha(), b.lineAlpha()));
                 case Inline.Shape s -> out.add(new Inline.Shape(s.x() + dx, s.y() + dy, s.width(), s.height(), s.rgb(),
-                        s.lineRgb(), s.lineWidth(), s.rounded(), s.ellipse(), fromParagraph, s.z(), s.radius()));
+                        s.lineRgb(), s.lineWidth(), s.rounded(), s.ellipse(), fromParagraph, s.z(), s.radius(),
+                        s.alpha(), s.lineAlpha()));
                 case Inline.Image img -> {
                     Picture p = img.picture();
                     p.x += dx;
@@ -348,22 +351,35 @@ final class Positioned {
     private static void sides(List<Inline> into, Map<String, String> d, Look look, float x, float y, float w, float h,
             float top, float bottom, float left, float right) {
         if (top > 0) {
-            into.add(new Inline.Shape(x, y, w, top, borderColor(d, "top", look), -1, 0, false, false, true, 0));
+            into.add(new Inline.Shape(x, y, w, top, borderColor(d, "top", look), -1, 0, false, false, true, 0, 0,
+                    borderAlpha(d, "top", look), 1));
         }
         if (bottom > 0) {
             into.add(new Inline.Shape(x, y + h - bottom, w, bottom, borderColor(d, "bottom", look), -1, 0, false, false,
-                    true, 0));
+                    true, 0, 0, borderAlpha(d, "bottom", look), 1));
         }
         if (left > 0) {
-            into.add(new Inline.Shape(x, y, left, h, borderColor(d, "left", look), -1, 0, false, false, true, 0));
+            into.add(new Inline.Shape(x, y, left, h, borderColor(d, "left", look), -1, 0, false, false, true, 0, 0,
+                    borderAlpha(d, "left", look), 1));
         }
         if (right > 0) {
             into.add(new Inline.Shape(x + w - right, y, right, h, borderColor(d, "right", look), -1, 0, false, false,
-                    true, 0));
+                    true, 0, 0, borderAlpha(d, "right", look), 1));
         }
     }
 
     private static int borderColor(Map<String, String> d, String side, Look look) {
+        Integer c = Css.color(borderToken(d, side));
+        return c == null || c < 0 ? look.color : c;
+    }
+
+    private static float borderAlpha(Map<String, String> d, String side, Look look) {
+        String v = borderToken(d, side);
+        Integer c = Css.color(v);
+        return c == null || c < 0 ? look.colorAlpha : Css.alpha(v);
+    }
+
+    private static String borderToken(Map<String, String> d, String side) {
         String v = d.get("border-" + side + "-color");
         if (v == null) {
             String all = d.get("border-" + side);
@@ -375,8 +391,7 @@ final class Positioned {
                 }
             }
         }
-        Integer c = Css.color(v);
-        return c == null || c < 0 ? look.color : c;
+        return v;
     }
 
     private static boolean rounded(String v, float em) {

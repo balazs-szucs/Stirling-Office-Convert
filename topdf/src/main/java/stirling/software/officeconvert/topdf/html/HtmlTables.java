@@ -77,6 +77,11 @@ final class HtmlTables {
             taken.add(new HashSet<>());
         }
         Table t = new Table();
+        int underTable = frame.shading() >= 0 ? frame.shading() : ctx.canvas();
+        Integer tableFill = Css.color(d.get("background-color"));
+        int tableEff = tableFill != null && tableFill >= 0
+                ? Css.over(tableFill, Css.alpha(d.get("background-color")), underTable >= 0 ? underTable : 0xFFFFFF)
+                : underTable;
         int columns = 0;
         for (int r = 0; r < rowCount; r++) {
             Element tr = rows.get(r);
@@ -122,7 +127,7 @@ final class HtmlTables {
                 }
                 int rowspan = span(td.attr("rowspan"), 1);
                 rowspan = rowspan == 0 ? rowCount - r : Math.min(rowspan, rowCount - r);
-                Table.Cell cell = cell(cellDecl, colspan, frameBorder);
+                Table.Cell cell = cell(cellDecl, colspan, frameBorder, tableEff);
                 cell.vMerge = rowspan > 1 ? 1 : 0;
                 float cellHeight = BoxCss.length(cellDecl.get("height"), cellLook.size, 0);
                 if (rowspan == 1 && cellHeight <= MAX_SPACER_ROW) {
@@ -134,7 +139,7 @@ final class HtmlTables {
                     for (int c = col; c < col + colspan; c++) {
                         taken.get(below).add(c);
                     }
-                    Table.Cell cont = cell(cellDecl, colspan, frameBorder);
+                    Table.Cell cont = cell(cellDecl, colspan, frameBorder, tableEff);
                     cont.vMerge = 2;
                     grid.get(below).put(col, new Slot(null, cont, cellDecl, cellLook, pad));
                 }
@@ -153,7 +158,6 @@ final class HtmlTables {
             row.header = leading;
         }
         float width = widths(t, table, d, look, frame, grid, columns);
-        Integer tableFill = Css.color(d.get("background-color"));
         for (int r = 0; r < rowCount; r++) {
             Table.Row row = t.rows.get(r);
             int col = 0;
@@ -164,7 +168,7 @@ final class HtmlTables {
                 }
                 Slot s = e.getValue();
                 if (s.cell().shading < 0 && tableFill != null && tableFill >= 0) {
-                    s.cell().shading = tableFill;
+                    s.cell().shading = tableEff;
                 }
                 if (s.element() != null) {
                     float room = 0;
@@ -254,18 +258,21 @@ final class HtmlTables {
     }
 
     private static Table.Cell empty(float frameBorder) {
-        return cell(Map.of(), 1, frameBorder);
+        return cell(Map.of(), 1, frameBorder, -1);
     }
 
-    private static Table.Cell cell(Map<String, String> d, int colspan, float frameBorder) {
+    /** {@code backdrop} is the effective colour under the cell (the table's, over the frame's), or -1. */
+    private static Table.Cell cell(Map<String, String> d, int colspan, float frameBorder, int backdrop) {
         Table.Cell c = new Table.Cell();
         c.gridSpan = Math.max(1, colspan);
-        c.top = border(d, "top", frameBorder);
-        c.bottom = border(d, "bottom", frameBorder);
-        c.left = border(d, "left", frameBorder);
-        c.right = border(d, "right", frameBorder);
         Integer fill = Css.color(d.get("background-color"));
-        c.shading = fill == null ? -1 : fill;
+        int under = backdrop >= 0 ? backdrop : 0xFFFFFF;
+        c.shading = fill == null || fill < 0 ? -1 : Css.over(fill, Css.alpha(d.get("background-color")), under);
+        int on = c.shading >= 0 ? c.shading : under;
+        c.top = border(d, "top", frameBorder, on);
+        c.bottom = border(d, "bottom", frameBorder, on);
+        c.left = border(d, "left", frameBorder, on);
+        c.right = border(d, "right", frameBorder, on);
         String v = d.getOrDefault("vertical-align", "").strip().toLowerCase(Locale.ROOT);
         c.vAlign = switch (v) {
             case "middle", "center" -> Table.VAlign.CENTER;
@@ -276,20 +283,39 @@ final class HtmlTables {
     }
 
     static Table.Border border(Map<String, String> d, String side, float fallback) {
+        return border(d, side, fallback, ownBackdrop(d));
+    }
+
+    /**
+     * A border colour blended over {@code backdrop}: table borders carry no alpha through a Word
+     * package, so a translucent border is composited over the cell colour beneath it here.
+     */
+    static Table.Border border(Map<String, String> d, String side, float fallback, int backdrop) {
         float w = BoxCss.border(d, side);
         if (w <= 0) {
             return fallback > 0 && !d.containsKey("border-" + side) ? new Table.Border(fallback, 0x808080) : Table.Border.NONE;
         }
         Integer c = null;
+        float alpha = 1;
         String color = d.get("border-" + side + "-color");
         if (color != null) {
             c = Css.color(color);
+            alpha = Css.alpha(color);
         }
         String all = d.get("border-" + side);
         if (c == null && all != null) {
-            c = BoxCss.shorthand(all).color();
+            BoxCss.Shorthand shorthand = BoxCss.shorthand(all);
+            c = shorthand.color();
+            alpha = shorthand.colorAlpha();
         }
-        return new Table.Border(w, c == null || c < 0 ? 0 : c, BoxCss.doubled(d, side));
+        int rgb = c == null || c < 0 ? 0 : Css.over(c, alpha, backdrop);
+        return new Table.Border(w, rgb, BoxCss.doubled(d, side));
+    }
+
+    /** This element's own background blended over white paper, the backdrop a border sits on by default. */
+    static int ownBackdrop(Map<String, String> d) {
+        Integer own = Css.color(d.get("background-color"));
+        return own != null && own >= 0 ? Css.over(own, Css.alpha(d.get("background-color")), 0xFFFFFF) : 0xFFFFFF;
     }
 
     private static void outerBorders(Table t, Map<String, String> d) {

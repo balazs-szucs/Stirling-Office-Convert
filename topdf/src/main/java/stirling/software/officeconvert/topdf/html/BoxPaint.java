@@ -28,6 +28,10 @@ final class BoxPaint {
     }
 
     static List<Shadow> shadows(String css, float em, int currentColor) {
+        return shadows(css, em, currentColor, 1);
+    }
+
+    static List<Shadow> shadows(String css, float em, int currentColor, float currentAlpha) {
         List<Shadow> out = new ArrayList<>();
         String s = css == null ? "" : css.strip().toLowerCase(Locale.ROOT);
         if (s.isEmpty() || s.equals("none")) {
@@ -54,7 +58,7 @@ final class BoxPaint {
                 continue;
             }
             Integer rgb = color == null ? null : Css.opaque(color);
-            float alpha = color == null ? 1 : Css.alpha(color);
+            float alpha = color == null ? currentAlpha : Css.alpha(color);
             if (rgb != null && rgb < 0 || alpha < 0.01f) {
                 continue;
             }
@@ -109,7 +113,7 @@ final class BoxPaint {
     private static Inline.Shape ring(float x, float y, float w, float h, float grow, float round, int rgb) {
         float r = Math.max(0, round);
         return new Inline.Shape(x - grow, y - grow, w + 2 * grow, h + 2 * grow, rgb, -1, 0, r >= 0.5f, false, true, 0,
-                r);
+                r, 1, 1);
     }
 
     private static float covered(float outside, float sigma) {

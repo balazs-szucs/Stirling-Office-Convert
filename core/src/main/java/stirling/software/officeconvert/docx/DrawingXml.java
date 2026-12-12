@@ -104,14 +104,14 @@ final class DrawingXml {
                 .append("\" cy=\"").append(cy).append("\"/></a:xfrm><a:prstGeom prst=\"").append(t.rounded() ? "roundRect" : "rect")
                 .append("\">").append(adjust(t.rounded(), Stacking.CORNER, t.width(), t.height())).append("</a:prstGeom>");
         if (t.fillRgb() >= 0) {
-            sb.append("<a:solidFill><a:srgbClr val=\"").append(Xml.hex(t.fillRgb())).append("\"/></a:solidFill>");
+            sb.append("<a:solidFill>").append(colour(t.fillRgb(), t.fillAlpha())).append("</a:solidFill>");
         } else if (t.groundRgb() >= 0) {
             sb.append("<a:solidFill><a:srgbClr val=\"").append(Xml.hex(t.groundRgb()))
                     .append("\"><a:alpha val=\"0\"/></a:srgbClr></a:solidFill>");
         } else {
             sb.append("<a:noFill/>");
         }
-        outline(sb, t.lineRgb(), t.lineWidth());
+        outline(sb, t.lineRgb(), t.lineWidth(), t.lineAlpha());
         sb.append("</wps:spPr><wps:txbx><w:txbxContent>");
         if (t.paragraphs().isEmpty()) {
             sb.append("<w:p/>");
@@ -153,11 +153,11 @@ final class DrawingXml {
                 .append(f.ellipse() || f.radius() <= 0 ? "<a:avLst/>" : corner(f.radius(), f.width(), f.height()))
                 .append("</a:prstGeom>");
         if (f.fillRgb() >= 0) {
-            sb.append("<a:solidFill><a:srgbClr val=\"").append(Xml.hex(f.fillRgb())).append("\"/></a:solidFill>");
+            sb.append("<a:solidFill>").append(colour(f.fillRgb(), f.fillAlpha())).append("</a:solidFill>");
         } else {
             sb.append("<a:noFill/>");
         }
-        outline(sb, f.lineRgb(), f.lineWidth());
+        outline(sb, f.lineRgb(), f.lineWidth(), f.lineAlpha());
         sb.append("</wps:spPr><wps:txbx><w:txbxContent>");
         body.formParagraph(sb, f.shown(), f.field());
         boolean oneLine = f.field() != null && f.field().kind() != FormField.Kind.MULTILINE
@@ -186,13 +186,25 @@ final class DrawingXml {
         };
     }
 
-    private static void outline(StringBuilder sb, int rgb, float width) {
+    private static void outline(StringBuilder sb, int rgb, float width, float alpha) {
         if (rgb < 0 || width <= 0) {
             sb.append("<a:ln><a:noFill/></a:ln>");
             return;
         }
-        sb.append("<a:ln w=\"").append(Xml.emu(width)).append("\"><a:solidFill><a:srgbClr val=\"").append(Xml.hex(rgb))
-                .append("\"/></a:solidFill></a:ln>");
+        sb.append("<a:ln w=\"").append(Xml.emu(width)).append("\"><a:solidFill>").append(colour(rgb, alpha))
+                .append("</a:solidFill></a:ln>");
+    }
+
+    /** A DrawingML colour, with an alpha child when the paint is translucent. */
+    private static String colour(int rgb, float alpha) {
+        StringBuilder sb = new StringBuilder("<a:srgbClr val=\"").append(Xml.hex(rgb)).append('"');
+        if (alpha < 1) {
+            long val = Math.round(Math.max(0, Math.min(1, alpha)) * 100000);
+            sb.append("><a:alpha val=\"").append(val).append("\"/></a:srgbClr>");
+        } else {
+            sb.append("/>");
+        }
+        return sb.toString();
     }
 
     private static String adjust(boolean rounded, float corner, float width, float height) {
@@ -229,11 +241,11 @@ final class DrawingXml {
                 .append("\" cy=\"").append(cy).append("\"/></a:xfrm><a:prstGeom prst=\"").append(geometry(s))
                 .append("\">").append(adjust(s.rounded() && !s.ellipse(), s.corner(), s.width(), s.height())).append("</a:prstGeom>");
         if (s.rgb() >= 0) {
-            sb.append("<a:solidFill><a:srgbClr val=\"").append(Xml.hex(s.rgb())).append("\"/></a:solidFill>");
+            sb.append("<a:solidFill>").append(colour(s.rgb(), s.alpha())).append("</a:solidFill>");
         } else {
             sb.append("<a:noFill/>");
         }
-        outline(sb, s.lineRgb(), s.lineWidth());
+        outline(sb, s.lineRgb(), s.lineWidth(), s.lineAlpha());
         sb.append("</wps:spPr>")
                 .append("<wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>");
     }
