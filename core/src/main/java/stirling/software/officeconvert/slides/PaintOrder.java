@@ -45,6 +45,8 @@ import org.apache.pdfbox.util.Vector;
 import stirling.software.officeconvert.extract.HiddenContent;
 import stirling.software.officeconvert.extract.OperatorBudget;
 import stirling.software.officeconvert.extract.PdfColours;
+import stirling.software.officeconvert.extract.SetNonStrokingColourN;
+import stirling.software.officeconvert.extract.SetStrokingColourN;
 import stirling.software.officeconvert.extract.StrictFilters;
 import stirling.software.officeconvert.layout.Box;
 
@@ -113,6 +115,8 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
 
     private PaintOrder(PDPage page, AffineTransform toDisplay, float width, float height) {
         super(page);
+        addOperator(new SetNonStrokingColourN(this));
+        addOperator(new SetStrokingColourN(this));
         this.toDisplay = toDisplay;
         this.width = width;
         this.height = height;

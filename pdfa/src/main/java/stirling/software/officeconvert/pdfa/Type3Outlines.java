@@ -38,6 +38,8 @@ import org.apache.pdfbox.util.Matrix;
 import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.extract.PdfFiles;
+import stirling.software.officeconvert.extract.SetNonStrokingColourN;
+import stirling.software.officeconvert.extract.SetStrokingColourN;
 
 final class Type3Outlines extends PDFGraphicsStreamEngine {
 
@@ -104,6 +106,8 @@ final class Type3Outlines extends PDFGraphicsStreamEngine {
 
     private Type3Outlines(Mode mode, Map<List<Object>, Area> masks, PDResources resources, Budget budget) {
         super(new PDPage());
+        addOperator(new SetNonStrokingColourN(this));
+        addOperator(new SetStrokingColourN(this));
         if (resources != null) {
             getPage().setResources(resources);
         }

@@ -104,8 +104,15 @@ public class GuardedRenderer extends PDFRenderer {
             this.pageTokens = pageTokens;
         }
 
+        private boolean colourOperators;
+
         @Override
         public void processPage(PDPage page) throws IOException {
+            if (!colourOperators) {
+                colourOperators = true;
+                addOperator(new SetNonStrokingColourN(this));
+                addOperator(new SetStrokingColourN(this));
+            }
             Object[] tokens = null;
             if (pageTokens != null && page.hasContents()) {
                 try {
