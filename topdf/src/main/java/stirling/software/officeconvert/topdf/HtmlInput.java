@@ -72,7 +72,8 @@ final class HtmlInput {
     private static boolean zipNamed(Path source) {
         Path name = source.getFileName();
         String n = name == null ? "" : name.toString().toLowerCase(Locale.ROOT);
-        return n.endsWith(".zip") || n.endsWith(".epub") || n.endsWith(".fbz") || n.endsWith(".htmlz");
+        return n.endsWith(".zip") || n.endsWith(".epub") || n.endsWith(".fbz") || n.endsWith(".htmlz")
+                || n.endsWith(".cbz");
     }
 
     static boolean named(Path source) {
@@ -186,7 +187,8 @@ final class HtmlInput {
             OfficeToPdf.Renderer renderer) throws IOException {
         try (HtmlPackage pkg = HtmlPackage.open(source)) {
             boolean book = EpubBook.is(pkg);
-            if (requested == Format.EPUB && !book) {
+            boolean comic = !book && CbzBook.is(pkg);
+            if (requested == Format.EPUB && !book && !comic) {
                 throw new UnsupportedFormatException("The file is not an EPUB book: it has no META-INF/container.xml");
             }
             if (book && (requested == Format.EPUB || options.allowPackages())) {
@@ -201,6 +203,10 @@ final class HtmlInput {
                             + (HtmlAssets.MAX_ASSET_BYTES >> 20) + " MB");
                 }
                 return renderBook(Fb2Book.read(xml), sink, options, renderer);
+            }
+            if (comic) {
+                pkg.page(Ebook.PAGE);
+                return renderBook(new Ebook(CbzBook.read(pkg), pkg), sink, options, renderer);
             }
             if (!options.allowPackages() && !htmlBook(source)) {
                 throw new IOException(PACKAGES_REFUSED);
