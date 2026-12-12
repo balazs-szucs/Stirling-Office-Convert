@@ -47,11 +47,16 @@ public final class HtmlDocument {
 
     /** A page laid out, and the scale it should be printed at: below 1 when content was wider than the page. */
     public record Laid(Converted converted, float fit, List<byte[]> fonts, Map<String, String> targets,
-            Map<String, String[]> runningStrings, float scale) {
+            Map<String, String[]> runningStrings, float scale, String subject, String keywords) {
 
         public Laid(Converted converted, float fit, List<byte[]> fonts, Map<String, String> targets,
                 Map<String, String[]> runningStrings) {
-            this(converted, fit, fonts, targets, runningStrings, 1f);
+            this(converted, fit, fonts, targets, runningStrings, 1f, null, null);
+        }
+
+        public Laid(Converted converted, float fit, List<byte[]> fonts, Map<String, String> targets,
+                Map<String, String[]> runningStrings, float scale) {
+            this(converted, fit, fonts, targets, runningStrings, scale, null, null);
         }
     }
 
@@ -347,11 +352,7 @@ public final class HtmlDocument {
         }
         new Flow(ctx, writer::block, false).root(body, bodyLook,
                 new Flow.Frame(0, 0, width, bodyFill));
-        String author = null;
-        Element meta = doc.selectFirst("meta[name=author]");
-        if (meta != null) {
-            author = meta.attr("content");
-        }
+        String author = metaContent(doc, "author");
         writer.finish(ctx.lastSection(), null, ctx.numbering(), styles, doc.title(), author);
         if (cascade.leftOutRules()) {
             ctx.warn(Cascade.LEFT_OUT_WARNING);
@@ -364,7 +365,12 @@ public final class HtmlDocument {
         // a second layout on larger paper is printed at the zoom it was laid out for
         float printAt = zoom < 1 ? (ownPaper ? 1f : zoom) : fit;
         return new Laid(new Converted(warnings, ctx.truncated()), printAt, web.fonts(), ctx.targetBookmarks(),
-                ctx.runningStrings(), scale);
+                ctx.runningStrings(), scale, metaContent(doc, "description"), metaContent(doc, "keywords"));
+    }
+
+    private static String metaContent(org.jsoup.nodes.Document doc, String name) {
+        Element meta = doc.selectFirst("meta[name=" + name + "]");
+        return meta == null ? null : meta.attr("content");
     }
 
     private static int canvasColor(Map<String, String> htmlStyle, Map<String, String> bodyStyle) {

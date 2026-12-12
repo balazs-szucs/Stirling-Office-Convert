@@ -20,6 +20,7 @@ import stirling.software.officeconvert.topdf.OfficeToPdf.Options;
 import stirling.software.officeconvert.topdf.OfficeToPdf.Result;
 import stirling.software.officeconvert.topdf.font.FontSet;
 import stirling.software.officeconvert.topdf.html.HtmlDocument;
+import stirling.software.officeconvert.topdf.pdf.DocumentInfo;
 import stirling.software.officeconvert.topdf.markdown.MarkdownPage;
 import stirling.software.officeconvert.topdf.text.Converted;
 
@@ -317,30 +318,34 @@ final class HtmlInput {
                 Map<String, String> targets = laid.targets();
                 Map<String, String[]> strings = laid.runningStrings();
                 boolean fragmentText = !laid.converted().warnings().contains(HtmlDocument.FIXED_LAYER_LIMIT_WARNING);
+                HtmlDocument.Laid infoLaid = laid;
                 Rewritten.render(pkg, source, laid.converted(), OutputStream.nullOutputStream(), options, renderer,
                         job -> {
                             job.memo(HtmlDocument.class, fragmentText);
                             job.runningStrings(strings);
-                        }, job -> targets.forEach((id, bookmark) -> {
-                            int page = job.output().destinationPage("bm:" + bookmark);
-                            if (page >= 0) {
-                                pages.put(id, page + 1);
-                            }
-                        }));
+                        }, job -> {
+                            targets.forEach((id, bookmark) -> {
+                                int page = job.output().destinationPage("bm:" + bookmark);
+                                if (page >= 0) {
+                                    pages.put(id, page + 1);
+                                }
+                            });
+                            info(infoLaid, job);
+                        });
                 OfficeToPdf.stopIfInterrupted();
                 laid = lay(source, pkg, options, bytes, zoom, scale, once, pages);
             }
             float printed = laid.fit() * laid.scale();
             if (laid.fit() >= 0.99f && laid.scale() == 1f) {
                 return Rewritten.render(pkg, source, laid.converted(), sink, options, renderer, strings(laid),
-                        job -> { });
+                        info(laid));
             }
             Path wide = Files.createTempFile("office-to-pdf-", ".pdf");
             try {
                 Result r;
                 try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(wide), 1 << 16)) {
                     r = Rewritten.render(pkg, source, laid.converted(), os, options, renderer, strings(laid),
-                            job -> { });
+                            info(laid));
                 }
                 PageScale.shrink(wide, laid.fit() >= 0.99f ? laid.scale() : printed, sink);
                 return r;
@@ -350,6 +355,20 @@ final class HtmlInput {
         } finally {
             OfficeToPdf.deleteQuietly(pkg);
         }
+    }
+
+    private static Consumer<RenderJob> info(HtmlDocument.Laid laid) {
+        return job -> info(laid, job);
+    }
+
+    private static void info(HtmlDocument.Laid laid, RenderJob job) {
+        if (laid.subject() == null && laid.keywords() == null) {
+            return;
+        }
+        DocumentInfo info = job.output().info();
+        job.output().info(new DocumentInfo(info.title(), info.author(),
+                laid.subject() != null ? laid.subject() : info.subject(),
+                laid.keywords() != null ? laid.keywords() : info.keywords(), info.language()));
     }
 
     private static Consumer<RenderJob> strings(HtmlDocument.Laid laid) {
