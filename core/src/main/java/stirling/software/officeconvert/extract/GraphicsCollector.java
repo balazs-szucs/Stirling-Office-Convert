@@ -246,13 +246,23 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
     @Override
     public void showForm(PDFormXObject form) throws IOException {
         if (budget.form() && !hiddenContent.hidden(form)) {
-            runner.showForm(form);
+            ClipPath.Saved saved = clipPath.savePath();
+            try {
+                runner.showForm(form);
+            } finally {
+                clipPath.restorePath(saved);
+            }
         }
     }
 
     @Override
     protected void processTransparencyGroup(PDTransparencyGroup group) throws IOException {
-        runner.processTransparencyGroup(group);
+        ClipPath.Saved saved = clipPath.savePath();
+        try {
+            runner.processTransparencyGroup(group);
+        } finally {
+            clipPath.restorePath(saved);
+        }
     }
 
     @Override
@@ -269,7 +279,12 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
         if (annotation instanceof PDAnnotationHighlight highlight && highlightQuads(highlight)) {
             return;
         }
-        runner.processAnnotation(annotation, appearance);
+        ClipPath.Saved saved = clipPath.savePath();
+        try {
+            runner.processAnnotation(annotation, appearance);
+        } finally {
+            clipPath.restorePath(saved);
+        }
     }
 
     private boolean highlightQuads(PDAnnotationHighlight highlight) {
@@ -434,6 +449,12 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
         if (clipped) {
             textClipped.add(getGraphicsState());
         }
+    }
+
+    @Override
+    public void restoreGraphicsState() {
+        super.restoreGraphicsState();
+        clipPath.dropPendingClip();
     }
 
     @Override

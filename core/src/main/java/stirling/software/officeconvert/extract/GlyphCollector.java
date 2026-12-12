@@ -288,6 +288,7 @@ final class GlyphCollector extends PDFStreamEngine {
     public void restoreGraphicsState() {
         super.restoreGraphicsState();
         clips.restore();
+        clipPath.dropPendingClip();
     }
 
     @Override
@@ -297,10 +298,12 @@ final class GlyphCollector extends PDFStreamEngine {
         } else if (budget.form()) {
             int mark = clips.mark();
             int level = clips.level();
+            ClipPath.Saved saved = clipPath.savePath();
             try {
                 runner.showForm(form);
             } finally {
                 clips.leave(mark, level);
+                clipPath.restorePath(saved);
             }
         }
     }
@@ -318,10 +321,12 @@ final class GlyphCollector extends PDFStreamEngine {
     protected void processTransparencyGroup(PDTransparencyGroup group) throws IOException {
         int mark = clips.mark();
         int level = clips.level();
+        ClipPath.Saved saved = clipPath.savePath();
         try {
             runner.processTransparencyGroup(group);
         } finally {
             clips.leave(mark, level);
+            clipPath.restorePath(saved);
         }
     }
 
@@ -329,10 +334,12 @@ final class GlyphCollector extends PDFStreamEngine {
     protected void processAnnotation(PDAnnotation annotation, PDAppearanceStream appearance) throws IOException {
         int mark = clips.mark();
         int level = clips.level();
+        ClipPath.Saved saved = clipPath.savePath();
         try {
             runner.processAnnotation(annotation, appearance);
         } finally {
             clips.leave(mark, level);
+            clipPath.restorePath(saved);
         }
     }
 
@@ -389,6 +396,7 @@ final class GlyphCollector extends PDFStreamEngine {
         blankPagesBefore(pageIndex);
         current = new ArrayList<>();
         clips.reset();
+        clipPath.reset();
         textObjects.reset();
         hiddenContent.reset();
         spans.clear();
