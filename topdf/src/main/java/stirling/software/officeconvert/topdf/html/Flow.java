@@ -207,7 +207,7 @@ final class Flow {
         blockFrame = frame;
         Layout.Plan plan = forceInline > 0 || paragraphsOnly ? null : Layout.inlineBlocks(parent, look, frame.width(), ctx);
         if (plan != null) {
-            row(plan, look, frame, depth);
+            row(plan, Map.of(), look, frame, depth);
         } else {
             walkChildren(parent, look, frame, depth);
         }
@@ -1030,7 +1030,7 @@ final class Flow {
         } else if (plan.inline()) {
             inlineRow(plan, d, look, inner, depth);
         } else {
-            row(plan, look, inner, depth);
+            row(plan, d, look, inner, depth);
         }
         floatOf = outerFloat;
         flush();
@@ -1713,7 +1713,8 @@ final class Flow {
         return cell;
     }
 
-    private void row(Layout.Plan plan, Look look, Frame frame, int depth) throws IOException {
+    private void row(Layout.Plan plan, Map<String, String> d, Look look, Frame frame, int depth)
+            throws IOException {
         flush();
         Table t = new Table();
         float[] widths = plan.widths();
@@ -1773,6 +1774,7 @@ final class Flow {
                 }
                 if (t.columnWidths.size() >= 2) {
                     CellBoxes.decorate(ctx, blockLook, row, t, placed, painted, look, frame);
+                    CellBoxes.alignItems(ctx, blockLook, d, row, t, placed, painted, look);
                 }
             }
         }

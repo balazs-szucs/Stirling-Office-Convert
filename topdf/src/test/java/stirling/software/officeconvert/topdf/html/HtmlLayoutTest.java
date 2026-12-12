@@ -264,6 +264,88 @@ class HtmlLayoutTest {
         assertTrue(l.word("Director").left() < l.pageWidth() / 3, l.words().toString());
     }
 
+    private static String flexRow(String align, boolean secondRow) {
+        String tall = "Tall<br>".repeat(6);
+        String row = "<div class=card><p>Alpha</p></div><div class=card><p>" + tall + "</p></div>";
+        if (secondRow) {
+            row += "<div class=card><p>Beta</p></div><div class=card><p>" + tall.replace("Tall", "Deep") + "</p></div>";
+        }
+        return "<html><head><style>@page{size:300pt 400pt;margin:30pt}body{margin:0}"
+                + ".w{display:flex;flex-wrap:wrap;gap:12pt" + align + "}"
+                + ".card{width:104pt;border:2pt solid #1020cc;padding:6pt;background:#dfe8ff}"
+                + "p{margin:0;font-size:12pt;line-height:14pt}</style></head><body><div class=w>"
+                + row + "</div></body></html>";
+    }
+
+    private static int[] borderExtent(BufferedImage img, float x) {
+        int min = -1;
+        int max = -1;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int px = Math.round(x) + 10; px <= Math.round(x) + 60; px++) {
+                int rgb = img.getRGB(px, y);
+                int r = (rgb >> 16) & 0xFF;
+                int g = (rgb >> 8) & 0xFF;
+                int b = rgb & 0xFF;
+                if (b > 100 && b > r + 40 && b > g + 40) {
+                    if (min < 0) {
+                        min = y;
+                    }
+                    max = y;
+                    break;
+                }
+            }
+        }
+        return new int[] {min, max};
+    }
+
+    @Test
+    void framedFlexItemsStretchByDefault() throws IOException {
+        Laid l = lay(flexRow("", false));
+        int[] shortBox = borderExtent(l.first(), l.word("Alpha").left());
+        int[] tallBox = borderExtent(l.first(), l.word("Tall").left());
+        assertEquals(tallBox[1], shortBox[1], 4);
+    }
+
+    @Test
+    void framedFlexItemsKeepTheirHeightAtTheStartOfTheLine() throws IOException {
+        Laid l = lay(flexRow(";align-items:flex-start", true));
+        int[] shortBox = borderExtent(l.first(), l.word("Alpha").left());
+        int[] tallBox = borderExtent(l.first(), l.word("Tall").left());
+        assertEquals(tallBox[0], shortBox[0], 4);
+        assertTrue(shortBox[1] < tallBox[1] - 40, shortBox[1] + " vs " + tallBox[1]);
+        assertEquals(l.word("Tall").top(), l.word("Alpha").top(), 2f);
+        assertTrue(l.word("Beta").top() > l.word("Alpha").top() + 50, l.words().toString());
+    }
+
+    @Test
+    void framedFlexItemsCentreInTheirLine() throws IOException {
+        Laid l = lay(flexRow(";align-items:center", false));
+        int[] shortBox = borderExtent(l.first(), l.word("Alpha").left());
+        int[] tallBox = borderExtent(l.first(), l.word("Tall").left());
+        assertTrue(l.word("Alpha").top() > l.word("Tall").top() + 20, l.words().toString());
+        assertTrue(shortBox[0] > tallBox[0] + 20, shortBox[0] + " vs " + tallBox[0]);
+        assertTrue(shortBox[1] < tallBox[1] - 20, shortBox[1] + " vs " + tallBox[1]);
+    }
+
+    @Test
+    void framedFlexItemsSitAtTheEndOfTheirLine() throws IOException {
+        Laid l = lay(flexRow(";align-items:flex-end", false));
+        int[] shortBox = borderExtent(l.first(), l.word("Alpha").left());
+        int[] tallBox = borderExtent(l.first(), l.word("Tall").left());
+        assertEquals(tallBox[1], shortBox[1], 4);
+        assertTrue(shortBox[0] > tallBox[0] + 40, shortBox[0] + " vs " + tallBox[0]);
+        assertTrue(l.word("Alpha").top() > l.word("Tall").top() + 40, l.words().toString());
+    }
+
+    @Test
+    void alignSelfKeepsAFramedItemAtItsOwnHeight() throws IOException {
+        Laid l = lay(flexRow("", false).replace("<div class=card><p>Alpha</p>",
+                "<div class=card style=\"align-self:flex-start\"><p>Alpha</p>"));
+        int[] shortBox = borderExtent(l.first(), l.word("Alpha").left());
+        int[] tallBox = borderExtent(l.first(), l.word("Tall").left());
+        assertTrue(shortBox[1] < tallBox[1] - 40, shortBox[1] + " vs " + tallBox[1]);
+    }
+
     @Test
     void gridAndFlexItemsKeepTheirOwnBackgroundsApartByTheGap() throws IOException {
         Laid l = lay("""
