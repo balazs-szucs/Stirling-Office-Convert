@@ -1713,6 +1713,30 @@ final class Flow {
         return cell;
     }
 
+    private boolean fitsOnPage(Table.Cell cell, float width, Look look) {
+        float room = ctx.pageRoom();
+        if (room <= 0) {
+            return true;
+        }
+        float perLine = Math.max(8, width / Math.max(1, look.size * 0.5f));
+        float height = 0;
+        for (Paragraph p : cell.flatParagraphs()) {
+            int chars = 0;
+            for (Inline in : p.inlines) {
+                if (in instanceof Inline.Text text) {
+                    chars += text.text().length();
+                } else if (in instanceof Inline.Break) {
+                    chars += (int) perLine;
+                }
+            }
+            height += (float) Math.max(1, Math.ceil(chars / perLine)) * look.size * 1.5f;
+            if (height > room) {
+                return false;
+            }
+        }
+        return height <= room;
+    }
+
     private void row(Layout.Plan plan, Look look, Frame frame, int depth) throws IOException {
         flush();
         Table t = new Table();
@@ -1733,6 +1757,10 @@ final class Flow {
                 for (int[] a : cells) {
                     Element item = a[0] < 0 ? null : items.get(a[0]);
                     Table.Cell cell = cell(item, look, frame, widths[0] * a[1], plan.gap(), depth);
+                    if (item != null && BoxCss.avoidsBreaks(ctx.declared(item, look))
+                            && fitsOnPage(cell, widths[0] * a[1], look)) {
+                        row.splits = false;
+                    }
                     cell.gridSpan = a[1];
                     cell.vMerge = a[2];
                     row.cells.add(cell);
@@ -1747,6 +1775,10 @@ final class Flow {
             for (int c = 0; c < columns; c++) {
                 Element item = start + c < items.size() ? items.get(start + c) : null;
                 Table.Cell cell = cell(item, look, frame, widths[c], plan.gap(), depth);
+                if (item != null && BoxCss.avoidsBreaks(ctx.declared(item, look))
+                        && fitsOnPage(cell, widths[c], look)) {
+                    row.splits = false;
+                }
                 if (item != null) {
                     placed.put(cell, item);
                 }
