@@ -59,6 +59,22 @@ public class GuardedRendererTest {
 
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aDeviceCmykLuminosityMaskKeepsItsDeviceTone() throws IOException {
+        try (PDDocument doc = CmykGroupPages.blueUnderCmykLuminosityMasks()) {
+            BufferedImage image = new GuardedRenderer(doc, "a test").draw(0, 1f, ImageType.RGB);
+            int half = image.getRGB(100, 100);
+            assertEquals(128, (half >> 16) & 0xFF, 3, Integer.toHexString(half));
+            assertEquals(128, (half >> 8) & 0xFF, 3, Integer.toHexString(half));
+            assertEquals(255, half & 0xFF, 3, Integer.toHexString(half));
+            int black = image.getRGB(300, 100);
+            assertEquals(255, (black >> 16) & 0xFF, 3, Integer.toHexString(black));
+            assertEquals(255, (black >> 8) & 0xFF, 3, Integer.toHexString(black));
+            assertEquals(255, black & 0xFF, 3, Integer.toHexString(black));
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
     void aFormFanOutStopsAtTheBudget() throws IOException {
         try (PDDocument doc = fanOut()) {
             Watched r = new Watched(doc, 500);
