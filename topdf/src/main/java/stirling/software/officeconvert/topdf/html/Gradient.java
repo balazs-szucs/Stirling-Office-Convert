@@ -32,23 +32,43 @@ final class Gradient {
 
     record Painted(byte[] bytes, String ext, int pixelWidth, int pixelHeight) {}
 
+    private record At(int kind, float value, String calc) {
+
+        static final int NONE = 0;
+        static final int FRACTION = 1;
+        static final int POINTS = 2;
+        static final int CALC = 3;
+
+        static At none() {
+            return new At(NONE, 0, null);
+        }
+    }
+
+    private record Stop(Color color, At at) {}
+
+    private record Resolved(float[] fractions, Color[] colors) {}
+
     private final String source;
     private final boolean radial;
     private final double angle;
     private final String corner;
-    private final float[] fractions;
-    private final Color[] colors;
+    private final List<Stop> stops;
+    private final float em;
 
-    private Gradient(String source, boolean radial, double angle, String corner, float[] fractions, Color[] colors) {
+    private Gradient(String source, boolean radial, double angle, String corner, List<Stop> stops, float em) {
         this.source = source;
         this.radial = radial;
         this.angle = angle;
         this.corner = corner;
-        this.fractions = fractions;
-        this.colors = colors;
+        this.stops = stops;
+        this.em = em;
     }
 
     static Gradient parse(String css) {
+        return parse(css, Look.ROOT_SIZE);
+    }
+
+    static Gradient parse(String css, float em) {
         if (css == null) {
             return null;
         }
@@ -72,8 +92,7 @@ final class Gradient {
         } else if (radial && !head.isEmpty() && startsAsColor(head) == null) {
             first = 1;
         }
-        List<Float> at = new ArrayList<>();
-        List<Color> stops = new ArrayList<>();
+        List<Stop> stops = new ArrayList<>();
         for (int i = first; i < args.size() && stops.size() < MAX_STOPS; i++) {
             List<String> parts = Css.tokens(args.get(i).strip());
             Integer c = parts.isEmpty() ? null : Css.color(parts.get(0));
@@ -81,18 +100,20 @@ final class Gradient {
                 continue;
             }
             Color color = c < 0 ? Color.WHITE : new Color(c);
-            Float pos = parts.size() > 1 ? position(parts.get(1)) : null;
-            stops.add(color);
-            at.add(pos);
-            if (parts.size() > 2 && position(parts.get(2)) != null && stops.size() < MAX_STOPS) {
-                stops.add(color);
-                at.add(position(parts.get(2)));
+            At pos = parts.size() > 1 ? position(parts.get(1), em) : At.none();
+            stops.add(new Stop(color, pos == null ? At.none() : pos));
+            // Two positions on one stop are two stops
+            if (parts.size() > 2 && stops.size() < MAX_STOPS) {
+                At second = position(parts.get(2), em);
+                if (second != null) {
+                    stops.add(new Stop(color, second));
+                }
             }
         }
         if (stops.size() < 2) {
             return null;
         }
-        return new Gradient(s, radial, angle, corner, fractions(at), stops.toArray(new Color[0]));
+        return new Gradient(s, radial, angle, corner, stops, em);
     }
 
     private static Integer startsAsColor(String arg) {
@@ -137,53 +158,125 @@ final class Gradient {
         }
     }
 
-    private static Float position(String v) {
-        if (!v.endsWith("%")) {
-            return null;
+    private static At position(String v, float em) {
+        String s = v.strip().toLowerCase(Locale.ROOT);
+        if (s.endsWith("%")) {
+            try {
+                float f = Float.parseFloat(s.substring(0, s.length() - 1)) / 100f;
+                return Float.isFinite(f) ? new At(At.FRACTION, f, null) : null;
+            } catch (NumberFormatException e) {
+                return null;
+            }
         }
-        try {
-            float f = Float.parseFloat(v.substring(0, v.length() - 1)) / 100f;
-            return Float.isFinite(f) ? f : null;
-        } catch (NumberFormatException e) {
-            return null;
+        if (s.contains("%") && (s.startsWith("calc(") || s.startsWith("min(") || s.startsWith("max(")
+                || s.startsWith("clamp("))) {
+            return new At(At.CALC, 0, s);
         }
+        Float pt = Css.length(s, em, 0);
+        return pt == null ? null : new At(At.POINTS, pt, null);
     }
 
-    private static float[] fractions(List<Float> at) {
-        int n = at.size();
+    private float resolveAt(At at, double linePt) {
+        return switch (at.kind()) {
+            case At.FRACTION -> at.value();
+            case At.POINTS -> (float) (at.value() / linePt);
+            case At.CALC -> {
+                Float pt = Css.length(at.calc(), em, (float) linePt);
+                yield pt == null ? 0f : (float) (pt / linePt);
+            }
+            default -> 0f;
+        };
+    }
+
+    private Resolved resolved(double linePt) {
+        int n = stops.size();
         float[] f = new float[n];
-        at.set(0, at.get(0) == null ? 0f : at.get(0));
-        at.set(n - 1, at.get(n - 1) == null ? 1f : at.get(n - 1));
+        Color[] colors = new Color[n];
+        boolean[] placed = new boolean[n];
         for (int i = 0; i < n; i++) {
-            if (at.get(i) != null) {
-                f[i] = at.get(i);
+            colors[i] = stops.get(i).color();
+            if (stops.get(i).at().kind() != At.NONE) {
+                f[i] = resolveAt(stops.get(i).at(), linePt);
+                placed[i] = true;
+            }
+        }
+        if (!placed[0]) {
+            f[0] = 0f;
+            placed[0] = true;
+        }
+        if (!placed[n - 1]) {
+            f[n - 1] = 1f;
+            placed[n - 1] = true;
+        }
+        float highest = Float.NEGATIVE_INFINITY;
+        for (int i = 0; i < n; i++) {
+            if (placed[i]) {
+                f[i] = Math.max(f[i], highest);
+                highest = f[i];
+            }
+        }
+        for (int i = 1; i < n - 1; i++) {
+            if (placed[i]) {
                 continue;
             }
             int next = i;
-            while (at.get(next) == null) {
+            while (!placed[next]) {
                 next++;
             }
-            float from = f[i - 1];
-            float to = at.get(next);
             for (int k = i; k < next; k++) {
-                f[k] = from + (to - from) * (k - i + 1) / (next - i + 1);
+                f[k] = f[i - 1] + (f[next] - f[i - 1]) * (k - i + 1) / (float) (next - i + 1);
             }
             i = next - 1;
         }
-        float last = -1;
+        List<Float> visF = new ArrayList<>();
+        List<Color> visC = new ArrayList<>();
+        visF.add(0f);
+        visC.add(colourAt(0f, f, colors));
         for (int i = 0; i < n; i++) {
-            float v = Math.max(0, Math.min(1, f[i]));
-            v = Math.max(v, last + 1e-4f);
-            f[i] = v;
-            last = v;
-        }
-        float top = f[n - 1];
-        if (top > 1) {
-            for (int i = 0; i < n; i++) {
-                f[i] = f[i] / top;
+            if (f[i] > 0f && f[i] < 1f) {
+                visF.add(f[i]);
+                visC.add(colors[i]);
             }
         }
-        return f;
+        visF.add(1f);
+        visC.add(colourAt(1f, f, colors));
+        float[] out = new float[visF.size()];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = visF.get(i);
+        }
+        for (int i = 1; i < out.length; i++) {
+            out[i] = Math.max(out[i], out[i - 1] + 1e-4f);
+        }
+        if (out[out.length - 1] > 1f) {
+            out[out.length - 1] = 1f;
+            for (int i = out.length - 2; i >= 0; i--) {
+                out[i] = Math.min(out[i], out[i + 1] - 1e-4f);
+            }
+        }
+        return new Resolved(out, visC.toArray(new Color[0]));
+    }
+
+    private static Color colourAt(float t, float[] f, Color[] colors) {
+        int at = -1;
+        for (int i = 0; i < f.length; i++) {
+            if (f[i] <= t) {
+                at = i;
+            } else {
+                break;
+            }
+        }
+        if (at < 0) {
+            return colors[0];
+        }
+        if (f[at] == t || at == f.length - 1) {
+            return colors[at];
+        }
+        float w = (t - f[at]) / (f[at + 1] - f[at]);
+        Color a = colors[at];
+        Color b = colors[at + 1];
+        return new Color(Math.round(a.getRed() + (b.getRed() - a.getRed()) * w),
+                Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * w),
+                Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * w));
     }
 
     String key(float widthPt, float heightPt, float cornerPt) {
@@ -216,7 +309,7 @@ final class Gradient {
         BufferedImage img = new BufferedImage(w, h, rounded ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
         try {
-            g.setPaint(paint(w, h));
+            g.setPaint(paint(w, h, resolved(linePt(widthPt, heightPt, w, h))));
             if (rounded) {
                 double arc = 2 * Math.min(cornerPt * w / widthPt, Math.min(w, h) / 2.0);
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -242,7 +335,15 @@ final class Gradient {
         return out.toByteArray();
     }
 
-    private Paint paint(int w, int h) {
+    private double linePt(float widthPt, float heightPt, int w, int h) {
+        if (radial) {
+            return Math.max(1e-3, widthPt / 2.0 * Math.sqrt(2));
+        }
+        double a = Math.toRadians(corner != null && corner.contains(" ") ? cornerAngle(w, h) : angle);
+        return Math.max(1e-3, Math.abs(widthPt * Math.sin(a)) + Math.abs(heightPt * Math.cos(a)));
+    }
+
+    private Paint paint(int w, int h, Resolved resolved) {
         if (radial) {
             double rx = w / 2.0 * Math.sqrt(2);
             double ry = h / 2.0 * Math.sqrt(2);
@@ -250,7 +351,7 @@ final class Gradient {
             t.translate(w / 2.0, h / 2.0);
             t.scale(1, ry / Math.max(1e-3, rx));
             return new RadialGradientPaint(new Point2D.Double(0, 0), (float) Math.max(1, rx), new Point2D.Double(0, 0),
-                    fractions, colors, MultipleGradientPaint.CycleMethod.NO_CYCLE,
+                    resolved.fractions(), resolved.colors(), MultipleGradientPaint.CycleMethod.NO_CYCLE,
                     MultipleGradientPaint.ColorSpaceType.SRGB, t);
         }
         double a = Math.toRadians(corner != null && corner.contains(" ") ? cornerAngle(w, h) : angle);
@@ -262,7 +363,7 @@ final class Gradient {
         if (start.distance(end) < 1e-3) {
             end = new Point2D.Double(start.getX(), start.getY() + 1);
         }
-        return new LinearGradientPaint(start, end, fractions, colors);
+        return new LinearGradientPaint(start, end, resolved.fractions(), resolved.colors());
     }
 
     private double cornerAngle(int w, int h) {

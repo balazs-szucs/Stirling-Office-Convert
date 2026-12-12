@@ -637,6 +637,30 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void doublePositionLengthStopsMakeAHardEdge() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="height:100px;padding:10px;color:#fff;
+                background:linear-gradient(to right, red 0 50px, blue 50px)"><p>Edge</p></div></body></html>""");
+        Word edge = l.word("Edge");
+        int y = Math.round(edge.top()) - 2;
+        int left = l.first().getRGB(Math.round(edge.left()) - 4, y);
+        int right = l.first().getRGB(Math.round(edge.left()) + 45, y);
+        assertTrue((left >> 16 & 0xFF) > 200 && (left & 0xFF) < 60, Integer.toHexString(left));
+        assertTrue((right & 0xFF) > 200 && (right >> 16 & 0xFF) < 60, Integer.toHexString(right));
+    }
+
+    @Test
+    void aStopPastTheEndIsNotPulledBackToTheEdge() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="width:320px;height:100px;padding:10px;color:#fff;
+                background:linear-gradient(to right, red 0%, blue 150%)"><p>Far</p></div></body></html>""");
+        Word far = l.word("Far");
+        int near = l.first().getRGB(Math.round(far.left()) - 8 + 235, Math.round(far.top()) - 2);
+        assertTrue((near >> 16 & 0xFF) > 40 && (near >> 16 & 0xFF) < 140, Integer.toHexString(near));
+        assertTrue((near & 0xFF) > 120 && (near & 0xFF) < 220, Integer.toHexString(near));
+    }
+
+    @Test
     void aGradientTallerThanThePageStaysInsideThePageMargins() throws IOException {
         Laid l = lay("""
                 <html><body style="margin:0"><div style="height:3000px;padding:10px;
