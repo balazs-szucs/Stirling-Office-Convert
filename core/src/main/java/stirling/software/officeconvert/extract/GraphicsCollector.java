@@ -116,6 +116,7 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
     private final List<ImageDraw> images = new ArrayList<>();
 
     private boolean imagesCapped;
+    private boolean damagedImageReported;
     private final List<VectorMark> marks = new ArrayList<>();
     private final List<PageGraphics.Area> masked = new ArrayList<>();
 
@@ -573,8 +574,14 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
 
     @Override
     public void drawImage(PDImage pdImage) throws IOException {
-        if (pdImage instanceof PDXObject x && hiddenContent.hidden(x)
-                || pdImage instanceof PDImageXObject image && !StrictFilters.decodable(image.getCOSObject())) {
+        if (pdImage instanceof PDXObject x && hiddenContent.hidden(x)) {
+            return;
+        }
+        if (pdImage instanceof PDImageXObject image && !StrictFilters.decodable(image.getCOSObject())) {
+            if (!damagedImageReported) {
+                damagedImageReported = true;
+                Warnings.leftOut(LOG, "An image with a damaged stream was left out");
+            }
             return;
         }
         if (images.size() >= MAX_IMAGES) {
