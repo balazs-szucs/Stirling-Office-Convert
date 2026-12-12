@@ -244,6 +244,44 @@ class HtmlFormsTest {
         assertEquals(3, xml.split("<wp:inline ", -1).length - 1);
     }
 
+    @Test
+    void aSelectIsWhiteSquareAndSizedToItsWidestOption() throws IOException {
+        String html = page("""
+                <select name=country><option>UK</option><option selected>Ireland</option><option>France</option></select>
+                <select name=extras multiple size=3><option selected>Wifi</option><option>Parking</option></select>
+                """);
+        java.util.List<stirling.software.officeconvert.model.Inline.FormControl> controls = new java.util.ArrayList<>();
+        HtmlTablesTest.Blocks sink = new HtmlTablesTest.Blocks();
+        HtmlDocument.write(Files.writeString(dir.resolve("select.html"), html, StandardCharsets.UTF_8), sink);
+        for (stirling.software.officeconvert.model.Block b : sink.blocks) {
+            if (b instanceof stirling.software.officeconvert.model.Paragraph p) {
+                for (var inline : p.inlines) {
+                    if (inline instanceof stirling.software.officeconvert.model.Inline.FormControl fc
+                            && fc.field() != null
+                            && (fc.field().kind() == stirling.software.officeconvert.model.FormField.Kind.COMBO
+                                    || fc.field().kind() == stirling.software.officeconvert.model.FormField.Kind.LIST)) {
+                        controls.add(fc);
+                    }
+                }
+            }
+        }
+        assertEquals(2, controls.size(), "both selects reach the model as controls");
+        for (var fc : controls) {
+            assertEquals(0xFFFFFF, fc.fillRgb(), fc.field().kind() + " sits on Field white, not lightgrey");
+            assertEquals(0f, fc.radius(), fc.field().kind() + " has square corners");
+            assertTrue(fc.width() < 180f, fc.field().kind() + " fits its widest option, was 240pt: " + fc.width());
+            assertTrue(fc.width() > 30f, fc.field().kind() + " still fits its options: " + fc.width());
+        }
+        Path pdf = convert(html);
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            PDAcroForm form = doc.getDocumentCatalog().getAcroForm();
+            var country = assertInstanceOf(PDComboBox.class, form.getField("country"));
+            assertEquals(List.of("Ireland"), country.getValue());
+            float w = country.getWidgets().get(0).getRectangle().getWidth();
+            assertTrue(w < 180f, "menulist widget fits its options, was 240pt: " + w);
+        }
+    }
+
     private static String part(byte[] zip, String name) throws IOException {
         try (ZipInputStream in = new ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
             for (ZipEntry e; (e = in.getNextEntry()) != null; ) {
