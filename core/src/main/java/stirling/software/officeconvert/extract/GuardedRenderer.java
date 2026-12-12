@@ -27,6 +27,7 @@ import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -128,7 +129,6 @@ public class GuardedRenderer extends PDFRenderer {
             }
         }
 
-        // True for the stand-in operator that replays the page's recorded content in place
         public boolean replays(Operator operator) {
             return replay != null && PageTokens.REPLAY.equals(operator.getName());
         }
@@ -274,6 +274,9 @@ public class GuardedRenderer extends PDFRenderer {
         @Override
         protected void showType3Glyph(Matrix textRenderingMatrix, PDType3Font font, int code, Vector displacement)
                 throws IOException {
+            if (getGraphicsState().getTextState().getRenderingMode() == RenderingMode.NEITHER_CLIP) {
+                return;
+            }
             if (type3 >= MAX_TYPE3_DEPTH) {
                 left = true;
                 return;
