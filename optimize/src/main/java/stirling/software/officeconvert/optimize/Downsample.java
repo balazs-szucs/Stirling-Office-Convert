@@ -87,6 +87,16 @@ final class Downsample {
 
     private static final long MAX_JPX_SAMPLES = 1L << 22;
 
+    // Fidelity bounds for accepting the JPX candidate over the JPEG one.
+    // Looser bounds (-0.15 SSIM, -9dB) accepted a JPX that rendered visibly
+    // softer than the JPEG candidate on photo content: wavelet smoothing
+    // preserves MSE while destroying structure, so the PSNR term alone
+    // cannot see it. Rejection leaves the JPEG candidate standing, so
+    // never-bigger is unaffected.
+    private static final double JPX_MAX_SSIM_DROP = 0.05;
+
+    private static final double JPX_MAX_PSNR_DROP_DB = 3.0;
+
     private static final float GRAY_QUALITY = 0.9f;
 
     private static final float LOWEST_GRAY_QUALITY = 0.5f;
@@ -869,7 +879,56 @@ final class Downsample {
         }
         JpxEncoder.Planes planes = JpxEncoder.planes(image);
         JpxEncoder.Target target = target(planes, jpeg, gray);
-        return target == null ? null : JpxEncoder.encodeAsClose(planes, target, jpeg.length);
+        if (target == null) {
+            return null;
+        }
+        byte[] data = JpxEncoder.encodeAsClose(planes, target, jpeg.length);
+        return data == null || !withinFidelity(planes, data, target) ? null : data;
+    }
+
+    // Post-encode fidelity guard: the decoded JPX must stay within a bounded
+    // PSNR and SSIM drop of the JPEG candidate, both measured against the
+    // source samples. Any failure returns false so the JPEG candidate
+    // stands. The SSIM term is skipped when the JPEG reference is
+    // near-exact (SSIM undefined/NaN), where the PSNR term binds.
+    private static boolean withinFidelity(JpxEncoder.Planes planes, byte[] data, JpxEncoder.Target jpegTarget) {
+        try {
+            int[][] decoded = decodedSamples(data, planes);
+            if (decoded == null) {
+                return false;
+            }
+            var back = new JpxEncoder.Planes(planes.width(), planes.height(), decoded,
+                    planes.depths(), null, planes.colour(), -1);
+            if (planes.psnr(back) < jpegTarget.psnr() - JPX_MAX_PSNR_DROP_DB) {
+                return false;
+            }
+            return Double.isNaN(jpegTarget.ssim())
+                    || planes.ssim(back) >= jpegTarget.ssim() - JPX_MAX_SSIM_DROP;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static int[][] decodedSamples(byte[] data, JpxEncoder.Planes like) throws IOException {
+        var raster = JpxDecoder.decode(data).raster();
+        if (raster.components() != like.depths().length) {
+            return null;
+        }
+        int[][] out = new int[raster.components()][];
+        for (int c = 0; c < raster.components(); c++) {
+            if (raster.width(c) != like.width(c) || raster.height(c) != like.height(c)) {
+                return null;
+            }
+            int[] plane = new int[raster.width(c) * raster.height(c)];
+            int shift = raster.signed(c) ? 1 << (raster.depth(c) - 1) : 0;
+            for (int y = 0; y < raster.height(c); y++) {
+                for (int x = 0; x < raster.width(c); x++) {
+                    plane[y * raster.width(c) + x] = raster.sample(c, x, y) + shift;
+                }
+            }
+            out[c] = plane;
+        }
+        return out;
     }
 
     private static JpxEncoder.Target target(JpxEncoder.Planes planes, byte[] jpeg, boolean gray) throws IOException {
