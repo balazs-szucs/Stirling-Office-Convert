@@ -8,6 +8,8 @@ final class PalmDatabase {
 
     static final int HEADER = 78;
 
+    static final int CRES_HEADER = 12;
+
     static final String DAMAGED = "The eBook is damaged: its record table does not fit the file";
 
     private final byte[] data;
@@ -67,11 +69,15 @@ final class PalmDatabase {
     }
 
     boolean startsWith(int index, String magic) {
-        if (!has(index) || offsets[index + 1] - offsets[index] < magic.length()) {
+        return startsWith(index, magic, 0);
+    }
+
+    boolean startsWith(int index, String magic, int offset) {
+        if (!has(index) || offsets[index + 1] - offsets[index] < offset + magic.length()) {
             return false;
         }
         for (int i = 0; i < magic.length(); i++) {
-            if ((data[offsets[index] + i] & 0xFF) != magic.charAt(i)) {
+            if ((data[offsets[index] + offset + i] & 0xFF) != magic.charAt(i)) {
                 return false;
             }
         }
@@ -79,8 +85,22 @@ final class PalmDatabase {
     }
 
     boolean picture(int index) {
-        return startsWith(index, "ÿØ") || startsWith(index, "\u0089PNG") || startsWith(index, "GIF8")
-                || startsWith(index, "BM");
+        return magic(index, 0) || startsWith(index, "CRES") && magic(index, CRES_HEADER);
+    }
+
+    private boolean magic(int index, int offset) {
+        return startsWith(index, "ÿØ", offset) || startsWith(index, "\u0089PNG", offset)
+                || startsWith(index, "GIF8", offset) || startsWith(index, "BM", offset);
+    }
+
+    // Bytes of the pictured record, or null when it is not a picture. A CRES
+    // record wraps a high-resolution image behind this header.
+    byte[] image(int index) throws IOException {
+        if (!picture(index)) {
+            return null;
+        }
+        byte[] record = record(index);
+        return startsWith(index, "CRES") ? Arrays.copyOfRange(record, CRES_HEADER, record.length) : record;
     }
 
     static int u16(byte[] b, int i) {

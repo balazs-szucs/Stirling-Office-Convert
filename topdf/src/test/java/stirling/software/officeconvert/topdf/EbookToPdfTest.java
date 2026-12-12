@@ -3,6 +3,7 @@ package stirling.software.officeconvert.topdf;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -508,7 +509,26 @@ class EbookToPdfTest {
         return kf8(joint, overlapping, padding, "id=\"one\" aid=\"1\"");
     }
 
+    private static byte[] kf8Cres(byte[] secondImage) throws IOException {
+        return kf8(false, false, "", "id=\"one\" aid=\"1\"", secondImage);
+    }
+
+    // A CRES record wraps a high-resolution image behind a 12-byte header
+    // (KindleUnpack processCRES and calibre Container.load_image both skip it).
+    private static byte[] cres(byte[] image) {
+        byte[] rec = new byte[12 + image.length];
+        System.arraycopy(utf8("CRES"), 0, rec, 0, 4);
+        rec[11] = 12;
+        System.arraycopy(image, 0, rec, 12, image.length);
+        return rec;
+    }
+
     private static byte[] kf8(boolean joint, boolean overlapping, String padding, String heading) throws IOException {
+        return kf8(joint, overlapping, padding, heading, png(Color.BLUE));
+    }
+
+    private static byte[] kf8(boolean joint, boolean overlapping, String padding, String heading, byte[] secondImage)
+            throws IOException {
         String skel0 = "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
                 + "<link rel=\"stylesheet\" type=\"text/css\" href=\"kindle:flow:0001?mime=text/css\"/></head>"
                 + "<body aid=\"0\"></body></html>";
@@ -544,7 +564,7 @@ class EbookToPdfTest {
         }
         int firstImage = joint ? w.records.size() : w.add(png(Color.GREEN));
         if (!joint) {
-            w.add(png(Color.BLUE));
+            w.add(secondImage);
         }
         ByteArrayOutputStream fdst = new ByteArrayOutputStream();
         fdst.writeBytes(utf8("FDST"));
@@ -583,6 +603,20 @@ class EbookToPdfTest {
         assertEquals(List.of(1, 0), c.images());
         String html = MobiBook.read(in).book().html();
         assertTrue(html.contains("href=\"#epub-c0-one\""), html);
+    }
+
+    @Test
+    void kf8CresHdImageReachesOutput() throws IOException {
+        byte[] hd = png(Color.MAGENTA);
+        Path in = write("cres.azw3", kf8Cres(cres(hd)));
+        assertArrayEquals(hd, MobiBook.read(in).assets().read("images/2"));
+        assertEquals(List.of(1, 0), convert(in).images());
+    }
+
+    @Test
+    void kf8CresNonImageStaysDropped() throws IOException {
+        Path in = write("cres-bad.azw3", kf8Cres(cres(utf8("not an image"))));
+        assertNull(MobiBook.read(in).assets().read("images/2"));
     }
 
     @Test

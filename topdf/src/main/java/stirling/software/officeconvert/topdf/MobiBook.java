@@ -116,7 +116,7 @@ final class MobiBook {
                 return html;
             }
             int record = picture(reference, images);
-            return record >= 0 && pdb.picture(record) ? pdb.record(record) : null;
+            return record >= 0 ? pdb.image(record) : null;
         });
         String cover = null;
         int coverOffset = h.number(MobiHeader.EXTH_COVER);
