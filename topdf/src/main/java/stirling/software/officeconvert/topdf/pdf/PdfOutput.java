@@ -150,8 +150,7 @@ public final class PdfOutput implements Closeable {
         return canvas;
     }
 
-    /** A canvas of the given size whose drawing becomes a form XObject, to draw once and place many times; the
-     * margin around it is kept too, so nothing drawn a little outside the size is cut off. */
+    /** A canvas of the given size whose drawing becomes a form XObject, to draw once and place many times; the margin around */
     public PdfCanvas newForm(float width, float height, float margin) throws IOException {
         checkWritable();
         if (!(width > 0 && height > 0 && margin >= 0)) {
@@ -204,9 +203,7 @@ public final class PdfOutput implements Closeable {
         info = Objects.requireNonNull(value, "info");
     }
 
-    /** The creation time to stamp, instead of the host clock; a non-null {@code idSeed}, a digest of the source,
-     * also derives the /ID from it, the time and the document info, so the same input and time give the same bytes
-     * and different inputs different IDs. */
+    /** The creation time to stamp, instead of the host clock; a non-null {@code idSeed}, a digest of the source, also derives */
     public void timestamp(ZonedDateTime when, byte[] idSeed) {
         this.stamped = Objects.requireNonNull(when, "when");
         this.idSeed = idSeed == null ? null : idSeed.clone();
@@ -394,13 +391,43 @@ public final class PdfOutput implements Closeable {
         pdi.setCreator(CREATOR);
         pdi.setProducer(CREATOR);
         String now = DateConverter.toString(stamped == null ? Calendar.getInstance() : GregorianCalendar.from(stamped));
-        pdi.getCOSObject().setString(COSName.CREATION_DATE, now);
-        pdi.getCOSObject().setString(COSName.MOD_DATE, now);
+        String created = pdfDate(info.created());
+        String modified = pdfDate(info.modified());
+        pdi.getCOSObject().setString(COSName.CREATION_DATE, created != null ? created : now);
+        pdi.getCOSObject().setString(COSName.MOD_DATE, modified != null ? modified : now);
         if (idSeed != null) {
             fixId(now);
         }
         if (info.language() != null) {
             document.getDocumentCatalog().setLanguage(info.language());
         }
+    }
+
+    /** Convert a W3C date string from office core properties to a PDF date, preserving the instant and its zone offset. */
+    static String pdfDate(String w3c) {
+        if (w3c == null || w3c.isBlank() || w3c.length() > 64) {
+            return null;
+        }
+        String text = w3c.strip();
+        java.time.ZonedDateTime zoned;
+        try {
+            zoned = java.time.OffsetDateTime.parse(text).toZonedDateTime();
+        } catch (java.time.format.DateTimeParseException e) {
+            try {
+                zoned = java.time.LocalDateTime.parse(text).atZone(java.time.ZoneOffset.UTC);
+            } catch (java.time.format.DateTimeParseException e2) {
+                try {
+                    zoned = java.time.LocalDate.parse(text).atStartOfDay(java.time.ZoneOffset.UTC);
+                } catch (java.time.format.DateTimeParseException e3) {
+                    return null;
+                }
+            }
+        }
+        if (zoned.getYear() < 1900 || zoned.getYear() > 9999) {
+            return null;
+        }
+        Calendar cal = GregorianCalendar.from(zoned);
+        cal.set(Calendar.MILLISECOND, 0);
+        return DateConverter.toString(cal);
     }
 }
