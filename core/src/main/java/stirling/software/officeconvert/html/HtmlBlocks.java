@@ -36,6 +36,7 @@ final class HtmlBlocks {
     private StyleSheet styles;
     private int section = -1;
     private boolean relative;
+    private boolean epubTypes;
     private PictureFiles files;
     private PdfWebFonts fonts;
     private float cellRoom = Float.NaN;
@@ -62,6 +63,11 @@ final class HtmlBlocks {
 
     void relativeSizes(boolean on) {
         this.relative = on;
+    }
+
+    /** EPUB output marks footnote references with epub:type="noteref" (some readers require it to follow the link). */
+    void epubTypes(boolean on) {
+        this.epubTypes = on;
     }
 
     static String styleClass(String id) {
@@ -254,7 +260,8 @@ final class HtmlBlocks {
                     }
                 }
                 case Inline.FootnoteRef ref -> sb.append("<sup><a class=\"footnote-ref\" href=\"#fn-").append(ref.id())
-                        .append("\" id=\"fnref-").append(ref.id()).append("\">").append(escaped(ref.marker()))
+                        .append("\" id=\"fnref-").append(ref.id()).append('"')
+                        .append(epubTypes ? " epub:type=\"noteref\"" : "").append(">").append(escaped(ref.marker()))
                         .append("</a></sup>");
                 case Inline.FootnoteMark mark -> sb.append("<sup>").append(escaped(mark.marker())).append("</sup> ");
                 default -> { }

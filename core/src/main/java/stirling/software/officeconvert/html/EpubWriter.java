@@ -10,8 +10,10 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
@@ -81,6 +83,8 @@ public final class EpubWriter implements DocSink, Closeable {
     private final MediaStore media;
     private final HtmlBlocks blocks;
     private final SpillBuffer body = new SpillBuffer();
+    private final Deque<Paragraph.ListRef> lists = new ArrayDeque<>();
+    private Numbering numbering;
     private final Map<Integer, List<Paragraph>> notes = new TreeMap<>();
     private final Map<String, Media> pictures = new HashMap<>();
     private final Map<String, String> byRef = new HashMap<>();
@@ -124,6 +128,7 @@ public final class EpubWriter implements DocSink, Closeable {
         this.language = book.language();
         this.options = book.options();
         blocks.relativeSizes(options.device() == EbookOptions.Device.KINDLE);
+        blocks.epubTypes(true);
         blocks.pictureFiles(this::pictureFile);
     }
 
@@ -175,6 +180,9 @@ public final class EpubWriter implements DocSink, Closeable {
         if (chapters.isEmpty()) {
             chapters.add(new Chapter(chapterFile(1), null));
         } else if (options.chapters() && level == 1 && chapterChars > 0 || chapterChars > CHAPTER_CHARS) {
+            StringBuilder closing = new StringBuilder();
+            closeLists(closing);
+            body.append(closing);
             body.placeholder("C");
             chapters.add(new Chapter(chapterFile(chapters.size() + 1), null));
             chapterChars = 0;
@@ -203,8 +211,47 @@ public final class EpubWriter implements DocSink, Closeable {
         }
         html = LOCAL_LINK.matcher(html).replaceAll(m -> Matcher.quoteReplacement(
                 "href=\"\0A" + m.group(1) + "\0\""));
+        StringBuilder prefix = new StringBuilder();
+        if (block instanceof Paragraph p) {
+            list(prefix, p.list);
+        } else {
+            closeLists(prefix);
+        }
+        body.append(prefix);
         body.append(html);
         chapterChars += html.length();
+    }
+
+    private void list(StringBuilder sb, Paragraph.ListRef ref) {
+        if (ref == null) {
+            closeLists(sb);
+            return;
+        }
+        while (!lists.isEmpty() && (lists.peek().level() > ref.level()
+                || lists.peek().level() == ref.level() && lists.peek().numId() != ref.numId())) {
+            closeList(sb);
+        }
+        if (!lists.isEmpty() && lists.peek().level() == ref.level()) {
+            sb.append("</li>\n");
+        } else {
+            sb.append(HtmlBlocks.MARK).append('O').append(ref.numId()).append(':').append(ref.level())
+                    .append(HtmlBlocks.MARK).append('\n');
+            lists.push(ref);
+        }
+        sb.append(HtmlBlocks.MARK).append('I').append(ref.numId()).append(':').append(ref.level())
+                .append(HtmlBlocks.MARK);
+    }
+
+    private void closeLists(StringBuilder sb) {
+        while (!lists.isEmpty()) {
+            closeList(sb);
+        }
+    }
+
+    private void closeList(StringBuilder sb) {
+        Paragraph.ListRef ref = lists.pop();
+        sb.append("</li>").append(HtmlBlocks.MARK).append('C').append(ref.numId()).append(':').append(ref.level())
+                .append(HtmlBlocks.MARK).append('\n');
     }
 
     private void script(int c) {
@@ -252,7 +299,11 @@ public final class EpubWriter implements DocSink, Closeable {
                 idFile.put("fn-" + id, notesFile);
             }
         }
-        ListLabels labels = new ListLabels(numbering == null ? new Numbering() : numbering);
+        this.numbering = numbering == null ? new Numbering() : numbering;
+        ListLabels labels = new ListLabels(this.numbering);
+        StringBuilder closing = new StringBuilder();
+        closeLists(closing);
+        body.append(closing);
         Writer w = new BufferedWriter(new OutputStreamWriter(new KeepOpen(zip), StandardCharsets.UTF_8), 1 << 16);
         int[] current = {0};
         open(w, chapters.get(0), bookTitle);
@@ -305,7 +356,31 @@ public final class EpubWriter implements DocSink, Closeable {
             HtmlText.escape(sb, id);
             return sb.toString();
         }
+        if (key.startsWith("O")) {
+            return ordered(key) ? "<ol class=\"list\">" : "<ul class=\"list\">";
+        }
+        if (key.startsWith("I")) {
+            return "<li>";
+        }
+        if (key.startsWith("C")) {
+            return ordered(key) ? "</ol>" : "</ul>";
+        }
         return label(labels, key);
+    }
+
+    private boolean ordered(String key) {
+        try {
+            int colon = key.indexOf(':');
+            int numId = Integer.parseInt(key.substring(1, colon));
+            int level = Integer.parseInt(key.substring(colon + 1));
+            if (numbering == null || numId < 1 || numId > numbering.instances.size() || level < 0 || level > 8) {
+                return false;
+            }
+            Numbering.Level def = numbering.instances.get(numId - 1).definition.levels[level];
+            return def != null && !"bullet".equals(def.format()) && !"none".equals(def.format());
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private void open(Writer w, Chapter chapter, String bookTitle) throws IOException {
@@ -329,6 +404,7 @@ public final class EpubWriter implements DocSink, Closeable {
             for (Paragraph p : n.getValue()) {
                 blocks.paragraph(inner, p);
             }
+            inner.append("<a epub:type=\"backlink\" href=\"#fnref-").append(n.getKey()).append("\">\u21A9</a>\n");
             sb.append(LOCAL_LINK.matcher(xhtml(inner.toString())).replaceAll(m -> Matcher.quoteReplacement(
                     "href=\"\0A" + m.group(1) + "\0\""))).append("</aside>\n");
         }
@@ -464,6 +540,7 @@ public final class EpubWriter implements DocSink, Closeable {
                 .append("td,th{font-weight:inherit;text-align:inherit;vertical-align:top}\n")
                 .append("img{max-width:100%;height:auto}\n")
                 .append(".marker{display:inline-block;min-width:1.5em;text-indent:0}\n")
+                .append("ol.list,ul.list{list-style:none;margin:0;padding:0}\n")
                 .append(".float-left{float:left;margin:2pt 9pt 6pt 0}.float-right{float:right;margin:2pt 0 6pt 9pt}\n")
                 .append(".box{margin:6pt 0;padding:4pt}\n")
                 .append(".footnotes{font-size:0.85em}\n")
