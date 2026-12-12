@@ -14,10 +14,15 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.plugins.jpeg.JPEGImageWriteParam;
 import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
@@ -333,18 +338,38 @@ final class Art {
         return true;
     }
 
-    private static byte[] encode(BufferedImage img, boolean jpeg) throws IOException {
+    static byte[] encode(BufferedImage img, boolean jpeg) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        if (jpeg) {
-            if (write(RgbPixels.onWhite(img), "jpeg", out)) {
-                return out.toByteArray();
-            }
-            out.reset();
+        if (jpeg && jpeg(RgbPixels.onWhite(img), out)) {
+            return out.toByteArray();
         }
         if (!write(img, "png", out)) {
             throw new IOException("No PNG writer");
         }
         return out.toByteArray();
+    }
+
+    // Explicit quality, like the other slide photographs: the ImageIO default (0.75) costs
+    // about 2.7 dB on a gradient at a larger file than 0.9 with optimised Huffman tables.
+    private static boolean jpeg(BufferedImage img, ByteArrayOutputStream out) throws IOException {
+        Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
+        if (!writers.hasNext()) {
+            return false;
+        }
+        ImageWriter writer = writers.next();
+        try (ImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {
+            writer.setOutput(ios);
+            ImageWriteParam param = writer.getDefaultWriteParam();
+            param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+            param.setCompressionQuality(0.9f);
+            if (param instanceof JPEGImageWriteParam jpeg) {
+                jpeg.setOptimizeHuffmanTables(true);
+            }
+            writer.write(null, new IIOImage(img, null, null), param);
+        } finally {
+            writer.dispose();
+        }
+        return true;
     }
 
     private static boolean write(BufferedImage img, String format, ByteArrayOutputStream out) throws IOException {

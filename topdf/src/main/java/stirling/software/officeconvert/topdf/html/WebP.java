@@ -4,9 +4,14 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.Iterator;
 
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.plugins.jpeg.JPEGImageWriteParam;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
@@ -14,6 +19,7 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 import com.twelvemonkeys.imageio.plugins.webp.WebPImageReaderSpi;
 
+import stirling.software.officeconvert.build.RgbPixels;
 import stirling.software.officeconvert.json.MediaBytes;
 
 /** WebP pictures, which pages mostly serve their photos as, redrawn as JPEG or PNG. The size is read from the header
@@ -51,9 +57,15 @@ final class WebP {
             }
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             String format = opaque ? "jpeg" : "png";
-            try (ImageOutputStream ios = new MemoryCacheImageOutputStream(bytes)) {
-                if (!ImageIO.write(out, format, ios)) {
+            if (opaque) {
+                if (!jpeg(out, bytes)) {
                     return null;
+                }
+            } else {
+                try (ImageOutputStream ios = new MemoryCacheImageOutputStream(bytes)) {
+                    if (!ImageIO.write(out, format, ios)) {
+                        return null;
+                    }
                 }
             }
             return new MediaBytes(bytes.toByteArray(), format, img.getWidth(), img.getHeight());
@@ -62,6 +74,29 @@ final class WebP {
         } finally {
             reader.dispose();
         }
+    }
+
+    // Explicit quality, like the other redrawn photographs: the ImageIO default (0.75) would
+    // re-encode a picture the page already served lossily at a second, lower quality.
+    private static boolean jpeg(BufferedImage img, ByteArrayOutputStream out) throws IOException {
+        Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
+        if (!writers.hasNext()) {
+            return false;
+        }
+        ImageWriter writer = writers.next();
+        try (ImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {
+            writer.setOutput(ios);
+            ImageWriteParam param = writer.getDefaultWriteParam();
+            param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+            param.setCompressionQuality(0.9f);
+            if (param instanceof JPEGImageWriteParam jpeg) {
+                jpeg.setOptimizeHuffmanTables(true);
+            }
+            writer.write(null, new IIOImage(RgbPixels.forJpeg(img), null, null), param);
+        } finally {
+            writer.dispose();
+        }
+        return true;
     }
 
     // The canvas size from the first chunk: VP8X (extended), VP8L (lossless) or VP8 (lossy)

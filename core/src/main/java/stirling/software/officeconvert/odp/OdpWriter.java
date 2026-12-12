@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,12 +22,17 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.plugins.jpeg.JPEGImageWriteParam;
 import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 import stirling.software.officeconvert.Pictures;
+import stirling.software.officeconvert.build.RgbPixels;
 import stirling.software.officeconvert.model.Picture;
 import stirling.software.officeconvert.model.Scripts;
 import stirling.software.officeconvert.sink.KeepOpen;
@@ -136,12 +142,41 @@ public final class OdpWriter implements SlideSink {
         BufferedImage part = img.getSubimage(x, y, w, h);
         boolean jpeg = !lossless && pic.media.contentType().equals("image/jpeg") && !part.getColorModel().hasAlpha();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try (ImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {
-            if (!ImageIO.write(part, jpeg ? "jpeg" : "png", ios)) {
+        if (jpeg) {
+            if (!jpeg(part, out)) {
                 return pic.media.name();
+            }
+        } else {
+            try (ImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {
+                if (!ImageIO.write(part, "png", ios)) {
+                    return pic.media.name();
+                }
             }
         }
         return media(out.toByteArray(), jpeg ? "jpeg" : "png", w, h, key).name();
+    }
+
+    // Explicit quality, like the other slide photographs: re-encoding an already-lossy
+    // JPEG crop at the ImageIO default (0.75) would compound the loss a second time.
+    private static boolean jpeg(BufferedImage img, ByteArrayOutputStream out) throws IOException {
+        Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
+        if (!writers.hasNext()) {
+            return false;
+        }
+        ImageWriter writer = writers.next();
+        try (ImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {
+            writer.setOutput(ios);
+            ImageWriteParam param = writer.getDefaultWriteParam();
+            param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+            param.setCompressionQuality(0.9f);
+            if (param instanceof JPEGImageWriteParam jpeg) {
+                jpeg.setOptimizeHuffmanTables(true);
+            }
+            writer.write(null, new IIOImage(RgbPixels.forJpeg(img), null, null), param);
+        } finally {
+            writer.dispose();
+        }
+        return true;
     }
 
     @Override
