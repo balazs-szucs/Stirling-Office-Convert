@@ -75,6 +75,63 @@ class ClippedTextTest {
         }
     }
 
+    @Test
+    void clipTextPaintedThroughIsVisible() throws IOException {
+        String content =
+                "q\nBT /F1 18 Tf 72 600 Td 7 Tr (Title) Tj ET\n1 0 0 rg 50 550 300 100 re f\nQ\n"
+                        + "BT /F1 18 Tf 72 400 Td 0 Tr (Body) Tj ET\n";
+        assertEquals("TitleBody", visibleText(content));
+        assertEquals("", hiddenText(content));
+    }
+
+    @Test
+    void clipTextWithoutPaintStaysHidden() throws IOException {
+        String content =
+                "BT /F1 18 Tf 72 600 Td 7 Tr (Title) Tj ET\n"
+                        + "BT /F1 18 Tf 72 400 Td 0 Tr (Body) Tj ET\n";
+        assertEquals("Body", visibleText(content));
+        assertEquals("Title", hiddenText(content));
+    }
+
+    @Test
+    void clipTextPaintedAfterScopeEndsStaysHidden() throws IOException {
+        String content =
+                "q\nBT /F1 18 Tf 72 600 Td 7 Tr (Title) Tj ET\nQ\n1 0 0 rg 50 550 300 100 re f\n"
+                        + "BT /F1 18 Tf 72 400 Td 0 Tr (Body) Tj ET\n";
+        assertEquals("Body", visibleText(content));
+        assertEquals("Title", hiddenText(content));
+    }
+
+    private static String visibleText(String content) throws IOException {
+        return glyphText(content, true);
+    }
+
+    private static String hiddenText(String content) throws IOException {
+        return glyphText(content, false);
+    }
+
+    private static String glyphText(String content, boolean visible) throws IOException {
+        try (PDDocument document = new PDDocument()) {
+            PDPage page = new PDPage();
+            PDResources resources = new PDResources();
+            resources.put(COSName.getPDFName("F1"), new PDType1Font(Standard14Fonts.FontName.HELVETICA));
+            page.setResources(resources);
+            document.addPage(page);
+            PDStream stream = new PDStream(document);
+            try (OutputStream out = stream.createOutputStream()) {
+                out.write(content.getBytes(StandardCharsets.US_ASCII));
+            }
+            page.setContents(stream);
+            List<PageData> pages = new ArrayList<>();
+            new PageReader(document).read(0, 0, false, pages::add);
+            PageData pageData = pages.getFirst();
+            return (visible ? pageData.glyphs() : pageData.hidden()).stream()
+                    .sorted((a, b) -> Float.compare(a.baseline, b.baseline))
+                    .map(g -> g.text)
+                    .collect(Collectors.joining());
+        }
+    }
+
     private static String text(boolean clipped, boolean invisible) throws IOException {
         try (PDDocument document = new PDDocument()) {
             PDPage page = new PDPage();
