@@ -46,7 +46,17 @@ final class FontUsage {
 
     private final Map<COSDictionary, Set<Integer>> silent = new IdentityHashMap<>();
 
+    private final Set<COSDictionary> shown = Collections.newSetFromMap(new IdentityHashMap<>());
+
     FontUsage() {}
+
+    void markUsed(COSDictionary font) {
+        shown.add(font);
+    }
+
+    Set<COSDictionary> shownFonts() {
+        return shown;
+    }
 
     Map<COSDictionary, Set<Integer>> silent() {
         return silent;
