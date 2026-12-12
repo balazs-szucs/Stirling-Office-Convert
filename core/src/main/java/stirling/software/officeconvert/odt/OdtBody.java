@@ -176,7 +176,9 @@ final class OdtBody {
             a.append(" fo:background-color=\"").append(OdtXml.colour(p.shading)).append('"');
         }
         if (p.borderBottom > 0) {
-            a.append(" fo:border-bottom=\"").append(OdtXml.pt(Borders.width(p.borderBottom))).append(" solid ")
+            a.append(" fo:border-bottom=\"").append(OdtXml.pt(Borders.width(p.borderBottom))).append(' ')
+                    .append("dotted".equals(p.borderBottomStyle) || "dashed".equals(p.borderBottomStyle)
+                            ? p.borderBottomStyle : "solid").append(' ')
                     .append(OdtXml.colour(p.borderBottomRgb)).append("\" fo:padding-bottom=\"1pt\"");
         }
         String tabs = tabStops(p);

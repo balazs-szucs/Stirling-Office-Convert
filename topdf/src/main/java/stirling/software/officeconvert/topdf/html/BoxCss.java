@@ -142,6 +142,23 @@ final class BoxCss {
         return border(d, side, true) >= DOUBLE_LEAST;
     }
 
+    static String style(Map<String, String> d, String side) {
+        String[] keys = SIDES.get(side);
+        if (keys == null) {
+            keys = new String[] {"border-" + side + "-style", "border-" + side, "border-" + side + "-width"};
+        }
+        String style = d.get(keys[0]);
+        if (style == null && d.get(keys[1]) != null) {
+            style = shorthand(d.get(keys[1])).style();
+        }
+        return style == null ? "solid" : style.strip().toLowerCase(Locale.ROOT);
+    }
+
+    static String patterned(Map<String, String> d, String side) {
+        String style = style(d, side);
+        return style.equals("dotted") || style.equals("dashed") ? style : null;
+    }
+
     record Shorthand(String width, String style, Integer color) {}
 
     private static final int MAX_SHORTHANDS = 1024;

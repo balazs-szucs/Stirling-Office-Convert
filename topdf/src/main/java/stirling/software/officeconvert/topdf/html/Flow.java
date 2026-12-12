@@ -1071,6 +1071,7 @@ final class Flow {
                 p.borderBottom = borderBottom;
                 p.borderBottomRgb = rgb;
                 p.borderBottomDouble = doubled;
+                p.borderBottomStyle = BoxCss.patterned(d, "bottom");
                 if (padBottom > 0 && padBottom <= MAX_BORDER_SPACE) {
                     p.borderBottomSpace = padBottom;
                     padBottom = 0;
@@ -1079,7 +1080,7 @@ final class Flow {
                 boolean padded = false;
                 for (Table.Cell cell : t.rows.getLast().cells) {
                     if (!cell.bottom.visible()) {
-                        cell.bottom = new Table.Border(borderBottom, rgb, doubled);
+                        cell.bottom = new Table.Border(borderBottom, rgb, doubled, BoxCss.patterned(d, "bottom"));
                         if (padBottom > 0 && !cell.paragraphs.isEmpty()) {
                             cell.paragraphs.getLast().spaceAfter += padBottom;
                             padded = true;

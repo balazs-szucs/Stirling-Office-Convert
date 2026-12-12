@@ -48,7 +48,8 @@ final class ModelJson {
                 .flag("noHangingPunctuation", p.noHangingPunctuation)
                 .color("shading", p.shading).num("borderBottom", p.borderBottom);
         if (p.borderBottom > 0) {
-            o.color("borderBottomColor", p.borderBottomRgb).flag("borderBottomDouble", p.borderBottomDouble);
+            o.color("borderBottomColor", p.borderBottomRgb).flag("borderBottomDouble", p.borderBottomDouble)
+                    .str("borderBottomStyle", p.borderBottomStyle);
         }
         o.str("bookmark", p.bookmark);
         if (p.markStyle != null) {
@@ -250,7 +251,7 @@ final class ModelJson {
     private static void border(JsonOut o, String side, Table.Border b) {
         if (b != null && b.visible()) {
             new JsonOut(o.key(side)).always("width", b.width()).color("color", b.rgb()).flag("double", b.doubled())
-                    .end();
+                    .str("style", b.patterned() ? b.style() : null).end();
         }
     }
 

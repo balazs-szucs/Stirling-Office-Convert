@@ -203,7 +203,9 @@ final class HtmlBlocks {
             sb.append("background-color:").append(HtmlText.hex(p.shading)).append(';');
         }
         if (p.borderBottom > 0) {
-            sb.append("border-bottom:").append(HtmlText.pt(p.borderBottom)).append(" solid ")
+            sb.append("border-bottom:").append(HtmlText.pt(p.borderBottom)).append(' ')
+                    .append("dotted".equals(p.borderBottomStyle) || "dashed".equals(p.borderBottomStyle)
+                            ? p.borderBottomStyle : "solid").append(' ')
                     .append(HtmlText.hex(p.borderBottomRgb)).append(';');
         }
         if (p.pageBreakBefore) {
@@ -605,7 +607,8 @@ final class HtmlBlocks {
 
     private static void border(StringBuilder sb, String side, Table.Border b) {
         if (b != null && b.visible()) {
-            sb.append("border-").append(side).append(':').append(HtmlText.pt(b.width())).append(" solid ")
+            sb.append("border-").append(side).append(':').append(HtmlText.pt(b.width())).append(' ')
+                    .append(b.patterned() ? b.style() : "solid").append(' ')
                     .append(HtmlText.hex(b.rgb())).append(';');
         }
     }

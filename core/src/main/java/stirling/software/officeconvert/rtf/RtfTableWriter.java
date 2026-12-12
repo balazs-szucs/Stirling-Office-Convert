@@ -110,7 +110,8 @@ final class RtfTableWriter {
     private void border(StringBuilder sb, String side, Table.Border b) {
         sb.append("\\clbrdr").append(side);
         if (b.visible()) {
-            sb.append("\\brdrs\\brdrw").append(RtfBody.borderWidth(b.width())).append("\\brdrcf").append(tables.colour(b.rgb()));
+            sb.append(b.patterned() ? "dotted".equals(b.style()) ? "\\brdrdot" : "\\brdrdash" : "\\brdrs")
+                    .append("\\brdrw").append(RtfBody.borderWidth(b.width())).append("\\brdrcf").append(tables.colour(b.rgb()));
         } else {
             sb.append("\\brdrnone");
         }

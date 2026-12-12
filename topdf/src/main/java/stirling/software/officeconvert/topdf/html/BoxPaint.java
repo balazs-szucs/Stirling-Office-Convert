@@ -68,7 +68,7 @@ final class BoxPaint {
     static Table.Border even(Table.Cell cell) {
         Table.Border top = cell.top;
         boolean same = top.equals(cell.bottom) && top.equals(cell.left) && top.equals(cell.right);
-        return same && top.visible() && !top.doubled() ? top : null;
+        return same && top.visible() && !top.doubled() && !top.patterned() ? top : null;
     }
 
     static boolean bordered(Table.Cell cell) {
