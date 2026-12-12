@@ -637,6 +637,59 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void doublePositionLengthStopsMakeAHardEdge() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="height:100px;padding:10px;color:#fff;
+                background:linear-gradient(to right, red 0 50px, blue 50px)"><p>Edge</p></div></body></html>""");
+        Word edge = l.word("Edge");
+        int y = Math.round(edge.top()) - 2;
+        int left = l.first().getRGB(Math.round(edge.left()) - 4, y);
+        int right = l.first().getRGB(Math.round(edge.left()) + 45, y);
+        assertTrue((left >> 16 & 0xFF) > 200 && (left & 0xFF) < 60, Integer.toHexString(left));
+        assertTrue((right & 0xFF) > 200 && (right >> 16 & 0xFF) < 60, Integer.toHexString(right));
+    }
+
+    @Test
+    void aGradientKeyDistinguishesTheEmSizeItsStopsResolveIn() {
+        String css = "linear-gradient(to right, red 0 1em, blue 1em)";
+        Gradient small = Gradient.parse(css, 15f);
+        Gradient large = Gradient.parse(css, 60f);
+        assertEquals(small.key(200, 50, 0), Gradient.parse(css, 15f).key(200, 50, 0));
+        assertTrue(!small.key(200, 50, 0).equals(large.key(200, 50, 0)),
+                small.key(200, 50, 0) + " vs " + large.key(200, 50, 0));
+    }
+
+    @Test
+    void theSameEmStopGradientPaintsAtEachElementsOwnEmSize() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0">\
+                <div style="height:100px;padding:10px;color:#fff;font-size:20px;\
+                background:linear-gradient(to right, red 0 1em, blue 1em)"><p>Small</p></div>\
+                <div style="height:200px;padding:10px;color:#fff;font-size:80px;\
+                background:linear-gradient(to right, red 0 1em, blue 1em)"><p>Large</p></div>\
+                </body></html>""");
+        Word small = l.word("Small");
+        int smallPast = l.first().getRGB(Math.round(small.left()) + 20, Math.round(small.top()) - 2);
+        assertTrue((smallPast & 0xFF) > 200 && (smallPast >> 16 & 0xFF) < 60,
+                "past the small em edge should be blue: " + Integer.toHexString(smallPast));
+        Word large = l.word("Large");
+        int largeInside = l.first().getRGB(Math.round(large.left()) + 30, Math.round(large.top()) - 6);
+        assertTrue((largeInside >> 16 & 0xFF) > 200 && (largeInside & 0xFF) < 60,
+                "inside the large em edge should still be red: " + Integer.toHexString(largeInside));
+    }
+
+    @Test
+    void aStopPastTheEndIsNotPulledBackToTheEdge() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="width:320px;height:100px;padding:10px;color:#fff;
+                background:linear-gradient(to right, red 0%, blue 150%)"><p>Far</p></div></body></html>""");
+        Word far = l.word("Far");
+        int near = l.first().getRGB(Math.round(far.left()) - 8 + 235, Math.round(far.top()) - 2);
+        assertTrue((near >> 16 & 0xFF) > 40 && (near >> 16 & 0xFF) < 140, Integer.toHexString(near));
+        assertTrue((near & 0xFF) > 120 && (near & 0xFF) < 220, Integer.toHexString(near));
+    }
+
+    @Test
     void aGradientTallerThanThePageStaysInsideThePageMargins() throws IOException {
         Laid l = lay("""
                 <html><body style="margin:0"><div style="height:3000px;padding:10px;

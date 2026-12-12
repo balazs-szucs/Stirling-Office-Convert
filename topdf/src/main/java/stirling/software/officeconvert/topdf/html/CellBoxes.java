@@ -22,7 +22,7 @@ final class CellBoxes {
 
     static boolean gradient(HtmlContext ctx, Table.Cell cell, String css, float width, float height, float padLeft,
             float corner, Look look) throws IOException {
-        Gradient g = Gradient.parse(css);
+        Gradient g = Gradient.parse(css, look.size);
         Picture pic = g == null ? null : ctx.images().gradient(g, width, height, corner);
         if (pic == null) {
             return false;
@@ -45,7 +45,7 @@ final class CellBoxes {
         float corner = BoxCss.corner(d, look, width, height);
         List<BoxPaint.Shadow> shadows = ctx.shadowsLeft() ? BoxPaint.shadows(d.get("box-shadow"), look.size, look.color)
                 : List.of();
-        Gradient gradient = Gradient.parse(d.get("background-gradient"));
+        Gradient gradient = Gradient.parse(d.get("background-gradient"), look.size);
         if (corner <= 0 && shadows.isEmpty() && gradient == null || cell.empty() || !(height >= 1)
                 || height > ctx.pageRoom() * BoxPaint.MAX_PAGE_SHARE) {
             return false;
@@ -106,7 +106,7 @@ final class CellBoxes {
             float margin) throws IOException {
         Map<String, String> d = ctx.declared(item, look);
         Float tall = BoxCss.boxLength(d.get("height"), look, 0);
-        if (tall == null || tall < 1 || cell.empty() || Gradient.parse(d.get("background-gradient")) == null) {
+        if (tall == null || tall < 1 || cell.empty() || Gradient.parse(d.get("background-gradient"), look.size) == null) {
             return false;
         }
         boolean borderBox = "border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip());
