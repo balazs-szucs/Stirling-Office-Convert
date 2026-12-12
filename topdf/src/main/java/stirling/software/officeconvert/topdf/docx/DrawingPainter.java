@@ -22,6 +22,9 @@ final class DrawingPainter {
         if (d.graphic == null || d.width <= 0 && d.height <= 0) {
             return;
         }
+        if (d.graphic instanceof Drawing.Picture p && p.altText().isBlank() && ctx.job != null) {
+            ctx.job.warn("A picture has no alternative text");
+        }
         graphic(d.graphic, x, y, d.width, d.height, ops, ctx, 0);
     }
 

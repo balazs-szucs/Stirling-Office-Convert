@@ -14,11 +14,21 @@ final class Drawing {
     sealed interface Graphic {
     }
 
+    // altText: alternative text from wp:docPr/@descr (else @title) or pic:cNvPr/@descr; empty when the source picture carries
     record Picture(String part, Crop crop, float rotation, boolean flipH, boolean flipV, float alpha, Stroke outline,
-            Chart.Shadow shadow) implements Graphic {
+            Chart.Shadow shadow, String altText) implements Graphic {
+
+        Picture {
+            altText = altText == null ? "" : altText;
+        }
 
         Picture(String part, Crop crop, float rotation, boolean flipH, boolean flipV, float alpha, Stroke outline) {
-            this(part, crop, rotation, flipH, flipV, alpha, outline, null);
+            this(part, crop, rotation, flipH, flipV, alpha, outline, null, "");
+        }
+
+        Picture withAlt(String alt) {
+            return new Picture(part, crop, rotation, flipH, flipV, alpha, outline, shadow,
+                    alt == null ? "" : alt);
         }
     }
 

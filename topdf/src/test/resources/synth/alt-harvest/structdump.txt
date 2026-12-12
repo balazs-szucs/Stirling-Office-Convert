@@ -1,0 +1,8 @@
+== synth/alt-harvest/output.pdf pages=1
+  Catalog /Lang = en-GB
+  /MarkInfo = None
+  /ViewerPreferences = None
+  /PageMode = None
+  Info /Title = pikepdf.String("Alt Harvest Fixture") /Lang(info n/a)
+  StructTreeRoot: ABSENT (untagged)
+  content marked-content ops: {'BDC': 0, 'BMC': 0, 'EMC': 0, 'MP': 0, 'DP': 0}

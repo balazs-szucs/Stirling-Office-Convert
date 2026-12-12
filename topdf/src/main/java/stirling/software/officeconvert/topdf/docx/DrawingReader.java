@@ -66,6 +66,7 @@ final class DrawingReader {
         if (docPr != null && Ooxml.flag(docPr.attr("hidden"), false)) {
             dr.hidden = true;
         }
+        String docAlt = altText(docPr);
         if (!dr.inline) {
             anchor(d, dr);
         } else {
@@ -76,7 +77,23 @@ final class DrawingReader {
             return null;
         }
         dr.graphic = graphic(data, dr.width, dr.height);
+        if (dr.graphic instanceof Drawing.Picture pic && pic.altText().isBlank() && !docAlt.isBlank()) {
+            dr.graphic = pic.withAlt(docAlt);
+        }
         return dr.graphic == null ? null : dr;
+    }
+
+    // Alternative text carried by a drawing nameplate: descr is the alt text, title its fallback
+    static String altText(XEl nameplate) {
+        if (nameplate == null) {
+            return "";
+        }
+        String descr = nameplate.attr("descr");
+        if (descr != null && !descr.isBlank()) {
+            return descr.strip();
+        }
+        String title = nameplate.attr("title");
+        return title == null || title.isBlank() ? "" : title.strip();
     }
 
     private void anchor(XEl d, Drawing dr) {
@@ -238,10 +255,16 @@ final class DrawingReader {
     private Drawing.Picture picture(XEl pic) {
         XEl blipFill = pic.child("pic:blipFill");
         XEl spPr = pic.child("pic:spPr");
-        return blipPicture(blipFill, spPr);
+        XEl nvPicPr = pic.child("pic:nvPicPr");
+        String alt = altText(nvPicPr == null ? null : nvPicPr.child("pic:cNvPr"));
+        return blipPicture(blipFill, spPr, alt);
     }
 
     private Drawing.Picture blipPicture(XEl blipFill, XEl spPr) {
+        return blipPicture(blipFill, spPr, "");
+    }
+
+    private Drawing.Picture blipPicture(XEl blipFill, XEl spPr, String alt) {
         if (blipFill == null) {
             return null;
         }
@@ -286,7 +309,7 @@ final class DrawingReader {
             outline = line(spPr.child("a:ln"), null);
             shadow = shadow(spPr.path("a:effectLst", "a:outerShdw"));
         }
-        return new Drawing.Picture(target, crop, rot, fh, fv, alpha, outline, shadow);
+        return new Drawing.Picture(target, crop, rot, fh, fv, alpha, outline, shadow, alt);
     }
 
     private Chart.Shadow shadow(XEl s) {

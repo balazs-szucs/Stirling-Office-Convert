@@ -318,7 +318,11 @@ final class VmlReader {
             if (part != null) {
                 Crop crop = DrawingReader.crop(fraction(src.attr("cropleft")), fraction(src.attr("croptop")),
                         fraction(src.attr("cropright")), fraction(src.attr("cropbottom")));
-                return new Drawing.Picture(part, crop, rot, fh, fv, washout(src), null);
+                String alt = src.attr("alt");
+                if (alt == null || alt.isBlank()) {
+                    alt = DrawingReader.altText(src);
+                }
+                return new Drawing.Picture(part, crop, rot, fh, fv, washout(src), null).withAlt(alt);
             }
         }
         Color fill = null;
