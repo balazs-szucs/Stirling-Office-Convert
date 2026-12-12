@@ -6,6 +6,7 @@ final class RowProps {
     String hRule;
     Boolean cantSplit;
     Boolean header;
+    Boolean footer;
     Boolean hidden;
     Integer gridBefore;
     Integer gridAfter;
@@ -24,6 +25,7 @@ final class RowProps {
         }
         cantSplit = o.cantSplit != null ? o.cantSplit : cantSplit;
         header = o.header != null ? o.header : header;
+        footer = o.footer != null ? o.footer : footer;
         hidden = o.hidden != null ? o.hidden : hidden;
         gridBefore = o.gridBefore != null ? o.gridBefore : gridBefore;
         gridAfter = o.gridAfter != null ? o.gridAfter : gridAfter;
@@ -42,6 +44,9 @@ final class RowProps {
     void apply(XEl trPr) {
         if (trPr == null) {
             return;
+        }
+        if (trPr.attr("so:tblFooter") != null) {
+            footer = Ooxml.flag(trPr.attr("so:tblFooter"), false);
         }
         for (XEl k : trPr.kids) {
             switch (k.name) {

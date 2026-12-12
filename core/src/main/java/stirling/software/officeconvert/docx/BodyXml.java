@@ -383,7 +383,15 @@ final class BodyXml {
         }
         sb.append("</w:tblGrid>");
         for (Table.Row row : t.rows) {
-            sb.append(row.splits ? "<w:tr><w:trPr><w:trHeight w:val=\"" : "<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val=\"")
+            sb.append("<w:tr><w:trPr");
+            if (row.footer) {
+                sb.append(" so:tblFooter=\"1\"");
+            }
+            sb.append(">");
+            if (!row.splits) {
+                sb.append("<w:cantSplit/>");
+            }
+            sb.append("<w:trHeight w:val=\"")
                     .append(Xml.twips(row.height))
                     .append("\" w:hRule=\"").append(row.exactHeight ? "exact" : "atLeast").append("\"/>");
             if (row.header) {

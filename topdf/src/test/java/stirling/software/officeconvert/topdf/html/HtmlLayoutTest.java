@@ -353,6 +353,42 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void aTableFooterRowRepeatsOnEveryPageTheTableSpans() throws IOException {
+        String head = "<html><head><style>@page{margin:72pt}"
+                + "p,td{margin:0;font-size:12pt;line-height:14pt}</style></head><body>";
+        StringBuilder rows = new StringBuilder();
+        for (int i = 0; i < 60; i++) {
+            rows.append("<tr><td>Row").append(i).append("</td></tr>");
+        }
+        for (String border : new String[] {" border=1", ""}) {
+            String html = head + "<p>line</p>".repeat(4) + "<table" + border + "><tbody>" + rows
+                    + "</tbody><tfoot><tr><td>FOOTROW</td></tr></tfoot></table></body></html>";
+            Laid l = lay(html);
+            assertTrue(l.pages() >= 2, border + ": " + l.pages());
+            List<Word> foot = l.words().stream().filter(w -> w.text().equals("FOOTROW")).toList();
+            assertEquals(1, foot.getFirst().page(), border + ": footer first stands on page 1: " + foot);
+            assertTrue(foot.stream().anyMatch(w -> w.page() == l.pages()),
+                    border + ": footer also stands on the last page: " + foot);
+            float lastBodyOnFirst = l.words().stream()
+                    .filter(w -> w.page() == 1 && w.text().startsWith("Row"))
+                    .map(Word::top).max(Float::compare).orElseThrow();
+            assertTrue(foot.getFirst().top() > lastBodyOnFirst,
+                    border + ": footer stands after the body rows of page 1");
+        }
+    }
+
+    @Test
+    void aFooterRowOnASinglePageStandsOnce() throws IOException {
+        Laid l = lay("<html><head><style>@page{margin:72pt}"
+                + "p,td{margin:0;font-size:12pt;line-height:14pt}</style></head><body>"
+                + "<table border=1><tbody><tr><td>Row0</td></tr><tr><td>Row1</td></tr></tbody>"
+                + "<tfoot><tr><td>FOOTROW</td></tr></tfoot></table></body></html>");
+        assertEquals(1, l.pages());
+        assertEquals(1, l.words().stream().filter(w -> w.text().equals("FOOTROW")).count());
+        assertTrue(l.word("FOOTROW").top() > l.word("Row1").top());
+    }
+
+    @Test
     void aHeadingBeforeAForcedPageBreakStaysWithTheTextAboveIt() throws IOException {
         String head = "<html><head><style>@page{margin:72pt}p,h2{margin:0;font-size:12pt;line-height:14pt}</style>"
                 + "</head><body>";

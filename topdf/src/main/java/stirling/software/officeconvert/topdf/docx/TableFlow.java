@@ -79,6 +79,7 @@ final class TableFlow {
         float height;
         boolean cantSplit;
         boolean header;
+        boolean footer;
         boolean exact;
         float minHeight;
         float borderTop;
@@ -92,10 +93,11 @@ final class TableFlow {
         float grown;
     }
 
-    private record Layout(float x, float[] colX, List<RowBox> rows, int headerRows, float spacing, TableProps tp) {
+    private record Layout(float x, float[] colX, List<RowBox> rows, int headerRows, int footerRows, float spacing,
+            TableProps tp) {
 
         Layout(float x, float[] colX, List<RowBox> rows, int headerRows) {
-            this(x, colX, rows, headerRows, 0, null);
+            this(x, colX, rows, headerRows, 0, 0, null);
         }
     }
 
@@ -249,7 +251,7 @@ final class TableFlow {
         if (!r.atTop()) {
             r.newFrame(false, false);
         }
-        return new Layout(l.x(), l.colX(), l.rows(), 0, l.spacing(), l.tp());
+        return new Layout(l.x(), l.colX(), l.rows(), 0, l.footerRows(), l.spacing(), l.tp());
     }
 
     // A page break before the first paragraph of the first cell moves the whole table, as Word does
@@ -262,6 +264,18 @@ final class TableFlow {
     // Rows taller than the space left are split line by line and continue on the next frames, as Word does
     private void flow(Layout l, Region r, int from, boolean placedBefore, boolean opens) {
         List<RowBox> headers = new ArrayList<>(l.rows().subList(0, l.headerRows()));
+        List<RowBox> footers = new ArrayList<>(l.rows().subList(l.rows().size() - l.footerRows(), l.rows().size()));
+        float footerH = 0;
+        for (RowBox f : footers) {
+            footerH += f.height;
+        }
+        int bodyEnd = l.rows().size() - footers.size();
+        if (!footers.isEmpty() && r.paginated() && footerH >= r.frameHeight()) {
+            // Page-tall footer stands once only.
+            footers.clear();
+            footerH = 0;
+            bodyEnd = l.rows().size();
+        }
         boolean placedAny = placedBefore;
         boolean edges = r.paginated() && l.spacing() <= 0;
         if (from == 0 && !placedBefore && r.paginated() && !r.atTop() && !headers.isEmpty()
@@ -271,6 +285,9 @@ final class TableFlow {
             for (RowBox h : headers) {
                 need += h.height;
             }
+            if (!footers.isEmpty() && l.rows().size() > headers.size() + footers.size() + 1) {
+                need += footerH;
+            }
             float left = r.left() + l.x();
             if (r.y + need > r.rowLimit(r.y, left, left + l.colX()[l.colX().length - 1]) + 0.01f) {
                 r.newFrame(false, false);
@@ -279,7 +296,7 @@ final class TableFlow {
         Strip lastStrip = null;
         RowBox lastRow = null;
         boolean opening = opens;
-        for (int i = from; i < l.rows().size(); i++) {
+        for (int i = from; i < bodyEnd; i++) {
             RowBox row = l.rows().get(i);
             RowBox current = row;
             int guard = 0;
@@ -294,6 +311,9 @@ final class TableFlow {
                 }
                 if (need <= r.frameHeight() && r.y + need > r.rowLimit(r.y, tableLeft, tableRight) + 0.01f) {
                     close(lastStrip, lastRow, l, edges);
+                    if (placedAny) {
+                        placeFooters(footers, l, r);
+                    }
                     r.newFrame(false, false);
                     opening = edges;
                     if (placedAny) {
@@ -307,6 +327,9 @@ final class TableFlow {
             }
             if (r.paginated() && !r.atTop() && (placedAny || i == 0) && i >= l.headerRows() && breaksBefore(row)) {
                 close(lastStrip, lastRow, l, edges);
+                if (placedAny) {
+                    placeFooters(footers, l, r);
+                }
                 r.newFrame(true, false);
                 opening = edges;
                 for (RowBox h : headers) {
@@ -325,6 +348,16 @@ final class TableFlow {
                     r.y = r.clearRow(r.y, current.height, tableLeft, tableRight);
                 }
                 float limit = r.rowLimit(r.y, tableLeft, tableRight);
+                if (!footers.isEmpty() && r.paginated()) {
+                    // Leave room for the footer.
+                    float remaining = current.height;
+                    for (int k = i + 1; k < l.rows().size(); k++) {
+                        remaining += l.rows().get(k).height;
+                    }
+                    if (remaining > limit - r.y + 0.01f) {
+                        limit -= footerH;
+                    }
+                }
                 if (r.paginated() && r.y + current.height <= limit + 0.01f) {
                     carryMerged(l.rows(), i, current, r.y, limit);
                 }
@@ -355,6 +388,9 @@ final class TableFlow {
                         continue;
                     }
                     close(lastStrip, lastRow, l, edges);
+                    if (placedAny) {
+                        placeFooters(footers, l, r);
+                    }
                     r.newFrame(false, false);
                     lastStrip = null;
                     fresh = true;
@@ -369,6 +405,7 @@ final class TableFlow {
                 }
                 placeRow(edges ? RowSplitter.edged(parts[0], false, true) : parts[0], l, r);
                 placedAny = true;
+                placeFooters(footers, l, r);
                 current = parts[1];
                 spanOn(current, row, i, l.rows());
                 r.newFrame(false, false);
@@ -385,9 +422,28 @@ final class TableFlow {
                 }
             }
         }
+        if (!footers.isEmpty() && from <= bodyEnd) {
+            float tableLeft = r.left() + l.x();
+            float tableRight = tableLeft + l.colX()[l.colX().length - 1];
+            if (r.paginated() && !r.atTop()
+                    && r.y + footerH > r.rowLimit(r.y, tableLeft, tableRight) + 0.01f) {
+                r.newFrame(false, false);
+                for (RowBox h : headers) {
+                    placeRow(h, l, r);
+                }
+            }
+            placeFooters(footers, l, r);
+        }
         r.lastPara = null;
         r.lastAfter = 0;
         r.lastBoxed = true;
+    }
+
+    // Footer rows end every fragment.
+    private void placeFooters(List<RowBox> footers, Layout l, Region r) {
+        for (RowBox f : footers) {
+            placeRow(f, l, r);
+        }
     }
 
     // The row left last on a page before the table goes on takes the table's bottom border
@@ -691,7 +747,7 @@ final class TableFlow {
         } else {
             pf.y = Math.max(pf.y, at);
         }
-        Layout rest = new Layout(x - pf.left(), l.colX(), rows, l.headerRows(), l.spacing(), l.tp());
+        Layout rest = new Layout(x - pf.left(), l.colX(), rows, l.headerRows(), l.footerRows(), l.spacing(), l.tp());
         if (fit > 0 || parts != null) {
             for (int k = 0; k < l.headerRows(); k++) {
                 placeRow(l.rows().get(k), rest, pf);
@@ -780,6 +836,7 @@ final class TableFlow {
             OfficeZip.checkpoint();
             RowBox rb = rowBox(t, row, ri, colX, grid.length);
             rows.add(rb);
+            rb.footer = Boolean.TRUE.equals(row.rp.footer);
             if (headersOpen && Boolean.TRUE.equals(row.rp.header)) {
                 headerRows++;
                 rb.header = true;
@@ -826,7 +883,17 @@ final class TableFlow {
                 rb.header = false;
             }
         }
-        return new Layout(x, colX, rows, headerRows, spacing, tp);
+        int footerRows = 0;
+        while (footerRows < rows.size() && rows.get(rows.size() - 1 - footerRows).footer) {
+            footerRows++;
+        }
+        if (footerRows == rows.size()) {
+            footerRows = 0;
+            for (RowBox rb : rows) {
+                rb.footer = false;
+            }
+        }
+        return new Layout(x, colX, rows, headerRows, footerRows, spacing, tp);
     }
 
     private RowBox rowBox(TableBlock t, TableBlock.Row row, int ri, float[] colX, int ncols) {
