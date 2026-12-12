@@ -250,6 +250,10 @@ public final class OdsWriter implements WorkbookSink {
                     open = false;
                 } else if (ch == '\t') {
                     sb.append("<text:tab/>");
+                } else if (Character.isHighSurrogate(ch) && i + 1 < line.length()
+                        && Character.isLowSurrogate(line.charAt(i + 1))) {
+                    SheetXml.escape(sb, line.substring(i, i + 2));
+                    i++;
                 } else {
                     SheetXml.escape(sb, String.valueOf(ch));
                 }
