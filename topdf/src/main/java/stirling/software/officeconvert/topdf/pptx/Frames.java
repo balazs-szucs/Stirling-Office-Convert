@@ -92,7 +92,6 @@ final class Frames {
         return g;
     }
 
-    // Charts are drawn from their cached values; the embedded workbook is never opened
     private static void chart(Deck deck, ShapePainter shapes, XSLFGraphicFrame frame, Space space) throws IOException {
         String id = chartId(frame);
         Rectangle2D anchor = frame.getAnchor();

@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 
 import stirling.software.officeconvert.topdf.io.Relationship;
 import stirling.software.officeconvert.topdf.pdf.Stroke;
@@ -32,6 +33,21 @@ final class ChartReader {
     private final Color defaultFill;
 
     private final Color defaultBorder;
+
+    // The embedded workbook is loaded lazily, only when a cache actually misses, and at most once
+    private Supplier<ChartWorkbook> workbookLoader;
+
+    private ChartWorkbook workbook;
+
+    private boolean workbookLoaded;
+
+    private ChartWorkbook workbook() {
+        if (!workbookLoaded) {
+            workbookLoaded = true;
+            workbook = workbookLoader == null ? null : workbookLoader.get();
+        }
+        return workbook;
+    }
 
     private ChartReader(Theme theme, Color defaultFill, Color defaultBorder) {
         this.theme = theme;
@@ -66,7 +82,20 @@ final class ChartReader {
     }
 
     static Chart read(XEl root, Theme theme) {
-        return root == null || !root.is("c:chartSpace") ? null : new ChartReader(theme, Color.WHITE, GRID).chart(root);
+        return read(root, theme, (Supplier<ChartWorkbook>) null);
+    }
+
+    static Chart read(XEl root, Theme theme, ChartWorkbook workbook) {
+        return read(root, theme, () -> workbook);
+    }
+
+    static Chart read(XEl root, Theme theme, Supplier<ChartWorkbook> workbook) {
+        if (root == null || !root.is("c:chartSpace")) {
+            return null;
+        }
+        ChartReader reader = new ChartReader(theme, Color.WHITE, GRID);
+        reader.workbookLoader = workbook;
+        return reader.chart(root);
     }
 
     private Stroke defaultBorder() {
@@ -75,7 +104,20 @@ final class ChartReader {
 
     // PowerPoint leaves a chart area without formatting of its own unfilled and unframed on the slide
     static Chart readSlide(XEl root, Theme theme) {
-        return root == null || !root.is("c:chartSpace") ? null : new ChartReader(theme, null, null).chart(root);
+        return readSlide(root, theme, (Supplier<ChartWorkbook>) null);
+    }
+
+    static Chart readSlide(XEl root, Theme theme, ChartWorkbook workbook) {
+        return readSlide(root, theme, () -> workbook);
+    }
+
+    static Chart readSlide(XEl root, Theme theme, Supplier<ChartWorkbook> workbook) {
+        if (root == null || !root.is("c:chartSpace")) {
+            return null;
+        }
+        ChartReader reader = new ChartReader(theme, null, null);
+        reader.workbookLoader = workbook;
+        return reader.chart(root);
     }
 
     private Chart chart(XEl space) {
@@ -385,6 +427,13 @@ final class ChartReader {
             XEl ref = tx.child("c:strRef");
             if (ref != null) {
                 name = capped(String.join(" ", strings(ref.child("c:strCache"))));
+                if (name.isBlank() && workbook() != null) {
+                    XEl f = ref.child("c:f");
+                    String cell = f == null ? null : workbook().string(f.text());
+                    if (cell != null && !cell.isBlank()) {
+                        name = capped(cell);
+                    }
+                }
             } else if (tx.child("c:v") != null) {
                 name = capped(tx.child("c:v").text());
             }
@@ -545,7 +594,8 @@ final class ChartReader {
     private List<String> categoryStrings(XEl cat) {
         XEl str = cat.child("c:strRef");
         if (str != null) {
-            return strings(str.child("c:strCache"));
+            List<String> out = strings(str.child("c:strCache"));
+            return blank(out) ? workbookStrings(str, out) : out;
         }
         XEl num = cat.child("c:numRef");
         if (num != null) {
@@ -556,7 +606,7 @@ final class ChartReader {
             for (double d : points(cache)) {
                 out.add(Double.isNaN(d) ? "" : capped(ChartPainter.format(d, format, date1904)));
             }
-            return out;
+            return blank(out) ? workbookStrings(num, out) : out;
         }
         XEl multi = cat.child("c:multiLvlStrRef");
         if (multi != null) {
@@ -599,13 +649,48 @@ final class ChartReader {
         return text.substring(0, end);
     }
 
-    private static double[] numbers(XEl holder) {
+    private double[] numbers(XEl holder) {
         if (holder == null) {
             return new double[0];
         }
         XEl ref = holder.child("c:numRef");
         XEl cache = ref != null ? ref.child("c:numCache") : holder.child("c:numLit");
-        return points(cache);
+        double[] out = points(cache);
+        if (ref != null && allMissing(out) && workbook() != null) {
+            XEl f = ref.child("c:f");
+            if (f != null) {
+                double[] values = workbook().numbers(f.text());
+                if (values.length > 0) {
+                    return values;
+                }
+            }
+        }
+        return out;
+    }
+
+    private List<String> workbookStrings(XEl ref, List<String> fallback) {
+        if (ref == null || workbook() == null) {
+            return fallback;
+        }
+        XEl f = ref.child("c:f");
+        if (f == null) {
+            return fallback;
+        }
+        List<String> values = workbook().strings(f.text());
+        return values.isEmpty() || blank(values) ? fallback : values;
+    }
+
+    private static boolean blank(List<String> values) {
+        return values.stream().allMatch(String::isBlank);
+    }
+
+    private static boolean allMissing(double[] values) {
+        for (double v : values) {
+            if (!Double.isNaN(v)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static double[] points(XEl cache) {
