@@ -160,6 +160,132 @@ class PdfToFixedHtmlTest {
     }
 
     @Test
+    void strokeOnlyTextStaysInThePictureUnderATransparentLayer() throws IOException {
+        Path pdf = dir.resolve("stroke.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD), 36);
+                cs.setRenderingMode(org.apache.pdfbox.pdmodel.graphics.state.RenderingMode.STROKE);
+                cs.setStrokingColor(1f, 0f, 0f);
+                cs.setNonStrokingColor(1f, 0f, 0f);
+                cs.newLineAtOffset(72, 700);
+                cs.showText("Outlined words");
+                cs.setRenderingMode(org.apache.pdfbox.pdmodel.graphics.state.RenderingMode.FILL);
+                cs.setNonStrokingColor(0f, 0f, 0f);
+                cs.newLineAtOffset(0, -100);
+                cs.showText("Filled words");
+                cs.endText();
+            }
+            doc.save(pdf.toFile());
+        }
+        Path out = dir.resolve("stroke.html");
+        PdfToHtml.convertFixed(pdf, out, FixedHtml.Options.defaults());
+        String stroke = Files.readString(out, StandardCharsets.UTF_8);
+        // The outline only exists in the picture; the overlay word stays searchable but transparent.
+        assertTrue(stroke.contains("<img alt=\"\" src=\"data:image/"), stroke.substring(stroke.indexOf("<section"), stroke.indexOf("<section") + 300));
+        String outlined = stroke.substring(stroke.indexOf("Outlined words") - 220, stroke.indexOf("Outlined words"));
+        assertTrue(outlined.contains("fill:transparent"), outlined);
+        assertFalse(outlined.contains("fill:#ff0000"), outlined);
+        String filled = stroke.substring(stroke.indexOf("Filled words") - 220, stroke.indexOf("Filled words"));
+        assertTrue(filled.contains("font-family:'Helvetica',sans-serif;font-weight:bold"), filled);
+        assertFalse(filled.contains("fill:transparent"), filled);
+    }
+
+    @Test
+    void fillStrokeAndClipTextStaysInThePictureUnderATransparentLayer() throws IOException {
+        record Line(org.apache.pdfbox.pdmodel.graphics.state.RenderingMode mode, String words) {}
+        java.util.List<Line> lines = java.util.List.of(
+                new Line(org.apache.pdfbox.pdmodel.graphics.state.RenderingMode.FILL_STROKE, "Both painted"),
+                new Line(org.apache.pdfbox.pdmodel.graphics.state.RenderingMode.FILL_CLIP, "Filled and clipped"),
+                new Line(org.apache.pdfbox.pdmodel.graphics.state.RenderingMode.NEITHER_CLIP, "Clipped only words"));
+        Path pdf = dir.resolve("modes.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD), 30);
+                cs.setStrokingColor(1f, 0.8f, 0f);
+                int y = 700;
+                for (Line line : lines) {
+                    cs.setRenderingMode(line.mode());
+                    cs.setNonStrokingColor(0f, 0f, 1f);
+                    cs.setTextMatrix(new Matrix(1, 0, 0, 1, 72, y));
+                    cs.showText(line.words());
+                    y -= 80;
+                }
+                cs.endText();
+            }
+            doc.save(pdf.toFile());
+        }
+        Path out = dir.resolve("modes.html");
+        PdfToHtml.convertFixed(pdf, out, FixedHtml.Options.defaults());
+        String modes = Files.readString(out, StandardCharsets.UTF_8);
+        for (Line line : lines) {
+            int at = modes.indexOf(line.words());
+            assertTrue(at > 0, line.words());
+            String span = modes.substring(at - 220, at);
+            assertTrue(span.contains("fill:transparent"), line.words() + ": " + span);
+        }
+    }
+
+    @Test
+    void translucentFillTextCarriesItsAlphaToTheOverlay() throws IOException {
+        Path pdf = dir.resolve("alpha.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            doc.addPage(page);
+            COSDictionary encoding = new COSDictionary();
+            COSDictionary font = new COSDictionary();
+            font.setItem(COSName.TYPE, COSName.FONT);
+            font.setItem(COSName.SUBTYPE, COSName.TYPE1);
+            font.setName(COSName.BASE_FONT, "Helvetica");
+            encoding.setItem(COSName.BASE_ENCODING, COSName.WIN_ANSI_ENCODING);
+            font.setItem(COSName.ENCODING, encoding);
+            COSDictionary gsHalf = new COSDictionary();
+            gsHalf.setItem(COSName.TYPE, COSName.getPDFName("ExtGState"));
+            gsHalf.setItem(COSName.getPDFName("ca"), new org.apache.pdfbox.cos.COSFloat(0.5f));
+            gsHalf.setItem(COSName.getPDFName("CA"), new org.apache.pdfbox.cos.COSFloat(0.5f));
+            COSDictionary gsNone = new COSDictionary();
+            gsNone.setItem(COSName.TYPE, COSName.getPDFName("ExtGState"));
+            gsNone.setItem(COSName.getPDFName("ca"), new org.apache.pdfbox.cos.COSFloat(0f));
+            gsNone.setItem(COSName.getPDFName("CA"), new org.apache.pdfbox.cos.COSFloat(0f));
+            COSDictionary gsFull = new COSDictionary();
+            gsFull.setItem(COSName.TYPE, COSName.getPDFName("ExtGState"));
+            gsFull.setItem(COSName.getPDFName("ca"), new org.apache.pdfbox.cos.COSFloat(1f));
+            gsFull.setItem(COSName.getPDFName("CA"), new org.apache.pdfbox.cos.COSFloat(1f));
+            COSDictionary states = new COSDictionary();
+            states.setItem(COSName.getPDFName("GS1"), gsHalf);
+            states.setItem(COSName.getPDFName("GSF"), gsFull);
+            states.setItem(COSName.getPDFName("GS0"), gsNone);
+            COSDictionary fonts = new COSDictionary();
+            fonts.setItem(COSName.getPDFName("F1"), font);
+            PDResources resources = new PDResources();
+            resources.getCOSObject().setItem(COSName.FONT, fonts);
+            resources.getCOSObject().setItem(COSName.getPDFName("ExtGState"), states);
+            page.setResources(resources);
+            String content = "/GS1 gs BT /F1 20 Tf 1 0 0 rg 72 700 Td (Half alpha red) Tj ET\n"
+                    + "/GSF gs BT /F1 20 Tf 0 0 0 rg 72 640 Td (Opaque black) Tj ET\n"
+                    + "/GS0 gs BT /F1 20 Tf 1 0 0 rg 72 580 Td (Invisible alpha) Tj ET\n";
+            page.setContents(new PDStream(doc, new ByteArrayInputStream(
+                    content.getBytes(StandardCharsets.US_ASCII))));
+            doc.save(pdf.toFile());
+        }
+        Path out = dir.resolve("alpha.html");
+        PdfToHtml.convertFixed(pdf, out, FixedHtml.Options.defaults());
+        String alpha = Files.readString(out, StandardCharsets.UTF_8);
+        String half = spanTag(alpha, "Half alpha red");
+        assertTrue(half.contains(";fill:#ff0000;fill-opacity:0.5"), half);
+        String opaque = spanTag(alpha, "Opaque black");
+        assertFalse(opaque.contains("fill-opacity"), opaque);
+        String none = spanTag(alpha, "Invisible alpha");
+        assertTrue(none.contains(";fill:#ff0000;fill-opacity:0\"") || none.contains(";fill:#ff0000;fill-opacity:0;"), none);
+    }
+
+    @Test
     void familiesKeepTheNameAndAGenericFallback() {
         assertEquals("'Times New Roman',serif", FixedHtml.family("TimesNewRomanPSMT"));
         assertEquals("'Courier New',monospace", FixedHtml.family("CourierNewPS-BoldMT"));
@@ -353,6 +479,12 @@ class PdfToFixedHtmlTest {
         try (Stream<Path> left = Files.list(dir)) {
             assertTrue(left.noneMatch(f -> f.getFileName().toString().endsWith(".part")));
         }
+    }
+
+    private static String spanTag(String html, String word) {
+        int at = html.indexOf(word);
+        assertTrue(at > 0, word);
+        return html.substring(html.lastIndexOf("<text", at), at);
     }
 
     private static int count(String needle) {

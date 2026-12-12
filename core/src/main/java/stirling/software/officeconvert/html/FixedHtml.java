@@ -143,7 +143,7 @@ public final class FixedHtml {
     }
 
     private record Span(String text, float x, float y, float size, float width, float angle, int rgb, String font,
-            boolean bold, boolean italic, PDFont pdFont) {}
+            boolean bold, boolean italic, PDFont pdFont, float alpha) {}
 
     private static final String PASS = "drawing a fixed-layout page";
 
@@ -356,7 +356,7 @@ public final class FixedHtml {
         return true;
     }
 
-    private record Look(int rgb, boolean invisible) {}
+    private record Look(int rgb, boolean invisible, float alpha) {}
 
     private static List<Span> spans(PDDocument doc, int index, int rotation) throws IOException {
         List<Span> spans = new ArrayList<>();
@@ -375,16 +375,21 @@ public final class FixedHtml {
             protected void processTextPosition(TextPosition text) {
                 int rgb = 0;
                 boolean invisible = false;
+                float alpha = 1f;
                 try {
                     var state = getGraphicsState();
-                    invisible = state.getTextState().getRenderingMode() == RenderingMode.NEITHER
+                    // Only plain fill text can be re-laid over the picture: stroked, clipped and
+                    // neither-rendered glyphs are painted (or clipped) by the picture itself.
+                    invisible = state.getTextState().getRenderingMode() != RenderingMode.FILL
                             || unmapped(text.getFont(), text.getCharacterCodes());
                     var color = state.getNonStrokingColor();
                     rgb = PdfColours.toRgb(color, 0);
+                    double a = state.getNonStrokeAlphaConstant();
+                    alpha = Float.isNaN((float) a) ? 1f : Math.clamp((float) a, 0f, 1f);
                 } catch (IOException | RuntimeException ignored) {
                     rgb = 0;
                 }
-                looks.put(text, new Look(rgb, invisible));
+                looks.put(text, new Look(rgb, invisible, alpha));
                 super.processTextPosition(text);
             }
 
@@ -395,17 +400,13 @@ public final class FixedHtml {
                 }
                 int start = 0;
                 for (int i = 1; i <= positions.size(); i++) {
-                    if (i == positions.size() || hidden(positions.get(i)) != hidden(positions.get(start))) {
+                    if (i == positions.size()
+                            || !java.util.Objects.equals(looks.get(positions.get(i)), looks.get(positions.get(start)))) {
                         List<TextPosition> run = positions.subList(start, i);
                         add(start == 0 && i == positions.size() ? text : joined(run), run);
                         start = i;
                     }
                 }
-            }
-
-            private boolean hidden(TextPosition position) {
-                Look look = looks.get(position);
-                return look != null && look.invisible();
             }
 
             private void add(String text, List<TextPosition> positions) {
@@ -420,7 +421,7 @@ public final class FixedHtml {
                     size = fontSize;
                 }
                 float width = end.getXDirAdj() + end.getWidthDirAdj() - first.getXDirAdj();
-                Look look = looks.getOrDefault(first, new Look(0, false));
+                Look look = looks.getOrDefault(first, new Look(0, false, 1f));
                 String font = first.getFont() == null ? "" : fontName(first.getFont());
                 String lower = font.toLowerCase(Locale.ROOT);
                 boolean bold = lower.contains("bold") || lower.contains("black") || lower.contains("heavy")
@@ -430,7 +431,7 @@ public final class FixedHtml {
                         || first.getFont() != null && first.getFont().getFontDescriptor() != null
                                 && first.getFont().getFontDescriptor().isItalic();
                 spans.add(new Span(text, first.getX(), first.getY(), size, width, angle(first, rotation),
-                        look.invisible() ? -1 : look.rgb(), font, bold, italic, first.getFont()));
+                        look.invisible() ? -1 : look.rgb(), font, bold, italic, first.getFont(), look.alpha()));
             }
         };
         stripper.setSortByPosition(true);
@@ -507,8 +508,11 @@ public final class FixedHtml {
         } else {
             sb.append("font-family:").append(embedded != null ? "'" + embedded + "'," : "")
                     .append(family(s.font()).replace("\"", ""));
-            if ((s.rgb() & 0xFFFFFF) != 0) {
+            if ((s.rgb() & 0xFFFFFF) != 0 || s.alpha() < 0.999f) {
                 sb.append(";fill:").append(HtmlText.hex(s.rgb() & 0xFFFFFF));
+            }
+            if (s.alpha() < 0.999f) {
+                sb.append(";fill-opacity:").append(alpha(s.alpha()));
             }
             if (s.bold() && embedded == null) {
                 sb.append(";font-weight:bold");
@@ -520,6 +524,11 @@ public final class FixedHtml {
         sb.append("\">");
         HtmlText.escape(sb, text);
         sb.append("</text>\n");
+    }
+
+    private static String alpha(float v) {
+        String t = String.format(Locale.ROOT, "%.3f", v);
+        return t.contains(".") ? t.replaceAll("0+$", "").replaceAll("\\.$", "") : t;
     }
 
     private static String num(float v) {
@@ -598,7 +607,8 @@ public final class FixedHtml {
                 @Override
                 protected void showFontGlyph(Matrix matrix, PDFont font, int code, Vector displacement)
                         throws IOException {
-                    if (inPattern() || getGraphicsState().getTextState().getRenderingMode().isClip() || font.toUnicode(code) == null) {
+                    var mode = getGraphicsState().getTextState().getRenderingMode();
+                    if (inPattern() || mode.isClip() || mode.isStroke() || font.toUnicode(code) == null) {
                         super.showFontGlyph(matrix, font, code, displacement);
                     }
                 }
@@ -606,7 +616,8 @@ public final class FixedHtml {
                 @Override
                 protected void showType3Glyph(Matrix matrix, PDType3Font font, int code, Vector displacement)
                         throws IOException {
-                    if (inPattern() || getGraphicsState().getTextState().getRenderingMode().isClip() || font.toUnicode(code) == null) {
+                    var mode = getGraphicsState().getTextState().getRenderingMode();
+                    if (inPattern() || mode.isClip() || mode.isStroke() || font.toUnicode(code) == null) {
                         super.showType3Glyph(matrix, font, code, displacement);
                     }
                 }
