@@ -41,6 +41,55 @@ final class Css {
         ROOT_SIZE.remove();
     }
 
+    // CSS values repeat across thousands of elements and layout probes, and parsing one strips,
+    // lowercases and tokenizes it; a parse that depends only on the string is kept, bounded per thread.
+    // Lengths are kept only when their unit is absolute (px, pt, pc, in, cm, mm, q or unitless): em, rem,
+    // ex, ch, %, vw/vh/vmin/vmax and calc() depend on the em, the percent base or the root size, so they
+    // are parsed fresh (calc still benefits through the absolute tokens inside it). Colours, alpha and
+    // opacity are pure functions of the string. Counter order from valueCacheCounts(): colorParses,
+    // colorHits, lengthParses, lengthHits, alphaParses, alphaHits, opacityParses, opacityHits.
+    // The caches and counters belong to the calling thread, like ROOT_SIZE above.
+    private static final int MAX_VALUE_CACHE = 4_096;
+
+    private static final int MAX_CACHED_VALUE = 128;
+
+    private static final class ValueCache {
+        final Map<String, Integer> colors = bounded();
+        final Map<String, Integer> opaques = bounded();
+        final Map<String, Float> lengths = bounded();
+        final Map<String, Float> alphas = bounded();
+        final Map<String, Float> opacities = bounded();
+        long colorParses;
+        long colorHits;
+        long lengthParses;
+        long lengthHits;
+        long alphaParses;
+        long alphaHits;
+        long opacityParses;
+        long opacityHits;
+    }
+
+    private static <K, V> Map<K, V> bounded() {
+        return new LinkedHashMap<>(1024, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
+                return size() > MAX_VALUE_CACHE;
+            }
+        };
+    }
+
+    private static final ThreadLocal<ValueCache> VALUE_CACHE = ThreadLocal.withInitial(ValueCache::new);
+
+    static void clearValueCache() {
+        VALUE_CACHE.remove();
+    }
+
+    static long[] valueCacheCounts() {
+        ValueCache c = VALUE_CACHE.get();
+        return new long[] {c.colorParses, c.colorHits, c.lengthParses, c.lengthHits, c.alphaParses, c.alphaHits,
+                c.opacityParses, c.opacityHits};
+    }
+
     static List<Rule> rules(String sheet, List<Rule> into, float viewportPx) {
         return rules(stripComments(sheet), into, viewportPx, 0);
     }
@@ -549,8 +598,21 @@ final class Css {
         if (v == null) {
             return null;
         }
+        ValueCache cache = VALUE_CACHE.get();
+        boolean cacheable = v.length() <= MAX_CACHED_VALUE;
+        if (cacheable) {
+            Float known = cache.lengths.get(v);
+            if (known != null) {
+                cache.lengthHits++;
+                return known;
+            }
+        }
+        cache.lengthParses++;
         String s = v.strip().toLowerCase(Locale.ROOT);
         if (s.equals("0")) {
+            if (cacheable) {
+                cache.lengths.put(v, 0f);
+            }
             return 0f;
         }
         if (s.startsWith("calc(") || s.startsWith("min(") || s.startsWith("max(") || s.startsWith("clamp(")) {
@@ -570,7 +632,8 @@ final class Css {
         } catch (NumberFormatException e) {
             return null;
         }
-        float pt = switch (s.substring(unit)) {
+        String suffix = s.substring(unit);
+        float pt = switch (suffix) {
             case "px", "" -> n * 0.75f;
             case "pt" -> n;
             case "pc" -> n * 12;
@@ -585,7 +648,18 @@ final class Css {
             case "vw", "vh", "vmin", "vmax" -> n * percent / 100;
             default -> Float.NaN;
         };
-        return Float.isFinite(pt) ? Math.max(-14_400f, Math.min(14_400f, pt)) : null;
+        if (!Float.isFinite(pt)) {
+            return null;
+        }
+        float clamped = Math.max(-14_400f, Math.min(14_400f, pt));
+        // only absolute units are context-free; em/rem/%/viewport lengths stay uncached
+        if (cacheable && switch (suffix) {
+            case "px", "", "pt", "pc", "in", "cm", "mm", "q" -> true;
+            default -> false;
+        }) {
+            cache.lengths.put(v, clamped);
+        }
+        return clamped;
     }
 
     /** An RGB colour, -1 for transparent, null when not a colour. */
@@ -598,6 +672,27 @@ final class Css {
     }
 
     static float alpha(String v) {
+        if (v == null) {
+            return 1;
+        }
+        ValueCache cache = VALUE_CACHE.get();
+        boolean cacheable = v.length() <= MAX_CACHED_VALUE;
+        if (cacheable) {
+            Float known = cache.alphas.get(v);
+            if (known != null) {
+                cache.alphaHits++;
+                return known;
+            }
+        }
+        cache.alphaParses++;
+        float parsed = parseAlpha(v);
+        if (cacheable) {
+            cache.alphas.put(v, parsed);
+        }
+        return parsed;
+    }
+
+    private static float parseAlpha(String v) {
         String s = v == null ? "" : v.strip().toLowerCase(Locale.ROOT);
         if (s.equals("transparent")) {
             return 0;
@@ -620,6 +715,25 @@ final class Css {
         if (v == null) {
             return null;
         }
+        ValueCache cache = VALUE_CACHE.get();
+        boolean cacheable = v.length() <= MAX_CACHED_VALUE;
+        Map<String, Integer> known = flatten ? cache.colors : cache.opaques;
+        if (cacheable) {
+            Integer hit = known.get(v);
+            if (hit != null || known.containsKey(v)) {
+                cache.colorHits++;
+                return hit;
+            }
+        }
+        cache.colorParses++;
+        Integer parsed = parseColor(v, flatten);
+        if (cacheable) {
+            known.put(v, parsed);
+        }
+        return parsed;
+    }
+
+    private static Integer parseColor(String v, boolean flatten) {
         String s = v.strip().toLowerCase(Locale.ROOT);
         if (s.equals("transparent")) {
             return -1;
@@ -646,6 +760,24 @@ final class Css {
         if (v == null) {
             return 1;
         }
+        ValueCache cache = VALUE_CACHE.get();
+        boolean cacheable = v.length() <= MAX_CACHED_VALUE;
+        if (cacheable) {
+            Float known = cache.opacities.get(v);
+            if (known != null) {
+                cache.opacityHits++;
+                return known;
+            }
+        }
+        cache.opacityParses++;
+        float parsed = parseOpacity(v);
+        if (cacheable) {
+            cache.opacities.put(v, parsed);
+        }
+        return parsed;
+    }
+
+    private static float parseOpacity(String v) {
         String s = v.strip();
         try {
             float f = s.endsWith("%") ? Float.parseFloat(s.substring(0, s.length() - 1)) / 100 : Float.parseFloat(s);

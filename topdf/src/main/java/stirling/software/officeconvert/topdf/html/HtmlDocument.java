@@ -144,6 +144,7 @@ public final class HtmlDocument {
                     targetPages);
         } finally {
             Css.clearRootSize();
+            Css.clearValueCache();
             Look.clearDrawable();
             Look.clearGenerics();
             Glyphs.clearFonts();
