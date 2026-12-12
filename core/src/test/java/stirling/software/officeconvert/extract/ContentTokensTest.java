@@ -1,6 +1,8 @@
 package stirling.software.officeconvert.extract;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -92,6 +94,25 @@ class ContentTokensTest {
             }
             assertEquals(expected, actual, text);
         }
+    }
+
+    @Test
+    void keywordInsideUnclosedArrayDropsTheArrayAndResumes() throws IOException {
+        byte[] bytes = "BT [(PARTIALONE) 10 (PARTIALTWO) Tj (AFTER) Tj ET"
+                .getBytes(StandardCharsets.ISO_8859_1);
+        String described = describe(ContentTokens.parse(bytes));
+        assertFalse(described.contains("PARTIALONE"), described);
+        assertFalse(described.contains("PARTIALTWO"), described);
+        assertTrue(described.contains("str:"), described);
+        assertTrue(described.contains("op:Tj"), described);
+        assertTrue(described.trim().endsWith("op:ET"), described);
+        List<Object> tokens = new ArrayList<>();
+        String error = collect(ContentTokens.open(new Bytes(bytes)), tokens);
+        assertEquals("end", error);
+        long markers = tokens.stream()
+                .filter(t -> !(t instanceof org.apache.pdfbox.cos.COSBase) && !(t instanceof Operator))
+                .count();
+        assertEquals(1, markers, tokens.toString());
     }
 
     private static String collect(StreamRunner.Tokens tokens, List<Object> out) {

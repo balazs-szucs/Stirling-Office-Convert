@@ -45,6 +45,8 @@ public class GuardedRenderer extends PDFRenderer {
 
     private final String pass;
 
+    private final PageTokens pageTokens = new PageTokens();
+
     public GuardedRenderer(PDDocument document, String pass) throws IOException {
         super(document);
         FontGuard.check(document);
@@ -65,7 +67,7 @@ public class GuardedRenderer extends PDFRenderer {
 
     @Override
     protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
-        return new Drawer(parameters, pass);
+        return new Drawer(parameters, pass, pageTokens);
     }
 
     public static class Drawer extends PageDrawer {
@@ -138,7 +140,9 @@ public class GuardedRenderer extends PDFRenderer {
             replay = null;
             List<COSBase> arguments = new ArrayList<>();
             for (Object token : tokens) {
-                if (token instanceof Operator operator) {
+                if (token == ContentTokens.RESYNC) {
+                    arguments.clear();
+                } else if (token instanceof Operator operator) {
                     processOperator(operator, arguments);
                     arguments.clear();
                 } else {

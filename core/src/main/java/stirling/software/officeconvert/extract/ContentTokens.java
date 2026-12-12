@@ -8,6 +8,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 import org.apache.pdfbox.contentstream.PDContentStream;
 import org.apache.pdfbox.contentstream.operator.Operator;
@@ -28,6 +29,12 @@ import org.apache.pdfbox.util.Matrix;
 public final class ContentTokens {
 
     private static final Object UNUSUAL = new Object();
+
+    private static final Object SKIP = new Object();
+
+    // Handed to the caller once per keyword found inside an array: the partial array is dropped and the
+    // caller's operands are cleared, then lexing resumes just after the keyword
+    static final Object RESYNC = new Object();
 
     private static final int MAX_NESTING = 100;
 
@@ -101,7 +108,9 @@ public final class ContentTokens {
         List<Object> out = new ArrayList<>(100);
         try {
             for (Object token; (token = tokens.next()) != null; ) {
-                out.add(token);
+                if (token != RESYNC) {
+                    out.add(token);
+                }
             }
             return out;
         } finally {
@@ -387,10 +396,12 @@ public final class ContentTokens {
                 return array;
             }
             Object item = element(c, depth);
-            if (item == UNUSUAL) {
-                return UNUSUAL;
+            if (item == UNUSUAL || item == RESYNC) {
+                return item;
             }
-            array.add((COSBase) item);
+            if (item != SKIP) {
+                array.add((COSBase) item);
+            }
             pos = skipSpaces(pos);
         }
     }
@@ -409,9 +420,25 @@ public final class ContentTokens {
                 if (c >= '0' && c <= '9' || c == '-' || c == '+' || c == '.') {
                     return arrayNumber();
                 }
-                return UNUSUAL;
+                return keyword();
         }
     }
+
+    // A bare word inside an array. Literals, references and unknown words keep the exact parser; word
+    // spacing mid-array is dropped and the array carries on; a known operator ends the array where it stands
+    private Object keyword() {
+        String word = readString();
+        if ("Tw".equals(word) || "Tc".equals(word)) {
+            return SKIP;
+        }
+        return OPERATORS.contains(word) ? RESYNC : UNUSUAL;
+    }
+
+    private static final Set<String> OPERATORS = Set.of(
+            "b", "B", "b*", "B*", "BI", "BMC", "BDC", "BT", "BX", "c", "cm", "cs", "CS", "d", "d0", "d1", "Do",
+            "DP", "EI", "EMC", "ET", "EX", "f", "F", "f*", "g", "G", "gs", "h", "i", "ID", "j", "J", "K", "k", "l",
+            "m", "M", "MP", "n", "q", "Q", "re", "rg", "RG", "ri", "s", "S", "SC", "SCN", "sc", "scn", "sh", "T*",
+            "Td", "TD", "Tf", "Tj", "TJ", "TL", "Tm", "Tr", "Ts", "Tz", "v", "w", "W", "W*", "y", "'", "\"");
 
     private Object arrayNumber() throws IOException {
         int from = pos;

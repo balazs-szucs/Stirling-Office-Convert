@@ -135,6 +135,23 @@ class PageTokensTest {
     }
 
     @Test
+    void keywordInUnclosedArrayKeepsTheTailWhenReplayed() throws IOException {
+        try (PDDocument doc = new PDDocument()) {
+            page(doc, "1 0 0 rg 10 200 50 50 re f 99 [(PARTIALONE) Tj 0 0 1 rg 10 100 50 50 re f");
+            BufferedImage image = new Drawing(doc, new PageTokens()).renderImage(0, 1f, ImageType.ARGB);
+            long blue = 0;
+            for (int y = 0; y < image.getHeight(); y++) {
+                for (int x = 0; x < image.getWidth(); x++) {
+                    if (image.getRGB(x, y) == 0xFF0000FF) {
+                        blue++;
+                    }
+                }
+            }
+            assertTrue(blue > 0, "the fill after the broken array is drawn");
+        }
+    }
+
+    @Test
     void type3GlyphsAndFormFanOutsDrawTheSame() throws IOException {
         try (PDDocument doc = GuardedRendererTest.recursiveType3()) {
             assertSameDrawing(doc);

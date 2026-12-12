@@ -97,9 +97,11 @@ class ChoiceFieldTextTest {
         document.addPage(page);
         page.setContents(stream(document, content));
         COSArray widgets = new COSArray();
+        int index = 0;
         for (Field f : fields) {
             PDAnnotationWidget widget = new PDAnnotationWidget();
             widget.getCOSObject().setItem(COSName.FT, COSName.CH);
+            widget.getCOSObject().setString(COSName.T, "choice" + index++);
             widget.setRectangle(f.rect());
             widget.setPage(page);
             PDAppearanceStream appearance = new PDAppearanceStream(stream(document, f.appearance()).getCOSObject());

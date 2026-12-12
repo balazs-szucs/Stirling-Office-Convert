@@ -12,7 +12,6 @@ import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.io.RandomAccessRead;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
-import org.apache.pdfbox.pdfparser.PDFStreamParser;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
 
@@ -67,8 +66,8 @@ public final class PageTokens {
     private static Object[] parse(PDPage target) throws IOException {
         List<Object> parsed = new ArrayList<>();
         long bytes = 0;
-        PDFStreamParser parser = new PDFStreamParser(target);
-        for (Object token = parser.parseNextToken(); token != null; token = parser.parseNextToken()) {
+        StreamRunner.Tokens parser = ContentTokens.open(target);
+        for (Object token = parser.next(); token != null; token = parser.next()) {
             bytes += ParsedStreams.weight(token);
             if (parsed.size() >= MAX_TOKENS || bytes > MAX_BYTES) {
                 return null;

@@ -213,7 +213,9 @@ final class StreamRunner {
         }
         try {
             while (token != null) {
-                if (token instanceof Operator operator) {
+                if (token == ContentTokens.RESYNC) {
+                    arguments.clear();
+                } else if (token instanceof Operator operator) {
                     if (first && stream instanceof PDType3CharProc
                             && OperatorName.TYPE3_D1.equals(operator.getName())) {
                         colors = false;

@@ -144,6 +144,7 @@ class AnnotationAppearanceTest {
             for (int i = 0; i < 6; i++) {
                 PDAnnotationWidget field = new PDAnnotationWidget();
                 field.getCOSObject().setItem(COSName.FT, COSName.TX);
+                field.getCOSObject().setString(COSName.T, "value" + i);
                 PDRectangle rect = new PDRectangle(72 + (i % 3) * 160, 650 - (i / 3) * 120, 140, 90);
                 field.setRectangle(rect);
                 PDAppearanceStream appearance = new PDAppearanceStream(stream(d, "0.75 g 0 0 140 90 re f"
@@ -204,6 +205,7 @@ class AnnotationAppearanceTest {
             float h) throws IOException {
         PDAnnotationWidget field = new PDAnnotationWidget();
         field.getCOSObject().setItem(COSName.FT, type);
+        field.getCOSObject().setString(COSName.T, "field");
         field.setRectangle(rect);
         PDAppearanceStream appearance = new PDAppearanceStream(stream(d, content).getCOSObject());
         appearance.setBBox(new PDRectangle(w, h));
