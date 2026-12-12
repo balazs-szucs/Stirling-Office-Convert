@@ -14,6 +14,35 @@ final class ClipPath {
     private int segments;
     private int pendingRule = -1;
 
+    record Saved(GeneralPath path, int segments, int pendingRule) {}
+
+    void reset() {
+        path = new GeneralPath();
+        segments = 0;
+        pendingRule = -1;
+    }
+
+    // A nested stream (form, transparency group, appearance) starts a fresh
+    // path and leaves the caller's unfinished path untouched, as pdf.js does
+    // with clone({newPath: true}) for forms.
+    Saved savePath() {
+        Saved saved = new Saved(path, segments, pendingRule);
+        reset();
+        return saved;
+    }
+
+    void restorePath(Saved saved) {
+        path = saved.path();
+        segments = saved.segments();
+        pendingRule = saved.pendingRule();
+    }
+
+    // Q drops a pending W: pdf.js clears pendingClip in restore(). The path
+    // itself is not graphics state, so its segments stay.
+    void dropPendingClip() {
+        pendingRule = -1;
+    }
+
     void moveTo(float x, float y) {
         path.moveTo(x, y);
         segments++;
