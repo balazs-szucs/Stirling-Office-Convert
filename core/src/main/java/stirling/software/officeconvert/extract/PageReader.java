@@ -68,6 +68,7 @@ public final class PageReader {
         this.pages = new PageIndex(document);
         this.layers = OptionalContent.of(document);
         document.setResourceCache(new KeptResources());
+        FieldAppearances.regenerateStale(document);
         TextMaps.seed(document);
         CalibratedColours.seed(document);
     }

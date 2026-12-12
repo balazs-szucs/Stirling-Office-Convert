@@ -1,0 +1,5 @@
+Annotation appearance fixtures
+
+The text below lives in an annotation, not the page
+
+Typed without appearance and enough words follow to wrap inside the rectangle clearly

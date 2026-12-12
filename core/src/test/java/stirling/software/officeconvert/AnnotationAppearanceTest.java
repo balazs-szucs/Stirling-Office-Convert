@@ -4,9 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -15,6 +17,7 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
+import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
@@ -31,7 +34,10 @@ import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationFreeText;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationWidget;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
+import org.apache.pdfbox.rendering.ImageType;
 import org.junit.jupiter.api.Test;
+
+import stirling.software.officeconvert.extract.GuardedRenderer;
 
 class AnnotationAppearanceTest {
 
@@ -198,6 +204,317 @@ class AnnotationAppearanceTest {
             }
             assertTrue(Long.parseLong(box.group(1)) >= twips * 635L - 12700, box.group(1) + " < " + twips * 635L);
         }
+    }
+
+    @Test
+    void freeTextWithoutAppearanceIsReadFromItsContents() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            PDAnnotationFreeText note = new PDAnnotationFreeText();
+            note.setRectangle(new PDRectangle(72, 500, 200, 120));
+            note.setContents("Typed without appearance and enough words follow to wrap"
+                    + " inside the rectangle clearly zzzlastword");
+            note.getCOSObject().setString(COSName.DA, "/Helv 10 Tf 0 g");
+            annots(d).add(note);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("Typed without appearance"), text);
+            assertTrue(text.contains("zzzlastword"), text);
+        }
+    }
+
+    @Test
+    void textWidgetWithoutAppearanceIsReadFromItsValue() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 200, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "Mountain Lion");
+            field.getCOSObject().setString(COSName.DA, "1 0.5 0 rg /F1 12 Tf");
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("Mountain Lion"), text);
+        }
+    }
+
+    @Test
+    void textWidgetWithEmptyAppearanceIsReadFromItsValue() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 260, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "salad pi");
+            field.getCOSObject().setString(COSName.DA, "1 0.5 0 rg /F1 12 Tf");
+            PDAppearanceStream appearance = new PDAppearanceStream(stream(d, "/Tx BMC EMC").getCOSObject());
+            appearance.setBBox(new PDRectangle(260, 30));
+            appearance.setResources(d.getPage(0).getResources());
+            PDAppearanceDictionary ap = new PDAppearanceDictionary();
+            ap.setNormalAppearance(appearance);
+            field.setAppearance(ap);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("salad pi"), text);
+            assertEquals(1, count(text, "salad pi"), text);
+        }
+    }
+
+    @Test
+    void staleAppearanceIsRegeneratedFromValueWhenNeedAppearancesSet() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            needAppearances(d, true);
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 260, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "fresh value text");
+            field.getCOSObject().setString(COSName.DA, "1 0.5 0 rg /F1 12 Tf");
+            PDAppearanceStream appearance = new PDAppearanceStream(stream(d,
+                    "BT /F1 12 Tf 0 g 4 10 Td (stale appearance text) Tj ET").getCOSObject());
+            appearance.setBBox(new PDRectangle(260, 30));
+            appearance.setResources(d.getPage(0).getResources());
+            PDAppearanceDictionary ap = new PDAppearanceDictionary();
+            ap.setNormalAppearance(appearance);
+            field.setAppearance(ap);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("fresh value text"), text);
+            assertFalse(text.contains("stale appearance text"), text);
+            assertEquals(1, count(text, "fresh value text"), text);
+        }
+    }
+
+    @Test
+    void staleAppearanceWithBlankValueIsSuppressedWhenNeedAppearancesSet() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            needAppearances(d, true);
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 260, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "");
+            field.getCOSObject().setString(COSName.DA, "/F1 12 Tf 0 g");
+            PDAppearanceStream appearance = new PDAppearanceStream(stream(d,
+                    "BT /F1 12 Tf 0 g 4 10 Td (stale appearance text) Tj ET").getCOSObject());
+            appearance.setBBox(new PDRectangle(260, 30));
+            appearance.setResources(d.getPage(0).getResources());
+            PDAppearanceDictionary ap = new PDAppearanceDictionary();
+            ap.setNormalAppearance(appearance);
+            field.setAppearance(ap);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertFalse(text.contains("stale appearance text"), text);
+        }
+    }
+
+    @Test
+    void passwordFieldKeepsItsAppearanceWhenNeedAppearancesSet() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            needAppearances(d, true);
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 260, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "hunter2secret");
+            field.getCOSObject().setInt(COSName.getPDFName("Ff"), 8192);
+            field.getCOSObject().setString(COSName.DA, "/F1 12 Tf 0 g");
+            PDAppearanceStream appearance = new PDAppearanceStream(stream(d,
+                    "BT /F1 12 Tf 0 g 4 10 Td (Shown appearance text) Tj ET").getCOSObject());
+            appearance.setBBox(new PDRectangle(260, 30));
+            appearance.setResources(d.getPage(0).getResources());
+            PDAppearanceDictionary ap = new PDAppearanceDictionary();
+            ap.setNormalAppearance(appearance);
+            field.setAppearance(ap);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("Shown appearance text"), text);
+            assertFalse(text.contains("hunter2secret"), text);
+        }
+    }
+
+    @Test
+    void nestedFormAppearanceTextIsDrawnOnceNotDuplicatedFromValue() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 260, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "Unshown stale value");
+            field.getCOSObject().setString(COSName.DA, "/F1 12 Tf 0 g");
+            org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject nested = new org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject(
+                    stream(d, "BT /F1 12 Tf 0 g 4 10 Td (Nested form text) Tj ET"));
+            nested.setBBox(new PDRectangle(260, 30));
+            nested.setResources(d.getPage(0).getResources());
+            PDResources apResources = new PDResources();
+            apResources.put(COSName.getPDFName("Fm1"), nested);
+            PDAppearanceStream appearance = new PDAppearanceStream(stream(d, "/Fm1 Do").getCOSObject());
+            appearance.setBBox(new PDRectangle(260, 30));
+            appearance.setResources(apResources);
+            PDAppearanceDictionary ap = new PDAppearanceDictionary();
+            ap.setNormalAppearance(appearance);
+            field.setAppearance(ap);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("Nested form text"), text);
+            assertFalse(text.contains("Unshown stale value"), text);
+            assertEquals(1, count(text, "Nested form text"), text);
+        }
+    }
+
+    @Test
+    void pj12SynthFixtureReadsBack() throws IOException {
+        try (InputStream in = AnnotationAppearanceTest.class.getResourceAsStream(
+                        "/synth/needappearances-stale-ap/stale-appearance.pdf");
+                PDDocument d = Loader.loadPDF(in.readAllBytes())) {
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("freshvaluepj12"), text);
+            assertFalse(text.contains("staleappj12"), text);
+        }
+    }
+
+    @Test
+    void staleAppearanceOnRotatedPageIsReadFromItsValue() throws IOException {
+        try (InputStream in = AnnotationAppearanceTest.class.getResourceAsStream(
+                        "/synth/needappearances-stale-ap-visible/stale-rotated.pdf");
+                PDDocument d = Loader.loadPDF(in.readAllBytes())) {
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("CHARLIE DELTA ECHO"), text);
+            assertFalse(text.replaceAll("\\s+", " ").contains(" CHAR "), text);
+        }
+    }
+
+    @Test
+    void staleAppearanceShowsItsValueInSvgWhenNeedAppearancesSet() throws IOException {
+        try (InputStream in = AnnotationAppearanceTest.class.getResourceAsStream(
+                        "/synth/needappearances-stale-ap-visible/stale.pdf");
+                PDDocument d = Loader.loadPDF(in.readAllBytes())) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            PdfToSvg.writePage(d, 0, out, PdfToSvg.Options.defaults());
+            String svg = out.toString(StandardCharsets.UTF_8);
+            assertTrue(svg.contains("CHARLIE DELTA ECHO"), svg);
+            assertFalse(svg.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").contains(" CHAR "), svg);
+        }
+    }
+
+    @Test
+    void staleAppearanceIsRegeneratedBeforeGuardedRendering() throws IOException {
+        try (InputStream in = AnnotationAppearanceTest.class.getResourceAsStream(
+                        "/synth/needappearances-stale-ap-visible/stale.pdf");
+                PDDocument d = Loader.loadPDF(in.readAllBytes())) {
+            BufferedImage image = new GuardedRenderer(d, "test").draw(0, 2f, ImageType.RGB);
+            long dark = 0;
+            for (int y = (792 - 630) * 2; y < (792 - 600) * 2 && y < image.getHeight(); y++) {
+                for (int x = 72 * 2; x < 380 * 2 && x < image.getWidth(); x++) {
+                    int rgb = image.getRGB(x, y);
+                    if (((rgb >> 16) & 255) + ((rgb >> 8) & 255) + (rgb & 255) < 600) {
+                        dark++;
+                    }
+                }
+            }
+            assertTrue(dark > 1000, "dark=" + dark);
+        }
+    }
+
+    private static void needAppearances(PDDocument d, boolean value) {
+        COSDictionary acro = new COSDictionary();
+        acro.setItem(COSName.getPDFName("Fields"), new COSArray());
+        acro.setBoolean(COSName.NEED_APPEARANCES, value);
+        d.getDocumentCatalog().getCOSObject().setItem(COSName.ACRO_FORM, acro);
+    }
+
+    @Test
+    void inheritedFieldValueWithoutAppearanceIsRead() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            COSDictionary parent = new COSDictionary();
+            parent.setName(COSName.FT, "Tx");
+            parent.setString(COSName.V, "Inherited value words");
+            parent.setString(COSName.DA, "/F1 12 Tf 0 g");
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 200, 30));
+            field.getCOSObject().setItem(COSName.PARENT, parent);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("Inherited value words"), text);
+        }
+    }
+
+    @Test
+    void widgetWithAppearanceShowsTheAppearanceNotTheValue() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 200, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "Unshown stale value");
+            PDAppearanceStream appearance = new PDAppearanceStream(stream(d,
+                    "BT /F1 12 Tf 0 g 4 10 Td (Shown appearance text) Tj ET").getCOSObject());
+            appearance.setBBox(new PDRectangle(200, 30));
+            appearance.setResources(d.getPage(0).getResources());
+            PDAppearanceDictionary ap = new PDAppearanceDictionary();
+            ap.setNormalAppearance(appearance);
+            field.setAppearance(ap);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("Shown appearance text"), text);
+            assertFalse(text.contains("Unshown stale value"), text);
+        }
+    }
+
+    @Test
+    void hiddenFreeTextWithoutAppearanceStaysOut() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            PDAnnotationFreeText note = new PDAnnotationFreeText();
+            note.setRectangle(new PDRectangle(72, 500, 200, 60));
+            note.setContents("Secret hidden words");
+            note.setAnnotationFlags(HIDDEN);
+            note.getCOSObject().setString(COSName.DA, "/Helv 10 Tf 0 g");
+            annots(d).add(note);
+            PDAnnotationFreeText shown = new PDAnnotationFreeText();
+            shown.setRectangle(new PDRectangle(72, 400, 200, 60));
+            shown.setContents("Visible note words");
+            shown.getCOSObject().setString(COSName.DA, "/Helv 10 Tf 0 g");
+            annots(d).add(shown);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("Visible note words"), text);
+            assertFalse(text.contains("Secret hidden"), text);
+        }
+    }
+
+    @Test
+    void passwordWidgetValueStaysOut() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 200, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "hunter2secret");
+            field.getCOSObject().setInt(COSName.getPDFName("Ff"), 8192);
+            field.getCOSObject().setString(COSName.DA, "/F1 12 Tf 0 g");
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertFalse(text.contains("hunter2secret"), text);
+        }
+    }
+
+    @Test
+    void synthFixturesReadBack() throws IOException {
+        checkFixture("freetext-contents", "Typed without appearance");
+        checkFixture("widget-value", "Mountain Lion");
+        checkFixture("widget-with-appearance", "Shown appearance text");
+    }
+
+    private static void checkFixture(String name, String expected) throws IOException {
+        try (InputStream in = AnnotationAppearanceTest.class.getResourceAsStream(
+                        "/synth/annotation-appearance/" + name + ".pdf");
+                PDDocument d = Loader.loadPDF(in.readAllBytes())) {
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains(expected), name + ": " + text);
+        }
+        try (InputStream in = AnnotationAppearanceTest.class.getResourceAsStream(
+                "/synth/annotation-appearance/" + name + ".txt")) {
+            assertTrue(in.readAllBytes().length > 0, name + " txt");
+        }
+    }
+
+    private static PDAnnotationWidget bareWidget() {
+        return new PDAnnotationWidget();
+    }
+
+    private static COSArray annots(PDDocument d) {
+        COSArray annots = new COSArray();
+        d.getPage(0).getCOSObject().setItem(COSName.ANNOTS, annots);
+        return annots;
     }
 
     private static PDAnnotationWidget widget(PDDocument d, COSName type, PDRectangle rect, String content, float w,
