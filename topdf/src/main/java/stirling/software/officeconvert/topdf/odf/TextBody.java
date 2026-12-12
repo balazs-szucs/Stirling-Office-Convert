@@ -329,13 +329,13 @@ final class TextBody {
         w.currentMaster = master;
     }
 
-    private void masterBreak(String family, String styleName, Props pp) {
+    private boolean masterBreak(String family, String styleName, Props pp) {
         if (!top) {
-            return;
+            return false;
         }
         String mp = w.styles.inherited(family, styleName, scope, Ns.STYLE, "master-page-name");
         if (mp == null || mp.isEmpty() || w.styles.master(mp) == null) {
-            return;
+            return false;
         }
         String number = pp == null ? null : pp.get("style:page-number");
         if (number != null && (number.equals("auto") || number.isBlank())) {
@@ -348,10 +348,23 @@ final class TextBody {
             if (number != null) {
                 section.pageStart = number;
             }
-            return;
+            return false;
         }
         newSection(mp, columnsFor(mp), false, number);
         pageBreak = false;
+        return true;
+    }
+
+    private boolean nextMasterPage() {
+        if (!top) {
+            return false;
+        }
+        String next = w.styles.nextMaster(section.master);
+        if (next == null) {
+            return false;
+        }
+        newSection(next, columnsFor(next), false, null);
+        return true;
     }
 
     private void table(Element t) throws IOException {
@@ -360,9 +373,12 @@ final class TextBody {
         }
         String name = Dom.attr(t, Ns.TABLE, "style-name");
         Props tp = w.styles.props("table", name, scope, "table-properties", false);
-        masterBreak("table", name, tp);
+        boolean switched = masterBreak("table", name, tp);
         boolean breakBefore = pageBreak || "page".equals(tp.get("fo:break-before")) && !blocks.isEmpty();
         pageBreak = false;
+        if (breakBefore && !switched && nextMasterPage()) {
+            breakBefore = false;
+        }
         if (breakBefore || !anchors.isEmpty()) {
             StringBuilder c = new StringBuilder();
             for (String a : anchors) {
@@ -393,7 +409,7 @@ final class TextBody {
         String name = Dom.attr(p, Ns.TEXT, "style-name");
         Props tp = paragraphProps(name, "text-properties");
         Props pp = WordPara.charUnits(paragraphProps(name, "paragraph-properties"), tp);
-        masterBreak("paragraph", name, pp);
+        boolean switched = masterBreak("paragraph", name, pp);
         StringBuilder ppr = new StringBuilder();
         String common = commonStyle(name);
         if (common != null) {
@@ -401,10 +417,13 @@ final class TextBody {
         }
         ppr.append(WordPara.keeps(pp));
         String before = pp.get("fo:break-before");
-        if (pageBreak || "page".equals(before) && (!blocks.isEmpty() || !top)) {
+        boolean breakPage = pageBreak || "page".equals(before) && (!blocks.isEmpty() || !top);
+        pageBreak = false;
+        if (breakPage && switched) {
+            ppr.append("<w:pageBreakBefore/>");
+        } else if (breakPage && !nextMasterPage()) {
             ppr.append("<w:pageBreakBefore/>");
         }
-        pageBreak = false;
         WordLists.Chain chain = list == null ? null : list.chain();
         int level = list == null ? 0 : list.level();
         if (chain == null && heading && list == null

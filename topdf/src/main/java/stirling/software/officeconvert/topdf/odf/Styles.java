@@ -239,6 +239,15 @@ final class Styles {
         return name == null ? null : masters.get(name);
     }
 
+    String nextMaster(String name) {
+        Element m = master(name);
+        if (m == null) {
+            return null;
+        }
+        String next = Dom.attr(m, Ns.STYLE, "next-style-name");
+        return next == null || next.isEmpty() || next.equals(name) || master(next) == null ? null : next;
+    }
+
     Element firstMaster() {
         Element standard = masters.get("Standard");
         if (standard != null) {
