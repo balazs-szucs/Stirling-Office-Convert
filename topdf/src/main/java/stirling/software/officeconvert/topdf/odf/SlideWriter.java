@@ -123,7 +123,7 @@ final class SlideWriter {
         }
         String cls = Dom.attr(e, Ns.PRESENTATION, "class");
         if (cls != null) {
-            if ("true".equals(Dom.attr(e, Ns.PRESENTATION, "placeholder"))) {
+            if ("true".equals(Dom.attr(e, Ns.PRESENTATION, "placeholder")) && !hasContent(e)) {
                 return;
             }
             if (master && PLACEHOLDERS.contains(cls)) {
@@ -444,6 +444,19 @@ final class SlideWriter {
             shapes.append(body(s, s, scope, g, box));
         }
         shapes.append("</p:sp>");
+    }
+
+    private static boolean hasContent(Element e) {
+        if (!e.getTextContent().isBlank()) {
+            return true;
+        }
+        for (Element k : Dom.kids(e)) {
+            if (hasContent(k)) {
+                return true;
+            }
+        }
+        String local = Dom.local(e);
+        return local.equals("image") || local.equals("object") || local.equals("table");
     }
 
     private static boolean hasText(Element s) {

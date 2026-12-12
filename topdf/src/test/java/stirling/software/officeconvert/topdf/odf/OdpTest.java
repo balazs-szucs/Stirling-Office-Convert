@@ -109,6 +109,26 @@ class OdpTest {
     }
 
     @Test
+    void placeholderWithTextIsRendered() throws IOException {
+        String page = "<draw:page draw:name=\"One\" draw:master-page-name=\"Default\">"
+                + "<draw:frame presentation:class=\"title\" presentation:placeholder=\"true\" svg:x=\"1cm\""
+                + " svg:y=\"1cm\" svg:width=\"20cm\" svg:height=\"2cm\"><draw:text-box><text:p>Placeholder kept</text:p>"
+                + "</draw:text-box></draw:frame><draw:frame presentation:class=\"outline\" presentation:placeholder=\"true\""
+                + " presentation:style-name=\"pr1\" svg:x=\"1cm\" svg:y=\"4cm\" svg:width=\"20cm\" svg:height=\"8cm\">"
+                + "<draw:text-box><text:list><text:list-item><text:p>Placeholder bullet</text:p></text:list-item>"
+                + "</text:list></draw:text-box></draw:frame>"
+                + "<draw:frame presentation:class=\"subtitle\" presentation:placeholder=\"true\" svg:x=\"1cm\""
+                + " svg:y=\"13cm\" svg:width=\"5cm\" svg:height=\"1cm\"><draw:text-box/></draw:frame></draw:page>";
+        String auto = "<style:style style:name=\"pr1\" style:family=\"presentation\""
+                + " style:parent-style-name=\"Default-outline1\"/>";
+        String text = pdfText(odp(auto, page));
+        assertTrue(text.contains("Placeholder kept"), text);
+        assertTrue(text.contains("Placeholder bullet"), text);
+        String slide = OdfFixtures.rewrite(odp(auto, page)).get("ppt/slides/slide1.xml");
+        assertFalse(slide.contains("Subtitle"), slide);
+    }
+
+    @Test
     void customShapesAreDrawnFromTheirEnhancedPath() throws IOException {
         String page = "<draw:page draw:name=\"S\" draw:master-page-name=\"Default\"><draw:custom-shape svg:x=\"2cm\""
                 + " svg:y=\"2cm\" svg:width=\"6cm\" svg:height=\"3cm\"><text:p>Inside</text:p><draw:enhanced-geometry"
