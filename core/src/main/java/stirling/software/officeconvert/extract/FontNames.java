@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 public final class FontNames {
 
@@ -11,6 +12,15 @@ public final class FontNames {
 
     private static final Set<String> SYMBOL_FAMILIES =
             Set.of("Symbol", "Wingdings", "Wingdings 2", "Wingdings 3", "Webdings", "MT Extra");
+
+    private static final Pattern TEX_MONO = Pattern.compile("(cm|lm|sf|ec|tc)(tt|mono|vtt|itt|sltt)[a-z0-9]*");
+
+    private static final Pattern TEX_SANS = Pattern.compile("(cm|sf|ec)(ss|sssbx|ssi|ssbx|ssdc)[0-9]*");
+
+    private static final Pattern TEX_SYMBOL =
+            Pattern.compile("(cmsy|cmex|msbm|msam|cmmib|stmary|rsfs|eufm|wasy)[0-9]*");
+
+    private static final Pattern TEX_ROMAN = Pattern.compile("(cm|sf|ec|tc)[a-z]{1,4}[0-9]{1,4}");
 
     static {
         alias("Arial", "arial", "arialmt", "helvetica", "helv", "helveticaneue", "arimo",
@@ -203,21 +213,21 @@ public final class FontNames {
 
     private static String texFamily(String ps) {
         String lower = ps.toLowerCase(Locale.ROOT);
-        if (lower.matches("(cm|lm|sf|ec|tc)(tt|mono|vtt|itt|sltt)[a-z0-9]*")
+        if (TEX_MONO.matcher(lower).matches()
                 || lower.startsWith("lmmono")) {
             return "Courier New";
         }
-        if (lower.matches("(cm|sf|ec)(ss|sssbx|ssi|ssbx|ssdc)[0-9]*") || lower.startsWith("lmsans")) {
+        if (TEX_SANS.matcher(lower).matches() || lower.startsWith("lmsans")) {
             return "Arial";
         }
-        if (lower.matches("(cmsy|cmex|msbm|msam|cmmib|stmary|rsfs|eufm|wasy)[0-9]*") || lower.startsWith("lmmathsymbols")
+        if (TEX_SYMBOL.matcher(lower).matches() || lower.startsWith("lmmathsymbols")
                 || lower.startsWith("lmmathextension")) {
             return "Cambria Math";
         }
         if (lower.startsWith("lmmathitalic")) {
             return "Times New Roman";
         }
-        if (lower.matches("(cm|sf|ec|tc)[a-z]{1,4}[0-9]{1,4}") || lower.startsWith("lmroman")) {
+        if (TEX_ROMAN.matcher(lower).matches() || lower.startsWith("lmroman")) {
             return "Times New Roman";
         }
         return null;

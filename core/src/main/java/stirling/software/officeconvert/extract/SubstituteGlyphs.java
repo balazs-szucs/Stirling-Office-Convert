@@ -6,6 +6,7 @@ import java.awt.font.FontRenderContext;
 import java.awt.font.GlyphVector;
 import java.awt.geom.AffineTransform;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
@@ -21,6 +22,10 @@ final class SubstituteGlyphs {
     private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
 
     private static final Font[] FACES = new Font[4];
+
+    private static final Pattern CM_ITALIC = Pattern.compile("cm(mi|ti|sl|bxti|bxsl|itt|ssi|u).*");
+
+    private static final Pattern CM_BOLD = Pattern.compile("cm(bx|b\\d|mib|bsy|ssbx).*");
 
     private SubstituteGlyphs() {}
 
@@ -39,8 +44,8 @@ final class SubstituteGlyphs {
     private static int style(PDFont font) {
         String name = font.getName() == null ? "" : FontNames.stripSubset(font.getName()).toLowerCase(Locale.ROOT);
         PDFontDescriptor fd = font.getFontDescriptor();
-        boolean italic = name.matches("cm(mi|ti|sl|bxti|bxsl|itt|ssi|u).*") || fd != null && fd.isItalic();
-        boolean bold = name.matches("cm(bx|b\\d|mib|bsy|ssbx).*") || fd != null && fd.isForceBold();
+        boolean italic = CM_ITALIC.matcher(name).matches() || fd != null && fd.isItalic();
+        boolean bold = CM_BOLD.matcher(name).matches() || fd != null && fd.isForceBold();
         return (bold ? Font.BOLD : 0) | (italic ? Font.ITALIC : 0);
     }
 
