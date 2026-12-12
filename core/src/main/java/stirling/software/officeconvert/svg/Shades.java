@@ -128,12 +128,15 @@ final class Shades {
             if (corners == null) {
                 return null;
             }
-            double far = 0;
             for (Point2D p : corners) {
-                far = Math.max(far, Math.hypot(p.getX() - x1, p.getY() - y1));
+                double t = circleParameter(p, x0, y0, r0, x1, y1, r1);
+                if (!Double.isFinite(t)) {
+                    return null;
+                }
+                hi = Math.max(hi, t);
             }
-            if (far > r1 && d < 1e-9) {
-                hi = Math.min(1000, (far - r0) / (r1 - r0) * 1.01);
+            if (hi > 1) {
+                hi = Math.min(1000, hi * 1.01);
             }
         }
         List<Stop> mapped = new ArrayList<>();
@@ -176,6 +179,26 @@ final class Shades {
         stops(sb, mapped);
         sb.append("</radialGradient>");
         return sb.toString();
+    }
+
+    private static double circleParameter(Point2D p, double x0, double y0, double r0, double x1, double y1, double r1) {
+        double dx = x1 - x0;
+        double dy = y1 - y0;
+        double dr = r1 - r0;
+        double qx = p.getX() - x0;
+        double qy = p.getY() - y0;
+        double denom = dx * dx + dy * dy - dr * dr;
+        double pp = -(qx * dx + qy * dy) - r0 * dr;
+        double qq = qx * qx + qy * qy - r0 * r0;
+        if (denom == 0) {
+            return pp == 0 ? (qq == 0 ? 0 : Double.NaN) : -qq / (2 * pp);
+        }
+        double disc = pp * pp - denom * qq;
+        if (disc < 0) {
+            return Double.NaN;
+        }
+        double root = Math.sqrt(disc);
+        return Math.max((-pp + root) / denom, (-pp - root) / denom);
     }
 
     private static List<Stop> remap(List<Stop> stops, double lo, double hi, boolean[] extend) {

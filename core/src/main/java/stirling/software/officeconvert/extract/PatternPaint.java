@@ -52,8 +52,46 @@ final class PatternPaint {
         float[] c = coords.toFloatArray();
         float t;
         if (shading instanceof PDShadingType3) {
-            double r1 = Math.max(c[5], 1e-3);
-            t = (float) ((p.distance(c[3], c[4]) - c[2]) / Math.max(r1 - c[2], 1e-3));
+            double dx = c[3] - c[0];
+            double dy = c[4] - c[1];
+            double dr = c[5] - c[2];
+            double qx = p.getX() - c[0];
+            double qy = p.getY() - c[1];
+            double denom = dx * dx + dy * dy - dr * dr;
+            double pp = -(qx * dx + qy * dy) - c[2] * dr;
+            double qq = qx * qx + qy * qy - (double) c[2] * c[2];
+            double disc = pp * pp - denom * qq;
+            if (disc < 0) {
+                return -1;
+            }
+            double root = Math.sqrt(disc);
+            double first;
+            double second;
+            if (denom == 0) {
+                if (pp == 0) {
+                    if (qq != 0) {
+                        return -1;
+                    }
+                    first = second = 0;
+                } else {
+                    first = second = -qq / (2 * pp);
+                }
+            } else {
+                double r1x = (-pp + root) / denom;
+                double r2x = (-pp - root) / denom;
+                first = denom < 0 ? r1x : r2x;
+                second = denom < 0 ? r2x : r1x;
+            }
+            if (first >= 0 && first <= 1) {
+                t = (float) (second >= 0 && second <= 1 ? Math.max(first, second) : first);
+            } else if (second >= 0 && second <= 1) {
+                t = (float) second;
+            } else {
+                t = (float) first;
+            }
+            if (!Float.isFinite(t)) {
+                return -1;
+            }
         } else {
             double dx = c[2] - c[0];
             double dy = c[3] - c[1];

@@ -120,9 +120,16 @@ final class PatternTone {
                 || !ends.getObject(0).equals(COSBoolean.TRUE) || !ends.getObject(1).equals(COSBoolean.TRUE)) {
             return -1;
         }
+        float t0 = 0;
+        float t1 = 1;
+        if (axial.getDomain() != null && axial.getDomain().size() >= 2) {
+            float[] domain = axial.getDomain().toFloatArray();
+            t0 = domain[0];
+            t1 = domain[1];
+        }
         int tone = -1;
         for (int i = 0; i <= 4; i++) {
-            float[] rgb = shading.getColorSpace().toRGB(shading.evalFunction(i / 4f));
+            float[] rgb = shading.getColorSpace().toRGB(shading.evalFunction(t0 + i / 4f * (t1 - t0)));
             int c = Math.round(rgb[0] * 255) << 16 | Math.round(rgb[1] * 255) << 8 | Math.round(rgb[2] * 255);
             if (tone >= 0 && !alike(tone, c)) {
                 return -1;
