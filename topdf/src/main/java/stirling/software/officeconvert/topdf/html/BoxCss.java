@@ -310,6 +310,51 @@ final class BoxCss {
         return height(d.get("min-height"), look);
     }
 
+    static float aspectRatio(Map<String, String> d) {
+        return HtmlImages.aspectRatio(d.get("aspect-ratio"));
+    }
+
+    // Preferred height from a definite width, in the terms box-sizing sets: content-box width gives a content height and
+    static float aspectHeight(Map<String, String> d, Look look, float room) {
+        if (height(d, look) > 0) {
+            return 0;
+        }
+        float ratio = aspectRatio(d);
+        if (ratio <= 0) {
+            return 0;
+        }
+        Float w = boxLength(d.get("width"), look, room);
+        if (w == null) {
+            return 0;
+        }
+        Float max = boxLength(d.get("max-width"), look, room);
+        return (max == null ? w : Math.min(w, max)) / ratio;
+    }
+
+    // The content-box height aspect-ratio prefers: a border-box height less its vertical padding and borders
+    static float aspectContentHeight(Map<String, String> d, Look look, float room) {
+        float spec = aspectHeight(d, look, room);
+        if (spec <= 0) {
+            return 0;
+        }
+        if ("border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip())) {
+            float em = look.size;
+            spec -= padding(d.get("padding-top"), em, room) + padding(d.get("padding-bottom"), em, room)
+                    + border(d, "top") + border(d, "bottom");
+        }
+        return Math.max(0, spec);
+    }
+
+    // Preferred width from a definite height, in the terms box-sizing sets; 0 when the width is definite itself
+    static float aspectWidth(Map<String, String> d, Look look, float room) {
+        if (boxLength(d.get("width"), look, room) != null) {
+            return 0;
+        }
+        float ratio = aspectRatio(d);
+        float h = height(d, look);
+        return ratio > 0 && h > 0 ? h * ratio : 0;
+    }
+
     private static float height(String h, Look look) {
         if (h == null || h.contains("%") || h.strip().equalsIgnoreCase("auto")) {
             return 0;

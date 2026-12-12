@@ -113,8 +113,16 @@ final class TextFit {
             boolean capped = max != null || d.getOrDefault("max-width", "none").contains("%");
             w = capped ? (max == null ? null : Math.min(width, max)) : width;
         }
-        if (w != null && w > frame.width() - left - right) {
-            ctx.wants(frame.left() + left + w + right);
+        if (w == null) {
+            return;
+        }
+        // width is in box-sizing terms, but the insets already carry this box's padding and borders: a border-box width must not
+        float sides = BoxCss.padding(d.get("padding-left"), look.size, frame.width())
+                + BoxCss.padding(d.get("padding-right"), look.size, frame.width())
+                + BoxCss.border(d, "left") + BoxCss.border(d, "right");
+        float outer = "border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip()) ? w : w + sides;
+        if (outer > frame.width() - left - right + sides) {
+            ctx.wants(frame.left() + left + outer + right - sides);
         }
     }
 
