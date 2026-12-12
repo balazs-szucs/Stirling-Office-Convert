@@ -976,8 +976,13 @@ final class Flow {
             }
         }
         margin(top);
-        if (BoxCss.border(d, "top") > 0) {
+        float borderTop = BoxCss.border(d, "top");
+        boolean inTableCell = tag.equals("td") || tag.equals("th");
+        if (!inTableCell && borderTop > 0) {
             edgeTop = false;
+            separate(borderTop);
+        } else if (!inTableCell && newFormattingContext(d)) {
+            separate(0);
         }
         pad(BoxCss.padding(d.get("padding-top"), em, frame.width()));
         if (tag.equals("td") || tag.equals("th")) {
@@ -1097,6 +1102,9 @@ final class Flow {
             pendingMargin = 0;
         }
         pad(padBottom);
+        if (!inTableCell && (borderBottom > 0 || newFormattingContext(d))) {
+            separate(0);
+        }
         float was = pendingMargin;
         margin(bottom);
         if (pendingMargin > was) {
@@ -1185,6 +1193,36 @@ final class Flow {
         float collapsed = Math.max(pendingMargin, m);
         pendingSpace += collapsed - pendingMargin;
         pendingMargin = collapsed;
+    }
+
+    // Stop margin collapse at a border or new formatting context (CSS2.1 8.3.1).
+    private void separate(float width) {
+        edgeTop = false;
+        quirkyMargin = 0;
+        pendingSpace += width;
+        pendingMargin = 0;
+    }
+
+    private static boolean newFormattingContext(Map<String, String> d) {
+        String shown = d.getOrDefault("display", "").strip().toLowerCase(Locale.ROOT);
+        if (shown.equals("flow-root")) {
+            return true;
+        }
+        if (!d.getOrDefault("float", "none").strip().equalsIgnoreCase("none")) {
+            return true;
+        }
+        for (String key : new String[] {"overflow", "overflow-x", "overflow-y"}) {
+            String overflow = d.getOrDefault(key, "").strip().toLowerCase(Locale.ROOT);
+            if (!overflow.isEmpty() && !overflow.equals("visible") && !overflow.equals("clip")) {
+                return true;
+            }
+        }
+        for (String token : d.getOrDefault("contain", "").strip().toLowerCase(Locale.ROOT).split("\\s+")) {
+            if (token.equals("layout") || token.equals("strict") || token.equals("content") || token.equals("size")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean quirks(Element e) {
