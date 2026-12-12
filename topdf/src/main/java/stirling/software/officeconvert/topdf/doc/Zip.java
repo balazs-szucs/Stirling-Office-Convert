@@ -5,8 +5,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.Deflater;
-import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+
+import stirling.software.officeconvert.sink.ZipParts;
 
 final class Zip {
 
@@ -36,9 +37,9 @@ final class Zip {
     }
 
     void put(String name, byte[] data) throws IOException {
-        zip.putNextEntry(new ZipEntry(name));
-        zip.write(data);
-        zip.closeEntry();
+        // ZipParts.picture stores already-compressed png/jpeg media instead
+        // of deflating it again; xml parts keep deflating.
+        ZipParts.picture(zip, name, data);
         total += data.length;
     }
 

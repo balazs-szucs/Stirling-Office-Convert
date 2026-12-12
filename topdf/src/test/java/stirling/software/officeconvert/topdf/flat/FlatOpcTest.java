@@ -1,5 +1,7 @@
 package stirling.software.officeconvert.topdf.flat;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,9 +13,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
+import java.util.Random;
 import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 
 import org.apache.pdfbox.Loader;
@@ -96,5 +100,33 @@ class FlatOpcTest {
                 16L << 20));
         assertInstanceOf(OfficeZip.Oversized.class, m.failure());
         assertTrue(m.bytes() < 8L << 20, "allocated " + m.megabytes() + " MB");
+    }
+
+    @Test
+    void uncompressedJpegPartsAreStoredNotReflated() throws IOException {
+        byte[] jpeg = new byte[1 << 14];
+        new Random(11).nextBytes(jpeg);
+        jpeg[0] = (byte) 0xff;
+        jpeg[1] = (byte) 0xd8;
+        String b64 = Base64.getEncoder().encodeToString(jpeg);
+        String xml = "<?xml version=\"1.0\"?><pkg:package"
+                + " xmlns:pkg=\"http://schemas.microsoft.com/office/2006/xmlPackage\">"
+                + "<pkg:part pkg:name=\"/word/media/image1.jpeg\" pkg:contentType=\"image/jpeg\">"
+                + "<pkg:binaryData>" + b64 + "</pkg:binaryData></pkg:part>"
+                + "<pkg:part pkg:name=\"/word/document.xml\" pkg:contentType=\"application/xml\">"
+                + "<pkg:xmlData><w:document xmlns:w=\"urn:x\"/></pkg:xmlData></pkg:part></pkg:package>";
+        Path in = Files.writeString(dir.resolve("pic.xml"), xml);
+        Path zipped = dir.resolve("pic.zip");
+        try (OutputStream out = Files.newOutputStream(zipped)) {
+            FlatOpc.unpack(in, out);
+        }
+        try (ZipFile zip = new ZipFile(zipped.toFile())) {
+            ZipEntry image = zip.getEntry("word/media/image1.jpeg");
+            assertEquals(ZipEntry.STORED, image.getMethod());
+            try (var stream = zip.getInputStream(image)) {
+                assertArrayEquals(jpeg, stream.readAllBytes());
+            }
+            assertEquals(ZipEntry.DEFLATED, zip.getEntry("word/document.xml").getMethod());
+        }
     }
 }

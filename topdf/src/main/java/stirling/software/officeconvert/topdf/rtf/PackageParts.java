@@ -10,6 +10,8 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import stirling.software.officeconvert.sink.ZipParts;
+
 final class PackageParts {
 
     private static final String CT = "application/vnd.openxmlformats-officedocument.wordprocessingml.";
@@ -50,9 +52,7 @@ final class PackageParts {
         }
         Set<String> extensions = new LinkedHashSet<>();
         for (Media.Item m : doc.media.items) {
-            zip.putNextEntry(new ZipEntry("word/" + m.name()));
-            zip.write(m.data());
-            zip.closeEntry();
+            ZipParts.picture(zip, "word/" + m.name(), m.data());
             extensions.add(m.name().substring(m.name().lastIndexOf('.') + 1));
         }
         put(zip, "word/_rels/document.xml.rels", body.xml());

@@ -14,6 +14,7 @@ import java.util.zip.ZipOutputStream;
 import org.w3c.dom.Document;
 
 import stirling.software.officeconvert.sink.KeepOpen;
+import stirling.software.officeconvert.sink.ZipParts;
 import stirling.software.officeconvert.topdf.io.BoundedZip;
 import stirling.software.officeconvert.topdf.io.OfficeZip;
 import stirling.software.officeconvert.topdf.io.SecureXml;
@@ -135,9 +136,7 @@ public final class Ooo1Package {
                     continue;
                 }
                 byte[] data = zip.read(e, MAX_PICTURE_BYTES);
-                z.putNextEntry(new ZipEntry(n));
-                z.write(data);
-                z.closeEntry();
+                ZipParts.picture(z, n, data);
             }
             z.finish();
         }
