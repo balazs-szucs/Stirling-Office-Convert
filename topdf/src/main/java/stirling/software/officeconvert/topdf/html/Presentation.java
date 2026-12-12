@@ -65,6 +65,23 @@ final class Presentation {
                 out.put("margin-right", "40px");
             }
             case "dd" -> out.put("margin-inline-start", "40px");
+            case "fieldset" -> {
+                out.put("margin-inline-start", "2px");
+                out.put("margin-inline-end", "2px");
+                out.put("padding-top", "0.35em");
+                out.put("padding-bottom", "0.625em");
+                out.put("padding-inline-start", "0.75em");
+                out.put("padding-inline-end", "0.75em");
+                for (String side : new String[] {"top", "right", "bottom", "left"}) {
+                    out.put("border-" + side + "-width", "2px");
+                    out.put("border-" + side + "-style", "groove");
+                    out.put("border-" + side + "-color", "#efefef");
+                }
+            }
+            case "legend" -> {
+                out.put("padding-inline-start", "2px");
+                out.put("padding-inline-end", "2px");
+            }
             case "pre", "listing", "xmp", "plaintext" -> {
                 vertical(out, "1em");
                 out.put("font-family", "monospace");
