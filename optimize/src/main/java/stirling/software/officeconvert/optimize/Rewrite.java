@@ -174,11 +174,12 @@ final class Rewrite {
                 source.keepContainers(false);
             }
             r.prune();
-            r.fonts = Fonts.of(roles, resolver, source, index, dr == null ? null : dr.loc(), r.recorder, r.removals,
-                    r.brotliBudget);
+            r.fonts = options.subsetFonts() ? Fonts.of(roles, resolver, source, index,
+                    dr == null ? null : dr.loc(), r.recorder, r.removals, r.brotliBudget) : Fonts.none();
             COSBase catalog = source.load(index.key(root));
             int pdfaPart = catalog instanceof COSDictionary c ? Roles.pdfaPart(c) : 0;
-            boolean objectStreams = !(catalog instanceof COSDictionary) || pdfaPart != 1;
+            boolean objectStreams = options.objectStreams()
+                    && (!(catalog instanceof COSDictionary) || pdfaPart != 1);
             if (pdfaPart == 0 && catalog instanceof COSDictionary c2) {
                 r.storedMetadata = c2.getItem(COSName.METADATA) instanceof COSObject m && m.getKey() != null
                         ? index.find(m.getKey()) : -1;
@@ -283,7 +284,8 @@ final class Rewrite {
                         : gray.unconverted() + " colours could not be converted to gray and were kept");
             }
         }
-        Downsample.Applied applied = Downsample.apply(doc, options.images(), options.grayscale(), images, fresh);
+        Downsample.Applied applied = Downsample.apply(doc, options.images(), options.grayscale(), images, fresh,
+                options.preferJpx());
         changed.addAll(applied.images());
         if (applied.failed() > 0) {
             warnings.add(applied.failed() == 1 ? "1 image could not be re-encoded and was kept as it is"
@@ -341,10 +343,12 @@ final class Rewrite {
             if (font != null) {
                 Recoder.Job smaller = Recoder.prepare(font.stream(), kind, null, brotliBudget);
                 if (smaller != null) {
-                    return new Done(font.stream(), Recoder.plan(smaller, options.effort(), limit), font);
+                    return new Done(font.stream(),
+                            Recoder.plan(smaller, options.effort(), limit, options.contentPrecision(),
+                                    options.jpegRecompress()), font);
                 }
             }
-            return new Done(s, Recoder.plan(job, options.effort(), limit), null);
+            return new Done(s, Recoder.plan(job, options.effort(), limit, options.contentPrecision(), options.jpegRecompress()), null);
         });
     }
 

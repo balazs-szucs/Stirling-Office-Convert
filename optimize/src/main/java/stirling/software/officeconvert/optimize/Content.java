@@ -43,7 +43,52 @@ final class Content {
 
     private Content() {}
 
+    private static final Set<String> COORDINATE_OPS = Set.of("m", "l", "c", "v", "y", "h", "re", "cm", "Td", "TD",
+            "Tm", "TJ", "'", "\"");
+
+    private static final Set<String> COLOUR_OPS = Set.of("g", "G", "rg", "RG", "k", "K", "sc", "SC", "scn", "SCN");
+
     static byte[] minify(byte[] in) {
+        return minify(in, 0);
+    }
+
+    /** Maps each number token's start offset to its rounding class (true = colour operand, false = coordinate operand) by */
+    private static java.util.Map<Integer, Boolean> roundingClasses(byte[] in) {
+        java.util.Map<Integer, Boolean> classes = new java.util.HashMap<>();
+        List<Integer> pending = new ArrayList<>();
+        ContentLexer lex = new ContentLexer(in);
+        try {
+            while (lex.next()) {
+                ContentLexer.Kind kind = lex.kind();
+                if (kind == ContentLexer.Kind.NUMBER) {
+                    pending.add(lex.start());
+                } else if (kind == ContentLexer.Kind.OPERATOR) {
+                    String op = lex.text();
+                    Boolean colour = COLOUR_OPS.contains(op) ? Boolean.TRUE
+                            : COORDINATE_OPS.contains(op) ? Boolean.FALSE : null;
+                    if (colour != null) {
+                        for (int start : pending) {
+                            classes.put(start, colour);
+                        }
+                    }
+                    pending.clear();
+                } else if (kind == ContentLexer.Kind.STRING || kind == ContentLexer.Kind.NAME
+                        || kind == ContentLexer.Kind.OPEN_ARRAY || kind == ContentLexer.Kind.CLOSE_ARRAY
+                        || kind == ContentLexer.Kind.OPEN_DICT || kind == ContentLexer.Kind.CLOSE_DICT) {
+                    // Operands of the pending operator; keep accumulating.
+                }
+                if (classes.size() > (1 << 21)) {
+                    return classes;
+                }
+            }
+        } catch (ContentLexer.Malformed e) {
+            return classes;
+        }
+        return classes;
+    }
+
+    static byte[] minify(byte[] in, int contentPrecision) {
+        java.util.Map<Integer, Boolean> rounding = contentPrecision > 0 ? roundingClasses(in) : null;
         try {
             boolean leading = in.length > 0 && Lexical.whitespace(in[0] & 0xFF);
             boolean trailing = in.length > 0 && Lexical.whitespace(in[in.length - 1] & 0xFF);
@@ -77,7 +122,12 @@ final class Content {
                     out.write(input, s0, s1 - s0);
                     regularEnd = Lexical.regular(input[s1 - 1] & 0xFF) || kind == ContentLexer.Kind.NAME && s1 - s0 == 1;
                 } else if (kind == ContentLexer.Kind.NUMBER) {
-                    Lexical.writeNumber(input, s0, s1, out);
+                    Boolean colourClass = rounding == null ? null : rounding.get(s0);
+                    if (colourClass != null) {
+                        Lexical.writeRoundedNumber(input, s0, s1, contentPrecision, colourClass, out);
+                    } else {
+                        Lexical.writeNumber(input, s0, s1, out);
+                    }
                     regularEnd = true;
                 } else {
                     Lexical.string(lex.stringBytes(), out);

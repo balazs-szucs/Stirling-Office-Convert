@@ -72,10 +72,15 @@ final class Recoder {
     }
 
     static Plan plan(Job job, PdfOptimizer.Effort effort) throws IOException {
-        return plan(job, effort, MAX_DECODED_BYTES);
+        return plan(job, effort, MAX_DECODED_BYTES, 0, true);
     }
 
     static Plan plan(Job job, PdfOptimizer.Effort effort, long limit) throws IOException {
+        return plan(job, effort, limit, 0, true);
+    }
+
+    static Plan plan(Job job, PdfOptimizer.Effort effort, long limit, int contentPrecision, boolean jpegRecompress)
+            throws IOException {
         byte[] raw = job.raw;
         Kind kind = job.kind;
         Predictors.Layout image = job.image;
@@ -122,7 +127,7 @@ final class Recoder {
             if (rewritten != null) {
                 data = rewritten;
             }
-            byte[] minified = Content.minify(data);
+            byte[] minified = Content.minify(data, contentPrecision);
             if (minified != null && minified.length <= data.length) {
                 data = minified;
             }
@@ -131,7 +136,8 @@ final class Recoder {
                 && !rest.contains(Filters.BROTLI_DECODE) ? null
                 : new Candidate(raw, filters, parms, raw.length + overhead(filters, parms));
         best = better(best, candidate(data, rest, restParms));
-        if (effort != PdfOptimizer.Effort.FAST && rest.size() == 1 && (COSName.DCT_DECODE.equals(rest.get(0))
+        if (jpegRecompress && effort != PdfOptimizer.Effort.FAST && rest.size() == 1
+                && (COSName.DCT_DECODE.equals(rest.get(0))
                 || DCT_ABBREVIATION.equals(rest.get(0)))) {
             byte[] jpeg = Jpeg.optimize(data);
             if (jpeg != null) {

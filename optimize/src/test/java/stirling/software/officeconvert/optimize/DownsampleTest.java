@@ -377,7 +377,8 @@ class DownsampleTest {
         COSStream image = onlyImage(out);
 
         assertEquals(600, image.getInt(COSName.WIDTH));
-        assertEquals(List.of(COSName.JPX_DECODE), filters(image));
+        // Repack may Flate-wrap the JPX codestream; JPX stays the last filter.
+        assertEquals(COSName.JPX_DECODE, filters(image).getLast());
         assertTrue(image.getLength() < jpx.length, image.getLength() + " >= " + jpx.length);
         BufferedImage decoded = decodedOnlyImage(out);
         JpxEncoder.Planes before = JpxEncoder.planes(source);
@@ -403,6 +404,29 @@ class DownsampleTest {
                 assertArrayEquals(jpx, kept.readAllBytes());
             }
         }
+    }
+
+    // Hyperfix: a textured photographic JPEG source at the low preset's operating point (200 dpi placement, quality 0.8).
+    @Test
+    void aTexturedJpegPhotoGainsAJpxCandidateAtEquivalentQuality() throws Exception {
+        Path in = dir.resolve("photo-texture-q95.pdf");
+        try (var resource = DownsampleTest.class.getResourceAsStream("/synth/hyperfix/photo-texture-q95.pdf")) {
+            java.nio.file.Files.copy(resource, in);
+        }
+        Path withJpx = dir.resolve("with-jpx.pdf");
+        PdfOptimizer.optimize(in, withJpx, PdfOptimizer.Options.defaults()
+                .images(new PdfOptimizer.Images(200, 0.8f)).preferJpx(true));
+        Path jpegOnly = dir.resolve("jpeg-only.pdf");
+        PdfOptimizer.optimize(in, jpegOnly, PdfOptimizer.Options.defaults()
+                .images(new PdfOptimizer.Images(200, 0.8f)).preferJpx(false));
+
+        COSStream image = onlyImage(withJpx);
+        assertEquals(List.of(COSName.JPX_DECODE), filters(image));
+        assertTrue(image.getLength() < onlyImage(jpegOnly).getLength(),
+                "jpx " + image.getLength() + " >= jpeg " + onlyImage(jpegOnly).getLength());
+        JpxEncoder.Planes before = JpxEncoder.planes(decodedOnlyImage(in));
+        JpxEncoder.Planes after = JpxEncoder.planes(decodedOnlyImage(withJpx));
+        assertTrue(before.psnr(after) > 26, "psnr " + before.psnr(after));
     }
 
     private static PDImageXObject jpxImage(PDDocument doc, byte[] data, int width, int height) throws Exception {
