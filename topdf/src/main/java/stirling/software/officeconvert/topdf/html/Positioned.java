@@ -218,15 +218,34 @@ final class Positioned {
         boolean rounded = rounded(d.get("border-radius"), em);
         boolean even = bT > 0 && bT == bB && bT == bL && bT == bR;
         int line = even ? borderColor(d, "top", look) : -1;
+        Gradient grad = t.rotation() == 0 ? Gradient.parse(d.get("background-gradient")) : null;
+        Picture gradPic = null;
         if (t.rotation() == 0) {
             drawings.addAll(Backgrounds.paint(d, look, ctx.images(), x, y, sw, sh, true));
+            if (grad != null && sw >= 1 && sh >= 1) {
+                Picture pic = ctx.images().gradient(grad, sw, sh, rounded ? BoxPaint.corner(d, em, sw, sh) : 0);
+                if (pic != null) {
+                    pic.wrap = Picture.Wrap.NONE;
+                    pic.behind = true;
+                    pic.fromParagraph = true;
+                    pic.x = x;
+                    pic.y = y;
+                    gradPic = pic;
+                    if (fill >= 0 && grad.hasAlpha()) {
+                        // a translucent top layer shows the declared background colour through it
+                        drawings.add(new Inline.Shape(x, y, sw, sh, fill, -1, 0, rounded, ellipse(d), true, 0,
+                                rounded ? BoxPaint.corner(d, em, sw, sh) : 0));
+                    }
+                    drawings.add(new Inline.Image(pic));
+                }
+            }
             if (!even) {
                 sides(drawings, d, look, x, y, sw, sh, bT * k, bB * k, bL * k, bR * k);
             }
         }
         boolean empty = paragraphs.isEmpty() && nested.isEmpty();
         if (empty && t.rotation() == 0) {
-            if (fill >= 0 || even) {
+            if ((fill >= 0 || even) && gradPic == null) {
                 drawings.add(0, new Inline.Shape(x, y, sw, sh, fill, line, even ? bT * k : 0, rounded, ellipse(d),
                         true, 0, rounded ? BoxPaint.corner(d, em, sw, sh) : 0));
             }
@@ -246,7 +265,8 @@ final class Positioned {
             }
         }
         boolean grow = cssH == null && t.rotation() == 0 && !(top != null && bottom != null && knownHeight);
-        drawings.add(new Inline.TextBox(x, y, sw, sh, fill, (pL + bL) * k, (pR + bR) * k, 0, paragraphs, line,
+        drawings.add(new Inline.TextBox(x, y, sw, sh, gradPic == null ? fill : -1, (pL + bL) * k, (pR + bR) * k, 0,
+                paragraphs, line,
                 even ? bT * k : 0, rounded, true, 0, -1, false, t.rotation(), true, grow));
         return new Placed(drawings, fromBottom, sw, sh);
     }

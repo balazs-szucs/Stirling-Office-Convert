@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -634,6 +635,82 @@ class HtmlLayoutTest {
         assertTrue((right & 0xFF) > 200 && (right >> 16 & 0xFF) < 60, Integer.toHexString(right));
         int below = l.first().getRGB(Math.round(banner.left()), Math.round(banner.top() - 12 + 90));
         assertTrue((below >> 16 & 0xFF) > 150, "the box is as tall as its height: " + Integer.toHexString(below));
+    }
+
+    private static int[] rgbAt(BufferedImage page, float x, float y) {
+        int rgb = page.getRGB(Math.round(x), Math.round(y)) & 0xFFFFFF;
+        return new int[] {rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF};
+    }
+
+    @Test
+    void layeredBackgroundsPaintTheFirstLayerOnTop() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="width:300pt;height:150pt;background-color:#00ff00;\
+                background-image:linear-gradient(#ff0000,#ff0000),linear-gradient(#0000ff,#0000ff)">Layers</div></body></html>""");
+        Word w = l.word("Layers");
+        int[] mid = rgbAt(l.first(), w.left() + 150, w.top() + 70);
+        assertTrue(mid[0] > 200 && mid[1] < 80 && mid[2] < 80,
+                "the opaque red first layer covers the blue and the green: " + Arrays.toString(mid));
+    }
+
+    @Test
+    void translucentLayerCompositesOverTheLayerBeneath() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="width:300pt;height:150pt;background-color:#ff0000;\
+                background-image:linear-gradient(rgba(0,0,255,0.6),rgba(0,0,255,0.6)),\
+                linear-gradient(90deg,#ffff00,#ff8000)">Layers</div></body></html>""");
+        Word w = l.word("Layers");
+        int[] mid = rgbAt(l.first(), w.left() + 150, w.top() + 70);
+        assertTrue(mid[2] > 110, "the translucent blue top layer is there: " + Arrays.toString(mid));
+        assertTrue(mid[0] > 60 && mid[0] < 190,
+                "blended over the yellow-orange beneath: " + Arrays.toString(mid));
+        assertTrue(mid[1] < 170, Arrays.toString(mid));
+    }
+
+    @Test
+    void translucentLayerShowsTheBackgroundColourThroughIt() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="width:300pt;height:150pt;background-color:#ff0000;\
+                background-image:linear-gradient(rgba(0,0,255,0.6),rgba(0,0,255,0.6))">Layers</div></body></html>""");
+        Word w = l.word("Layers");
+        int[] mid = rgbAt(l.first(), w.left() + 150, w.top() + 70);
+        assertTrue(mid[0] > 60 && mid[0] < 160 && mid[1] < 60 && mid[2] > 110,
+                "blue at 0.6 over the red colour, as in Chrome print: " + Arrays.toString(mid));
+    }
+
+    @Test
+    void translucentLayerWithoutAColourShowsThePageThroughIt() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="width:300pt;height:150pt;\
+                background-image:linear-gradient(rgba(0,0,255,0.6),rgba(0,0,255,0.6))">Layers</div></body></html>""");
+        Word w = l.word("Layers");
+        int[] mid = rgbAt(l.first(), w.left() + 150, w.top() + 70);
+        assertTrue(mid[0] > 70 && mid[0] < 140 && mid[1] > 70 && mid[1] < 140 && mid[2] > 200,
+                "blue at 0.6 over the white page: " + Arrays.toString(mid));
+    }
+
+    @Test
+    void layeredBackgroundsInTheShorthandComposite() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="width:300pt;padding:20pt;\
+                background:linear-gradient(rgba(0,0,255,0.6),rgba(0,0,255,0.6)),\
+                linear-gradient(90deg,#ffff00,#ff8000) #ff0000">Layers</div></body></html>""");
+        Word w = l.word("Layers");
+        int[] mid = rgbAt(l.first(), w.left() + 150, w.top() + 10);
+        assertTrue(mid[2] > 110 && mid[0] > 60 && mid[0] < 190 && mid[1] < 170,
+                "the shorthand layers composite first on top: " + Arrays.toString(mid));
+    }
+
+    @Test
+    void layeredBackgroundsOnAPositionedBoxComposite() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="position:absolute;left:0;top:0;width:300pt;height:150pt;\
+                background-color:#ff0000;background-image:linear-gradient(rgba(0,0,255,0.6),rgba(0,0,255,0.6)),\
+                linear-gradient(90deg,#ffff00,#ff8000)">Layers</div></body></html>""");
+        Word w = l.word("Layers");
+        int[] mid = rgbAt(l.first(), w.left() + 150, w.top() + 70);
+        assertTrue(mid[2] > 110 && mid[0] > 60 && mid[0] < 190 && mid[1] < 170,
+                "the positioned box composites first on top: " + Arrays.toString(mid));
     }
 
     @Test
