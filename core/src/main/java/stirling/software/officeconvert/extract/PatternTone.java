@@ -2,6 +2,8 @@ package stirling.software.officeconvert.extract;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 import org.apache.pdfbox.contentstream.operator.Operator;
@@ -10,6 +12,7 @@ import org.apache.pdfbox.cos.COSBoolean;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdfparser.PDFStreamParser;
 import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.pdmodel.common.function.PDFunctionType3;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
@@ -120,9 +123,17 @@ final class PatternTone {
                 || !ends.getObject(0).equals(COSBoolean.TRUE) || !ends.getObject(1).equals(COSBoolean.TRUE)) {
             return -1;
         }
+        List<Float> samples = new ArrayList<>(List.of(0f, 0.25f, 0.5f, 0.75f, 1f));
+        if (shading.getFunction() instanceof PDFunctionType3 stitched && stitched.getBounds() != null) {
+            for (float bound : stitched.getBounds().toFloatArray()) {
+                samples.add(Math.max(0, bound - 0.001f));
+                samples.add(Math.min(1, Math.max(0, bound)));
+                samples.add(Math.min(1, bound + 0.001f));
+            }
+        }
         int tone = -1;
-        for (int i = 0; i <= 4; i++) {
-            float[] rgb = shading.getColorSpace().toRGB(shading.evalFunction(i / 4f));
+        for (float at : samples) {
+            float[] rgb = shading.getColorSpace().toRGB(shading.evalFunction(at));
             int c = Math.round(rgb[0] * 255) << 16 | Math.round(rgb[1] * 255) << 8 | Math.round(rgb[2] * 255);
             if (tone >= 0 && !alike(tone, c)) {
                 return -1;

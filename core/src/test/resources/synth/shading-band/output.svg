@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="612pt" height="792pt" viewBox="0 0 612 792" xml:space="preserve">
+<defs>
+<linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="500" y2="0" gradientTransform="matrix(1 0 0 -1 0 792)"><stop offset="0" stop-color="#000000"/><stop offset="0.5019" stop-color="#000000"/><stop offset="0.502" stop-color="#ffffff"/><stop offset="0.5079" stop-color="#ffffff"/><stop offset="0.508" stop-color="#000000"/><stop offset="1" stop-color="#000000"/></linearGradient>
+<clipPath id="c2" clipPathUnits="userSpaceOnUse"><rect x="0" y="692" width="500" height="100"/></clipPath>
+</defs>
+<rect width="612" height="792" fill="#fff"/>
+<g clip-path="url(#c2)">
+<rect x="0" y="692" width="500" height="100" fill="url(#g1)"/>
+</g>
+<text xml:space="preserve" transform="matrix(1 0 0 1 0 652)" font-size="14" x="0 9.34 12.45 20.23 27.23 34.23 38.12 42.01 49.8 53.69 61.47 69.26 73.92 78.58 86.37 96.47 100.37 110.47 118.26 121.37 125.26 133.04 136.93 144.72 152.5 160.29 168.07 171.96 175.07 182.85 186.75 190.64 198.42 206.21 210.1 221.76 224.87 232.65 240.44 243.54 251.33 255.22 259.11 263 270.79 278.57 286.36 290.25 298.03 301.14 308.92 315.92 322.92" font-family="'Helvetica',sans-serif" fill="#000000">Black, a narrow white band in the middle, then black.</text>
+</svg>

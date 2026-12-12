@@ -52,8 +52,33 @@ final class PatternPaint {
         float[] c = coords.toFloatArray();
         float t;
         if (shading instanceof PDShadingType3) {
-            double r1 = Math.max(c[5], 1e-3);
-            t = (float) ((p.distance(c[3], c[4]) - c[2]) / Math.max(r1 - c[2], 1e-3));
+            double dxc = c[3] - c[0];
+            double dyc = c[4] - c[1];
+            double dr = c[5] - c[2];
+            double px = p.getX() - c[0];
+            double py = p.getY() - c[1];
+            double a = dxc * dxc + dyc * dyc - dr * dr;
+            double b = -2 * (px * dxc + py * dyc + c[2] * dr);
+            double cc = px * px + py * py - c[2] * c[2];
+            double solved;
+            if (Math.abs(a) < 1e-12) {
+                if (Math.abs(b) < 1e-12) {
+                    return -1;
+                }
+                solved = -cc / b;
+            } else {
+                double disc = b * b - 4 * a * cc;
+                if (disc < 0) {
+                    return -1;
+                }
+                double sq = Math.sqrt(disc);
+                double t1 = (-b - sq) / (2 * a);
+                double t2 = (-b + sq) / (2 * a);
+                double s1 = t1 < 0 ? -t1 : t1 > 1 ? t1 - 1 : 0;
+                double s2 = t2 < 0 ? -t2 : t2 > 1 ? t2 - 1 : 0;
+                solved = s1 <= s2 ? t1 : t2;
+            }
+            t = (float) solved;
         } else {
             double dx = c[2] - c[0];
             double dy = c[3] - c[1];

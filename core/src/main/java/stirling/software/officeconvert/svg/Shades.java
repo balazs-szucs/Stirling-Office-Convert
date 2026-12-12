@@ -11,6 +11,7 @@ import java.util.List;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBoolean;
 import org.apache.pdfbox.cos.COSNumber;
+import org.apache.pdfbox.pdmodel.common.function.PDFunctionType3;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType2;
@@ -66,6 +67,9 @@ final class Shades {
         }
         lo = Math.max(lo, -1000);
         hi = Math.min(hi, 1000);
+        if (s.getBackground() != null && (lo < 0 && !extend[0] || hi > 1 && !extend[1])) {
+            return null;
+        }
         List<Stop> stops = sample(s, s.getColorSpace());
         if (stops == null) {
             return null;
@@ -95,6 +99,7 @@ final class Shades {
             return null;
         }
         boolean[] extend = extend(s.getExtend());
+        boolean background = s.getBackground() != null;
         List<Stop> stops = sample(s, s.getColorSpace());
         if (stops == null) {
             return null;
@@ -122,6 +127,9 @@ final class Shades {
         if (!(r1 > 0) || d + r0 > r1 + 1e-6 * Math.max(1, r1)) {
             return null;
         }
+        if (background && !extend[0] && r0 > 0) {
+            return null;
+        }
         double hi = 1;
         if (!extend[1]) {
             Point2D[] corners = corners(area, toSvg);
@@ -132,7 +140,10 @@ final class Shades {
             for (Point2D p : corners) {
                 far = Math.max(far, Math.hypot(p.getX() - x1, p.getY() - y1));
             }
-            if (far > r1 && d < 1e-9) {
+            if (far > r1) {
+                if (d >= 1e-9 || background) {
+                    return null;
+                }
                 hi = Math.min(1000, (far - r0) / (r1 - r0) * 1.01);
             }
         }
@@ -221,18 +232,33 @@ final class Shades {
     static List<Stop> sample(PDShadingType2 s, PDColorSpace cs) throws IOException {
         float t0 = 0;
         float t1 = 1;
-        COSArray domain = s.getDomain();
-        if (domain != null && domain.size() >= 2 && domain.get(0) instanceof COSNumber a
-                && domain.get(1) instanceof COSNumber b) {
-            t0 = a.floatValue();
-            t1 = b.floatValue();
+        float[] domain = floats(s.getDomain(), 2);
+        if (domain != null) {
+            t0 = domain[0];
+            t1 = domain[1];
         }
         if (cs == null) {
             return null;
         }
-        int[] rgb = new int[SAMPLES + 1];
+        List<Double> at = new ArrayList<>();
         for (int i = 0; i <= SAMPLES; i++) {
-            float t = t0 + (t1 - t0) * i / SAMPLES;
+            at.add((double) i / SAMPLES);
+        }
+        if (s.getFunction() instanceof PDFunctionType3 stitched && stitched.getBounds() != null && t1 != t0) {
+            for (float bound : stitched.getBounds().toFloatArray()) {
+                double u = (bound - t0) / (t1 - t0);
+                if (u > 0 && u < 1) {
+                    at.add(Math.max(0, u - 1e-4));
+                    at.add(u);
+                    at.add(Math.min(1, u + 1e-4));
+                }
+            }
+        }
+        at.sort(null);
+        int n = at.size();
+        int[] rgb = new int[n];
+        for (int i = 0; i < n; i++) {
+            float t = (float) (t0 + (t1 - t0) * at.get(i));
             float[] v = s.evalFunction(t);
             float[] c = cs.toRGB(v);
             rgb[i] = channel(c[0]) << 16 | channel(c[1]) << 8 | channel(c[2]);
@@ -240,30 +266,32 @@ final class Shades {
         List<Integer> keep = new ArrayList<>();
         keep.add(0);
         int anchor = 0;
-        for (int i = 2; i <= SAMPLES; i++) {
+        for (int i = 2; i < n; i++) {
             boolean fits = true;
+            double span = at.get(i) - at.get(anchor);
             for (int k = anchor + 1; k < i && fits; k++) {
-                fits = close(rgb[anchor], rgb[i], (double) (k - anchor) / (i - anchor), rgb[k]);
+                double f = span <= 0 ? 0 : (at.get(k) - at.get(anchor)) / span;
+                fits = close(rgb[anchor], rgb[i], f, rgb[k]);
             }
             if (!fits) {
                 anchor = i - 1;
                 keep.add(anchor);
             }
         }
-        keep.add(SAMPLES);
+        keep.add(n - 1);
         while (keep.size() > MAX_STOPS) {
             List<Integer> thin = new ArrayList<>();
             for (int i = 0; i < keep.size(); i += 2) {
                 thin.add(keep.get(i));
             }
-            if (thin.get(thin.size() - 1) != SAMPLES) {
-                thin.add(SAMPLES);
+            if (thin.get(thin.size() - 1) != n - 1) {
+                thin.add(n - 1);
             }
             keep = thin;
         }
         List<Stop> stops = new ArrayList<>();
         for (int i : keep) {
-            stops.add(new Stop((double) i / SAMPLES, rgb[i], 1));
+            stops.add(new Stop(at.get(i), rgb[i], 1));
         }
         return stops;
     }
@@ -287,8 +315,8 @@ final class Shades {
     private static boolean[] extend(COSArray a) {
         boolean[] e = {false, false};
         if (a != null && a.size() >= 2) {
-            e[0] = a.get(0) instanceof COSBoolean b && b.getValue();
-            e[1] = a.get(1) instanceof COSBoolean b && b.getValue();
+            e[0] = a.getObject(0) instanceof COSBoolean b && b.getValue();
+            e[1] = a.getObject(1) instanceof COSBoolean b && b.getValue();
         }
         return e;
     }
@@ -299,7 +327,7 @@ final class Shades {
         }
         float[] f = new float[n];
         for (int i = 0; i < n; i++) {
-            if (!(a.get(i) instanceof COSNumber num) || !Float.isFinite(num.floatValue())) {
+            if (!(a.getObject(i) instanceof COSNumber num) || !Float.isFinite(num.floatValue())) {
                 return null;
             }
             f[i] = num.floatValue();
