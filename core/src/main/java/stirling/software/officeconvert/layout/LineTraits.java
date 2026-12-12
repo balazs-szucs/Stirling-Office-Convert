@@ -138,6 +138,30 @@ final class LineTraits {
         return Marker.leading(line);
     }
 
+    // A prose dash wrapped to the next line ("...oceans\n- especially...") is not a bullet.
+    static boolean dashWrap(Line prev, Line cur) {
+        if (cur.words.size() < 2 || !isDash(cur.words.getFirst().text)) {
+            return false;
+        }
+        String next = cur.words.get(1).text;
+        if (next.isEmpty() || !Character.isLowerCase(next.codePointAt(0))) {
+            return false;
+        }
+        if (Marker.leading(prev) != null) {
+            return false;
+        }
+        String end = prev.words.getLast().text;
+        if (end.isEmpty()) {
+            return false;
+        }
+        char last = end.charAt(end.length() - 1);
+        return last != '.' && last != '?' && last != '!' && last != ':' && last != ';' && last != '…' && last != ',';
+    }
+
+    private static boolean isDash(String text) {
+        return text.length() == 1 && "-\u2013\u2014\u2010".indexOf(text.charAt(0)) >= 0;
+    }
+
     static boolean startsListItem(Line line) {
         Marker m = Marker.leading(line);
         if (m == null) {
