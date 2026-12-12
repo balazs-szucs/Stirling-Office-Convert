@@ -50,4 +50,16 @@ public interface DocSink {
             String title,
             String author)
             throws IOException;
+
+    default void finish(
+            Section last,
+            HeaderFooterSet running,
+            Numbering numbering,
+            StyleSheet styles,
+            String title,
+            String author,
+            String identifier)
+            throws IOException {
+        finish(last, running, numbering, styles, title, author);
+    }
 }

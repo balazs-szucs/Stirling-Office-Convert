@@ -155,6 +155,11 @@ public final class DocxWriter implements DocSink, Closeable {
     @Override
     public void finish(Section last, HeaderFooterSet runningSet, Numbering numbering, StyleSheet styleSheet,
             String title, String author) throws IOException {
+        finish(last, runningSet, numbering, styleSheet, title, author, null);
+    }
+
+    public void finish(Section last, HeaderFooterSet runningSet, Numbering numbering, StyleSheet styleSheet,
+            String title, String author, String identifier) throws IOException {
         columnCarriers.flush();
         StringBuilder sb = new StringBuilder();
         body.sectPr(sb, last);
@@ -203,7 +208,7 @@ public final class DocxWriter implements DocSink, Closeable {
                         + "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/>"
                         + "<Relationship Id=\"rId3\" Type=\"" + PackageParts.REL + "extended-properties\" Target=\"docProps/app.xml\"/>"
                         + "</Relationships>");
-        entry("docProps/core.xml", PackageParts.core(title, author));
+        entry("docProps/core.xml", PackageParts.core(title, author, identifier));
         entry("docProps/app.xml",
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                         + "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\">"

@@ -143,6 +143,36 @@ class EpubToPdfTest {
     }
 
     @Test
+    void theUniqueIdentifierReachesThePdfAsDcIdentifierXmp() throws IOException {
+        Map<String, byte[]> rich = book();
+        String opf = new String(rich.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("<package xmlns=\"http://www.idpf.org/2007/opf\" ", "<package xmlns=\"http://www.idpf.org/2007/opf\" unique-identifier=\"pub-id\" ")
+                .replace("<dc:title>The Test Book</dc:title>",
+                        "<dc:identifier id=\"isbn-id\">urn:isbn:9780123456789</dc:identifier>"
+                                + "<dc:identifier id=\"pub-id\">urn:uuid:A1B0D67E-2E81-4DF5-9E67-A64CBE366809</dc:identifier>"
+                                + "<dc:title>The Test Book</dc:title>");
+        rich.put("OEBPS/content.opf", utf8(opf));
+        Path out = dir.resolve("identified.pdf");
+        OfficeToPdf.convert(epub("identified.epub", rich), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            var metadata = doc.getDocumentCatalog().getMetadata();
+            assertTrue(metadata != null, "expected an XMP metadata stream");
+            String xmp = new String(metadata.toByteArray(), StandardCharsets.UTF_8);
+            assertTrue(xmp.contains("<dc:identifier>urn:uuid:A1B0D67E-2E81-4DF5-9E67-A64CBE366809</dc:identifier>"), xmp);
+            assertFalse(xmp.contains("9780123456789"), xmp);
+            assertEquals("The Test Book", doc.getDocumentInformation().getTitle());
+            assertEquals("A. Writer", doc.getDocumentInformation().getAuthor());
+        }
+        Path plain = dir.resolve("unidentified.pdf");
+        OfficeToPdf.convert(epub("unidentified.epub", book()), plain,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(plain.toFile())) {
+            assertEquals(null, doc.getDocumentCatalog().getMetadata());
+        }
+    }
+
+    @Test
     void tableOfContentsFollowsTheBookWithPageNumbersAndLinks() throws IOException {
         Path in = epub("contents.epub", book());
         Path out = dir.resolve("contents.pdf");

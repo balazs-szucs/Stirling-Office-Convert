@@ -385,7 +385,7 @@ public final class PdfOutput implements Closeable {
         document.getDocument().getTrailer().setItem(COSName.ID, pair);
     }
 
-    private void writeInfo() {
+    private void writeInfo() throws IOException {
         PDDocumentInformation pdi = document.getDocumentInformation();
         pdi.setTitle(info.title());
         pdi.setAuthor(info.author());
@@ -402,5 +402,29 @@ public final class PdfOutput implements Closeable {
         if (info.language() != null) {
             document.getDocumentCatalog().setLanguage(info.language());
         }
+        if (info.identifier() != null) {
+            writeIdentifierXmp(info.identifier());
+        }
+    }
+
+    private void writeIdentifierXmp(String identifier) throws IOException {
+        String xmp = "<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n"
+                + "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n"
+                + "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n"
+                + "<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n"
+                + "<dc:identifier>" + escapeXml(identifier) + "</dc:identifier>\n"
+                + "</rdf:Description>\n</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end=\"w\"?>";
+        var stream = document.getDocument().createCOSStream();
+        stream.setItem(COSName.TYPE, COSName.METADATA);
+        stream.setItem(COSName.SUBTYPE, COSName.getPDFName("XML"));
+        try (var out = stream.createOutputStream()) {
+            out.write(xmp.getBytes(StandardCharsets.UTF_8));
+        }
+        document.getDocumentCatalog().getCOSObject().setItem(COSName.METADATA, stream);
+    }
+
+    private static String escapeXml(String value) {
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;");
     }
 }

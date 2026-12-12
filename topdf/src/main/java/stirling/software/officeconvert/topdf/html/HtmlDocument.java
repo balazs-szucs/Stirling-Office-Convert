@@ -352,7 +352,12 @@ public final class HtmlDocument {
         if (meta != null) {
             author = meta.attr("content");
         }
-        writer.finish(ctx.lastSection(), null, ctx.numbering(), styles, doc.title(), author);
+        String identifier = null;
+        Element idMeta = doc.selectFirst("meta[name=identifier]");
+        if (idMeta != null) {
+            identifier = idMeta.attr("content");
+        }
+        writer.finish(ctx.lastSection(), null, ctx.numbering(), styles, doc.title(), author, identifier);
         if (cascade.leftOutRules()) {
             ctx.warn(Cascade.LEFT_OUT_WARNING);
         }
