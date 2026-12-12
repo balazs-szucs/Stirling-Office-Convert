@@ -319,8 +319,21 @@ final class FontFixer {
                 report.substituted(r.note());
                 invented(r.invented());
             } else {
-                invented(FontRebuild.rebuild(doc, font, codes, FontRebuild.Mode.OWN, null, level, bytesPerCode)
-                        .invented());
+                try {
+                    invented(FontRebuild.rebuild(doc, font, codes, FontRebuild.Mode.OWN, null, level, bytesPerCode)
+                            .invented());
+                } catch (IOException | RuntimeException e) {
+                    PdfFiles.stopIfInterrupted();
+                    // The program could not even be copied (e.g. a CharStrings
+                    // INDEX whose offsets slice off the buffer): substitute by
+                    // name and encoding instead of aborting the conversion.
+                    if (library == null) {
+                        library = libraries.get();
+                    }
+                    FontRebuild.Rebuilt r = substitute(doc, font, codes, level, library, bytesPerCode, true);
+                    report.substituted(r.note());
+                    invented(r.invented());
+                }
             }
         } catch (IOException | RuntimeException e) {
             PdfFiles.stopIfInterrupted();

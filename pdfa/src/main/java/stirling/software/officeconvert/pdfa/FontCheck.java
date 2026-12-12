@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Set;
 
 import org.apache.fontbox.cff.CFFCIDFont;
+import org.apache.fontbox.cff.CFFFont;
 import org.apache.fontbox.cff.CFFType1Font;
 import org.apache.fontbox.ttf.CmapSubtable;
 import org.apache.fontbox.ttf.CmapTable;
@@ -45,6 +46,10 @@ final class FontCheck {
                 if (cid == null || !embedded(cid.getFontDescriptor()) || t0.isDamaged() || isDamaged(cid)) {
                     return Verdict.SUBSTITUTE;
                 }
+                if (cid instanceof PDCIDFontType0 && CffSanity.broken(cid.getFontDescriptor())
+                        || TrueTypeSanity.structurallyBroken(cid.getFontDescriptor())) {
+                    return Verdict.SUBSTITUTE;
+                }
                 if (!TrueTypeSanity.sane(cid.getFontDescriptor())
                         || level.part() == 1 && TrueTypeSanity.cffOutlines(cid.getFontDescriptor())) {
                     return Verdict.REBUILD;
@@ -53,7 +58,7 @@ final class FontCheck {
                 if (cid instanceof PDCIDFontType0 && CMapFixer.maxCid(encoding) > CMapFixer.MAX_CID) {
                     return Verdict.REBUILD;
                 }
-                return glyphsAndWidths(font, codes) ? Verdict.OK : Verdict.REBUILD;
+                return verdict(font, codes);
             }
             if (!(font instanceof PDSimpleFont simple)) {
                 return Verdict.OK;
@@ -61,12 +66,18 @@ final class FontCheck {
             if (!embedded(font.getFontDescriptor()) || font.isDamaged()) {
                 return Verdict.SUBSTITUTE;
             }
+            if (font instanceof PDTrueTypeFont tt && TrueTypeSanity.structurallyBroken(tt.getFontDescriptor())) {
+                return Verdict.SUBSTITUTE;
+            }
+            if (font instanceof PDType1CFont && CffSanity.broken(font.getFontDescriptor())) {
+                return Verdict.SUBSTITUTE;
+            }
             if (font instanceof PDTrueTypeFont tt && (!TrueTypeSanity.sane(tt.getFontDescriptor())
                     || level.part() == 1 && TrueTypeSanity.cffOutlines(tt.getFontDescriptor())
                     || !trueTypeEncodingOk(tt, simple, level))) {
                 return Verdict.REBUILD;
             }
-            return glyphsAndWidths(font, codes) ? Verdict.OK : Verdict.REBUILD;
+            return verdict(font, codes);
         } catch (IOException | RuntimeException e) {
             return Verdict.SUBSTITUTE;
         }
@@ -78,6 +89,26 @@ final class FontCheck {
 
     static boolean isDamaged(PDCIDFont cid) {
         return cid instanceof PDCIDFontType2 t2 ? t2.isDamaged() : cid instanceof PDCIDFontType0 t0 && t0.isDamaged();
+    }
+
+    // A CFF program whose CharStrings INDEX count falls short of a used glyph
+    // has no outline bytes for it to rebuild from: rebuilding copies blank
+    // slots that readers draw as nothing. Substitute instead; width-only
+    // CFF damage still rebuilds from its own outlines.
+    private static Verdict verdict(PDFont font, Set<Integer> codes) throws IOException {
+        if (glyphsAndWidths(font, codes)) {
+            return Verdict.OK;
+        }
+        boolean cff = font instanceof PDType1CFont
+                || font instanceof PDType0Font t0 && t0.getDescendantFont() instanceof PDCIDFontType0;
+        if (cff) {
+            for (int code : codes) {
+                if (code != 0 && !present(font, code)) {
+                    return Verdict.SUBSTITUTE;
+                }
+            }
+        }
+        return Verdict.REBUILD;
     }
 
     private static boolean glyphsAndWidths(PDFont font, Set<Integer> codes) throws IOException {
@@ -166,7 +197,10 @@ final class FontCheck {
         }
         if (font instanceof PDType1CFont c) {
             String name = c.codeToName(code);
-            return !".notdef".equals(name) && c.hasGlyph(name);
+            // A name the charset claims can still fall past the CharStrings
+            // INDEX count; such a glyph has no outline bytes at all.
+            return !".notdef".equals(name) && c.hasGlyph(name)
+                    && c.getCFFType1Font().nameToGID(name) < c.getCFFType1Font().getNumCharStrings();
         }
         if (font instanceof PDType0Font t0) {
             PDCIDFont cid = t0.getDescendantFont();
@@ -176,7 +210,11 @@ final class FontCheck {
                 return gid > 0 && ttf != null && gid < ttf.getNumberOfGlyphs();
             }
             if (cid instanceof PDCIDFontType0 c0) {
-                return c0.codeToGID(code) > 0;
+                int gid = c0.codeToGID(code);
+                CFFFont cff = c0.getCFFFont();
+                // Programs FontBox does not parse as CFF (a Type 1 program in a
+                // CIDFont) have no CharStrings INDEX to bound the gid by.
+                return gid > 0 && (cff == null || gid < cff.getNumCharStrings());
             }
         }
         return false;
