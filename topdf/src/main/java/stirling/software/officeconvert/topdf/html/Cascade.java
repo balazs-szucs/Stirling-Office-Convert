@@ -156,7 +156,7 @@ final class Cascade {
                 String base = pseudo.group(1).isBlank() ? "*" : usable(pseudo.group(1).strip());
                 if (base != null && pseudoRules.size() < Generated.MAX_RULES) {
                     try {
-                        pseudoRules.add(new Generated.Rule(QueryParser.parse(base),
+                        pseudoRules.add(new Generated.Rule(QueryParser.parse(whereAsIs(base)),
                                 pseudo.group(2).toLowerCase(Locale.ROOT), specificity(base), order,
                                 rule.declarations()));
                     } catch (RuntimeException e) {
@@ -171,7 +171,7 @@ final class Cascade {
             }
             Evaluator evaluator;
             try {
-                evaluator = QueryParser.parse(selector);
+                evaluator = QueryParser.parse(whereAsIs(selector));
             } catch (RuntimeException e) {
                 continue;
             }
@@ -827,6 +827,52 @@ final class Cascade {
             "first-of-type", "last-of-type", "only-of-type", "nth-child", "nth-last-child", "nth-of-type",
             "nth-last-of-type", "empty", "not", "is", "where");
 
+    // Parser has no :where(); parse as :is(), specificity from the original text.
+    private static String whereAsIs(String selector) {
+        if (indexOfIgnoreCase(selector, ":where(") < 0) {
+            return selector;
+        }
+        StringBuilder out = new StringBuilder(selector.length());
+        char quote = 0;
+        int brackets = 0;
+        for (int i = 0; i < selector.length(); i++) {
+            char c = selector.charAt(i);
+            if (c == '\\' && i + 1 < selector.length()) {
+                out.append(c).append(selector.charAt(++i));
+                continue;
+            }
+            if (quote != 0) {
+                out.append(c);
+                if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '[') {
+                brackets++;
+            } else if (c == ']' && brackets > 0) {
+                brackets--;
+            } else if (c == ':' && brackets == 0 && selector.regionMatches(true, i, ":where(", 0, 7)) {
+                out.append(":is(");
+                i += 6;
+                continue;
+            }
+            out.append(c);
+        }
+        return out.toString();
+    }
+
+    private static int indexOfIgnoreCase(String s, String needle) {
+        for (int i = 0; i + needle.length() <= s.length(); i++) {
+            if (s.regionMatches(true, i, needle, 0, needle.length())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private static int specificity(String selector) {
         int ids = 0;
         int classes = 0;
@@ -856,6 +902,32 @@ final class Cascade {
                 }
                 continue;
             }
+            if (c == ':' && i + 1 < selector.length() && selector.charAt(i + 1) != ':') {
+                // :where() adds 0; :is()/:not()/:has()/:nth-*() add their most specific argument.
+                if (selector.regionMatches(true, i, ":where(", 0, 7)) {
+                    i = closeOf(selector, i + 6);
+                    word = true;
+                    continue;
+                }
+                int open = functional(selector, i);
+                if (open >= 0) {
+                    int close = closeOf(selector, open);
+                    String inside = selector.substring(open + 1, Math.min(close, selector.length()));
+                    int add;
+                    if (selector.regionMatches(true, i, ":nth-", 0, 5)) {
+                        classes++;
+                        add = nthOf(inside);
+                    } else {
+                        add = maximum(inside);
+                    }
+                    ids += add / 10_000;
+                    classes += add % 10_000 / 100;
+                    tags += add % 100;
+                    i = close;
+                    word = true;
+                    continue;
+                }
+            }
             if (c == '#') {
                 ids++;
                 word = true;
@@ -872,6 +944,85 @@ final class Cascade {
             }
         }
         return ids * 10_000 + classes * 100 + tags;
+    }
+
+    /** '(' index of functional pseudo at {@code colon}, or -1. */
+    private static int functional(String selector, int colon) {
+        int end = colon + 1;
+        while (end < selector.length()
+                && (Character.isLetter(selector.charAt(end)) || selector.charAt(end) == '-')) {
+            end++;
+        }
+        if (end == colon + 1 || end >= selector.length() || selector.charAt(end) != '(') {
+            return -1;
+        }
+        String name = selector.substring(colon + 1, end).toLowerCase(Locale.ROOT);
+        return name.equals("is") || name.equals("not") || name.equals("has") || name.startsWith("nth-") ? end : -1;
+    }
+
+    /** Index of the ')' matching the '(' at {@code open}, or the length when it never closes. */
+    private static int closeOf(String selector, int open) {
+        int depth = 0;
+        char quote = 0;
+        for (int i = open; i < selector.length(); i++) {
+            char c = selector.charAt(i);
+            if (c == '\\') {
+                i++;
+            } else if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')' && --depth == 0) {
+                return i;
+            }
+        }
+        return selector.length();
+    }
+
+    private static int maximum(String list) {
+        int best = 0;
+        for (String one : Css.splitTopLevel(list, ',')) {
+            if (!one.isBlank()) {
+                best = Math.max(best, specificity(one.strip()));
+            }
+        }
+        return best;
+    }
+
+    private static int nthOf(String inside) {
+        int depth = 0;
+        char quote = 0;
+        for (int i = 0; i < inside.length(); i++) {
+            char c = inside.charAt(i);
+            if (c == '\\') {
+                i++;
+            } else if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(' || c == '[') {
+                depth++;
+            } else if ((c == ')' || c == ']') && depth > 0) {
+                depth--;
+            } else if (depth == 0 && Character.isWhitespace(c)) {
+                int end = i + 1;
+                while (end < inside.length() && Character.isWhitespace(inside.charAt(end))) {
+                    end++;
+                }
+                if (inside.regionMatches(true, end, "of", 0, 2)
+                        && (end + 2 >= inside.length() || !Character.isLetter(inside.charAt(end + 2)))) {
+                    return maximum(inside.substring(end + 2));
+                }
+                i = end - 1;
+            }
+        }
+        return 0;
     }
 
     /** The cascaded declarations of {@code e}: rules by specificity then order, then the style attribute. */

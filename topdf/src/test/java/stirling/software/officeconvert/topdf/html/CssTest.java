@@ -179,6 +179,22 @@ class CssTest {
     }
 
     @Test
+    void whereIsNotSpecificityFollowsTheSpec() {
+        // :where() adds nothing, not even its arguments, and its rules match at all
+        assertEquals("red", declared("<style>:where(#x){color:red}</style><p id=x>t</p>", "p").get("color"));
+        assertEquals("blue", declared("<style>:where(#x){color:red} p{color:blue}</style><p id=x>t</p>", "p")
+                .get("color"));
+        // :is() and :not() add the most specific of their arguments, not the sum of them all
+        assertEquals("blue", declared("<style>:is(.a,.b){color:red} p.a{color:blue}</style><p class=a>t</p>", "p")
+                .get("color"));
+        assertEquals("blue", declared("<style>p:not(.a,.b){color:red} p.c{color:blue}</style><p class=c>t</p>", "p")
+                .get("color"));
+        // an argument that does not match still sets :is() specificity
+        assertEquals("red", declared("<style>:is(#nope,.a){color:red} .a{color:blue}</style><p class=a>t</p>", "p")
+                .get("color"));
+    }
+
+    @Test
     void hugeStyleSheetsStillMatchQuickly() {
         StringBuilder css = new StringBuilder("<style>");
         for (int i = 0; i < 100_000; i++) {
