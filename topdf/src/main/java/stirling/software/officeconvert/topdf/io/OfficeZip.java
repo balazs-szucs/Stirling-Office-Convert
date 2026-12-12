@@ -130,9 +130,6 @@ public final class OfficeZip implements Closeable {
             if (key.isEmpty()) {
                 continue;
             }
-            if (map.putIfAbsent(key, e) != null) {
-                throw new IOException("The document is damaged: the part /" + e.getName() + " appears twice");
-            }
             long size = e.getSize();
             long csize = e.getCompressedSize();
             if (size < 0 || csize < 0) {
@@ -156,7 +153,11 @@ public final class OfficeZip implements Closeable {
                 dense.put(key, inflates);
             }
             compressed += csize;
-            order.add("/" + e.getName().replace('\\', '/').replaceFirst("^/+", ""));
+            if (map.put(key, e) != null) {
+                note("Left out an earlier copy of the part /" + e.getName().replace('\\', '/').replaceFirst("^/+", ""));
+            } else {
+                order.add("/" + e.getName().replace('\\', '/').replaceFirst("^/+", ""));
+            }
         }
         if (compressed > Files.size(scratch == null ? path : scratch)) {
             throw new IOException("The document is damaged: its zip entries overlap");

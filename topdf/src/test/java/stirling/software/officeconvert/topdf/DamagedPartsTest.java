@@ -402,6 +402,81 @@ class DamagedPartsTest {
         throw new IllegalArgumentException("no end record");
     }
 
+    @Test
+    void aPartStoredTwiceKeepsItsLastCopy() throws Exception {
+        byte[] docx = Fixtures.docx("Recovered from the first copy");
+        java.util.List<Object[]> parts = new java.util.ArrayList<>();
+        try (var in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(docx))) {
+            for (java.util.zip.ZipEntry e = in.getNextEntry(); e != null; e = in.getNextEntry()) {
+                parts.add(new Object[] {e.getName(), in.readAllBytes()});
+            }
+        }
+        java.util.List<Object[]> stored = new java.util.ArrayList<>();
+        for (Object[] p : parts) {
+            stored.add(p);
+            if (p[0].equals("word/document.xml")) {
+                String second = new String((byte[]) p[1], StandardCharsets.UTF_8)
+                        .replace("Recovered from the first copy", "Second copy text");
+                stored.add(new Object[] {p[0], second.getBytes(StandardCharsets.UTF_8)});
+            }
+        }
+        byte[] raw = rawZip(stored);
+        Converted c = convert("twice.docx", raw);
+        assertTrue(c.text.contains("Second copy text"), c.text);
+        assertFalse(c.text.contains("Recovered from the first copy"), c.text);
+        assertTrue(c.warned("earlier copy"), c.result.warnings().toString());
+    }
+
+    // A zip written by hand, so a part name can occur twice (ZipOutputStream refuses that)
+    private static byte[] rawZip(java.util.List<Object[]> parts) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        java.util.List<long[]> central = new java.util.ArrayList<>();
+        for (Object[] p : parts) {
+            String name = (String) p[0];
+            byte[] data = (byte[]) p[1];
+            byte[] nameBytes = name.getBytes(StandardCharsets.UTF_8);
+            java.util.zip.Deflater deflater = new java.util.zip.Deflater(java.util.zip.Deflater.DEFAULT_COMPRESSION,
+                    true);
+            deflater.setInput(data);
+            deflater.finish();
+            byte[] buf = new byte[data.length + 1024];
+            int n = deflater.deflate(buf);
+            deflater.end();
+            byte[] compressed = java.util.Arrays.copyOf(buf, n);
+            java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+            crc.update(data);
+            long offset = out.size();
+            java.nio.ByteBuffer h = java.nio.ByteBuffer.allocate(30 + nameBytes.length)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            h.putInt(0x04034b50).putShort((short) 20).putShort((short) 0x0800).putShort((short) 8)
+                    .putShort((short) 0).putShort((short) 0x21).putInt((int) crc.getValue())
+                    .putInt(compressed.length).putInt(data.length).putShort((short) nameBytes.length)
+                    .putShort((short) 0).put(nameBytes);
+            out.writeBytes(h.array());
+            out.writeBytes(compressed);
+            central.add(new long[] {crc.getValue(), compressed.length, data.length, offset});
+        }
+        long directory = out.size();
+        for (int i = 0; i < parts.size(); i++) {
+            byte[] nameBytes = ((String) parts.get(i)[0]).getBytes(StandardCharsets.UTF_8);
+            long[] c = central.get(i);
+            java.nio.ByteBuffer h = java.nio.ByteBuffer.allocate(46 + nameBytes.length)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            h.putInt(0x02014b50).putShort((short) 20).putShort((short) 20).putShort((short) 0x0800)
+                    .putShort((short) 8).putShort((short) 0).putShort((short) 0x21).putInt((int) c[0])
+                    .putInt((int) c[1]).putInt((int) c[2]).putShort((short) nameBytes.length)
+                    .putShort((short) 0).putShort((short) 0).putShort((short) 0).putShort((short) 0)
+                    .putInt(0).putInt((int) c[3]).put(nameBytes);
+            out.writeBytes(h.array());
+        }
+        java.nio.ByteBuffer e = java.nio.ByteBuffer.allocate(22).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        e.putInt(0x06054b50).putShort((short) 0).putShort((short) 0).putShort((short) parts.size())
+                .putShort((short) parts.size()).putInt((int) (out.size() - directory))
+                .putInt((int) directory).putShort((short) 0);
+        out.writeBytes(e.array());
+        return out.toByteArray();
+    }
+
     private Converted convert(String name, byte[] data) throws IOException {
         Path in = Fixtures.write(dir, name, data);
         Path out = dir.resolve(name + ".pdf");
