@@ -1289,9 +1289,22 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         boolean visible;
         boolean inHidden;
         int chars;
+        final double spaceWidth;
+        double lastX;
+        double lastY;
+        double lastAdvance;
+        boolean hasLast;
+        boolean lastSpace;
 
         Run(SvgFonts.Face face, AffineTransform linear, AffineTransform inverse, double ox, double oy, double size,
                 String fill, double fillOpacity, String stroke, double lineWidth, PDGraphicsState gs) {
+            double sw = 0;
+            try {
+                sw = face.font == null ? 0 : face.font.getSpaceWidth() * 0.001 * size;
+            } catch (RuntimeException ignored) {
+                sw = 0;
+            }
+            this.spaceWidth = sw > 0 && Double.isFinite(sw) ? Math.min(sw, size) : size * 0.3;
             this.face = face;
             this.linear = linear;
             this.inverse = inverse;
@@ -1329,8 +1342,26 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             return true;
         }
 
+        // Many producers (TeX above all) show no space glyph at all: a word gap is only a
+        // jump in the glyph origins. Text readers of the SVG then join the words into one
+        // token, so materialise that jump as a space character at the expected position.
+        private boolean gapSpace(double x, double y) {
+            if (!hasLast || lastSpace || !(size > 0)) {
+                return false;
+            }
+            double threshold = Math.max(0.1 * size, 0.4 * spaceWidth);
+            double dx = x - lastX;
+            if (dx - lastAdvance > threshold || dx < -threshold) {
+                return true;
+            }
+            return Math.abs(y - lastY) > 0.5 * size && dx < -0.1 * size;
+        }
+
         void add(String chars, double x, double y, boolean show, double advance) {
             int n = chars.codePointCount(0, chars.length());
+            boolean space = gapSpace(x, y);
+            boolean emittedSpace = false;
+            boolean emitted = false;
             int k = 0;
             for (int i = 0; i < chars.length(); ) {
                 int cp = chars.codePointAt(i);
@@ -1347,6 +1378,20 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                     }
                     inHidden = !inHidden;
                 }
+                if (space && !emittedSpace) {
+                    if (!xs.isEmpty()) {
+                        xs.append(' ');
+                        ys.append(' ');
+                    }
+                    Num.append(xs, lastX + lastAdvance, 2);
+                    Num.append(ys, lastY, 2);
+                    if (Math.abs(lastY) > 0.005) {
+                        anyY = true;
+                    }
+                    text.append(' ');
+                    this.chars++;
+                    emittedSpace = true;
+                }
                 double cx = x + advance * k / n;
                 if (!xs.isEmpty()) {
                     xs.append(' ');
@@ -1359,10 +1404,27 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                 }
                 escape(text, cp);
                 this.chars++;
+                emitted = true;
                 k++;
                 if (show) {
                     visible = true;
                 }
+            }
+            if (emitted) {
+                lastX = x;
+                lastY = y;
+                lastAdvance = advance;
+                hasLast = true;
+                boolean allSpace = true;
+                for (int i = 0; i < chars.length(); ) {
+                    int cp = chars.codePointAt(i);
+                    i += Character.charCount(cp);
+                    if (cp != ' ') {
+                        allSpace = false;
+                        break;
+                    }
+                }
+                lastSpace = allSpace;
             }
         }
     }
@@ -1504,6 +1566,21 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         }
     }
 
+    // A zero font size (or a degenerate matrix) draws nothing, but the text is still in
+    // the page: keep it as an unseen text layer instead of dropping the glyph outright.
+    private void zeroSizeText(String unicode, SvgFonts.Face face, PDGraphicsState gs, AffineTransform m) {
+        if (unicode == null || unicode.isEmpty()) {
+            return;
+        }
+        AffineTransform linear = new AffineTransform(1, 0, 0, 1, 0, 0);
+        if (run == null || !run.fits(face, linear, 0, "none", 1, "", 0, gs)) {
+            flushText();
+            run = new Run(face, linear, linear, m.getTranslateX(), m.getTranslateY(), 0, "none", 1, "", 0, gs);
+        }
+        run.add(expandLigatures(unicode), m.getTranslateX() - run.ox, m.getTranslateY() - run.oy, false, 0);
+        textGlyphs++;
+    }
+
     @Override
     public void beginText() throws IOException {
         super.beginText();
@@ -1554,7 +1631,10 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         AffineTransform m = new AffineTransform(glyphToSvg);
         m.concatenate(FLIP);
         double det = m.getDeterminant();
-        if (!(Math.abs(det) > 1e-12) || !Double.isFinite(det)) {
+        if (!(Math.abs(det) > 1e-12)) {
+            if (Double.isFinite(det)) {
+                zeroSizeText(unicode, face, gs, m);
+            }
             return;
         }
         double size = Math.sqrt(Math.abs(m.getShearX() * m.getShearX() + m.getScaleY() * m.getScaleY()));
@@ -1610,8 +1690,10 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                 m.getTranslateY() - run.oy), null);
         double advance = displacement.getX() * size;
         if (asText) {
-            run.add(unicode, local.getX(), local.getY(), true, advance);
+            String text = expandLigatures(unicode);
+            run.add(text, local.getX(), local.getY(), true, advance);
             face.used.add(cp);
+            text.codePoints().forEach(face.used::add);
             facesUsed.add(face);
             textGlyphs++;
             return;
@@ -1634,11 +1716,47 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             invisibleGlyphs++;
         }
         if (unicode != null && !unicode.isEmpty()) {
-            run.add(unicode, local.getX(), local.getY(), false, advance);
+            run.add(expandLigatures(unicode), local.getX(), local.getY(), false, advance);
             if (run.face.web()) {
                 facesUsed.add(face);
             }
         }
+    }
+
+    // Alphabetic ligatures (U+FB00..FB06) as single codepoints: keep the glyph, but let
+    // the text layer spell the letters, so a search for "finite" finds a ﬁ glyph.
+    static String expandLigatures(String s) {
+        if (s == null) {
+            return null;
+        }
+        StringBuilder sb = null;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            String letters = switch (cp) {
+                case 0xFB00 -> "ff";
+                case 0xFB01 -> "fi";
+                case 0xFB02 -> "fl";
+                case 0xFB03 -> "ffi";
+                case 0xFB04 -> "ffl";
+                case 0xFB05 -> "st";
+                case 0xFB06 -> "st";
+                default -> null;
+            };
+            if (letters == null && sb == null) {
+                i += Character.charCount(cp);
+                continue;
+            }
+            if (sb == null) {
+                sb = new StringBuilder(s.length() + 4).append(s, 0, i);
+            }
+            if (letters != null) {
+                sb.append(letters);
+            } else {
+                sb.appendCodePoint(cp);
+            }
+            i += Character.charCount(cp);
+        }
+        return sb == null ? s : sb.toString();
     }
 
     private AffineTransform textElement(Run r) {
@@ -1714,13 +1832,16 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         m.concatenate(font.getFontMatrix().createAffineTransform());
         m.scale(1000, -1000);
         double det = m.getDeterminant();
-        if (!(Math.abs(det) > 1e-12) || !Double.isFinite(det)) {
+        SvgFonts.Face face = fonts.face(font);
+        if (!(Math.abs(det) > 1e-12)) {
+            if (Double.isFinite(det)) {
+                zeroSizeText(unicode, face, gs, m);
+            }
             return;
         }
         double size = Math.sqrt(Math.abs(det));
         AffineTransform linear = new AffineTransform(m.getScaleX() / size, m.getShearY() / size, m.getShearX() / size,
                 m.getScaleY() / size, 0, 0);
-        SvgFonts.Face face = fonts.face(font);
         if (run == null || !run.fits(face, linear, size, "none", 1, "", 0, gs)) {
             flushText();
             AffineTransform inverse;
@@ -1733,7 +1854,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         }
         Point2D local = run.inverse.transform(new Point2D.Double(m.getTranslateX() - run.ox,
                 m.getTranslateY() - run.oy), null);
-        run.add(unicode, local.getX(), local.getY(), false, displacement.getX() * size);
+        run.add(expandLigatures(unicode), local.getX(), local.getY(), false, displacement.getX() * size);
     }
 
     private void annotations(PDPage page) throws IOException {

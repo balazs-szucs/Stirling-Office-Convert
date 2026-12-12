@@ -30,6 +30,8 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.common.function.PDFunctionType2;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
@@ -132,6 +134,50 @@ class PdfToSvgTest {
         extend.add(org.apache.pdfbox.cos.COSBoolean.TRUE);
         s.setExtend(extend);
         return s;
+    }
+
+    private static PDDocument raw(String content) throws IOException {
+        PDDocument doc = new PDDocument();
+        PDPage page = new PDPage(new PDRectangle(300, 100));
+        PDResources resources = new PDResources();
+        resources.put(COSName.getPDFName("F1"), new PDType1Font(Standard14Fonts.FontName.HELVETICA));
+        page.setResources(resources);
+        doc.addPage(page);
+        PDStream stream = new PDStream(doc);
+        try (OutputStream out = stream.createOutputStream()) {
+            out.write(content.getBytes(StandardCharsets.US_ASCII));
+        }
+        page.setContents(stream);
+        return doc;
+    }
+
+    @Test
+    void aWordGapWithNoSpaceGlyphBecomesASpace() throws Exception {
+        // TeX writes word gaps as a bare jump between glyph origins (a TJ kern, no space
+        // code anywhere): the SVG text must still separate the words, or every reader
+        // that takes the text at face value joins the line into one token.
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PDDocument doc = raw("BT /F1 12 Tf 1 0 0 1 10 50 Tm [(alpha) -350 (beta)] TJ ET")) {
+            PdfToSvg.writePage(doc, 0, out, PdfToSvg.Options.defaults());
+        }
+        List<Element> texts = all(xml(out.toByteArray()), "text");
+        assertEquals(1, texts.size(), "one run of text");
+        assertEquals("alpha beta", texts.get(0).getTextContent(), "the gap is a space");
+        assertEquals(10, texts.get(0).getAttribute("x").split(" ").length,
+                "letters and the space each have a position");
+    }
+
+    @Test
+    void zeroAndNegativeFontSizesKeepTheirText() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PDDocument doc = raw("BT /F1 12 Tf 1 0 0 1 10 70 Tm (normal) Tj /F1 0 Tf (zero) Tj "
+                + "/F1 -12 Tf (negative) Tj ET")) {
+            PdfToSvg.writePage(doc, 0, out, PdfToSvg.Options.defaults());
+        }
+        List<Element> texts = all(xml(out.toByteArray()), "text");
+        assertEquals(List.of("normal", "zero", "negative"),
+                texts.stream().map(Element::getTextContent).toList(), "no line is dropped");
+        assertEquals("0", texts.get(1).getAttribute("font-size"), "zero-size text draws at size zero");
     }
 
     private static Document xml(byte[] svg) throws Exception {
