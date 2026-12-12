@@ -275,6 +275,8 @@ final class GlyphCollector extends PDFStreamEngine {
             clips.operator(operator.getName(), this::clipPaintRgb);
         } catch (IOException | RuntimeException e) {
             BrokenOperators.skip(operator, e);
+        } catch (StackOverflowError e) {
+            BrokenOperators.skip(operator, e);
         }
     }
 

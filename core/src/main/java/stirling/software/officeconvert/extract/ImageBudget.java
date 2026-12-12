@@ -63,6 +63,18 @@ public final class ImageBudget {
     }
 
     static int step(PDImage image) {
+        try {
+            return stepOf(image);
+        } catch (StackOverflowError e) {
+            // Resolving the image colour space recursed (e.g.
+            if (image instanceof PDImageXObject x) {
+                STEPS.put(x.getCOSObject(), 0);
+            }
+            return 0;
+        }
+    }
+
+    private static int stepOf(PDImage image) {
         boolean jpx = jpx(image);
         long limit = jpx ? MAX_JPX_SAMPLES : MAX_DECODED_BYTES;
         if (!(image instanceof PDImageXObject x)) {
@@ -385,14 +397,7 @@ public final class ImageBudget {
         }
     }
 
-    /**
-     * Bytes {@code getImage()} allocates for a masked image or a stencil: it scales the base image
-     * and its {@code /SMask} or stencil {@code /Mask} to a common size and builds a
-     * 4-byte-per-pixel raster. {@link #decodedBytes} measures the base image only, so the mask
-     * and stencil dimensions are accounted for here, as are the grey key mask and ARGB copy a
-     * colour-key {@code /Mask} array adds. Returns 0 when no mask applies, leaving plain images to
-     * {@code decodedBytes}.
-     */
+    /** Bytes {@code getImage()} allocates for a masked image or a stencil. */
     static long maskedRenderBytes(PDImage image) {
         return maskedRenderBytes(image, 1);
     }

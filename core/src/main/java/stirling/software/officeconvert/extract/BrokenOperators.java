@@ -20,6 +20,11 @@ final class BrokenOperators {
         LOG.debug("Content stream broke off; keeping what came before", e);
     }
 
+    // A colour space whose alternate/default chain cycles recurses until the stack gives out inside PDFBox.
+    static void skip(Operator operator, StackOverflowError e) {
+        LOG.debug("Skipped an operator that overflowed the stack: " + operator.getName(), e);
+    }
+
     static void skip(Operator operator, Exception e) throws InterruptedIOException {
         if (e instanceof InterruptedIOException stop) {
             throw stop;
