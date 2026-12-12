@@ -47,20 +47,21 @@ final class Backgrounds {
         if (tile[0] < 0.5f || tile[1] < 0.5f) {
             return out;
         }
+        boolean nearest = HtmlImages.nearest(d, look);
         float[] at = position(d.get("background-position"), look, width, height, tile);
         boolean[] repeat = repeat(d.get("background-repeat"));
         boolean coversX = at[0] <= 0.01f && at[0] + tile[0] >= width - 0.01f;
         boolean coversY = at[1] <= 0.01f && at[1] + tile[1] >= height - 0.01f;
         Picture pic;
         if ((!repeat[0] || coversX) && (!repeat[1] || coversY)) {
-            pic = single(src, look, images, at, tile, width, height);
+            pic = single(src, look, images, at, tile, width, height, nearest);
             if (pic == null) {
                 return out;
             }
             pic.x = x + Math.max(0, at[0]);
             pic.y = y + Math.max(0, at[1]);
         } else {
-            pic = tiled(src, look, images, at, tile, width, height, repeat);
+            pic = tiled(src, look, images, at, tile, width, height, repeat, nearest);
             if (pic == null) {
                 return out;
             }
@@ -75,7 +76,7 @@ final class Backgrounds {
     }
 
     private static Picture single(HtmlImages.Source src, Look look, HtmlImages images, float[] at, float[] tile,
-            float width, float height) throws IOException {
+            float width, float height, boolean nearest) throws IOException {
         float x0 = Math.max(0, at[0]);
         float y0 = Math.max(0, at[1]);
         float x1 = Math.min(width, at[0] + tile[0]);
@@ -83,7 +84,7 @@ final class Backgrounds {
         if (x1 - x0 < 0.5f || y1 - y0 < 0.5f) {
             return null;
         }
-        Picture p = images.picture(src, tile[0], tile[1], look);
+        Picture p = images.picture(src, tile[0], tile[1], look, nearest);
         if (p == null) {
             return null;
         }
@@ -97,9 +98,9 @@ final class Backgrounds {
     }
 
     private static Picture tiled(HtmlImages.Source src, Look look, HtmlImages images, float[] at, float[] tile,
-            float width, float height, boolean[] repeat) throws IOException {
+            float width, float height, boolean[] repeat, boolean nearest) throws IOException {
         String key = "bgtile:" + src.key() + "|" + tile[0] + "x" + tile[1] + "|" + at[0] + "," + at[1] + "|" + width
-                + "x" + height + "|" + repeat[0] + repeat[1] + "|" + look.color;
+                + "x" + height + "|" + repeat[0] + repeat[1] + "|" + look.color + "|" + nearest;
         Picture.MediaRef known = images.tile(key);
         if (known != null) {
             return new Picture(known, width, height);
@@ -125,7 +126,9 @@ final class Backgrounds {
         BufferedImage canvas = new BufferedImage(cw, ch, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = canvas.createGraphics();
         try {
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    nearest ? RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR
+                            : RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             for (int j = 0; j < down; j++) {
                 for (int i = 0; i < across; i++) {
                     int px0 = (int) Math.round((startX + i * tile[0]) * scale);

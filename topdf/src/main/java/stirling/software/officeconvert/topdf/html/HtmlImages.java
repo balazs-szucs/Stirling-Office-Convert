@@ -1,6 +1,9 @@
 package stirling.software.officeconvert.topdf.html;
 
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -9,6 +12,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+
+import javax.imageio.ImageIO;
+import javax.imageio.stream.ImageOutputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -39,6 +46,7 @@ final class HtmlImages {
     private final DocSink sink;
     private final List<String> warnings;
     private final Map<String, Picture.MediaRef> seen = new HashMap<>();
+    private final Map<String, Picture.MediaRef> nearestSeen = new HashMap<>();
     private final Map<String, Svg.Painted> painted = new HashMap<>();
     private final Map<String, Picture.MediaRef> gradients = new HashMap<>();
     private long gradientPixels;
@@ -82,6 +90,12 @@ final class HtmlImages {
             return null;
         }
         float[] box = box(d, look, ref.pixelWidth() * 0.75f, ref.pixelHeight() * 0.75f, maxWidth, maxHeight);
+        if (nearest(d, look)) {
+            Picture.MediaRef scaled = nearestRef(dataBytes(src), box[0], box[1], src);
+            if (scaled != null) {
+                ref = scaled;
+            }
+        }
         Picture p = new Picture(ref, box[0], box[1]);
         p.description = img.attr("alt");
         return p;
@@ -183,6 +197,12 @@ final class HtmlImages {
             seen.put(reference, ref);
         }
         float[] box = box(d, look, ref.pixelWidth() * 0.75f, ref.pixelHeight() * 0.75f, maxWidth, maxHeight);
+        if (nearest(d, look)) {
+            Picture.MediaRef scaled = nearestRef(canonical(bytes), box[0], box[1], "linked:" + reference);
+            if (scaled != null) {
+                ref = scaled;
+            }
+        }
         Picture p = new Picture(ref, box[0], box[1]);
         p.description = img.attr("alt");
         return p;
@@ -261,9 +281,15 @@ final class HtmlImages {
         return new Source(null, svg, ids, natural[0] * 0.75f, natural[1] * 0.75f, key);
     }
 
-    Picture picture(Source s, float width, float height, Look look) throws IOException {
+    Picture picture(Source s, float width, float height, Look look, boolean nearest) throws IOException {
         if (s.svg() != null) {
             return painted(s.svg(), s.ids(), new float[] {width, height}, look, s.key());
+        }
+        if (nearest) {
+            Picture.MediaRef scaled = nearestRef(s.raster(), width, height, s.key());
+            if (scaled != null) {
+                return new Picture(scaled, width, height);
+            }
         }
         Picture.MediaRef ref = sink.media(s.key());
         if (ref == null) {
@@ -556,8 +582,106 @@ final class HtmlImages {
         return ref;
     }
 
+    /** Whether {@code image-rendering} asks for nearest-neighbour scaling: the keyword on the element, else the inherited one. */
+    static boolean nearest(Map<String, String> d, Look look) {
+        boolean inherited = look != null && look.nearestImage;
+        String v = d == null ? null : d.get("image-rendering");
+        if (v == null) {
+            return inherited;
+        }
+        return switch (v.strip().toLowerCase(Locale.ROOT)) {
+            case "pixelated", "crisp-edges" -> true;
+            case "initial", "auto", "smooth", "high-quality" -> false;
+            default -> inherited;
+        };
+    }
+
+    private static MediaBytes canonical(byte[] bytes) {
+        return bytes == null ? null : WebP.is(bytes) ? WebP.redraw(bytes) : MediaBytes.of(bytes);
+    }
+
+    private static MediaBytes dataBytes(String src) {
+        if (src == null || !src.regionMatches(true, 0, "data:", 0, 5)) {
+            return null;
+        }
+        int comma = src.indexOf(',');
+        if (comma < 0) {
+            return null;
+        }
+        try {
+            return canonical(Base64.getMimeDecoder().decode(src.substring(comma + 1)));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static final long MAX_NEAREST_PIXELS = 32_000_000L;
+
+    /**
+     * The picture scaled by nearest neighbour to the CSS pixels it is shown at, so each source pixel is a hard
+     * square however the reader scales the embedded image. Null when it is not upscaled, or is too large to bake:
+     * the caller then embeds the original pixels, as before.
+     */
+    private Picture.MediaRef nearestRef(MediaBytes pic, float boxW, float boxH, String cacheId) {
+        if (pic == null || !(boxW > 0 && boxH > 0) || cacheId == null) {
+            return null;
+        }
+        int nw = pic.pixelWidth();
+        int nh = pic.pixelHeight();
+        int tw = Math.round(boxW * 96f / 72f);
+        int th = Math.round(boxH * 96f / 72f);
+        if (tw <= nw && th <= nh) {
+            return null;
+        }
+        int w = Math.max(tw, nw);
+        int h = Math.max(th, nh);
+        long pixels = (long) w * h;
+        if (pixels > MAX_NEAREST_PIXELS) {
+            double scale = Math.sqrt(MAX_NEAREST_PIXELS / (double) pixels);
+            w = Math.max(nw, (int) (w * scale));
+            h = Math.max(nh, (int) (h * scale));
+            if ((long) w * h > MAX_NEAREST_PIXELS || (w <= nw && h <= nh)) {
+                return null;
+            }
+        }
+        String knownKey = cacheId + "|nn|" + w + "x" + h;
+        Picture.MediaRef known = nearestSeen.get(knownKey);
+        if (known != null) {
+            return known;
+        }
+        try {
+            BufferedImage source = PictureDecoder.readRaster(pic.bytes(), MediaBytes.MAX_PIXELS);
+            if (source == null || source.getWidth() <= 0 || source.getHeight() <= 0) {
+                return null;
+            }
+            BufferedImage scaled = new BufferedImage(w, h,
+                    source.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = scaled.createGraphics();
+            try {
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+                g.drawImage(source, 0, 0, w, h, null);
+            } finally {
+                g.dispose();
+            }
+            ByteArrayOutputStream png = new ByteArrayOutputStream();
+            try (ImageOutputStream ios = new MemoryCacheImageOutputStream(png)) {
+                if (!ImageIO.write(scaled, "png", ios)) {
+                    return null;
+                }
+            }
+            String sinkKey = "nearest:" + (++added);
+            Picture.MediaRef ref = sink.media(png.toByteArray(), "png", w, h, sinkKey);
+            if (cacheId.length() < (1 << 20)) {
+                nearestSeen.put(knownKey, ref);
+            }
+            return ref;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
     private Picture.MediaRef decoded(byte[] bytes, Object key) throws IOException {
-        MediaBytes pic = WebP.is(bytes) ? WebP.redraw(bytes) : MediaBytes.of(bytes);
+        MediaBytes pic = canonical(bytes);
         if (pic == null) {
             warn("Left out a picture that could not be read (AVIF is not drawn), or was too large to draw");
             return null;
