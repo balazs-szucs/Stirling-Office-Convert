@@ -78,6 +78,8 @@ final class PageSvg extends PDFGraphicsStreamEngine {
 
     static final int MAX_PATH_SEGMENTS = 2_000_000;
 
+    static final long MAX_TILE_COPIES = 1024;
+
     private static final Set<String> GENERATED = Set.of("Circle", "Highlight", "Ink", "Popup", "Square",
             "Squiggly", "StrikeOut", "Text", "Underline");
     private static final COSName MATTE = COSName.getPDFName("Matte");
@@ -747,11 +749,21 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         Num.append(sb, ys, 4);
         sb.append("\" patternTransform=\"");
         Num.matrix(sb, t);
-        sb.append("\"><g transform=\"translate(");
-        Num.append(sb, -area.getX(), 4);
-        sb.append(' ');
-        Num.append(sb, -area.getY(), 4);
-        sb.append(")\">\n").append(content).append("</g></pattern>");
+        sb.append("\">");
+        double wide = Math.ceil(area.getWidth() / xs);
+        double tall = Math.ceil(area.getHeight() / ys);
+        long copiesX = wide * tall <= MAX_TILE_COPIES ? Math.max(1, (long) wide) : 1;
+        long copiesY = wide * tall <= MAX_TILE_COPIES ? Math.max(1, (long) tall) : 1;
+        for (long cy = 0; cy < copiesY; cy++) {
+            for (long cx = 0; cx < copiesX; cx++) {
+                sb.append("<g transform=\"translate(");
+                Num.append(sb, -area.getX() - cx * xs, 4);
+                sb.append(' ');
+                Num.append(sb, -area.getY() - cy * ys, 4);
+                sb.append(")\">\n").append(content).append("</g>");
+            }
+        }
+        sb.append("</pattern>");
         defs.append(sb).append('\n');
         tileIds.put(key, id);
         return id;
