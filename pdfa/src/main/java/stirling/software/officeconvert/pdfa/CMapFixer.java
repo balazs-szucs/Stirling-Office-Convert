@@ -380,6 +380,23 @@ final class CMapFixer {
             spaces.add(new int[] {0, 0xFFFF, 2});
             width = 2;
         }
+        // Codes the text shows but no codespace range holds (e.g. surrogate codes between
+        // <0000>-<D7FF> and <E000>-<FFFF>) still get a cidchar entry below; without a range
+        // covering them, readers segmenting by codespace resolve them to CID 0 again.
+        for (int code : codes) {
+            boolean covered = false;
+            for (int[] sp : spaces) {
+                if (inRange(code, sp)) {
+                    covered = true;
+                    break;
+                }
+            }
+            if (!covered) {
+                int len = code > 0xFFFFFF ? 4 : code > 0xFFFF ? 3 : code > 0xFF ? 2 : spaces.get(0)[2];
+                spaces.add(new int[] {code, code, len});
+                width = Math.max(width, len);
+            }
+        }
         TreeMap<Integer, Integer> mapping = new TreeMap<>();
         Set<Integer> usedCids = new HashSet<>();
         TreeMap<Integer, Integer> lengths = new TreeMap<>();
