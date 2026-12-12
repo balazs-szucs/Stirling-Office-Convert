@@ -183,6 +183,27 @@ final class SlideWriter {
                 return listHolder.kid("list-style");
             }
 
+            @Override
+            public Element listLevel(int level) {
+                Element l = WordLists.level(listHolder.kid("list-style"), level);
+                if (l != null) {
+                    return l;
+                }
+                if (level > 0 && cls.equals("outline") && pr != null) {
+                    String outline = master + "-outline" + (level + 1);
+                    if (w.styles.common("presentation", outline) != null) {
+                        Element os = w.styles
+                                .props("presentation", outline, scope, "graphic-properties", false)
+                                .kid("list-style");
+                        l = WordLists.level(os, 0);
+                        if (l != null) {
+                            return l;
+                        }
+                    }
+                }
+                return null;
+            }
+
             private Props props(int level, String kind) {
                 Props p = new Props(w.styles.props("graphic", null, scope, kind, true));
                 if (pr != null) {

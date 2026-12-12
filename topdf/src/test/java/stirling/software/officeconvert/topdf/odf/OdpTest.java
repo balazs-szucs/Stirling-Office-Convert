@@ -129,6 +129,48 @@ class OdpTest {
     }
 
     @Test
+    void outlineLevelsTakeBulletsFromTheirPerLevelStyles() throws IOException {
+        String common = "<style:style style:name=\"Default-outline1\" style:family=\"presentation\">"
+                + "<style:graphic-properties><text:list-style style:name=\"Default-outline1\">"
+                + "<text:list-level-style-bullet text:level=\"1\" text:bullet-char=\"●\">"
+                + "<style:list-level-properties text:space-before=\"0.6cm\" text:min-label-width=\"0.6cm\"/>"
+                + "</text:list-level-style-bullet></text:list-style></style:graphic-properties>"
+                + "<style:text-properties fo:font-size=\"32pt\"/></style:style>"
+                + "<style:style style:name=\"Default-outline2\" style:family=\"presentation\">"
+                + "<style:graphic-properties><text:list-style style:name=\"Default-outline2\">"
+                + "<text:list-level-style-bullet text:level=\"1\" text:bullet-char=\"–\">"
+                + "<style:list-level-properties text:space-before=\"1.2cm\" text:min-label-width=\"0.6cm\"/>"
+                + "</text:list-level-style-bullet></text:list-style></style:graphic-properties>"
+                + "<style:text-properties fo:font-size=\"28pt\"/></style:style>"
+                + "<style:style style:name=\"Default-outline3\" style:family=\"presentation\">"
+                + "<style:graphic-properties><text:list-style style:name=\"Default-outline3\">"
+                + "<text:list-level-style-bullet text:level=\"1\" text:bullet-char=\"›\">"
+                + "<style:list-level-properties text:space-before=\"1.8cm\" text:min-label-width=\"0.6cm\"/>"
+                + "</text:list-level-style-bullet></text:list-style></style:graphic-properties>"
+                + "<style:text-properties fo:font-size=\"24pt\"/></style:style>";
+        String styles = OdfFixtures.styles(common,
+                "<style:page-layout style:name=\"PM1\"><style:page-layout-properties fo:page-width=\"28cm\""
+                        + " fo:page-height=\"15.75cm\"/></style:page-layout>",
+                "<style:master-page style:name=\"Default\" style:page-layout-name=\"PM1\"/>");
+        String auto = "<style:style style:name=\"pr1\" style:family=\"presentation\""
+                + " style:parent-style-name=\"Default-outline1\"/>";
+        String nested = "<text:list-item><text:p>L3</text:p></text:list-item>";
+        nested = "<text:list-item><text:p>L2</text:p><text:list>" + nested + "</text:list></text:list-item>";
+        nested = "<text:list-item><text:p>L1</text:p><text:list>" + nested + "</text:list></text:list-item>";
+        String page = "<draw:page draw:name=\"One\" draw:master-page-name=\"Default\">"
+                + "<draw:frame presentation:class=\"outline\" presentation:style-name=\"pr1\" svg:x=\"1cm\""
+                + " svg:y=\"1cm\" svg:width=\"20cm\" svg:height=\"8cm\"><draw:text-box><text:list>" + nested
+                + "</text:list></draw:text-box></draw:frame></draw:page>";
+        Path in = OdfFixtures.write(dir, "levels.odp", OdfFixtures.odf(OdfFixtures.PRESENTATION,
+                OdfFixtures.content(auto, "<office:presentation>" + page + "</office:presentation>"), styles));
+        String slide = OdfFixtures.rewrite(in).get("ppt/slides/slide1.xml");
+        assertTrue(slide.contains("<a:buChar char=\"●\"/>"), slide);
+        assertTrue(slide.contains("<a:buChar char=\"–\"/>"), slide);
+        assertTrue(slide.contains("<a:buChar char=\"›\"/>"), slide);
+        assertTrue(slide.contains("marL=\"648000\""), slide);
+    }
+
+    @Test
     void customShapesAreDrawnFromTheirEnhancedPath() throws IOException {
         String page = "<draw:page draw:name=\"S\" draw:master-page-name=\"Default\"><draw:custom-shape svg:x=\"2cm\""
                 + " svg:y=\"2cm\" svg:width=\"6cm\" svg:height=\"3cm\"><text:p>Inside</text:p><draw:enhanced-geometry"
