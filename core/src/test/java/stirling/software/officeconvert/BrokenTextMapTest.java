@@ -1,5 +1,6 @@
 package stirling.software.officeconvert;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -24,6 +25,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
 import org.apache.pdfbox.pdmodel.font.PDTrueTypeFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.font.encoding.WinAnsiEncoding;
@@ -179,6 +181,109 @@ class BrokenTextMapTest {
         PdfToText.convert(pdf, txt, PdfToDocx.Options.defaults());
         String text = Files.readString(txt, StandardCharsets.UTF_8);
         assertTrue(text.contains(drawn), text);
+    }
+
+    @Test
+    void identityTextMapOnCompositeFontIsReadFromFontProgram() throws Exception {
+        String line = "Café “Quote” — naïve €5 ™ test.";
+        Path pdf = dir.resolve("identity-tu.pdf");
+        try (PDDocument doc = new PDDocument(); InputStream ttf = PDTrueTypeFont.class.getResourceAsStream(FONT)) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            doc.addPage(page);
+            PDType0Font font = PDType0Font.load(doc, ttf, false);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(font, 14);
+                cs.newLineAtOffset(72, 720);
+                cs.showText(line);
+                cs.endText();
+            }
+            StringBuilder chars = new StringBuilder();
+            int mapped = 0;
+            for (int i = 0; i < line.length(); i++) {
+                char c = line.charAt(i);
+                byte[] encoded = font.encode(String.valueOf(c));
+                int code = (encoded[0] & 0xFF) << 8 | encoded[1] & 0xFF;
+                String entry = String.format("<%04X> <%04X>\n", code, code);
+                if (chars.indexOf(entry) < 0) {
+                    chars.append(entry);
+                    mapped++;
+                }
+            }
+            String cmap = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /Identity-UCS def\n"
+                    + "/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n" + mapped
+                    + " beginbfchar\n" + chars + "endbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
+            COSStream map = doc.getDocument().createCOSStream();
+            try (OutputStream out = map.createOutputStream()) {
+                out.write(cmap.getBytes(StandardCharsets.US_ASCII));
+            }
+            font.getCOSObject().setItem(COSName.TO_UNICODE, map);
+            doc.save(pdf.toFile());
+        }
+        Path txt = dir.resolve("identity-tu.txt");
+        PdfToText.convert(pdf, txt, PdfToDocx.Options.defaults());
+        String text = Files.readString(txt, StandardCharsets.UTF_8);
+        assertTrue(text.contains(line), text);
+    }
+
+    @Test
+    void fontWithHiddenCmapAndPostDoesNotInventTextFromGlyphPositions() throws Exception {
+        String line = "Café “Quote” — naïve €5 ™ test.";
+        byte[] program;
+        try (InputStream in = PDTrueTypeFont.class.getResourceAsStream(FONT)) {
+            program = in.readAllBytes();
+        }
+        int diaeresis = new TTFParser().parse(new RandomAccessReadBuffer(program))
+                .getUnicodeCmapLookup().getGlyphId('ï');
+        Path saved = dir.resolve("hidden-saved.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            doc.addPage(page);
+            PDType0Font font = PDType0Font.load(doc, new ByteArrayInputStream(program), false);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(font, 14);
+                cs.newLineAtOffset(72, 720);
+                cs.showText(line);
+                cs.endText();
+            }
+            PDCIDFontType2 descendant = (PDCIDFontType2) font.getDescendantFont();
+            try (OutputStream out = descendant.getFontDescriptor().getFontFile2().getCOSObject()
+                    .createOutputStream(COSName.FLATE_DECODE)) {
+                out.write(hiddenCmapAndPost(program));
+            }
+            doc.save(saved.toFile());
+        }
+        Path pdf = dir.resolve("hidden.pdf");
+        try (PDDocument doc = org.apache.pdfbox.Loader.loadPDF(saved.toFile())) {
+            for (COSName name : doc.getPage(0).getResources().getFontNames()) {
+                doc.getPage(0).getResources().getFont(name).getCOSObject().removeItem(COSName.TO_UNICODE);
+            }
+            doc.save(pdf.toFile());
+        }
+        Path txt = dir.resolve("hidden.txt");
+        PdfToText.convert(pdf, txt, PdfToDocx.Options.defaults());
+        String text = Files.readString(txt, StandardCharsets.UTF_8);
+        assertFalse(text.contains(line), text);
+        assertFalse(text.contains("œ"), text);
+        assertTrue(text.contains(String.valueOf((char) diaeresis)) || text.contains("\uFFFC"), text);
+    }
+
+    private static byte[] hiddenCmapAndPost(byte[] program) {
+        int at = (program.length + 3) & ~3;
+        byte[] out = Arrays.copyOf(program, at + 4);
+        ByteBuffer font = ByteBuffer.wrap(out);
+        int tables = font.getShort(4) & 0xFFFF;
+        for (int i = 0; i < tables; i++) {
+            int entry = 12 + 16 * i;
+            int tag = font.getInt(entry);
+            if (tag == ('c' << 24 | 'm' << 16 | 'a' << 8 | 'p')) {
+                font.putInt(entry + 8, at).putInt(entry + 12, 4);
+            } else if (tag == ('p' << 24 | 'o' << 16 | 's' << 8 | 't')) {
+                font.putInt(font.getInt(entry + 8), 0x00030000).putInt(entry + 12, 32);
+            }
+        }
+        return out;
     }
 
     private static byte[] withCmap(byte[] program, String codes, int[] gids) {

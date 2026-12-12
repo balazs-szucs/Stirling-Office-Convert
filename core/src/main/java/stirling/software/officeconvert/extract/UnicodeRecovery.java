@@ -8,19 +8,25 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.IntFunction;
 
+import org.apache.fontbox.cmap.CMap;
 import org.apache.fontbox.ttf.CmapSubtable;
 import org.apache.fontbox.ttf.CmapTable;
 import org.apache.fontbox.ttf.GlyphData;
 import org.apache.fontbox.ttf.PostScriptTable;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.fontbox.ttf.WGL4Names;
+import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDTrueTypeFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.font.encoding.GlyphList;
 import org.apache.pdfbox.text.TextPosition;
+
+import stirling.software.officeconvert.fonts.CodeReader;
 
 final class UnicodeRecovery {
 
@@ -131,7 +137,7 @@ final class UnicodeRecovery {
         return out;
     }
 
-    private record Lookup(PDFont font, TrueTypeFont ttf, CmapSubtable cmap, PostScriptTable post,
+    private record Lookup(PDFont font, TrueTypeFont ttf, CmapSubtable cmap, PostScriptTable post, CMap textMap,
             boolean standardOrder, Map<Integer, Boolean> blanks, Map<Integer, String> drawn) {
 
         static Lookup of(PDFont font) {
@@ -140,7 +146,14 @@ final class UnicodeRecovery {
                 if (ttf == null) {
                     return null;
                 }
-                return new Lookup(font, ttf, unicodeCmap(ttf), ttf.getPostScript(), standardOrder(ttf), new HashMap<>(), new HashMap<>());
+                CMap textMap = null;
+                if (font instanceof PDType0Font) {
+                    COSBase declared = font.getCOSObject().getDictionaryObject(COSName.TO_UNICODE);
+                    if (declared instanceof COSStream) {
+                        textMap = CodeReader.cmap(declared);
+                    }
+                }
+                return new Lookup(font, ttf, unicodeCmap(ttf), ttf.getPostScript(), textMap, standardOrder(ttf), new HashMap<>(), new HashMap<>());
             } catch (IOException | RuntimeException e) {
                 return null;
             }
@@ -185,8 +198,12 @@ final class UnicodeRecovery {
 
         private String composite(PDType0Font t0, int code, String unicode) throws IOException {
             int gid = t0.codeToGID(code);
+            if (gid <= 0) {
+                return "";
+            }
+            boolean identity = identityTextMap(t0, code, unicode);
             int said = cmap.getGlyphId(unicode.codePointAt(0));
-            if (gid <= 0 || said <= 0 || said == gid) {
+            if (!identity && (said <= 0 || said == gid)) {
                 return "";
             }
             List<Integer> own = cmap.getCharCodes(gid);
@@ -194,8 +211,24 @@ final class UnicodeRecovery {
                 return "";
             }
             int cp = own.getFirst();
-            return Character.isLetterOrDigit(cp) && !presentationForm(cp) && unshaped(cp) && unshaped(unicode.codePointAt(0))
+            if (presentationForm(cp) || privateUse(Character.toString(cp)) || Character.isISOControl(cp)) {
+                return "";
+            }
+            return identity || Character.isLetterOrDigit(cp) && unshaped(cp) && unshaped(unicode.codePointAt(0))
                     ? Character.toString(cp) : "";
+        }
+
+        private boolean identityTextMap(PDType0Font t0, int code, String unicode) {
+            if (unicode.codePointCount(0, unicode.length()) != 1 || unicode.codePointAt(0) != code) {
+                return false;
+            }
+            if (textMap != null) {
+                String mapped = textMap.toUnicode(code);
+                return mapped != null && mapped.codePointCount(0, mapped.length()) == 1
+                        && mapped.codePointAt(0) == code;
+            }
+            COSName encoding = t0.getCOSObject().getCOSName(COSName.ENCODING);
+            return COSName.IDENTITY_H.equals(encoding) || COSName.IDENTITY_V.equals(encoding);
         }
 
         private static boolean unshaped(int cp) {
@@ -247,7 +280,8 @@ final class UnicodeRecovery {
                     }
                 }
                 String name = post == null ? null : post.getName(gid);
-                if ((name == null || name.startsWith("glyph")) && standardOrder && gid < WGL4Names.NUMBER_OF_MAC_GLYPHS) {
+                if ((name == null || name.startsWith("glyph")) && standardOrder
+                        && (post == null || post.getFormatType() == 2.0f) && gid < WGL4Names.NUMBER_OF_MAC_GLYPHS) {
                     name = WGL4Names.getGlyphName(gid);
                 }
                 String text = name == null ? null : GlyphList.getAdobeGlyphList().toUnicode(name);
