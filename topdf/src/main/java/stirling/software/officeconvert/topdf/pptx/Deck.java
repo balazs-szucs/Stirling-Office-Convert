@@ -1,7 +1,10 @@
 package stirling.software.officeconvert.topdf.pptx;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
@@ -11,12 +14,15 @@ import org.apache.poi.xslf.usermodel.XMLSlideShow;
 import org.apache.poi.xslf.usermodel.XSLFShape;
 import org.apache.poi.xslf.usermodel.XSLFSlide;
 import org.apache.poi.xslf.usermodel.XSLFTextShape;
+import org.openxmlformats.schemas.drawingml.x2006.main.CTHyperlink;
 import org.openxmlformats.schemas.presentationml.x2006.main.CTPresentation;
 import org.openxmlformats.schemas.presentationml.x2006.main.CTSlideSize;
 
 import stirling.software.officeconvert.topdf.RenderJob;
 import stirling.software.officeconvert.topdf.font.CloudFonts;
 import stirling.software.officeconvert.topdf.font.FontLibrary;
+import stirling.software.officeconvert.topdf.io.ActiveContent;
+import stirling.software.officeconvert.topdf.io.Relationship;
 import stirling.software.officeconvert.topdf.pdf.PdfCanvas;
 import stirling.software.officeconvert.topdf.pdf.SlideNames;
 import stirling.software.officeconvert.topdf.pdf.Units;
@@ -45,6 +51,12 @@ final class Deck {
 
     private final int firstNumber;
 
+    private final Map<String, Integer> slidePages = new HashMap<>();
+
+    private final int visibleSlides;
+
+    record Target(String uri, int page) {}
+
     Deck(RenderJob job, XMLSlideShow ppt) {
         this.job = job;
         this.ppt = ppt;
@@ -64,6 +76,50 @@ final class Deck {
             first = pres.getFirstSlideNum();
         }
         this.firstNumber = first;
+        int page = 0;
+        for (XSLFSlide s : ppt.getSlides()) {
+            try {
+                if (!s.isHidden()) {
+                    slidePages.put(s.getPackagePart().getPartName().getName(), page++);
+                }
+            } catch (RuntimeException e) {
+                job.warn("A slide could not be listed for link targets: " + e.getMessage());
+            }
+        }
+        this.visibleSlides = page;
+    }
+
+    int pageOfSlide(String part) {
+        return part == null ? -1 : slidePages.getOrDefault(part, -1);
+    }
+
+    Target target(CTHyperlink h, String relsPart) throws IOException {
+        if (h == null) {
+            return null;
+        }
+        String id = h.getId();
+        Relationship r = id == null || id.isBlank() ? null : pictures.relationship(relsPart, id);
+        if (r != null && !r.external() && "slide".equalsIgnoreCase(r.typeName())) {
+            int page = pageOfSlide(r.part());
+            return page >= 0 ? new Target(null, page) : null;
+        }
+        String url = r == null ? null : ActiveContent.hyperlink(r);
+        if (url != null) {
+            return new Target(url, -1);
+        }
+        String action = h.getAction() == null ? "" : h.getAction().strip().toLowerCase(Locale.ROOT);
+        if (action.contains("nextslide") || action.contains("previousslide")) {
+            int here = pageOfSlide(relsPart);
+            int page = here < 0 ? -1 : here + (action.contains("nextslide") ? 1 : -1);
+            return page >= 0 && page < visibleSlides ? new Target(null, page) : null;
+        }
+        if (visibleSlides == 0) {
+            return null;
+        }
+        if (action.contains("firstslide")) {
+            return new Target(null, 0);
+        }
+        return action.contains("lastslide") ? new Target(null, visibleSlides - 1) : null;
     }
 
     private static void transparencyGroup(PDPage page) {

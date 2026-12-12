@@ -28,15 +28,15 @@ import org.apache.xmlbeans.XmlCursor;
 import org.apache.xmlbeans.XmlObject;
 import org.openxmlformats.schemas.drawingml.x2006.main.CTBlipFillProperties;
 import org.openxmlformats.schemas.drawingml.x2006.main.CTGroupShapeProperties;
+import org.openxmlformats.schemas.drawingml.x2006.main.CTHyperlink;
 import org.openxmlformats.schemas.drawingml.x2006.main.CTShapeProperties;
 import org.openxmlformats.schemas.drawingml.x2006.main.CTShapeStyle;
 import org.openxmlformats.schemas.presentationml.x2006.main.CTConnector;
+import org.openxmlformats.schemas.presentationml.x2006.main.CTGraphicalObjectFrame;
 import org.openxmlformats.schemas.presentationml.x2006.main.CTGroupShape;
 import org.openxmlformats.schemas.presentationml.x2006.main.CTShape;
 
 import stirling.software.officeconvert.topdf.RenderJob;
-import stirling.software.officeconvert.topdf.io.ActiveContent;
-import stirling.software.officeconvert.topdf.io.Relationship;
 import stirling.software.officeconvert.topdf.pdf.Fill;
 import stirling.software.officeconvert.topdf.pdf.PdfCanvas;
 import stirling.software.officeconvert.topdf.pdf.Stroke;
@@ -93,10 +93,13 @@ final class ShapePainter {
         try {
             if (shape instanceof XSLFGroupShape g) {
                 group(g, space, onSlide);
+                link(g, space);
             } else if (shape instanceof XSLFTable t) {
                 tables.paint(t, space);
+                link(t, space);
             } else if (shape instanceof XSLFGraphicFrame f) {
                 Frames.paint(deck, this, f, space);
+                link(f, space);
             } else if (shape instanceof XSLFPictureShape p) {
                 if (onSlide && p.isPlaceholder() && pictures.isEmpty(p)) {
                     return;
@@ -258,32 +261,100 @@ final class ShapePainter {
         }
     }
 
-    private void link(XSLFSimpleShape s, Space space) throws IOException {
-        String id;
+    private void link(XSLFShape s, Space space) throws IOException {
+        CTHyperlink h;
         Rectangle2D anchor;
+        double rotation;
+        boolean flipH;
+        boolean flipV;
         try {
-            XSLFHyperlink h = s.getHyperlink();
-            id = h == null ? null : h.getXmlObject().getId();
-            anchor = s.getAnchor();
+            h = hyperlink(s);
+            anchor = anchorOf(s);
+            rotation = rotationOf(s);
+            flipH = flipHOf(s);
+            flipV = flipVOf(s);
         } catch (RuntimeException e) {
             return;
         }
-        if (id == null || id.isBlank() || anchor == null) {
+        if (h == null || anchor == null) {
             return;
         }
-        Relationship r = deck.pictures().relationship(space.relsPart(), id);
-        String url = r == null ? null : ActiveContent.hyperlink(r);
-        if (url == null) {
+        Deck.Target target = deck.target(h, space.relsPart());
+        if (target == null) {
             return;
         }
-        Frame f = space.place(anchor, s.getRotation(), s.getFlipHorizontal(), s.getFlipVertical());
+        Frame f = space.place(anchor, rotation, flipH, flipV);
         canvas.save();
         try {
             canvas.transform(f.shapeTransform());
-            canvas.link((float) f.x(), (float) f.y(), (float) f.width(), (float) f.height(), url);
+            float x = (float) f.x();
+            float y = (float) f.y();
+            float w = (float) f.width();
+            float ht = (float) f.height();
+            if (target.page() >= 0) {
+                canvas.linkToPage(x, y, w, ht, target.page(), 0);
+            } else if (target.uri() != null) {
+                canvas.link(x, y, w, ht, target.uri());
+            }
         } finally {
             canvas.restore();
         }
+    }
+
+    private static CTHyperlink hyperlink(XSLFShape s) {
+        if (s instanceof XSLFSimpleShape simple) {
+            XSLFHyperlink h = simple.getHyperlink();
+            return h == null ? null : h.getXmlObject();
+        }
+        if (s instanceof XSLFGraphicFrame frame && frame.getXmlObject() instanceof CTGraphicalObjectFrame x
+                && x.getNvGraphicFramePr() != null && x.getNvGraphicFramePr().getCNvPr() != null) {
+            return x.getNvGraphicFramePr().getCNvPr().getHlinkClick();
+        }
+        if (s instanceof XSLFGroupShape g && g.getXmlObject() instanceof CTGroupShape x
+                && x.getNvGrpSpPr() != null && x.getNvGrpSpPr().getCNvPr() != null) {
+            return x.getNvGrpSpPr().getCNvPr().getHlinkClick();
+        }
+        return null;
+    }
+
+    private static Rectangle2D anchorOf(XSLFShape s) {
+        if (s instanceof XSLFSimpleShape simple) {
+            return simple.getAnchor();
+        }
+        if (s instanceof XSLFGraphicFrame frame) {
+            return frame.getAnchor();
+        }
+        return s instanceof XSLFGroupShape g ? g.getAnchor() : null;
+    }
+
+    private static double rotationOf(XSLFShape s) {
+        if (s instanceof XSLFSimpleShape simple) {
+            return simple.getRotation();
+        }
+        if (s instanceof XSLFGraphicFrame frame) {
+            return frame.getRotation();
+        }
+        return s instanceof XSLFGroupShape g ? g.getRotation() : 0;
+    }
+
+    private static boolean flipHOf(XSLFShape s) {
+        if (s instanceof XSLFSimpleShape simple) {
+            return simple.getFlipHorizontal();
+        }
+        if (s instanceof XSLFGraphicFrame frame) {
+            return frame.getFlipHorizontal();
+        }
+        return s instanceof XSLFGroupShape g && g.getFlipHorizontal();
+    }
+
+    private static boolean flipVOf(XSLFShape s) {
+        if (s instanceof XSLFSimpleShape simple) {
+            return simple.getFlipVertical();
+        }
+        if (s instanceof XSLFGraphicFrame frame) {
+            return frame.getFlipVertical();
+        }
+        return s instanceof XSLFGroupShape g && g.getFlipVertical();
     }
 
     private static boolean hasDecoration(XSLFSimpleShape s) {

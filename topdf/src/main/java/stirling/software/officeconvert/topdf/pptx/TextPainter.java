@@ -416,7 +416,9 @@ final class TextPainter {
         if (p.strike() && width > 0) {
             canvas.strikeout(x, y, width, style);
         }
-        if (p.link() != null && width > 0) {
+        if (width > 0 && p.linkPage() >= 0) {
+            canvas.linkToPage(x, y - size, width, size * 1.25f, p.linkPage(), 0);
+        } else if (p.link() != null && width > 0) {
             canvas.link(x, y - size, width, size * 1.25f, p.link());
         }
     }
