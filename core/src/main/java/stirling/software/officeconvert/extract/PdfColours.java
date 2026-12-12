@@ -11,6 +11,8 @@ import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.pdmodel.graphics.color.PDCalGray;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
+import org.apache.pdfbox.pdmodel.common.function.PDFunction;
+import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceN;
 import org.apache.pdfbox.pdmodel.graphics.color.PDICCBased;
 import org.apache.pdfbox.pdmodel.graphics.color.PDLab;
 import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
@@ -62,6 +64,10 @@ public final class PdfColours {
                     return special;
                 }
             }
+            int tinted = tintedLabRgb(space, components);
+            if (tinted >= 0) {
+                return tinted;
+            }
             if (space instanceof PDLab lab && components.length >= 3) {
                 int labRgb = labRgb(lab, components);
                 if (labRgb >= 0) {
@@ -85,6 +91,33 @@ public final class PdfColours {
             return grey << 16 | grey << 8 | grey;
         }
         return -1;
+    }
+
+    private static int tintedLabRgb(PDColorSpace space, float[] components) throws IOException {
+        PDLab lab;
+        if (space instanceof PDSeparation separation) {
+            if (!(separation.getAlternateColorSpace() instanceof PDLab l)) {
+                return -1;
+            }
+            lab = l;
+        } else if (space instanceof PDDeviceN deviceN) {
+            if (deviceN.getAttributes() != null
+                    || !(deviceN.getAlternateColorSpace() instanceof PDLab l)) {
+                return -1;
+            }
+            lab = l;
+        } else {
+            return -1;
+        }
+        COSBase fn = null;
+        if (space.getCOSObject() instanceof COSArray array && array.size() > 3) {
+            fn = array.getObject(3);
+        }
+        if (fn == null) {
+            return -1;
+        }
+        float[] alt = PDFunction.create(fn).eval(components);
+        return alt != null && alt.length >= 3 ? labRgb(lab, alt) : -1;
     }
 
     static float[] toRgb(PDColorSpace space, float[] components) throws IOException {

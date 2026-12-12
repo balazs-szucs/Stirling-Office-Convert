@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="612pt" height="792pt" viewBox="0 0 612 792" xml:space="preserve">
+<rect width="612" height="792" fill="#fff"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 36 34)" font-size="13" x="0 7.23 13.73 20.96 28.18 31.8 40.47 47.7 51.31 57.81 65.04 71.54 75.15 82.38 86.71" font-family="'Helvetica',sans-serif" fill="#000000">pc18 P1 vectors</text>
+<path d="M36 146L128 146L128 112L36 112Z" fill="#cc11e0"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 36 157)" font-size="6" x="0 4 7.34 10.67 14.01 17.35 20.68 24.02 25.69" font-family="'Helvetica',sans-serif" fill="#000000">SepLab_t1</text>
+<path d="M148 146L240 146L240 112L148 112Z" fill="#ffffff"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 148 157)" font-size="6" x="0 4 7.34 10.67 14.01 17.35 20.68 24.02 25.69" font-family="'Helvetica',sans-serif" fill="#000000">SepLab_t0</text>
+<path d="M260 146L352 146L352 112L260 112Z" fill="#807288"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 260 157)" font-size="6" x="0 4 7.34 10.67 14.01 17.35 20.68 25.01 28.35 31.69 35.02 36.69" font-family="'Helvetica',sans-serif" fill="#000000">SepLabD65_t1</text>
+<path d="M372 146L464 146L464 112L372 112Z" fill="#beb6c2"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 372 157)" font-size="6" x="0 4 7.34 10.67 14.01 17.35 20.68 25.01 28.35 31.69 35.02 36.69 38.36" font-family="'Helvetica',sans-serif" fill="#000000">SepLabD65_t.5</text>
+<path d="M484 146L576 146L576 112L484 112Z" fill="#00aeef"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 484 157)" font-size="6" x="0 4 7.34 10.67 14.68 18.01 21.35 23.02 27.35 32.35 36.35 40.35 43.69 45.35" font-family="'Helvetica',sans-serif" fill="#000000">SepSpotCMYK_t1</text>
+<path d="M36 218L128 218L128 184L36 184Z" fill="#000000"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 36 229)" font-size="6" x="0 4.33 7.67 10.67 15 18.34 21.67 25.01 28.34 29.68 31.01" font-family="'Helvetica',sans-serif" fill="#000000">DevN12_all1</text>
+<path d="M148 218L240 218L240 184L148 184Z" fill="#000000"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 148 229)" font-size="6" x="0 4.33 7.67 10.67 15 18.34 21.67 25.01 26.68 28.01 30.01 33.01 34.67" font-family="'Helvetica',sans-serif" fill="#000000">DevN12_first4</text>
+<path d="M260 218L352 218L352 184L260 184Z" fill="#ffffff"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 260 229)" font-size="6" x="0 4.33 7.67 10.67 15 18.34 21.67 25.01 28.01 31.34 34.68 36.35" font-family="'Helvetica',sans-serif" fill="#000000">DevN12_spot1</text>
+<path d="M372 218L464 218L464 184L372 184Z" fill="#ff0000"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 372 229)" font-size="6" x="0 4.33 7.67 11 15.34 17 19 20.33 23.67 27.01 28.67 30.34 33.68 35.68 39.01" font-family="'Helvetica',sans-serif" fill="#000000">RedCtrl_after12</text>
+<path d="M484 218L576 218L576 184L484 184Z" fill="#000000"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 484 229)" font-size="6" x="0 4.33 7.67 10.67 15 18.34 21.67 25.01 28.34 31.68" font-family="'Helvetica',sans-serif" fill="#000000">DevN4_1111</text>
+<path d="M36 290L128 290L128 256L36 256Z" fill="#cc6633"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 36 301)" font-size="6" x="0 1.67 6 10.33 14.66 18 21.34 24.67 28.01 31.67 35.01 36.34 37.67 41.01 44.35 47.68" font-family="'Helvetica',sans-serif" fill="#000000">ICCRangeFull_842</text>
+<path d="M148 290L240 290L240 256L148 256Z" fill="#cc6633"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 148 301)" font-size="6" x="0 1.67 6 10.33 14.66 18 21.34 24.67 28.01 32.34 35.68 37.01 38.68 42.01 45.35 48.68" font-family="'Helvetica',sans-serif" fill="#000000">ICCRangeHalf_842</text>
+<path d="M260 290L352 290L352 256L260 256Z" fill="#0d6633"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 260 301)" font-size="6" x="0 1.67 6 10.33 14.66 18 21.34 24.67 28.01 31.34 34.68 38.02 41.35 44.69" font-family="'Helvetica',sans-serif" fill="#000000">ICCRangeLo_054</text>
+<path d="M372 290L464 290L464 256L372 256Z" fill="#cc6633"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 372 301)" font-size="6" x="0 1.67 6 10.33 14.66 18 20 25 28.33 29.66 33 36.34 39.67" font-family="'Helvetica',sans-serif" fill="#000000">ICCNormal_842</text>
+<path d="M484 290L576 290L576 256L484 256Z" fill="#406633"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 484 301)" font-size="6" x="0 1.67 6 10.33 14.66 18 21.34 24.67 28.01 32.34 35.68 37.01 38.68 42.01 45.35 48.68" font-family="'Helvetica',sans-serif" fill="#000000">ICCRangeHalf_254</text>
+<path d="M36 362L128 362L128 328L36 328Z" fill="#cc11e0"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 36 373)" font-size="6" x="0 3.34 6.67 10.01 14.34 17.68 19.67 21.67 25.01 29.34 32.68 37.34 42.01" font-family="'Helvetica',sans-serif" fill="#000000">LabNarrow_OOR</text>
+<path d="M148 362L240 362L240 328L148 328Z" fill="#9e5cbc"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 148 373)" font-size="6" x="0 3.34 6.67 10.01 14.34 17.68 19.67 21.67 25.01 29.34 32.68 34.01" font-family="'Helvetica',sans-serif" fill="#000000">LabNarrow_in</text>
+<path d="M260 362L352 362L352 328L260 328Z" fill="#cc11e0"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 260 373)" font-size="6" x="0 3.34 6.67 10.01 13.67 17.01 18.34 19.67 23.01 27.68 32.35 36.68 39.68 43.01" font-family="'Helvetica',sans-serif" fill="#000000">LabFull_OORval</text>
+<path d="M372 362L464 362L464 328L372 328Z" fill="#ffffff"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 372 373)" font-size="6" x="0 3.34 6.67 10.01 13.34 16.68 20.02" font-family="'Helvetica',sans-serif" fill="#000000">LabL120</text>
+<path d="M484 362L576 362L576 328L484 328Z" fill="#ffffff"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 484 373)" font-size="6" x="0 3.34 6.67 10.01 13.34 16.68 20.02" font-family="'Helvetica',sans-serif" fill="#000000">LabL100</text>
+<path d="M36 434L128 434L128 400L36 400Z" fill="#ff00ff"/>
+<path d="M82 434L128 434L128 400L82 400Z" fill="#00ffff"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 36 445)" font-size="6" x="0 4.67 8.67 12.01 15.34 18.68 22.01 25.01 28.35 30.35 31.68 35.02" font-family="'Helvetica',sans-serif" fill="#000000">OPon_overlap</text>
+</svg>

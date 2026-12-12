@@ -23,6 +23,7 @@ import org.apache.pdfbox.pdmodel.graphics.color.PDCalGray;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceGray;
+import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceN;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.apache.pdfbox.pdmodel.graphics.color.PDLab;
 import org.apache.pdfbox.pdmodel.graphics.color.PDSeparation;
@@ -202,5 +203,53 @@ class PdfColoursTest {
             String text = svg.toString(StandardCharsets.UTF_8);
             assertTrue(text.contains("fill=\"#3366cc\""), text);
         }
+    }
+
+    private static COSDictionary labTintTransform(float[] c1) {
+        COSDictionary fn = new COSDictionary();
+        fn.setInt(COSName.FUNCTION_TYPE, 2);
+        fn.setItem(COSName.DOMAIN, floats(0, 1));
+        fn.setItem(COSName.RANGE, floats(0, 100, -128, 127, -128, 127));
+        fn.setItem(COSName.C0, floats(100, 0, 0));
+        fn.setItem(COSName.C1, floats(c1));
+        fn.setInt(COSName.N, 1);
+        return fn;
+    }
+
+    @Test
+    void separationWithLabAlternateHonoursTheLabWhitePoint() throws Exception {
+        int expectedD65 = 130 << 16 | 113 << 8 | 136;
+        COSArray sepD65 = new COSArray();
+        sepD65.add(COSName.SEPARATION);
+        sepD65.add(COSName.getPDFName("SpotX"));
+        sepD65.add(new COSObject(lab(new float[] {0.9505f, 1, 1.089f}).getCOSObject()));
+        sepD65.add(labTintTransform(new float[] {50, 10, -10}));
+        assertCloseRgb(expectedD65, PdfColours.toRgb(
+                new PDColor(new float[] {1}, new PDSeparation(sepD65, null)), -1));
+
+        int expectedD50 = 204 << 16 | 17 << 8 | 224;
+        COSArray sepD50 = new COSArray();
+        sepD50.add(COSName.SEPARATION);
+        sepD50.add(COSName.getPDFName("SpotX"));
+        sepD50.add(new COSObject(lab(new float[] {0.9642f, 1, 0.8249f}).getCOSObject()));
+        sepD50.add(labTintTransform(new float[] {50, 80, -60}));
+        assertCloseRgb(expectedD50, PdfColours.toRgb(
+                new PDColor(new float[] {1}, new PDSeparation(sepD50, null)), -1));
+        assertEquals(0xFFFFFF, PdfColours.toRgb(
+                new PDColor(new float[] {0}, new PDSeparation(sepD65, null)), -1));
+    }
+
+    @Test
+    void deviceNWithLabAlternateHonoursTheLabWhitePoint() throws Exception {
+        COSArray names = new COSArray();
+        names.add(COSName.getPDFName("Cyan"));
+        names.add(COSName.getPDFName("Magenta"));
+        COSArray devN = new COSArray();
+        devN.add(COSName.DEVICEN);
+        devN.add(names);
+        devN.add(new COSObject(lab(new float[] {0.9505f, 1, 1.089f}).getCOSObject()));
+        devN.add(labTintTransform(new float[] {50, 10, -10}));
+        assertCloseRgb(130 << 16 | 113 << 8 | 136, PdfColours.toRgb(
+                new PDColor(new float[] {1, 0}, new PDDeviceN(devN, null)), -1));
     }
 }
