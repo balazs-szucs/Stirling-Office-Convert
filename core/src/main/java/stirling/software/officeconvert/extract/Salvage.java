@@ -40,6 +40,14 @@ public final class Salvage {
 
     private static final Pattern PAGES_REF = Pattern.compile("/Pages\\s+(\\d+)\\s+(\\d+)\\s+R");
 
+    private static final Pattern PAGES_TYPE = Pattern.compile("/Type\\s*/Pages(?![A-Za-z0-9])");
+
+    private static final Pattern KIDS_ARRAY = Pattern.compile("/Kids\\s*\\[([^\\]]*)\\]");
+
+    private static final Pattern KIDS_REF = Pattern.compile("/Kids\\s+(\\d+)\\s+(\\d+)\\s+R");
+
+    private static final Pattern REF = Pattern.compile("(\\d+)\\s+(\\d+)\\s+R");
+
     private static final Pattern OBJECT_STREAM = Pattern.compile("/Type\\s*/ObjStm(?![A-Za-z0-9])");
 
     private static final Pattern COUNT = Pattern.compile("/N\\s+(\\d+)");
@@ -105,7 +113,7 @@ public final class Salvage {
         if (pages.isEmpty()) {
             return null;
         }
-        pages.sort((a, b) -> Long.compare(order.get(a), order.get(b)));
+        pages = orderedPages(pages, bodies, order, catalog, text, offsets, packed);
         int highest = Math.max(offsets.lastKey(), packed.isEmpty() ? 0 : packed.lastKey());
         int next = highest + 1;
         int pagesNumber = next++;
@@ -173,6 +181,127 @@ public final class Salvage {
             os.write(table.toString().getBytes(StandardCharsets.ISO_8859_1));
         }
         return new Rebuilt(pages.size(), packed.size());
+    }
+
+    // Salvaged pages must keep the order the surviving page tree declares, not the order their objects happen to lie in the
+    private static List<Integer> orderedPages(List<Integer> found, Map<Integer, String> bodies,
+            Map<Integer, Long> order, int catalog, String text, TreeMap<Integer, Integer> offsets,
+            TreeMap<Integer, String> packed) {
+        List<Integer> byFile = new ArrayList<>(found);
+        byFile.sort((a, b) -> Long.compare(order.getOrDefault(a, 0L), order.getOrDefault(b, 0L)));
+        Integer root = pagesRoot(bodies, order, catalog, text, offsets, packed);
+        if (root == null) {
+            return byFile;
+        }
+        List<Integer> out = new ArrayList<>();
+        walkKids(root, 0, bodies, new java.util.HashSet<>(found), new java.util.HashSet<>(), out,
+                new java.util.HashSet<>());
+        for (Integer page : byFile) {
+            if (!out.contains(page)) {
+                out.add(page);
+            }
+        }
+        return out;
+    }
+
+    private static Integer pagesRoot(Map<Integer, String> bodies, Map<Integer, Long> order, int catalog,
+            String text, TreeMap<Integer, Integer> offsets, TreeMap<Integer, String> packed) {
+        if (catalog >= 0 && (offsets.containsKey(catalog) || packed.containsKey(catalog))) {
+            String catalogText = packed.containsKey(catalog) ? packed.get(catalog)
+                    : objectText(text, offsets, catalog);
+            Matcher pages = PAGES_REF.matcher(catalogText);
+            if (pages.find()) {
+                int number = parseRef(pages.group(1));
+                String body = bodies.get(number);
+                if (number > 0 && body != null && PAGES_TYPE.matcher(body).find()) {
+                    return number;
+                }
+            }
+        }
+        List<Integer> nodes = new ArrayList<>();
+        for (Map.Entry<Integer, String> e : bodies.entrySet()) {
+            if (PAGES_TYPE.matcher(e.getValue()).find()) {
+                nodes.add(e.getKey());
+            }
+        }
+        java.util.Set<Integer> kids = new java.util.HashSet<>();
+        for (Integer node : nodes) {
+            kids.addAll(kidsOf(node, bodies));
+        }
+        Integer best = null;
+        for (Integer node : nodes) {
+            if (!kids.contains(node) && (best == null || order.getOrDefault(node, 0L)
+                    > order.getOrDefault(best, 0L))) {
+                best = node;
+            }
+        }
+        if (best == null) {
+            for (Integer node : nodes) {
+                if (best == null || order.getOrDefault(node, 0L) > order.getOrDefault(best, 0L)) {
+                    best = node;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static void walkKids(int node, int depth, Map<Integer, String> bodies,
+            java.util.Set<Integer> pageSet, java.util.Set<Integer> seenPages, List<Integer> out,
+            java.util.Set<Integer> visited) {
+        if (depth > 64 || !visited.add(node)) {
+            return;
+        }
+        for (Integer kid : kidsOf(node, bodies)) {
+            if (pageSet.contains(kid)) {
+                if (seenPages.add(kid)) {
+                    out.add(kid);
+                }
+            } else if (bodies.containsKey(kid)) {
+                walkKids(kid, depth + 1, bodies, pageSet, seenPages, out, visited);
+            }
+        }
+    }
+
+    private static List<Integer> kidsOf(int node, Map<Integer, String> bodies) {
+        String body = bodies.get(node);
+        if (body == null) {
+            return List.of();
+        }
+        Matcher array = KIDS_ARRAY.matcher(body);
+        if (array.find()) {
+            return refs(array.group(1));
+        }
+        Matcher indirect = KIDS_REF.matcher(body);
+        if (indirect.find()) {
+            String target = bodies.get(parseRef(indirect.group(1)));
+            if (target != null) {
+                Matcher inside = Pattern.compile("\\[([^\\]]*)\\]").matcher(target);
+                if (inside.find()) {
+                    return refs(inside.group(1));
+                }
+            }
+        }
+        return List.of();
+    }
+
+    private static List<Integer> refs(String inside) {
+        List<Integer> out = new ArrayList<>();
+        Matcher refs = REF.matcher(inside);
+        while (refs.find()) {
+            int number = parseRef(refs.group(1));
+            if (number > 0 && parseRef(refs.group(2)) >= 0) {
+                out.add(number);
+            }
+        }
+        return out;
+    }
+
+    private static int parseRef(String digits) {
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     private static void scan(byte[] data, String text, TreeMap<Integer, Integer> offsets, Map<Integer, String> bodies,
@@ -462,11 +591,37 @@ public final class Salvage {
         }
     }
 
+    // End of this object's stream data (just past its endstream), or -1 when the object has no stream keyword before its
+    private static int streamDataEnd(byte[] d, int from) {
+        int windowEnd = Math.min(d.length, from + (1 << 20));
+        int endobj = indexOf(d, "endobj", from, windowEnd);
+        int limit = endobj >= 0 ? endobj : windowEnd;
+        int at = from;
+        while (true) {
+            int stream = indexOf(d, "stream", at, limit);
+            if (stream < 0) {
+                return -1;
+            }
+            boolean endWord = stream >= 3 && d[stream - 3] == 'e' && d[stream - 2] == 'n' && d[stream - 1] == 'd';
+            int after = stream + 6;
+            boolean eol = after >= d.length || whitespace(d[after] & 0xFF);
+            if (!endWord && eol) {
+                int end = indexOf(d, "endstream", after, d.length);
+                return end >= 0 ? end + 9 : -1;
+            }
+            at = after;
+        }
+    }
+
     private static TreeMap<Integer, Integer> objects(byte[] d, Map<Integer, Integer> generations) throws IOException {
         TreeMap<Integer, Integer> found = new TreeMap<>();
+        int skipUntil = -1;
         for (int i = 0; i + 3 <= d.length; i++) {
             if ((i & 4095) == 0) {
                 PdfFiles.stopIfInterrupted();
+            }
+            if (i < skipUntil) {
+                continue;
             }
             if (d[i] != 'o' || d[i + 1] != 'b' || d[i + 2] != 'j') {
                 continue;
@@ -506,6 +661,11 @@ public final class Salvage {
                 generations.put(number, gen);
                 if (found.size() > MAX_OBJECTS) {
                     return new TreeMap<>();
+                }
+                // Bytes inside a stream are data, not objects: a content or metadata stream that happens to contain "\n99 0 obj ..." must
+                int end = streamDataEnd(d, i + 3);
+                if (end > skipUntil) {
+                    skipUntil = end;
                 }
             }
         }
