@@ -188,6 +188,7 @@ public final class PdfFiles {
                 doc.close();
                 throw new IOException("The PDF could not be opened: " + e.getMessage(), e);
             }
+            PageBoxes.sanitize(doc);
         }
         return doc;
     }

@@ -36,6 +36,7 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.rendering.ImageType;
 
 import stirling.software.officeconvert.extract.GuardedRenderer;
+import stirling.software.officeconvert.extract.PageBoxes;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.memory.Admission;
 
@@ -216,7 +217,8 @@ public final class PhotoSplitter {
                     checkpoint();
                     PDPage pdPage = document.getPage(page);
                     PDRectangle box = pdPage.getCropBox();
-                    float dpi = pageDpi(box, options.dpi(), options.maxPixels());
+                    float unit = PageBoxes.userUnit(pdPage);
+                    float dpi = pageDpi(box, options.dpi() * unit, options.maxPixels());
                     long pixels = (long) Math.ceil(box.getWidth() / 72.0 * dpi) * (long) Math.ceil(box.getHeight() / 72.0 * dpi);
                     String name = input.getFileName() + " page " + (page + 1);
                     if (pixels > options.maxPixels()) {

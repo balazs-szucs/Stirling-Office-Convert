@@ -50,6 +50,7 @@ import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.build.RgbPixels;
 import stirling.software.officeconvert.extract.GuardedRenderer;
+import stirling.software.officeconvert.extract.PageBoxes;
 import stirling.software.officeconvert.extract.PdfColours;
 import stirling.software.officeconvert.memory.Admission;
 import stirling.software.officeconvert.sink.KeepOpen;
@@ -150,6 +151,7 @@ public final class FixedHtml {
     private FixedHtml() {}
 
     public static void write(PDDocument doc, OutputStream target, Options options) throws IOException {
+        PageBoxes.sanitize(doc);
         int pages = doc.getNumberOfPages();
         int first = Math.max(1, options.firstPage());
         int last = Math.min(pages, options.lastPage());
@@ -202,27 +204,29 @@ public final class FixedHtml {
         }
         PDPage page = doc.getPage(index);
         PDRectangle box = page.getCropBox();
+        float unit = PageBoxes.userUnit(page);
         int rotation = ((page.getRotation() % 360) + 360) % 360;
         boolean turned = rotation == 90 || rotation == 270;
-        return ";size:" + HtmlText.pt(turned ? box.getHeight() : box.getWidth()) + " "
-                + HtmlText.pt(turned ? box.getWidth() : box.getHeight());
+        return ";size:" + HtmlText.pt((turned ? box.getHeight() : box.getWidth()) * unit) + " "
+                + HtmlText.pt((turned ? box.getWidth() : box.getHeight()) * unit);
     }
 
     private static void page(PDDocument doc, GuardedRenderer renderer, int index, Options options, Writer w,
             OutputStream out, Fonts fonts, Set<String> sizes) throws IOException {
         PDPage page = doc.getPage(index);
         PDRectangle box = page.getCropBox();
+        float unit = PageBoxes.userUnit(page);
         int rotation = ((page.getRotation() % 360) + 360) % 360;
         boolean turned = rotation == 90 || rotation == 270;
-        float width = turned ? box.getHeight() : box.getWidth();
-        float height = turned ? box.getWidth() : box.getHeight();
+        float width = (turned ? box.getHeight() : box.getWidth()) * unit;
+        float height = (turned ? box.getWidth() : box.getHeight()) * unit;
         float scale = pictureScale(width, height, options.dpi());
         boolean live = options.text() == Text.LIVE;
         StringBuilder text = new StringBuilder(4096);
         StringBuilder faces = new StringBuilder();
         text.append("<svg viewBox=\"0 0 ").append(num(width)).append(' ').append(num(height))
                 .append("\" preserveAspectRatio=\"none\">\n");
-        for (Span s : spans(doc, index, rotation)) {
+        for (Span s : spans(doc, index, rotation, unit)) {
             span(text, s, live, live && s.rgb() >= 0 ? fonts.family(s.pdFont(), faces) : null);
         }
         text.append("</svg>\n");
@@ -242,7 +246,7 @@ public final class FixedHtml {
         long estimate = renderBytes(width, height, scale);
         Admission.Ticket ticket = Admission.jvm().enter(estimate);
         try {
-            BufferedImage image = renderer.draw(index, scale, ImageType.RGB);
+            BufferedImage image = renderer.draw(index, scale * unit, ImageType.RGB);
             if (!live || !blank(image)) {
                 Picture picture = picture(image);
                 sb.append("<img alt=\"\" src=\"data:").append(picture.type()).append(";base64,");
@@ -275,8 +279,11 @@ public final class FixedHtml {
                 continue;
             }
             PDRectangle box = page.getCropBox();
-            float scale = pictureScale(box.getWidth(), box.getHeight(), dpi);
-            peak = Math.max(peak, renderBytes(box.getWidth(), box.getHeight(), scale));
+            float unit = PageBoxes.userUnit(page);
+            float width = box.getWidth() * unit;
+            float height = box.getHeight() * unit;
+            float scale = pictureScale(width, height, dpi);
+            peak = Math.max(peak, renderBytes(width, height, scale));
         }
         return peak;
     }
@@ -358,7 +365,7 @@ public final class FixedHtml {
 
     private record Look(int rgb, boolean invisible) {}
 
-    private static List<Span> spans(PDDocument doc, int index, int rotation) throws IOException {
+    private static List<Span> spans(PDDocument doc, int index, int rotation, float unit) throws IOException {
         List<Span> spans = new ArrayList<>();
         Map<TextPosition, Look> looks = new IdentityHashMap<>();
         PDFTextStripper stripper = new PDFTextStripper() {
@@ -429,8 +436,9 @@ public final class FixedHtml {
                 boolean italic = lower.contains("italic") || lower.contains("oblique")
                         || first.getFont() != null && first.getFont().getFontDescriptor() != null
                                 && first.getFont().getFontDescriptor().isItalic();
-                spans.add(new Span(text, first.getX(), first.getY(), size, width, angle(first, rotation),
-                        look.invisible() ? -1 : look.rgb(), font, bold, italic, first.getFont()));
+                spans.add(new Span(text, first.getX() * unit, first.getY() * unit, size * unit, width * unit,
+                        angle(first, rotation), look.invisible() ? -1 : look.rgb(), font, bold, italic,
+                        first.getFont()));
             }
         };
         stripper.setSortByPosition(true);
@@ -575,6 +583,11 @@ public final class FixedHtml {
                     h = y1 - y0;
                 }
             }
+            float unit = PageBoxes.userUnit(page);
+            left *= unit;
+            top *= unit;
+            w *= unit;
+            h *= unit;
             if (w <= 0 || h <= 0 || left > width || top > height) {
                 continue;
             }

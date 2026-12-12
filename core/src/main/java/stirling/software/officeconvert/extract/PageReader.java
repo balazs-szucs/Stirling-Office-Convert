@@ -63,6 +63,7 @@ public final class PageReader {
     }
 
     public PageReader(PDDocument document) throws IOException {
+        PageBoxes.sanitize(document);
         FontGuard.check(document);
         this.document = document;
         this.pages = new PageIndex(document);
@@ -101,10 +102,10 @@ public final class PageReader {
         int direction = raw.isEmpty() ? Math.floorMod(page.getRotation(), 360) / 90 * 90 : dominantDirection(raw);
         PDRectangle crop = page.getCropBox();
         boolean swapped = direction == 90 || direction == 270;
-        float k = fitScale(crop);
+        float k = displayScale(crop, PageBoxes.userUnit(page));
         float width = (swapped ? crop.getHeight() : crop.getWidth()) * k;
         float height = (swapped ? crop.getWidth() : crop.getHeight()) * k;
-        AffineTransform toDisplay = displayTransform(crop, direction);
+        AffineTransform toDisplay = displayTransform(crop, direction, PageBoxes.userUnit(page));
 
         List<Glyph> glyphs = new ArrayList<>(raw.size());
         List<Glyph> hidden = new ArrayList<>();
@@ -156,8 +157,9 @@ public final class PageReader {
         float height = 792;
         try {
             PDRectangle crop = pages.cropBox(index);
-            width = crop.getWidth() * fitScale(crop);
-            height = crop.getHeight() * fitScale(crop);
+            float k = displayScale(crop, userUnit(index));
+            width = crop.getWidth() * k;
+            height = crop.getHeight() * k;
         } catch (RuntimeException e) {
         }
         return new PageData(index, width, height, 0, List.of(), List.of(), List.of(),
@@ -168,9 +170,19 @@ public final class PageReader {
         return pages.cropBox(index);
     }
 
+    /** The page's /UserUnit (1 when absent or invalid), for {@link #displayTransform} callers. */
+    public float userUnit(int index) {
+        try {
+            return PageBoxes.userUnit(document.getPage(index));
+        } catch (RuntimeException e) {
+            return 1f;
+        }
+    }
+
     public PageData complete(PageData glyphsOnly) throws IOException {
         PDPage page = document.getPage(glyphsOnly.index());
-        AffineTransform toDisplay = displayTransform(page.getCropBox(), glyphsOnly.direction());
+        AffineTransform toDisplay = displayTransform(page.getCropBox(), glyphsOnly.direction(),
+                PageBoxes.userUnit(page));
         PageGraphics graphics =
                 GraphicsCollector.read(page, toDisplay, glyphsOnly.width(), glyphsOnly.height(), parsed, layers, slantAsArt);
         return new PageData(
@@ -554,11 +566,16 @@ public final class PageReader {
     }
 
     public static AffineTransform displayTransform(PDRectangle crop, int direction) {
+        return displayTransform(crop, direction, 1f);
+    }
+
+    public static AffineTransform displayTransform(PDRectangle crop, int direction, float userUnit) {
         double llx = crop.getLowerLeftX();
         double lly = crop.getLowerLeftY();
         double w = crop.getWidth();
         double h = crop.getHeight();
-        AffineTransform t = AffineTransform.getScaleInstance(fitScale(crop), fitScale(crop));
+        float scale = displayScale(crop, userUnit);
+        AffineTransform t = AffineTransform.getScaleInstance(scale, scale);
         t.concatenate(switch (direction) {
             case 90 -> new AffineTransform(0, 1, 1, 0, -lly, -llx);
             case 180 -> new AffineTransform(-1, 0, 0, 1, w + llx, -lly);
@@ -571,5 +588,12 @@ public final class PageReader {
     static float fitScale(PDRectangle crop) {
         float side = Math.max(crop.getWidth(), crop.getHeight());
         return side > MAX_PAGE_SIDE ? MAX_PAGE_SIDE / side : 1f;
+    }
+
+    /** User units to display points: the /UserUnit, shrunk so the displayed side fits the cap. */
+    static float displayScale(PDRectangle crop, float userUnit) {
+        float unit = Float.isFinite(userUnit) && userUnit > 0 ? userUnit : 1f;
+        float maxSide = Math.max(crop.getWidth(), crop.getHeight());
+        return maxSide > 0 && maxSide * unit > MAX_PAGE_SIDE ? MAX_PAGE_SIDE / maxSide : unit;
     }
 }
