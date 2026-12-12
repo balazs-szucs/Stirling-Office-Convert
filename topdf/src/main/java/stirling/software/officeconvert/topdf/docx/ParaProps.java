@@ -52,6 +52,7 @@ final class ParaProps {
     Boolean autoSpaceDN;
     Float autoSpaceEm;
     Boolean overflowPunct;
+    String overflowWrap;
 
     ParaProps copy() {
         ParaProps p = new ParaProps();
@@ -114,6 +115,7 @@ final class ParaProps {
         autoSpaceDN = o.autoSpaceDN != null ? o.autoSpaceDN : autoSpaceDN;
         autoSpaceEm = o.autoSpaceEm != null ? o.autoSpaceEm : autoSpaceEm;
         overflowPunct = o.overflowPunct != null ? o.overflowPunct : overflowPunct;
+        overflowWrap = o.overflowWrap != null ? o.overflowWrap : overflowWrap;
     }
 
     static List<TabStop> mergeTabs(List<TabStop> base, List<TabStop> over) {
@@ -261,6 +263,10 @@ final class ParaProps {
         }
         if (k.attr("afterAutospacing") != null) {
             afterAuto = Ooxml.flag(k.attr("afterAutospacing"), false);
+        }
+        String wrap = k.attr("so:overflowWrap");
+        if ("normal".equals(wrap) || "break-word".equals(wrap) || "anywhere".equals(wrap)) {
+            overflowWrap = wrap;
         }
         String l = k.attr("line");
         if (l != null) {

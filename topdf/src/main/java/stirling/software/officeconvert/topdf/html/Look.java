@@ -56,6 +56,7 @@ final class Look {
     boolean monoOnly;
     float opacity = 1;
     boolean hyphens;
+    String overflowWrap = "normal";
     boolean autoSpaceLetters;
     boolean autoSpaceDigits;
     String lang = "";
@@ -79,6 +80,7 @@ final class Look {
         l.alignFixed = alignFixed;
         l.lineMultiple = lineMultiple;
         l.hyphens = hyphens;
+        l.overflowWrap = overflowWrap;
         l.autoSpaceLetters = autoSpaceLetters;
         l.autoSpaceDigits = autoSpaceDigits;
         l.lang = lang;
@@ -113,6 +115,14 @@ final class Look {
         if ((v = d.get("hyphens")) != null || (v = d.get("-webkit-hyphens")) != null) {
             String h = v.strip().toLowerCase(Locale.ROOT);
             l.hyphens = h.equals("auto") || !h.equals("manual") && !h.equals("none") && hyphens;
+        }
+        if ((v = d.get("overflow-wrap")) != null || (v = d.get("word-wrap")) != null) {
+            String h = v.strip().toLowerCase(Locale.ROOT);
+            l.overflowWrap = switch (h) {
+                case "break-word", "anywhere", "normal" -> h;
+                case "initial" -> "normal";
+                default -> overflowWrap;
+            };
         }
         if ((v = d.get("text-autospace")) != null) {
             autoSpace(l, v.strip().toLowerCase(Locale.ROOT));
