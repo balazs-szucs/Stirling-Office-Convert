@@ -85,6 +85,8 @@ final class Presentation {
                 out.put("text-align", "center");
             }
             case "center" -> out.put("text-align", "-webkit-center");
+            case "bdo" -> out.put("unicode-bidi", "bidi-override");
+            case "bdi" -> out.put("unicode-bidi", "isolate");
             case "hr" -> vertical(out, "0.5em");
             default -> { }
         }

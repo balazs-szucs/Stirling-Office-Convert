@@ -636,7 +636,14 @@ final class Flow {
                 if (inline) {
                     leadingGap(edge(d, "left", look, frame), look);
                 }
+                String[] ctl = bidiControls(d, look.rightToLeft);
+                if (ctl != null) {
+                    text(ctl[0], look);
+                }
                 anchor(e, look, frame, depth);
+                if (ctl != null) {
+                    text(ctl[1], look);
+                }
                 if (inline) {
                     trailingGap(edge(d, "right", look, frame), look, boundary);
                 }
@@ -654,10 +661,17 @@ final class Flow {
                 } else if (inline) {
                     long boundary = edgeBoundary;
                     leadingGap(edge(d, "left", look, frame), look);
+                    String[] ctl = bidiControls(d, look.rightToLeft);
+                    if (ctl != null) {
+                        text(ctl[0], look);
+                    }
                     if (forceInline > 0 && display.endsWith("flex")) {
                         flexInline(e, look, frame, depth, Layout.gap(d, look));
                     } else {
                         walkChildren(e, look, frame, depth);
+                    }
+                    if (ctl != null) {
+                        text(ctl[1], look);
                     }
                     trailingGap(edge(d, "right", look, frame), look, boundary);
                 } else {
@@ -679,6 +693,23 @@ final class Flow {
         if (stacks) {
             breakInRow(look);
         }
+    }
+
+    // unicode-bidi wrapper controls, or null.
+    private static String[] bidiControls(Map<String, String> d, boolean rtl) {
+        String ub = d.get("unicode-bidi");
+        if (ub == null) {
+            return null;
+        }
+        return switch (ub.strip().toLowerCase(Locale.ROOT)) {
+            case "bidi-override" -> new String[] {rtl ? "\u202E" : "\u202D", "\u202C"};
+            case "embed" -> new String[] {rtl ? "\u202B" : "\u202A", "\u202C"};
+            case "isolate" -> new String[] {rtl ? "\u2067" : "\u2066", "\u2069"};
+            case "plaintext" -> new String[] {"\u2068", "\u2069"};
+            case "isolate-override" -> new String[] {(rtl ? "\u2067" : "\u2066") + (rtl ? "\u202E" : "\u202D"),
+                    "\u202C\u2069"};
+            default -> null;
+        };
     }
 
     private void bookmark(Element e) {

@@ -341,8 +341,14 @@ public final class FontFace {
         return codePoint != SOFT_HYPHEN && program.glyph(mapped(codePoint)) > 0;
     }
 
+    /** Unicode bidi control. */
+    public static boolean bidiControl(int codePoint) {
+        return codePoint >= 0x202A && codePoint <= 0x202E || codePoint >= 0x2066 && codePoint <= 0x2069;
+    }
+
     public int advance(int codePoint) {
-        if (codePoint == SOFT_HYPHEN || Character.isISOControl(codePoint) && !symbolCode(codePoint)) {
+        if (codePoint == SOFT_HYPHEN || bidiControl(codePoint)
+                || Character.isISOControl(codePoint) && !symbolCode(codePoint)) {
             return 0;
         }
         int symbol = symbolAdvance(codePoint);
