@@ -411,6 +411,41 @@ class EpubToPdfTest {
     }
 
     @Test
+    void aLinkedSheetAfterAnEmbeddedStyleWinsOverIt() throws IOException {
+        Map<String, byte[]> e = book();
+        e.put("OEBPS/text/one.xhtml", utf8(chapter("<style>.secret{display:block}</style>"
+                + "<link rel=\"stylesheet\" href=\"../styles/book.css\"/>",
+                "<h1>Order Chapter</h1><p class=\"secret\">ORDERSECRET should be hidden by the later sheet</p>"
+                        + "<p>Rest of the order chapter.</p>")));
+        Path out = dir.resolve("cascade-order.pdf");
+        OfficeToPdf.convert(epub("cascade-order.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertFalse(text.contains("ORDERSECRET"), text);
+            assertTrue(text.contains("Rest of the order chapter"), text);
+        }
+    }
+
+    @Test
+    void importedSheetsAreInlinedWithTheSheetThatImportsThem() throws IOException {
+        Map<String, byte[]> e = book();
+        e.put("OEBPS/text/one.xhtml", utf8(chapter("<link rel=\"stylesheet\" href=\"../styles/main.css\"/>",
+                "<h1>Import Chapter</h1><p class=\"secret\">IMPORTSECRET should be hidden by the imported sheet</p>"
+                        + "<p>Visible import chapter text.</p>")));
+        e.put("OEBPS/styles/main.css", utf8("@import \"imported.css\";"));
+        e.put("OEBPS/styles/imported.css", utf8(".secret{display:none}"));
+        Path out = dir.resolve("imported.pdf");
+        OfficeToPdf.convert(epub("imported.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertFalse(text.contains("IMPORTSECRET"), text);
+            assertTrue(text.contains("Visible import chapter text"), text);
+        }
+    }
+
+    @Test
     void inlinedSheetUrlsStayRelativeToTheSheet() {
         assertEquals("a{background:url(\"/OEBPS/images/a.png\")} b{src:url(data:x)} c{x:url(\"/OEBPS/f.otf\")}",
                 EpubBook.packageUrls("a{background:url('../images/a.png')} b{src:url(data:x)} c{x:url(../f.otf)}",
@@ -510,7 +545,15 @@ class EpubToPdfTest {
         assertEquals("#epub-c1{color:red}\n", EpubBook.scoped("body{color:red}", 1, 0));
         assertEquals("#epub-c1 p, #epub-c1.x{a:b}\n", EpubBook.scoped("p, body.x{a:b}", 1, 0));
         assertEquals("@media print{#epub-c1 h1{a:b}\n}\n", EpubBook.scoped("@media print{h1{a:b}}", 1, 0));
-        assertEquals("", EpubBook.scoped("@page{margin:0}", 1, 0));
+        assertEquals("@page{margin:0}\n", EpubBook.scoped("@page{margin:0}", 1, 0));
+        assertEquals("#epub-c3{--ink:red}\n", EpubBook.scoped(":root{--ink:red}", 3, 0));
+        assertEquals("#epub-c2 p{a:b}\n", EpubBook.scoped(":scope p{a:b}", 2, 0));
+        assertEquals("@layer base{#epub-c1 p{display:none}\n}\n", EpubBook.scoped("@layer base{p{display:none}}", 1, 0));
+        assertEquals("@keyframes pulse{from{opacity:0}to{opacity:1}}\n",
+                EpubBook.scoped("@keyframes pulse{from{opacity:0}to{opacity:1}}", 1, 0));
+        assertEquals("#epub-c3 :is(h1, h2){color:red}\n", EpubBook.scoped(":is(h1, h2){color:red}", 3, 0));
+        assertEquals("#epub-c3 a[href=\"x,y\"]{color:red}\n", EpubBook.scoped("a[href=\"x,y\"]{color:red}", 3, 0));
+        assertEquals("#epub-c3 a[href=\"#frag\"]{color:red}\n", EpubBook.scoped("a[href=\"#frag\"]{color:red}", 3, 0));
         assertEquals("#epub-c2 #epub-c2-intro p{a:b}\n", EpubBook.scoped("#intro p{a:b}", 2, 0));
         assertEquals("#epub-c1 p{a:b}\n", EpubBook.scoped("/* note */p{a:b}/* open", 1, 0));
     }
