@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
@@ -45,6 +46,10 @@ final class CanvasLinks {
         link.setRectangle(pdfRect(x, y, w, h));
         link.setBorderStyle(PdfOutput.noBorder());
         link.setPrinted(true);
+        link.setContents(safe);
+        if (output.info().language() != null) {
+            link.getCOSObject().setString(COSName.LANG, output.info().language());
+        }
         PDActionURI action = new PDActionURI();
         action.setURI(safe);
         link.setAction(action);
