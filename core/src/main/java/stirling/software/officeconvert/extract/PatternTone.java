@@ -122,7 +122,7 @@ final class PatternTone {
         }
         int tone = -1;
         for (int i = 0; i <= 4; i++) {
-            float[] rgb = shading.getColorSpace().toRGB(shading.evalFunction(i / 4f));
+            float[] rgb = PdfColours.shadingRgb(shading, i / 4f);
             int c = Math.round(rgb[0] * 255) << 16 | Math.round(rgb[1] * 255) << 8 | Math.round(rgb[2] * 255);
             if (tone >= 0 && !alike(tone, c)) {
                 return -1;

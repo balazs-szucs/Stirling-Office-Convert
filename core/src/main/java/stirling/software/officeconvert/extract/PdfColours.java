@@ -5,6 +5,9 @@ import java.io.IOException;
 import org.apache.pdfbox.pdmodel.graphics.color.PDCalGray;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
+import org.apache.pdfbox.pdmodel.graphics.color.PDLab;
+import org.apache.pdfbox.pdmodel.common.function.PDFunction;
+import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
 
 public final class PdfColours {
 
@@ -27,6 +30,47 @@ public final class PdfColours {
             return channel(rgb[0]) << 16 | channel(rgb[1]) << 8 | channel(rgb[2]);
         } catch (IOException | RuntimeException e) {
             return fallback;
+        }
+    }
+
+    public static float[] shadingRgb(PDShading shading, float t) throws IOException {
+        PDColorSpace space = shading.getColorSpace();
+        float[] components = evalFunction(shading, t);
+        clampComponents(space, components);
+        int rgb = toRgb(new PDColor(components, space), -1);
+        return new float[] {
+            (rgb >> 16 & 0xFF) / 255f, (rgb >> 8 & 0xFF) / 255f, (rgb & 0xFF) / 255f
+        };
+    }
+
+    private static float[] evalFunction(PDShading shading, float t) throws IOException {
+        if (shading.getShadingType() <= PDShading.SHADING_TYPE3) {
+            try {
+                PDFunction function = shading.getFunction();
+                if (function != null) {
+                    return function.eval(new float[] {t});
+                }
+            } catch (IOException | RuntimeException e) {
+            }
+        }
+        return shading.evalFunction(t);
+    }
+
+    private static void clampComponents(PDColorSpace space, float[] values) {
+        if (space instanceof PDLab lab) {
+            if (values.length > 0) {
+                values[0] = Math.clamp(values[0], 0f, 100f);
+            }
+            if (values.length > 1) {
+                values[1] = Math.clamp(values[1], lab.getARange().getMin(), lab.getARange().getMax());
+            }
+            if (values.length > 2) {
+                values[2] = Math.clamp(values[2], lab.getBRange().getMin(), lab.getBRange().getMax());
+            }
+        } else {
+            for (int i = 0; i < values.length; i++) {
+                values[i] = Math.clamp(values[i], 0f, 1f);
+            }
         }
     }
 

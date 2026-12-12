@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="612pt" height="792pt" viewBox="0 0 612 792" xml:space="preserve">
+<defs>
+<linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="36" y1="600" x2="236" y2="600" gradientTransform="matrix(1 0 0 -1 0 792)"><stop offset="0" stop-color="#ffffff"/><stop offset="0.24438" stop-color="#eb97f0"/><stop offset="0.38333" stop-color="#d953e6"/><stop offset="0.44083" stop-color="#d02ae2"/><stop offset="0.46" stop-color="#cd11e0"/></linearGradient>
+<clipPath id="c2" clipPathUnits="userSpaceOnUse"><rect x="36" y="172" width="200" height="60"/></clipPath>
+<linearGradient id="g3" gradientUnits="userSpaceOnUse" x1="36" y1="500" x2="236" y2="500" gradientTransform="matrix(1 0 0 -1 0 792)"><stop offset="0" stop-color="#ff0000"/><stop offset="0.46" stop-color="#0000ff"/></linearGradient>
+<clipPath id="c4" clipPathUnits="userSpaceOnUse"><rect x="36" y="272" width="200" height="60"/></clipPath>
+<linearGradient id="g5" gradientUnits="userSpaceOnUse" x1="36" y1="400" x2="236" y2="400" gradientTransform="matrix(1 0 0 -1 0 792)"><stop offset="0" stop-color="#00aeef"/><stop offset="0.12458" stop-color="#00bcc3"/><stop offset="0.12938" stop-color="#04bcc1"/><stop offset="0.13417" stop-color="#1abdc0"/><stop offset="0.14375" stop-color="#30bebc"/><stop offset="0.1725" stop-color="#54c2b2"/><stop offset="0.23" stop-color="#82ca9d"/><stop offset="0.33542" stop-color="#c2db6f"/><stop offset="0.39771" stop-color="#e5e645"/><stop offset="0.42646" stop-color="#f4eb29"/><stop offset="0.43604" stop-color="#f9ed1b"/><stop offset="0.44563" stop-color="#feee01"/><stop offset="0.46" stop-color="#fff200"/></linearGradient>
+<clipPath id="c6" clipPathUnits="userSpaceOnUse"><rect x="36" y="372" width="200" height="60"/></clipPath>
+</defs>
+<rect width="612" height="792" fill="#fff"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 36 34)" font-size="13" x="0 8.67 15.17 18.06 25.28 28.17 31.78 38.28 45.51 52.74 59.97 62.85 70.08 77.31 83.81 87.42 91.04 98.27 105.49 112.72 116.34 119.95 123.56 132.95 143.06 151.74 155.35 161.85 169.08 176.31 179.92 184.25 191.48 194.36 197.98 201.59 205.2 214.59 225.42 234.09 242.76 246.38 252.88 260.1 267.33 270.95 275.27 282.5" font-family="'Helvetica',sans-serif" fill="#000000">Axial shadings: Lab / RGB control / CMYK control</text>
+<path d="M36 232L236 232L236 172L36 172Z" fill="none" stroke="#000000" stroke-miterlimit="10"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 36 244)" font-size="7" x="0 3.89 7.78 11.68 13.62 17.51 19.84 23.74 27.63 29.18 33.07 36.97 38.91 40.86 45.91 49.8 51.36 53.3 57.2 59.14 61.09 64.98 66.93 72.76 76.65 80.54 84.43 88.33 90.27" font-family="'Helvetica',sans-serif" fill="#000000">Lab gradient white to magenta</text>
+<g clip-path="url(#c2)">
+<rect x="36" y="172" width="200" height="60" fill="url(#g1)"/>
+</g>
+<g clip-path="url(#c4)">
+<rect x="36" y="272" width="200" height="60" fill="url(#g3)"/>
+</g>
+<text xml:space="preserve" transform="matrix(1 0 0 1 36 344)" font-size="7" x="0 5.05 10.5 15.17 17.11 21.01 23.34 27.23 31.12 32.68 36.57 40.46 42.41 44.35 47.85 51.74 55.64 57.58 59.91 63.8" font-family="'Helvetica',sans-serif" fill="#000000">RGB gradient control</text>
+<g clip-path="url(#c6)">
+<rect x="36" y="372" width="200" height="60" fill="url(#g5)"/>
+</g>
+<text xml:space="preserve" transform="matrix(1 0 0 1 36 444)" font-size="7" x="0 5.05 10.89 15.55 20.22 22.17 26.06 28.39 32.28 36.18 37.73 41.62 45.51 47.46 49.41 52.91 56.8 60.69 62.64 64.97 68.86" font-family="'Helvetica',sans-serif" fill="#000000">CMYK gradient control</text>
+</svg>

@@ -35,6 +35,7 @@ import org.apache.pdfbox.pdmodel.common.function.PDFunctionType2;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
+import org.apache.pdfbox.pdmodel.graphics.color.PDLab;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
@@ -132,6 +133,63 @@ class PdfToSvgTest {
         extend.add(org.apache.pdfbox.cos.COSBoolean.TRUE);
         s.setExtend(extend);
         return s;
+    }
+
+    private static PDShading labAxial() {
+        COSDictionary dict = new COSDictionary();
+        COSArray white = new COSArray();
+        for (float f : new float[] {0.9642f, 1, 0.8249f}) {
+            white.add(new COSFloat(f));
+        }
+        dict.setItem(COSName.WHITE_POINT, white);
+        COSArray labArray = new COSArray();
+        labArray.add(COSName.LAB);
+        labArray.add(dict);
+        PDShadingType2 s = new PDShadingType2(new COSDictionary());
+        s.setShadingType(PDShading.SHADING_TYPE2);
+        s.setColorSpace(new PDLab(labArray));
+        COSArray coords = new COSArray();
+        for (float f : new float[] {10, 0, 190, 0}) {
+            coords.add(new COSFloat(f));
+        }
+        s.setCoords(coords);
+        COSDictionary f = new COSDictionary();
+        f.setInt(COSName.FUNCTION_TYPE, 2);
+        f.setItem(COSName.DOMAIN, array(0, 1));
+        f.setItem(COSName.RANGE, array(0, 100, -128, 127, -128, 127));
+        f.setItem(COSName.C0, array(100, 0, 0));
+        f.setItem(COSName.C1, array(50, 80, -60));
+        f.setInt(COSName.N, 1);
+        s.setFunction(new PDFunctionType2(f));
+        COSArray extend = new COSArray();
+        extend.add(org.apache.pdfbox.cos.COSBoolean.TRUE);
+        extend.add(org.apache.pdfbox.cos.COSBoolean.TRUE);
+        s.setExtend(extend);
+        return s;
+    }
+
+    @Test
+    void aLabShadingKeepsItsColoursInTheGradientStops() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(new PDRectangle(200, 100));
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.saveGraphicsState();
+                cs.addRect(10, 10, 180, 80);
+                cs.clip();
+                cs.shadingFill(labAxial());
+                cs.restoreGraphicsState();
+            }
+            PdfToSvg.writePage(doc, 0, out, PdfToSvg.Options.defaults());
+        }
+        Document d = xml(out.toByteArray());
+        List<Element> stops = all(d, "stop");
+        assertFalse(stops.isEmpty(), "the Lab shading is a gradient");
+        assertEquals("#ffffff", stops.get(0).getAttribute("stop-color"));
+        String last = stops.get(stops.size() - 1).getAttribute("stop-color");
+        int red = Integer.parseInt(last.substring(1, 3), 16);
+        assertTrue(red > 150, "last stop is the magenta C1, not black: " + last);
     }
 
     private static Document xml(byte[] svg) throws Exception {

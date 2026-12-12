@@ -11,8 +11,9 @@ import java.util.List;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBoolean;
 import org.apache.pdfbox.pdmodel.common.function.PDFunctionType3;
-import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
+
+import stirling.software.officeconvert.extract.PdfColours;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType2;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType3;
 
@@ -133,7 +134,6 @@ final class Shadings {
         int n = at.size();
         double[] positions = new double[n];
         double[][] rgb = new double[n][];
-        PDColorSpace space = shading.getColorSpace();
         for (int i = 0; i < n; i++) {
             double u = at.get(i);
             double s = from + u * (to - from);
@@ -141,7 +141,7 @@ final class Shadings {
                 return null;
             }
             s = Math.clamp(s, 0, 1);
-            float[] rgbOf = space.toRGB(shading.evalFunction((float) (t0 + s * (t1 - t0))));
+            float[] rgbOf = PdfColours.shadingRgb(shading, (float) (t0 + s * (t1 - t0)));
             positions[i] = u;
             rgb[i] = new double[] {rgbOf[0], rgbOf[1], rgbOf[2]};
         }
