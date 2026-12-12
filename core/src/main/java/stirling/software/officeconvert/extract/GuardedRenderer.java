@@ -43,6 +43,10 @@ public class GuardedRenderer extends PDFRenderer {
 
     public static final int MAX_TYPE3_DEPTH = 8;
 
+    public static final int MAX_FORM_DEPTH = 16;
+
+    public static final int MAX_FORM_REPEATS = 100;
+
     private final String pass;
 
     public GuardedRenderer(PDDocument document, String pass) throws IOException {
@@ -80,6 +84,8 @@ public class GuardedRenderer extends PDFRenderer {
         private int annotations;
         private int type3;
         private int patterns;
+        private int formDepth;
+        private final Map<COSDictionary, Integer> formRepeats = new HashMap<>();
         private boolean left;
         private final Map<COSDictionary, String[]> builtIn = new HashMap<>();
         private final PageTokens pageTokens;
@@ -192,20 +198,40 @@ public class GuardedRenderer extends PDFRenderer {
 
         @Override
         public void showForm(PDFormXObject form) throws IOException {
-            if (budget.form()) {
-                super.showForm(form);
-            } else {
-                left = true;
+            if (enterForm(form)) {
+                try {
+                    super.showForm(form);
+                } finally {
+                    formDepth--;
+                }
             }
         }
 
         @Override
         public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
-            if (budget.form()) {
-                super.showTransparencyGroup(form);
-            } else {
-                left = true;
+            if (enterForm(form)) {
+                try {
+                    super.showTransparencyGroup(form);
+                } finally {
+                    formDepth--;
+                }
             }
+        }
+
+        // A form that invokes itself, or is invoked over and over, renders without bound.
+        private boolean enterForm(PDFormXObject form) {
+            COSDictionary cos = form.getCOSObject();
+            if (formDepth >= MAX_FORM_DEPTH
+                    || cos != null && formRepeats.getOrDefault(cos, 0) >= MAX_FORM_REPEATS
+                    || !budget.form()) {
+                left = true;
+                return false;
+            }
+            if (cos != null) {
+                formRepeats.merge(cos, 1, Integer::sum);
+            }
+            formDepth++;
+            return true;
         }
 
         @Override
