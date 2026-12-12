@@ -287,7 +287,7 @@ final class Painter {
             case Op.Line l -> c.line(l.x1(), l.y1(), l.x2(), l.y2(), l.stroke());
             case Op.Path p -> c.draw(p.shape(), p.fill(), p.stroke());
             case Op.Image i -> c.image(i.picture(), i.x(), i.y(), i.w(), i.h(), i.crop(), i.rotation(), i.flipH(),
-                    i.flipV(), i.alpha());
+                    i.flipV(), i.alpha(), i.alt());
             case Op.Link l -> {
                 if (l.url() != null) {
                     c.link(l.x(), l.y(), l.w(), l.h(), l.url());

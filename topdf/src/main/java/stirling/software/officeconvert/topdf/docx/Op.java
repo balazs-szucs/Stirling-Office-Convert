@@ -29,7 +29,17 @@ sealed interface Op {
     record Path(java.awt.Shape shape, Fill fill, Stroke stroke) implements Op {}
 
     record Image(DecodedPicture picture, float x, float y, float w, float h, Crop crop, float rotation, boolean flipH,
-            boolean flipV, float alpha) implements Op {}
+            boolean flipV, float alpha, String alt) implements Op {
+
+        Image(DecodedPicture picture, float x, float y, float w, float h, Crop crop, float rotation, boolean flipH,
+                boolean flipV, float alpha) {
+            this(picture, x, y, w, h, crop, rotation, flipH, flipV, alpha, "");
+        }
+
+        public Image {
+            alt = alt == null ? "" : alt;
+        }
+    }
 
     record Link(float x, float y, float w, float h, String url, String anchor) implements Op {}
 

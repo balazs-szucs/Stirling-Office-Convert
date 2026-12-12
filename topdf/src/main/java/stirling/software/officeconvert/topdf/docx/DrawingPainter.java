@@ -44,7 +44,8 @@ final class DrawingPainter {
                     rotated(ops, inner, x, y, w, h, p.rotation(), false, false);
                 }
                 if (pic != null && w > 0 && h > 0) {
-                    ops.add(new Op.Image(pic, x, y, w, h, p.crop(), p.rotation(), p.flipH(), p.flipV(), p.alpha()));
+                    ops.add(new Op.Image(pic, x, y, w, h, p.crop(), p.rotation(), p.flipH(), p.flipV(), p.alpha(),
+                            p.altText()));
                 }
                 if (p.outline() != null && w > 0 && h > 0) {
                     List<Op> inner = new ArrayList<>();

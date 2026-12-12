@@ -16,12 +16,14 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
 
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.PDPageContentStream.AppendMode;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.documentinterchange.markedcontent.PDPropertyList;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
@@ -325,13 +327,23 @@ public final class PdfCanvas implements Closeable {
 
     public void image(DecodedPicture picture, float x, float y, float w, float h, Crop crop, float rotation,
             boolean flipH, boolean flipV, float alpha) throws IOException {
+        image(picture, x, y, w, h, crop, rotation, flipH, flipV, alpha, null);
+    }
+
+    // A picture with alternative text is wrapped in a Figure marked-content property list
+    // carrying /Alt (the WCAG PDF1 text alternative); SOC output is untagged, so there is
+    // no structure element to hang the text on.
+    public void image(DecodedPicture picture, float x, float y, float w, float h, Crop crop, float rotation,
+            boolean flipH, boolean flipV, float alpha, String alt) throws IOException {
         Objects.requireNonNull(picture, "picture");
         Objects.requireNonNull(crop, "crop");
         ready();
         if (!(w > 0 && h > 0) || !(alpha > 0)) {
             return;
         }
+        String text = alt == null ? "" : alt.strip();
         cs.saveGraphicsState();
+        boolean markedOpen = false;
         try {
             alpha(Math.min(1, alpha), 1);
             AffineTransform t = new AffineTransform();
@@ -352,12 +364,25 @@ public final class PdfCanvas implements Closeable {
             float fh = h / (1 - crop.top() - crop.bottom());
             float fx = x - crop.left() * fw;
             float fy = y - crop.top() * fh;
+            if (!text.isEmpty()) {
+                COSDictionary props = new COSDictionary();
+                props.setString(COSName.ALT, text);
+                cs.beginMarkedContent(COSName.getPDFName("Figure"), PDPropertyList.create(props));
+                markedOpen = true;
+            }
             if (picture.vector()) {
                 placeForm(picture.form(), picture.naturalWidth(), picture.naturalHeight(), fx, fy, fw, fh);
             } else {
                 cs.drawImage(picture.image(), new Matrix(fw, 0, 0, -fh, fx, fy + fh));
             }
+            if (markedOpen) {
+                cs.endMarkedContent();
+                markedOpen = false;
+            }
         } finally {
+            if (markedOpen) {
+                cs.endMarkedContent();
+            }
             cs.restoreGraphicsState();
         }
     }

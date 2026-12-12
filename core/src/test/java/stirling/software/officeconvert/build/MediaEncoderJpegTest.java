@@ -39,7 +39,7 @@ class MediaEncoderJpegTest {
                 out.write(new byte[] {(byte) 0xFF, (byte) 0xD9});
             }
             PDImageXObject scan = new PDImageXObject(new PDStream(s), null);
-            ImageDraw draw = new ImageDraw(0, 0, 595, 842, 0, 0, 595, 842, scan, s, 0, false, false, false, -1, 1f);
+            ImageDraw draw = new ImageDraw(0, 0, 595, 842, 0, 0, 595, 842, scan, s, 0, false, false, false, -1, 1f, "");
             MediaEncoder.Encoded encoded = new MediaEncoder(doc, 150f, Pictures.LOSSLESS).image(draw);
             assertNotNull(encoded);
             assertEquals("jpeg", encoded.ext());

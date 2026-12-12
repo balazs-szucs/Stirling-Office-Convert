@@ -9,6 +9,7 @@ import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
@@ -24,7 +25,9 @@ import org.apache.pdfbox.contentstream.PDFGraphicsStreamEngine;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
 import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.font.PDFont;
@@ -126,7 +129,20 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
     private final Set<PDGraphicsState> textClipped = Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean clipsText;
 
-    private GraphicsCollector(PDPage page, AffineTransform toDisplay, float w, float h, ParsedStreams parsed) {
+    // Marked content open over the current draw: its /Alt (else the structure Figure /Alt
+    // its MCID names, else /ActualText) is the alternative text of an image drawn inside.
+    private record Marked(String alt, String actual, Integer mcid) {}
+
+    private static final int MAX_MARKED_DEPTH = 64;
+
+    private final Deque<Marked> marked = new ArrayDeque<>();
+
+    private int markedUntracked;
+
+    private final Map<Integer, String> structAlts;
+
+    private GraphicsCollector(PDPage page, AffineTransform toDisplay, float w, float h, ParsedStreams parsed,
+            Map<COSDictionary, Map<Integer, String>> structAlts) {
         super(page);
         this.runner = new StreamRunner(new StreamRunner.Host() {
             @Override
@@ -154,6 +170,8 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
         this.pageWidth = w;
         this.pageHeight = h;
         this.pastBudget = new PastBudget(w, h);
+        Map<Integer, String> alts = structAlts.get(page.getCOSObject());
+        this.structAlts = alts == null ? Map.of() : alts;
     }
 
     static PageGraphics read(PDPage page, AffineTransform toDisplay, float width, float height, ParsedStreams parsed)
@@ -168,12 +186,20 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
 
     static PageGraphics read(PDPage page, AffineTransform toDisplay, float width, float height, ParsedStreams parsed,
             OptionalContent layers, boolean slantAsArt) throws IOException {
-        GraphicsCollector c = new GraphicsCollector(page, toDisplay, width, height, parsed);
+        return read(page, toDisplay, width, height, parsed, layers, slantAsArt, Map.of());
+    }
+
+    static PageGraphics read(PDPage page, AffineTransform toDisplay, float width, float height, ParsedStreams parsed,
+            OptionalContent layers, boolean slantAsArt,
+            Map<COSDictionary, Map<Integer, String>> structAlts) throws IOException {
+        GraphicsCollector c = new GraphicsCollector(page, toDisplay, width, height, parsed, structAlts);
         c.slantAsArt = slantAsArt;
         c.hiddenContent = new HiddenContent(layers);
         try {
             c.processPage(page);
             c.hiddenContent.reset();
+            c.marked.clear();
+            c.markedUntracked = 0;
             Annotations.show(c, page, layers);
         } catch (IOException e) {
             BrokenOperators.brokenStream(e);
@@ -572,6 +598,61 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
     }
 
     @Override
+    public void beginMarkedContentSequence(COSName tag, COSDictionary properties) {
+        super.beginMarkedContentSequence(tag, properties);
+        if (marked.size() >= MAX_MARKED_DEPTH) {
+            markedUntracked++;
+            return;
+        }
+        String alt = properties == null ? null : clean(properties.getString(COSName.ALT));
+        String actual = properties == null ? null : clean(properties.getString(COSName.ACTUAL_TEXT));
+        Integer mcid = properties != null && properties.getDictionaryObject(COSName.MCID) instanceof COSNumber n
+                ? n.intValue()
+                : null;
+        marked.push(new Marked(alt, actual, mcid));
+    }
+
+    @Override
+    public void endMarkedContentSequence() {
+        super.endMarkedContentSequence();
+        if (markedUntracked > 0) {
+            markedUntracked--;
+            return;
+        }
+        marked.poll();
+    }
+
+    private static String clean(String s) {
+        if (s == null) {
+            return null;
+        }
+        String t = s.strip();
+        return t.isEmpty() ? null : t;
+    }
+
+    // Innermost /Alt wins, then the structure element the innermost MCID names, then /ActualText
+    private String currentAlt() {
+        String actual = null;
+        for (Marked m : marked) {
+            if (m.alt() != null) {
+                return m.alt();
+            }
+            if (actual == null) {
+                actual = m.actual();
+            }
+        }
+        for (Marked m : marked) {
+            if (m.mcid() != null) {
+                String alt = structAlts.get(m.mcid());
+                if (alt != null) {
+                    return alt;
+                }
+            }
+        }
+        return actual == null ? "" : actual;
+    }
+
+    @Override
     public void drawImage(PDImage pdImage) throws IOException {
         if (pdImage instanceof PDXObject x && hiddenContent.hidden(x)
                 || pdImage instanceof PDImageXObject image && !StrictFilters.decodable(image.getCOSObject())) {
@@ -650,7 +731,7 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
         }
         COSBase key = pdImage instanceof PDImageXObject x ? x.getCOSObject() : null;
         ImageDraw draw = new ImageDraw(minX, minY, maxX, maxY, cx, cy, cr, cb, pdImage, key, turns, flipH, false, skewed, stencil,
-                Math.min(1f, alpha));
+                Math.min(1f, alpha), currentAlt());
         images.add(draw);
         paintOrder.put(draw, painted++);
     }

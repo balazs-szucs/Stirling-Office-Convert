@@ -63,7 +63,7 @@ record PageFit(float scale, float dx, float dy) {
         for (ImageDraw d : g.images()) {
             images.add(carry(g, d, new ImageDraw(x(d.x()), y(d.top()), x(d.right()), y(d.bottom()), x(d.clipX()),
                     y(d.clipTop()), x(d.clipRight()), y(d.clipBottom()), d.image(), d.key(), d.quarterTurns(), d.flipH(),
-                    d.flipV(), d.skewed(), d.stencilRgb(), d.alpha()), order, seeThrough));
+                    d.flipV(), d.skewed(), d.stencilRgb(), d.alpha(), d.alt()), order, seeThrough));
         }
         List<VectorMark> marks = new ArrayList<>();
         for (VectorMark m : g.marks()) {

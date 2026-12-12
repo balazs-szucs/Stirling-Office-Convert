@@ -49,6 +49,16 @@ public final class PageReader {
     private final OptionalContent layers;
     private final Map<Integer, Integer> annotationSeqs = new HashMap<>();
 
+    private Map<org.apache.pdfbox.cos.COSDictionary, Map<Integer, String>> figureAlts;
+
+    // Structure-tree alternative text by page and MCID, read once for the document
+    private Map<org.apache.pdfbox.cos.COSDictionary, Map<Integer, String>> figureAlts() {
+        if (figureAlts == null) {
+            figureAlts = FigureAlts.read(document);
+        }
+        return figureAlts;
+    }
+
     private boolean slantAsArt = true;
 
     private boolean reading;
@@ -143,7 +153,8 @@ public final class PageReader {
         glyphs = dedupe(ShadowText.drop(Clusters.join(glyphs)));
         PageGraphics graphics =
                 withGraphics
-                        ? GraphicsCollector.read(page, toDisplay, width, height, parsed, layers, slantAsArt)
+                        ? GraphicsCollector.read(page, toDisplay, width, height, parsed, layers, slantAsArt,
+                                figureAlts())
                         : new PageGraphics(List.of(), List.of(), List.of(), List.of());
         List<PageData.Link> links = withGraphics ? links(page, toDisplay, width, height) : List.of();
         return new PageData(
@@ -172,7 +183,8 @@ public final class PageReader {
         PDPage page = document.getPage(glyphsOnly.index());
         AffineTransform toDisplay = displayTransform(page.getCropBox(), glyphsOnly.direction());
         PageGraphics graphics =
-                GraphicsCollector.read(page, toDisplay, glyphsOnly.width(), glyphsOnly.height(), parsed, layers, slantAsArt);
+                GraphicsCollector.read(page, toDisplay, glyphsOnly.width(), glyphsOnly.height(), parsed, layers,
+                        slantAsArt, figureAlts());
         return new PageData(
                 glyphsOnly.index(),
                 glyphsOnly.width(),

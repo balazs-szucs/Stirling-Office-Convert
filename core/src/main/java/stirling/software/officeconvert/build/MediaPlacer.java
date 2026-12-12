@@ -109,6 +109,7 @@ final class MediaPlacer {
                 pic.width = d.clipRight() - d.clipX();
                 pic.height = d.clipBottom() - d.clipTop();
             }
+            pic.description = d.alt();
             return pic;
         }
         if (item instanceof PageLayout.FigureItem fi && fi.paper()) {

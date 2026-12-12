@@ -14,11 +14,28 @@ final class Drawing {
     sealed interface Graphic {
     }
 
+    // altText: alternative text from wp:docPr/@descr (else @title) or pic:cNvPr/@descr;
+    // empty when the source picture carries none. Painted as the /Alt of a Figure
+    // marked-content property list around the image (WCAG PDF1 text alternative).
     record Picture(String part, Crop crop, float rotation, boolean flipH, boolean flipV, float alpha, Stroke outline,
-            Chart.Shadow shadow) implements Graphic {
+            Chart.Shadow shadow, String altText) implements Graphic {
+
+        public Picture {
+            altText = altText == null ? "" : altText;
+        }
 
         Picture(String part, Crop crop, float rotation, boolean flipH, boolean flipV, float alpha, Stroke outline) {
-            this(part, crop, rotation, flipH, flipV, alpha, outline, null);
+            this(part, crop, rotation, flipH, flipV, alpha, outline, null, "");
+        }
+
+        Picture(String part, Crop crop, float rotation, boolean flipH, boolean flipV, float alpha, Stroke outline,
+                Chart.Shadow shadow) {
+            this(part, crop, rotation, flipH, flipV, alpha, outline, shadow, "");
+        }
+
+        Picture withAlt(String alt) {
+            return altText.equals(alt) ? this
+                    : new Picture(part, crop, rotation, flipH, flipV, alpha, outline, shadow, alt);
         }
     }
 

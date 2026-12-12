@@ -555,13 +555,29 @@ final class EpubBook {
             if (href.isBlank()) {
                 continue;
             }
-            Element img = new Element("img").attr("src", href).attr("alt", "").attr("style", "max-width:100%");
+            Element img = new Element("img").attr("src", href).attr("alt", svgAlt(svg, image))
+                    .attr("style", "max-width:100%");
             String[] box = pictureBox(svg, image);
             if (box != null) {
                 img.attr("width", box[0]).attr("height", box[1]);
             }
             svg.replaceWith(img);
         }
+    }
+
+    // Alternative text an SVG picture carries itself: its <title>, else an aria-label
+    private static String svgAlt(Element svg, Element image) {
+        Element title = svg.selectFirst("title");
+        if (title != null && !title.text().strip().isEmpty()) {
+            return title.text().strip();
+        }
+        for (String candidate : new String[] {svg.attr("aria-label"), image.attr("aria-label"),
+                image.attr("alt")}) {
+            if (candidate != null && !candidate.strip().isEmpty()) {
+                return candidate.strip();
+            }
+        }
+        return "";
     }
 
     private static boolean coverPage(Document chapter, Element body) {
