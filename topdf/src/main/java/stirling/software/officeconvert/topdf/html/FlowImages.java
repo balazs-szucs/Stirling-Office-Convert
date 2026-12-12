@@ -83,6 +83,6 @@ final class FlowImages {
         line.lineHeight = size * LABEL_LINE;
         line.inlines.add(new Inline.Text(label.text(), style, null, -1));
         return new Inline.TextBox(left + x, label.baseline() - size * LABEL_ASCENT, width, line.lineHeight, -1, 0, 0, 0,
-                List.of(line), -1, 0, false, true, 0, -1, false, 0, true, false);
+                List.of(line), -1, 0, false, true, 0, -1, false, 0, true, false, 0);
     }
 }
