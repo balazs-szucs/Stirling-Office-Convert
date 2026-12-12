@@ -1,7 +1,9 @@
 package stirling.software.officeconvert.extract;
 
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Paint;
+import java.awt.Rectangle;
 import java.awt.Shape;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -18,6 +20,7 @@ import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
@@ -27,6 +30,7 @@ import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.pattern.PDTilingPattern;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -42,6 +46,17 @@ public class GuardedRenderer extends PDFRenderer {
     public static final int MAX_ANNOTATIONS = 10_000;
 
     public static final int MAX_TYPE3_DEPTH = 8;
+
+    public static final int MAX_PATTERN_DEPTH = 8;
+
+    // Sequential stamps of one form per page draw, as in the collectors (StreamRunner).
+    public static final int MAX_FORM_REPEATS = 100;
+
+    // Total tile work per page draw: rasterized tile pixels plus repeated cells.
+    public static final long MAX_TILE_WORK = 100_000_000L;
+
+    // PDFBox's own tile edge cap (pdfbox.rendering.tilingpaint.maxedge).
+    static final double MAX_TILE_EDGE = 3000;
 
     private final String pass;
 
@@ -68,6 +83,29 @@ public class GuardedRenderer extends PDFRenderer {
         return new Drawer(parameters, pass);
     }
 
+    // Work one pattern fill asks the rasterizer for: the pixels of the tile cell it
+    // rasterizes once (clamped as PDFBox clamps it) plus the cells it repeats the
+    // cell over the clipped area. A step far below a device pixel repeats without
+    // bound; a step far above the page rasterizes a clamped 3000x3000 cell per fill.
+    static long tileCharge(double deviceStepW, double deviceStepH, double clipPixels) {
+        if (!Double.isFinite(deviceStepW) || !Double.isFinite(deviceStepH) || deviceStepW <= 0
+                || deviceStepH <= 0) {
+            return Long.MAX_VALUE;
+        }
+        double area = deviceStepW * deviceStepH;
+        double tileW = deviceStepW;
+        double tileH = deviceStepH;
+        if (area > MAX_TILE_EDGE * MAX_TILE_EDGE) {
+            tileW = Math.min(deviceStepW, MAX_TILE_EDGE);
+            tileH = Math.min(deviceStepH, MAX_TILE_EDGE);
+        }
+        long tilePixels = Math.max(1, (long) Math.ceil(tileW)) * Math.max(1, (long) Math.ceil(tileH));
+        double cells = clipPixels > 0 && Double.isFinite(clipPixels) ? clipPixels / area : tilePixels;
+        long repeated = cells >= (double) Long.MAX_VALUE ? Long.MAX_VALUE
+                : Math.max(1, (long) Math.ceil(cells));
+        return tilePixels >= Long.MAX_VALUE - repeated ? Long.MAX_VALUE : tilePixels + repeated;
+    }
+
     public static class Drawer extends PageDrawer {
 
         private static final String[] NONE = new String[0];
@@ -80,7 +118,9 @@ public class GuardedRenderer extends PDFRenderer {
         private int annotations;
         private int type3;
         private int patterns;
+        private long tileWork;
         private boolean left;
+        private final Map<COSDictionary, Integer> formRepeats = new HashMap<>();
         private final Map<COSDictionary, String[]> builtIn = new HashMap<>();
         private final PageTokens pageTokens;
         private Object[] replay;
@@ -160,12 +200,50 @@ public class GuardedRenderer extends PDFRenderer {
             if (!(color.getColorSpace() instanceof PDPattern)) {
                 return super.getPaint(color);
             }
+            if (patterns >= MAX_PATTERN_DEPTH || !chargeTiling(color)) {
+                // A tiling pattern that fills with itself recurses through the tile
+                // painter; one whose cells overrun the tile budget repeats without
+                // bound. Paint the deepest or costliest tiles flat (transparent).
+                left = true;
+                return new Color(0, 0, 0, 0);
+            }
             patterns++;
             try {
                 return super.getPaint(color);
             } finally {
                 patterns--;
             }
+        }
+
+        private boolean chargeTiling(PDColor color) {
+            try {
+                if (!(((PDPattern) color.getColorSpace()).getPattern(color) instanceof PDTilingPattern tiling)) {
+                    return true;
+                }
+                PDRectangle bbox = tiling.getBBox();
+                if (bbox == null || !(bbox.getWidth() > 0) || !(bbox.getHeight() > 0)) {
+                    return false;
+                }
+                float xStep = tiling.getXStep() == 0 ? bbox.getWidth() : tiling.getXStep();
+                float yStep = tiling.getYStep() == 0 ? bbox.getHeight() : tiling.getYStep();
+                Matrix matrix = Matrix.concatenate(getInitialMatrix(), tiling.getMatrix());
+                double deviceW = Math.abs((double) xStep * matrix.getScalingFactorX());
+                double deviceH = Math.abs((double) yStep * matrix.getScalingFactorY());
+                long charge = tileCharge(deviceW, deviceH, clipPixels());
+                if (charge == Long.MAX_VALUE || tileWork > MAX_TILE_WORK - charge) {
+                    return false;
+                }
+                tileWork += charge;
+                return true;
+            } catch (IOException | RuntimeException e) {
+                return true;
+            }
+        }
+
+        private double clipPixels() {
+            Rectangle clip = getGraphics().getClipBounds();
+            return clip == null || clip.width <= 0 || clip.height <= 0 ? 0
+                    : (double) clip.width * clip.height;
         }
 
         @Override
@@ -192,7 +270,7 @@ public class GuardedRenderer extends PDFRenderer {
 
         @Override
         public void showForm(PDFormXObject form) throws IOException {
-            if (budget.form()) {
+            if (budget.form() && formRepeat(form.getCOSObject())) {
                 super.showForm(form);
             } else {
                 left = true;
@@ -201,11 +279,18 @@ public class GuardedRenderer extends PDFRenderer {
 
         @Override
         public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
-            if (budget.form()) {
+            if (budget.form() && formRepeat(form.getCOSObject())) {
                 super.showTransparencyGroup(form);
             } else {
                 left = true;
             }
+        }
+
+        // One form stamped over and over (itself included, nested or fanned out)
+        // draws without bound under the total-forms budget alone; cap its repeats
+        // per page draw, as the collectors do, and leave the excess stamps out.
+        private boolean formRepeat(COSDictionary form) {
+            return form == null || formRepeats.merge(form, 1, Integer::sum) <= MAX_FORM_REPEATS;
         }
 
         @Override

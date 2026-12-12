@@ -24,6 +24,7 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.pattern.PDTilingPattern;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationSquare;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary;
@@ -135,6 +136,100 @@ public class GuardedRendererTest {
             assertEquals(0xFF0000, image.getRGB(350, 792 - 350) & 0xFFFFFF);
             assertTrue(r.drawer.leftOut());
         }
+    }
+
+    @Test
+    void tileChargeBoundsTinyAndHugeSteps() {
+        assertEquals(Long.MAX_VALUE, GuardedRenderer.tileCharge(0, 10, 485_000));
+        assertEquals(Long.MAX_VALUE, GuardedRenderer.tileCharge(Double.NaN, 10, 485_000));
+        // A 0.01pt step over a letter page repeats ~4.85e9 cells in a single fill.
+        assertTrue(GuardedRenderer.tileCharge(0.01, 0.01, 485_000) > GuardedRenderer.MAX_TILE_WORK);
+        assertEquals(4950, GuardedRenderer.tileCharge(10, 10, 485_000));
+        // A huge step rasterizes one cell clamped to 3000x3000, repeated once.
+        assertEquals(9_000_001, GuardedRenderer.tileCharge(90_000, 90_000, 485_000));
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aTinyStepTileBombIsLeftOutAndTheRestOfThePageDraws() throws IOException {
+        String page = "/Pattern cs /P1 scn 0 0 100 100 re f 1 0 0 rg 300 300 100 100 re f";
+        try (PDDocument doc = tilingPattern(0.01f, 0.01f, "1 0 0 rg 0 0 10 10 re f", page)) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertEquals(0xFF0000, image.getRGB(350, 792 - 350) & 0xFFFFFF);
+            assertTrue(r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aTilingPatternThatFillsWithItselfLeavesTheRestOfThePageDrawn() throws IOException {
+        String page = "/Pattern cs /P1 scn 0 0 100 100 re f 1 0 0 rg 300 300 100 100 re f";
+        try (PDDocument doc = tilingPattern(10, 10, "/Pattern cs /P1 scn 0 0 10 10 re f", page)) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertEquals(0xFF0000, image.getRGB(350, 792 - 350) & 0xFFFFFF);
+            assertTrue(r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void anOrdinaryTilingPatternStillDraws() throws IOException {
+        try (PDDocument doc = tilingPattern(10, 10, "1 0 0 rg 0 0 10 10 re f",
+                "/Pattern cs /P1 scn 0 0 100 100 re f")) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertEquals(0xFF0000, image.getRGB(50, 792 - 50) & 0xFFFFFF);
+            assertTrue(!r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aFormStampedPastTheRepeatCapIsLeftOut() throws IOException {
+        try (PDDocument doc = stampedForm(GuardedRenderer.MAX_FORM_REPEATS + 50)) {
+            Watched r = new Watched(doc);
+            r.draw(0, 0.25f, ImageType.RGB);
+            assertTrue(r.drawer.leftOut());
+        }
+        try (PDDocument doc = stampedForm(50)) {
+            Watched r = new Watched(doc);
+            r.draw(0, 0.25f, ImageType.RGB);
+            assertTrue(!r.drawer.leftOut());
+        }
+    }
+
+    private static PDDocument tilingPattern(float xStep, float yStep, String tileContent, String pageContent)
+            throws IOException {
+        PDDocument doc = new PDDocument();
+        PDTilingPattern pattern = new PDTilingPattern();
+        pattern.setPaintType(PDTilingPattern.PAINT_COLORED);
+        pattern.setTilingType(PDTilingPattern.TILING_CONSTANT_SPACING);
+        pattern.setBBox(new PDRectangle(0, 0, 10, 10));
+        pattern.setXStep(xStep);
+        pattern.setYStep(yStep);
+        write(pattern.getContentStream(), tileContent);
+        PDResources own = new PDResources();
+        own.put(COSName.getPDFName("P1"), pattern);
+        pattern.setResources(own);
+        PDPage page = page(doc, pageContent);
+        page.getResources().put(COSName.getPDFName("P1"), pattern);
+        return doc;
+    }
+
+    private static PDDocument stampedForm(int stamps) throws IOException {
+        PDDocument doc = new PDDocument();
+        PDFormXObject form = new PDFormXObject(doc);
+        form.setBBox(new PDRectangle(10, 10));
+        write(form.getContentStream(), "1 0 0 rg 0 0 10 10 re f");
+        StringBuilder page = new StringBuilder();
+        for (int i = 0; i < stamps; i++) {
+            page.append("q 1 0 0 1 ").append(i * 12).append(" 0 cm /F Do Q ");
+        }
+        PDPage p = page(doc, page.toString());
+        p.getResources().put(COSName.getPDFName("F"), form);
+        return doc;
     }
 
     public static PDDocument fanOut() throws IOException {
