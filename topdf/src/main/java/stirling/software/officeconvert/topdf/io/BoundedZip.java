@@ -34,6 +34,11 @@ public final class BoundedZip implements Closeable {
 
     public static BoundedZip open(Path file, OfficeZip.Limits limits) throws IOException {
         OfficeZip.checkNotInterrupted();
+        byte[] head = SourceFile.head(file, 2);
+        if (head.length < 2 || head[0] != 'P' || head[1] != 'K') {
+            throw new IOException("The file is not a zip package");
+        }
+        OfficeZip.refusePdfParasite(file);
         ZipFile zip = new ZipFile(file.toFile());
         try {
             BoundedZip bounded = new BoundedZip(zip, limits);

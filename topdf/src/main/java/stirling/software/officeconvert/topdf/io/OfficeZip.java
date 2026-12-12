@@ -10,9 +10,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -807,6 +810,78 @@ public final class OfficeZip implements Closeable {
         if (head.length < 4 || head[0] != 'P' || head[1] != 'K') {
             throw new UnsupportedFormatException("The file is not an Office document: it is not a zip package");
         }
+        refusePdfParasite(file);
+    }
+
+    static final String PDF_POLYGLOT = "The file is a PDF/zip polyglot: a PDF sits alongside the zip package, so the"
+            + " same bytes read as two different documents";
+
+    private static final byte[] PDF_HEADER = {'%', 'P', 'D', 'F', '-'};
+
+    // A PDF appended after the zip end record is still a PDF to PDF readers, which search past the zip for its
+    // header and rebuild its xref, while ZipFile stops at the end record: which document a file is would then
+    // depend only on its name. Plain trailing bytes and a second concatenated zip are left to the repair below,
+    // and a file with no end record is a cut package for it to rebuild, not a polyglot.
+    static void refusePdfParasite(Path file) throws IOException {
+        long size = Files.size(file);
+        if (size < 22) {
+            return;
+        }
+        long windowStart = Math.max(0, size - 65557);
+        try (FileChannel in = FileChannel.open(file, StandardOpenOption.READ)) {
+            byte[] tail = slice(in, windowStart, (int) (size - windowStart));
+            long trailing = -1;
+            for (int i = tail.length - 22; i >= 0; i--) {
+                if (tail[i] != 'P' || tail[i + 1] != 'K' || tail[i + 2] != 5 || tail[i + 3] != 6) {
+                    continue;
+                }
+                int comment = (tail[i + 20] & 0xff) | (tail[i + 21] & 0xff) << 8;
+                long end = windowStart + i + 22L + comment;
+                if (end == size) {
+                    return;
+                }
+                if (end < size && (trailing < 0 || end < trailing)) {
+                    trailing = end;
+                }
+            }
+            if (trailing >= 0 && containsPdfHeader(in, trailing, size)) {
+                throw new IOException(PDF_POLYGLOT);
+            }
+        }
+    }
+
+    static boolean containsPdfHeader(FileChannel in, long from, long to) throws IOException {
+        long pos = from;
+        while (pos + PDF_HEADER.length <= to) {
+            checkNotInterrupted();
+            long at = Math.max(from, pos - (PDF_HEADER.length - 1));
+            byte[] chunk = slice(in, at, (int) Math.min(1 << 16, to - at));
+            if (chunk.length < PDF_HEADER.length) {
+                return false;
+            }
+            for (int i = 0; i + PDF_HEADER.length <= chunk.length; i++) {
+                boolean seen = true;
+                for (int j = 0; j < PDF_HEADER.length; j++) {
+                    seen &= chunk[i + j] == PDF_HEADER[j];
+                }
+                if (seen) {
+                    return true;
+                }
+            }
+            pos = at + chunk.length;
+        }
+        return false;
+    }
+
+    private static byte[] slice(FileChannel in, long at, int length) throws IOException {
+        ByteBuffer buffer = ByteBuffer.allocate(length);
+        while (buffer.hasRemaining()) {
+            if (in.read(buffer, at + buffer.position()) < 0) {
+                break;
+            }
+        }
+        return buffer.position() == length ? buffer.array()
+                : java.util.Arrays.copyOf(buffer.array(), buffer.position());
     }
 
     private static boolean encrypted(Path file) {

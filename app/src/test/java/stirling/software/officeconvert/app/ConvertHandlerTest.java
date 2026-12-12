@@ -94,6 +94,25 @@ class ConvertHandlerTest {
     }
 
     @Test
+    void refusesAPdfZipPolyglotByMagicAndByName() throws Exception {
+        String url = start(300);
+        byte[] docx = Fixtures.docx("Word text", 1);
+        byte[] pdf = Fixtures.pdf("Parasite text");
+        byte[] appended = java.util.Arrays.copyOf(docx, docx.length + pdf.length);
+        System.arraycopy(pdf, 0, appended, docx.length, pdf.length);
+        HttpResponse<byte[]> r = post(url + "?name=in.docx", appended);
+        assertEquals(422, r.statusCode(), () -> new String(r.body()));
+        assertEquals("convert", header(r, "X-Error"));
+        assertTrue(new String(r.body(), java.nio.charset.StandardCharsets.UTF_8).contains("polyglot"),
+                () -> new String(r.body()));
+        byte[] prepended = java.util.Arrays.copyOf(pdf, pdf.length + docx.length);
+        System.arraycopy(docx, 0, prepended, pdf.length, docx.length);
+        HttpResponse<byte[]> front = post(url + "?name=in.docx", prepended);
+        assertEquals(200, front.statusCode(), () -> new String(front.body()));
+        assertEquals('P', front.body()[0]);
+    }
+
+    @Test
     void convertsLegacyExcelAndPowerPointToPdf() throws Exception {
         String url = start(300);
         assertPdf(post(url, Fixtures.xls("Old cell")), "xls", "Old cell 4");

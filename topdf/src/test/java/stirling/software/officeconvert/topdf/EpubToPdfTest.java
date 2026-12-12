@@ -124,6 +124,16 @@ class EpubToPdfTest {
     }
 
     @Test
+    void aBookWithAPdfAppendedIsRefusedAsAPolyglot() throws IOException {
+        Path in = epub("polyglot.epub", book());
+        Files.write(in, "%PDF-1.4\n%%EOF\n".getBytes(StandardCharsets.ISO_8859_1),
+                java.nio.file.StandardOpenOption.APPEND);
+        IOException e = assertThrows(IOException.class,
+                () -> OfficeToPdf.convert(in, dir.resolve("polyglot.pdf")));
+        assertTrue(e.getMessage().contains("polyglot"), e.getMessage());
+    }
+
+    @Test
     void bookReadsInSpineOrderWithItsPicturesAndStyles() throws IOException {
         Path in = epub("book.epub", book());
         Path out = dir.resolve("book.pdf");

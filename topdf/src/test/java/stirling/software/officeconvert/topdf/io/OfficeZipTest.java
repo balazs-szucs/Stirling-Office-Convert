@@ -157,6 +157,52 @@ class OfficeZipTest {
     }
 
     @Test
+    void refusesAPdfAppendedAfterTheEndRecord() throws Exception {
+        byte[] pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
+                .getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        byte[] docx = Fixtures.docx("Body");
+        byte[] both = new byte[docx.length + pdf.length];
+        System.arraycopy(docx, 0, both, 0, docx.length);
+        System.arraycopy(pdf, 0, both, docx.length, pdf.length);
+        IOException e = assertThrows(IOException.class,
+                () -> OfficeZip.open(Fixtures.write(dir, "polyglot.docx", both)));
+        assertTrue(e.getMessage().contains("polyglot"), e.getMessage());
+        byte[] head = "%PDF-1.4\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        byte[] front = new byte[head.length + docx.length];
+        System.arraycopy(head, 0, front, 0, head.length);
+        System.arraycopy(docx, 0, front, head.length, docx.length);
+        IOException before = assertThrows(IOException.class,
+                () -> OfficeZip.open(Fixtures.write(dir, "front.docx", front)));
+        assertTrue(before.getMessage().contains("is a PDF"), before.getMessage());
+    }
+
+    @Test
+    void refusesAPdfAfterACutPackageButKeepsPlainTrailingBytes() throws Exception {
+        byte[] docx = Fixtures.docx("Body");
+        int directory = -1;
+        for (int i = docx.length - 22; i >= 0; i--) {
+            if (docx[i] == 'P' && docx[i + 1] == 'K' && docx[i + 2] == 5 && docx[i + 3] == 6) {
+                directory = java.nio.ByteBuffer.wrap(docx, i + 16, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt();
+                break;
+            }
+        }
+        byte[] pdf = "%PDF-1.4\n%%EOF\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        byte[] cut = java.util.Arrays.copyOf(docx, directory);
+        byte[] both = new byte[cut.length + pdf.length];
+        System.arraycopy(cut, 0, both, 0, cut.length);
+        System.arraycopy(pdf, 0, both, cut.length, pdf.length);
+        IOException e = assertThrows(IOException.class,
+                () -> OfficeZip.open(Fixtures.write(dir, "cut-polyglot.docx", both)));
+        assertTrue(e.getMessage().contains("polyglot"), e.getMessage());
+        byte[] junk = new byte[docx.length + 8];
+        System.arraycopy(docx, 0, junk, 0, docx.length);
+        System.arraycopy("JUNKJUNK".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1), 0, junk, docx.length, 8);
+        try (OfficeZip zip = OfficeZip.open(Fixtures.write(dir, "trailing.docx", junk))) {
+            assertTrue(zip.exists("/word/document.xml"));
+        }
+    }
+
+    @Test
     void refusesZipBombs() throws Exception {
         Path bomb = Fixtures.write(dir, "bomb.docx", Fixtures.zipBomb(Fixtures.docx("x"), "word/media/zeros.bin", 64L << 20));
         IOException e = assertThrows(OfficeZip.Oversized.class, () -> OfficeZip.open(bomb));

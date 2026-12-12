@@ -63,6 +63,8 @@ final class ZipRepair {
 
     private int cut;
 
+    private long dataEnd;
+
     private ZipRepair(FileChannel in, OfficeZip.Limits limits) throws IOException {
         this.in = in;
         this.end = in.size();
@@ -108,6 +110,9 @@ final class ZipRepair {
             checkNotInterrupted();
             ByteBuffer h = read(pos, 30);
             if (h.getInt(0) != LOCAL) {
+                if (OfficeZip.containsPdfHeader(in, Math.min(pos, dataEnd), end)) {
+                    throw new IOException(OfficeZip.PDF_POLYGLOT);
+                }
                 return;
             }
             int flags = h.getShort(6) & 0xFFFF;
@@ -154,8 +159,12 @@ final class ZipRepair {
             }
             total += d.size();
             compressed += d.consumed();
+            dataEnd = Math.max(dataEnd, data + d.consumed());
             keep(name, flags, method, d, data);
             pos = sized ? data + csize : skipDescriptor(data + d.consumed(), zip64 || d.size() > MAX_ZIP32);
+        }
+        if (OfficeZip.containsPdfHeader(in, Math.min(pos, dataEnd), end)) {
+            throw new IOException(OfficeZip.PDF_POLYGLOT);
         }
     }
 
