@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  @page { size: 420pt 300pt; margin: 24pt; }
+  body { font-family: sans-serif; }
+  table { border-collapse: collapse; }
+  td, th { border: 1px solid #333; padding: 4px; }
+</style>
+<table>
+  <tr><th colspan="3">HEADWIDE</th></tr>
+  <tr>
+    <td colspan="2" rowspan="2" style="background:#ddeeee;vertical-align:middle">BLOCK</td>
+    <td>CELLR0</td>
+  </tr>
+  <tr><td>CELLR1</td></tr>
+  <tr>
+    <td>SPANROW</td>
+    <td rowspan="99">OVERFLOW</td>
+    <td>NESTCELL
+      <table><tr><td>IN1</td><td>IN2</td></tr></table>
+    </td>
+  </tr>
+  <tr><td>LASTA</td><td>LASTB</td></tr>
+</table>

@@ -3,11 +3,9 @@ package stirling.software.officeconvert.topdf.html;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 
@@ -71,10 +69,10 @@ final class HtmlTables {
         float frameBorder = frameBorder(table);
         Float cellpadding = cellpadding(table, look);
         List<TreeMap<Integer, Slot>> grid = new ArrayList<>();
-        List<Set<Integer>> taken = new ArrayList<>();
+        // Occupancy below a rowspan, one bit per column: columns never exceed MAX_COLUMNS (63), so a row fits one long.
+        long[] taken = new long[rowCount];
         for (int r = 0; r < rowCount; r++) {
             grid.add(new TreeMap<>());
-            taken.add(new HashSet<>());
         }
         Table t = new Table();
         int columns = 0;
@@ -98,8 +96,9 @@ final class HtmlTables {
                 if (hidden(td, ctx.declared(td, rowLook), rowLook)) {
                     continue;
                 }
-                while (taken.get(r).contains(col)) {
-                    col++;
+                if (col < MAX_COLUMNS) {
+                    // Skip the run of columns already taken by rowspans from above, in one word operation.
+                    col += Long.numberOfTrailingZeros(~(taken[r] >>> col));
                 }
                 if (col >= MAX_COLUMNS) {
                     ctx.warn("Only the first " + MAX_COLUMNS + " columns of a table were converted");
@@ -115,9 +114,11 @@ final class HtmlTables {
                 }
                 Look cellLook = rowLook.child(cellDecl, frame.width(), false);
                 int colspan = Math.min(Math.max(1, span(td.attr("colspan"), 1)), MAX_COLUMNS - col);
-                for (int c = col + 1; c < col + colspan; c++) {
-                    if (taken.get(r).contains(c)) {
-                        colspan = c - col;
+                if (col + colspan > col + 1) {
+                    // Truncate before the first taken column inside the span, as the rescanning loop did.
+                    long inside = taken[r] & rangeMask(col + 1, col + colspan);
+                    if (inside != 0) {
+                        colspan = Long.numberOfTrailingZeros(inside) - col;
                     }
                 }
                 int rowspan = span(td.attr("rowspan"), 1);
@@ -130,13 +131,10 @@ final class HtmlTables {
                 }
                 float[] pad = pads(cellDecl, cellLook, cellpadding);
                 grid.get(r).put(col, new Slot(td, cell, cellDecl, cellLook, pad));
+                long spanMask = rangeMask(col, col + colspan);
                 for (int below = r + 1; below < r + rowspan; below++) {
-                    for (int c = col; c < col + colspan; c++) {
-                        taken.get(below).add(c);
-                    }
-                    Table.Cell cont = cell(cellDecl, colspan, frameBorder);
-                    cont.vMerge = 2;
-                    grid.get(below).put(col, new Slot(null, cont, cellDecl, cellLook, pad));
+                    taken[below] |= spanMask;
+                    grid.get(below).put(col, new Slot(null, continuation(cell), cellDecl, cellLook, pad));
                 }
                 col += colspan;
                 columns = Math.max(columns, col);
@@ -255,6 +253,25 @@ final class HtmlTables {
 
     private static Table.Cell empty(float frameBorder) {
         return cell(Map.of(), 1, frameBorder);
+    }
+
+    // Bits for columns [from, to), both within [0, MAX_COLUMNS]; a 63-wide range yields bits 0..62 via the shift below.
+    private static long rangeMask(int from, int to) {
+        return ((1L << (to - from)) - 1) << from;
+    }
+
+    // A rowspan continuation carries the originating cell's borders, shading and alignment; borders are immutable records.
+    private static Table.Cell continuation(Table.Cell origin) {
+        Table.Cell c = new Table.Cell();
+        c.gridSpan = origin.gridSpan;
+        c.top = origin.top;
+        c.bottom = origin.bottom;
+        c.left = origin.left;
+        c.right = origin.right;
+        c.shading = origin.shading;
+        c.vAlign = origin.vAlign;
+        c.vMerge = 2;
+        return c;
     }
 
     private static Table.Cell cell(Map<String, String> d, int colspan, float frameBorder) {
