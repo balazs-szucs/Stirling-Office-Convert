@@ -482,7 +482,7 @@ public final class Main {
 
     private static boolean page(Path file) {
         String name = file.getFileName() == null ? "" : file.getFileName().toString().toLowerCase(Locale.ROOT);
-        return name.endsWith(".html") || name.endsWith(".htm") || name.endsWith(".xhtml") || name.endsWith(".md")
+        return name.endsWith(".html") || name.endsWith(".htm") || name.endsWith(".xhtml") || name.endsWith(".xht") || name.endsWith(".md")
                 || name.endsWith(".markdown");
     }
 
@@ -560,7 +560,7 @@ public final class Main {
                         + " .key .pub .vsd .vss .vst .vsw), XPS and OpenXPS documents (.xps .oxps), OFD documents (.ofd), UOF 1.0 files (.uof .uot .uos .uop),"
                         + " WPS Office files (.wps .wpt .et .ett .dps .dpt), Photoshop images (.psd .psb), SVG drawings"
                         + " (.svg .svgz), plain text (.txt .text .log .asc) and comma or"
-                        + " tab separated tables (.csv .tsv .tab), HTML (.html .htm .xhtml), Markdown (.md .markdown), e-mail (.eml .msg), web archives (.mht .mhtml) and the JSON this tool writes (.json) convert to PDF; --password opens a protected one. A folder converts its PDFs, Office files and eBooks,"
+                        + " tab separated tables (.csv .tsv .tab), HTML (.html .htm .xhtml .xht), Markdown (.md .markdown), e-mail (.eml .msg), web archives (.mht .mhtml) and the JSON this tool writes (.json) convert to PDF; --password opens a protected one. A folder converts its PDFs, Office files and eBooks,"
                         + " and its .zip files with --allow-packages; --format pdf takes all but its PDFs, and its text, HTML, Markdown and JSON files too. Nothing a document"
                         + " links to is fetched and no macro, field or formula is run. A .zip of an HTML page converts only"
                         + " with --allow-packages; --allow-local-files lets an HTML or Markdown page draw the pictures and style sheets"
