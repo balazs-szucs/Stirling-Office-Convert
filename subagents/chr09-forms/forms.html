@@ -1,0 +1,39 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><style>
+@page { size: 210mm 297mm; margin: 12mm; }
+body { font-family: Arial, Helvetica, sans-serif; font-size: 12pt; }
+p { margin: 0 0 14px 0; }
+.lab { display: inline-block; width: 230px; vertical-align: middle; }
+select, input, textarea, button { font-size: 12pt; }
+</style></head><body><form>
+<p><span class=lab>01-text-value</span><input name=t1 value="Sam Taylor"></p>
+<p><span class=lab>02-text-placeholder</span><input name=t2 placeholder="you@example.com"></p>
+<p><span class=lab>03-password</span><input type=password name=pw value="secret"></p>
+<p><span class=lab>04-email-number</span><input type=email name=em value="a@b.co"> <input type=number name=num value="42"></p>
+<p><span class=lab>05-search</span><input type=search name=sr value="query"></p>
+<p><span class=lab>06-checkboxes</span><input type=checkbox name=c1 checked> <input type=checkbox name=c2></p>
+<p><span class=lab>07-radios</span><input type=radio name=r1 value=a checked> <input type=radio name=r1 value=b></p>
+<p><span class=lab>08-select-single</span><select name=s1><option>UK</option><option selected>Ireland</option><option>France</option></select></p>
+<p><span class=lab>09-select-multiple</span><select name=s2 multiple size=3><option selected>Wifi</option><option>Parking</option><option selected>Breakfast</option></select></p>
+<p><span class=lab>10-textarea</span><textarea name=ta rows=2 cols=24>First line
+Second line</textarea></p>
+<p><span class=lab>11-button-elem</span><button type=button>Send it</button></p>
+<p><span class=lab>12-submit-reset</span><input type=submit> <input type=reset value="Clear all"> <input type=submit value="Go"></p>
+<p><span class=lab>13-file</span><input type=file name=f1></p>
+<p><span class=lab>14-range</span><input type=range name=rg min=0 max=100 value=70></p>
+<p><span class=lab>15-color</span><input type=color name=col value="#336699"></p>
+<p><span class=lab>16-date</span><input type=date name=dt value="2026-01-15"></p>
+<p><span class=lab>17-meter-mid</span><meter value="0.6">60%</meter></p>
+<p><span class=lab>18-meter-low</span><meter value="0.2" min="0" max="1" low="0.8" high="0.9" optimum="0.95">20%</meter></p>
+<p><span class=lab>19-progress-det</span><progress value="0.7" max="1">70%</progress></p>
+<p><span class=lab>20-progress-indet</span><progress max="1">50%</progress></p>
+<p><span class=lab>21-app-none-text</span><input name=an1 value="PlainNone" style="appearance:none"></p>
+<p><span class=lab>22-webkit-app-none</span><input type=submit value="NoStyle" style="-webkit-appearance:none"></p>
+<p><span class=lab>23-app-none-check</span><input type=checkbox name=anc checked style="appearance:none;border:2px solid red;width:18px;height:18px"></p>
+<p><span class=lab>24-app-none-select</span><select name=ans style="appearance:none;border:2px solid blue;background-color:#eeeecc"><option>One</option><option selected>Two</option></select></p>
+<p><span class=lab>25-styled-text</span><input name=st1 value="Styled" style="border:3px solid green;background-color:#ffeeaa"></p>
+<p><span class=lab>26-disabled</span><input name=dis1 value="CantEdit" disabled> <input type=checkbox name=disc checked disabled> <button disabled>OffBtn</button></p>
+<p><span class=lab>27-readonly</span><input name=ro1 value="ReadOnly" readonly></p>
+<p><span class=lab>28-image-input</span><input type=image name=img1 alt="Go graphic" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width="40" height="24"></p>
+<p><span class=lab>29-switch</span><input type=checkbox switch name=sw1 checked> <input type=checkbox switch name=sw2></p>
+<p><span class=lab>30-hidden</span><input type=hidden name=hid value=x>AfterHidden</p>
+</form></body></html>
