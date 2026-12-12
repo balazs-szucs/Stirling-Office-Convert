@@ -39,6 +39,7 @@ final class HtmlBlocks {
     private PictureFiles files;
     private PdfWebFonts fonts;
     private float cellRoom = Float.NaN;
+    private boolean sawTitle;
 
     interface PictureFiles {
         String source(Picture.MediaRef ref) throws IOException;
@@ -174,11 +175,17 @@ final class HtmlBlocks {
         return styles.get(p.style).run();
     }
 
-    private static String tag(String style) {
-        if (style.matches("Heading[1-6]")) {
-            return "h" + style.charAt(7);
+    // A Title already owns h1, so later headings sit one level deeper (sizes come from the style classes)
+    private String tag(String style) {
+        if ("Title".equals(style)) {
+            sawTitle = true;
+            return "h1";
         }
-        return "Title".equals(style) ? "h1" : "p";
+        if (style.matches("Heading[1-6]")) {
+            int level = style.charAt(7) - '0';
+            return "h" + (sawTitle ? Math.min(6, level + 1) : level);
+        }
+        return "p";
     }
 
     private String paragraphCss(Paragraph p, float textSize) {
