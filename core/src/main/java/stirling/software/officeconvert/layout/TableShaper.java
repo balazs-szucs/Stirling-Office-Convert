@@ -127,6 +127,13 @@ final class TableShaper {
         int filled = 0;
         int sections = 0;
         int bare = 0;
+        boolean[] rowHasOther = new boolean[Math.max(1, t.rows())];
+        for (int i = 0; i < t.cells().size(); i++) {
+            FoundCell c = t.cells().get(i);
+            if (c.col() > 0 && !cellWords.get(i).isEmpty() && c.row() < rowHasOther.length) {
+                rowHasOther[c.row()] = true;
+            }
+        }
         for (int i = 0; i < t.cells().size(); i++) {
             FoundCell c = t.cells().get(i);
             if (c.col() != 0 || cellWords.get(i).isEmpty()) {
@@ -134,11 +141,17 @@ final class TableShaper {
             }
             filled++;
             List<Word> ws = cellWords.get(i);
-            String text = ws.getFirst().text;
-            if (ws.size() != 1) {
+            Word lead = ws.getFirst();
+            for (Word w : ws) {
+                if (w.x < lead.x) {
+                    lead = w;
+                }
+            }
+            String text = lead.text;
+            if (ws.size() != 1 && (ws.size() < 2 || c.row() >= rowHasOther.length || rowHasOther[c.row()])) {
                 continue;
             }
-            if (Marker.parse(text, ws.getFirst().first().font) != null) {
+            if (Marker.parse(text, lead.first().font) != null) {
                 markers++;
             } else if (SECTION_NUMBER.matcher(text).matches()) {
                 sections++;
