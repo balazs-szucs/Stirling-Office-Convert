@@ -11,6 +11,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -299,6 +300,38 @@ class OptimizerApiTest {
             assertEquals(0, document.getNumberOfPages());
         }
         assertFalse(result.warnings().stream().anyMatch(warning -> warning.contains("page tree was rebuilt")));
+    }
+
+    @Test
+    void aStaleRevisionWithABrokenChainDoesNotBecomeASuccessfulEmptyPdf() throws Exception {
+        byte[] base = RawPdf.page(RawPdf.helvetica("F1"),
+                "BT /F1 12 Tf 40 100 Td (Stale revision survivor) Tj ET").bytes();
+        String first = "5 0 obj\n<</Type/Catalog/Pages 6 0 R>>\nendobj\n";
+        String second = "6 0 obj\n<</Type/Pages/Kids[]/Count 0>>\nendobj\n";
+        long firstAt = base.length + 1L;
+        long secondAt = firstAt + first.getBytes(StandardCharsets.ISO_8859_1).length;
+        long xrefAt = secondAt + second.getBytes(StandardCharsets.ISO_8859_1).length;
+        String revision = "\n" + first + second + "xref\n5 2\n" + String.format("%010d 00000 n\r\n", firstAt)
+                + String.format("%010d 00000 n\r\n", secondAt)
+                + "trailer\n<</Size 7/Root 5 0 R/Prev 0>>\nstartxref\n" + xrefAt + "\n%%EOF\n";
+        ByteArrayOutputStream appended = new ByteArrayOutputStream();
+        appended.writeBytes(base);
+        appended.writeBytes(revision.getBytes(StandardCharsets.ISO_8859_1));
+        Path input = dir.resolve("stale-revision.pdf");
+        Files.write(input, appended.toByteArray());
+        try (PDDocument document = Loader.loadPDF(input.toFile())) {
+            assertEquals(0, document.getNumberOfPages());
+        }
+        assertTrue(Salvage.revisionChainBroken(input));
+        Path output = dir.resolve("stale-revision-optimized.pdf");
+        var result = PdfOptimizer.optimize(input, output, PdfOptimizer.Options.defaults().alwaysRewrite(true));
+        try (PDDocument document = Loader.loadPDF(output.toFile())) {
+            assertEquals(1, document.getNumberOfPages());
+            String extracted = new org.apache.pdfbox.text.PDFTextStripper().getText(document);
+            assertTrue(extracted.contains("Stale revision survivor"), extracted);
+        }
+        assertTrue(result.warnings().stream().anyMatch(warning -> warning.contains("page tree was rebuilt")),
+                result.warnings().toString());
     }
 
     @Test

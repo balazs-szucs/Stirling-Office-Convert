@@ -203,7 +203,7 @@ public final class PdfFiles {
         try {
             Salvage.Rebuilt found;
             try {
-                found = Salvage.rebuild(pdf, rebuilt);
+                found = Salvage.rebuild(pdf, rebuilt, password);
             } catch (InterruptedIOException e) {
                 throw e;
             } catch (IOException | RuntimeException e) {

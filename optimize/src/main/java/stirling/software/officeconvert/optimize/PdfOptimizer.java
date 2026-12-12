@@ -221,6 +221,24 @@ public final class PdfOptimizer {
                 } finally {
                     Files.deleteIfExists(emptyRepair);
                 }
+                if (Salvage.revisionChainBroken(source)) {
+                    Path staleRepair = Files.createTempFile(folder, ".stale-", ".part");
+                    try {
+                        Salvage.Rebuilt recovered = Salvage.rebuild(source, staleRepair, options.password());
+                        if (recovered != null) {
+                            try (PDDocument recoveredDoc = PdfFiles.openAsStored(staleRepair, options.password());
+                                    OutputStream os = new BufferedOutputStream(Files.newOutputStream(part),
+                                            1 << 16)) {
+                                Rewrite.Run r = Rewrite.run(recoveredDoc, os, options, size);
+                                return repaired(r, recovered, notes);
+                            }
+                        }
+                    } finally {
+                        Files.deleteIfExists(staleRepair);
+                    }
+                    throw new IOException("The PDF has no pages: its newest revision does not lead to any "
+                            + "pages and no pages could be recovered from the rest of the file");
+                }
             }
             try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
                 Rewrite.Run r = Rewrite.run(open, os, options, size);
