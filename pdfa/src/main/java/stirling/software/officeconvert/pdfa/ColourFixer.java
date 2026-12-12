@@ -30,6 +30,10 @@ final class ColourFixer {
 
     private static final COSName GTS_PDFA1 = COSName.getPDFName("GTS_PDFA1");
 
+    private static final COSName GTS_PDFX = COSName.getPDFName("GTS_PDFX");
+
+    private static final COSName OUTPUT_CONDITION_IDENTIFIER = COSName.getPDFName("OutputConditionIdentifier");
+
     private final PDDocument doc;
 
     private final PdfALevel level;
@@ -271,11 +275,49 @@ final class ColourFixer {
                 }
             }
         }
+        if (intents != null) {
+            for (int i = 0; i < intents.size(); i++) {
+                COSDictionary oi = ContentGraph.dict(intents.getObject(i));
+                if (oi == null || contains(out, oi)) {
+                    continue;
+                }
+                if (identifierOnlyPdfx(oi)) {
+                    out.add(oi);
+                } else if (GTS_PDFX.equals(oi.getCOSName(COSName.S))) {
+                    String condition = condition(oi);
+                    if (condition != null && !condition.isBlank()) {
+                        report.warn("Removed the PDF/X output intent for %s, whose profile PDF/A cannot use,"
+                                + " so the PDF/A output intent now governs the colours", condition);
+                    }
+                }
+            }
+        }
         for (int i = 0; level.part() == 4 && i < out.size(); i++) {
             ((COSDictionary) out.getObject(i)).removeItem(DEST_OUTPUT_PROFILE_REF);
         }
         cat.setItem(COSName.OUTPUT_INTENTS, out);
         return components;
+    }
+
+    private static boolean contains(COSArray out, COSDictionary oi) {
+        for (int i = 0; i < out.size(); i++) {
+            if (out.getObject(i) == oi) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean identifierOnlyPdfx(COSDictionary oi) {
+        return GTS_PDFX.equals(oi.getCOSName(COSName.S))
+                && oi.getDictionaryObject(DEST_OUTPUT_PROFILE) == null
+                && oi.getDictionaryObject(DEST_OUTPUT_PROFILE_REF) == null
+                && condition(oi) != null && !condition(oi).isBlank();
+    }
+
+    private static String condition(COSDictionary oi) {
+        String value = oi.getString(OUTPUT_CONDITION_IDENTIFIER);
+        return value != null ? value : oi.getNameAsString(OUTPUT_CONDITION_IDENTIFIER);
     }
 
     private boolean valid(IccProfiles.Header h) {
