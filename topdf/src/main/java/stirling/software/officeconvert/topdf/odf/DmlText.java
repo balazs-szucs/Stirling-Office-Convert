@@ -17,6 +17,10 @@ final class DmlText {
         Props text(int level);
 
         Element listStyle();
+
+        default Element listLevel(int level) {
+            return listStyle() == null ? null : WordLists.level(listStyle(), level);
+        }
     }
 
     interface Fields {
@@ -90,9 +94,6 @@ final class DmlText {
         Element style = inherited;
         if (style == null) {
             style = styles.listStyle(Dom.attr(list, Ns.TEXT, "style-name"), scope);
-            if (style == null) {
-                style = levels.listStyle();
-            }
         }
         int lvl = Math.min(8, level);
         for (Element item : Dom.kids(list)) {
@@ -131,7 +132,8 @@ final class DmlText {
         pp.merge(styles.props("paragraph", name, scope, "paragraph-properties", false));
         Props tp = new Props(levels.text(level));
         tp.merge(styles.props("paragraph", name, scope, "text-properties", false));
-        Element lvl = listStyle == null ? null : WordLists.level(listStyle, level);
+        Element lvl = listStyle == null ? (label || noLabel ? levels.listLevel(level) : null)
+                : WordLists.level(listStyle, level);
         StringBuilder ppr = new StringBuilder("<a:pPr");
         double margin = pp.pt("fo:margin-left", 0);
         double indent = pp.pt("fo:text-indent", 0);
