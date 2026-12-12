@@ -19,6 +19,7 @@ import org.jsoup.select.Evaluator;
 import org.jsoup.select.QueryParser;
 
 import stirling.software.officeconvert.model.Block;
+import stirling.software.officeconvert.model.Inline;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.Picture;
 import stirling.software.officeconvert.model.Table;
@@ -60,7 +61,19 @@ final class HtmlTables {
 
     Table table(Element table, Map<String, String> d, Look look, Flow.Frame frame, Paragraph.Align legacy, int depth)
             throws IOException {
-        Elements rows = table.select(ROW_QUERY);
+        // A footer group renders after every other row, wherever it sits in the source
+        List<Element> ordered = new ArrayList<>();
+        for (Element tr : table.select(ROW_QUERY)) {
+            if (!"tfoot".equals(parentName(tr))) {
+                ordered.add(tr);
+            }
+        }
+        for (Element tr : table.select(ROW_QUERY)) {
+            if ("tfoot".equals(parentName(tr))) {
+                ordered.add(tr);
+            }
+        }
+        List<Element> rows = ordered;
         if (rows.isEmpty()) {
             return null;
         }
@@ -68,6 +81,18 @@ final class HtmlTables {
             ctx.warn("Only the first " + MAX_ROWS + " rows of a table were converted");
         }
         int rowCount = Math.min(rows.size(), MAX_ROWS);
+        // Last row of the group (thead/tbody/tfoot or a run of bare rows) each row belongs to:
+        // a cell cannot extend past its row group's last row, and rowspan=0 spans to it
+        int[] groupEnd = new int[rowCount];
+        for (int r = 0; r < rowCount; r++) {
+            Element parent = rows.get(r).parent();
+            int end = r;
+            while (end + 1 < rowCount && rows.get(end + 1).parent() == parent) {
+                end++;
+            }
+            groupEnd[r] = end;
+        }
+        List<Map<String, String>> rowDecls = new ArrayList<>();
         float frameBorder = frameBorder(table);
         Float cellpadding = cellpadding(table, look);
         List<TreeMap<Integer, Slot>> grid = new ArrayList<>();
@@ -84,8 +109,10 @@ final class HtmlTables {
             if (hidden(tr, rowDecl, look)) {
                 // a row the page hides keeps its place in the grid but shows nothing
                 t.rows.add(new Table.Row());
+                rowDecls.add(null);
                 continue;
             }
+            rowDecls.add(rowDecl);
             Look rowLook = look.child(rowDecl, frame.width(), false);
             Table.Row row = new Table.Row();
             // A browser breaks a tall row across pages rather than cutting it off
@@ -121,7 +148,8 @@ final class HtmlTables {
                     }
                 }
                 int rowspan = span(td.attr("rowspan"), 1);
-                rowspan = rowspan == 0 ? rowCount - r : Math.min(rowspan, rowCount - r);
+                int groupSpan = groupEnd[r] - r + 1;
+                rowspan = rowspan == 0 ? groupSpan : Math.min(rowspan, groupSpan);
                 Table.Cell cell = cell(cellDecl, colspan, frameBorder);
                 cell.vMerge = rowspan > 1 ? 1 : 0;
                 float cellHeight = BoxCss.length(cellDecl.get("height"), cellLook.size, 0);
@@ -181,9 +209,137 @@ final class HtmlTables {
                 col++;
             }
         }
+        rowKeeps(t, rowDecls);
+        headerGate(t, rows, look);
         outerBorders(t, d);
         indent(t, table, d, look, frame, width, legacy);
         return t;
+    }
+
+    private static String parentName(Element tr) {
+        return tr.parent() == null ? "" : tr.parent().normalName();
+    }
+
+    // avoid / avoid-page constrain page breaks; avoid-column and avoid-region do not
+    private static boolean breakAvoid(Map<String, String> d, String modern, String legacy) {
+        String v = d.getOrDefault(modern, d.getOrDefault(legacy, "")).strip().toLowerCase(Locale.ROOT);
+        return v.startsWith("avoid") && !v.startsWith("avoid-column") && !v.startsWith("avoid-region");
+    }
+
+    // A row that avoids a break after (or before) itself keeps the row it touches with it:
+    // every cell's last paragraph keeps with the next row, as the paginator's row keeps require
+    private static void rowKeeps(Table t, List<Map<String, String>> rowDecls) {
+        for (int r = 0; r < rowDecls.size() && r < t.rows.size(); r++) {
+            Map<String, String> decl = rowDecls.get(r);
+            if (decl == null) {
+                continue;
+            }
+            if (breakAvoid(decl, "break-after", "page-break-after")) {
+                keepLastWithNext(t.rows.get(r));
+            }
+            if (r > 0 && breakAvoid(decl, "break-before", "page-break-before")) {
+                keepLastWithNext(t.rows.get(r - 1));
+            }
+        }
+    }
+
+    private static void keepLastWithNext(Table.Row row) {
+        for (Table.Cell cell : row.cells) {
+            if (cell.vMerge == 2) {
+                continue;
+            }
+            List<Block> blocks = cell.blocks();
+            if (!blocks.isEmpty() && blocks.getLast() instanceof Paragraph p) {
+                p.keepNext = true;
+            }
+        }
+    }
+
+    // Browsers repeat a header group only when it asks to avoid breaks (the UA stylesheet's
+    // thead default, which an author break-inside value can turn off) and fits a quarter of
+    // the page; a taller or unkept header is ordinary rows, laid out once
+    private void headerGate(Table t, List<Element> rows, Look look) {
+        boolean any = false;
+        for (Table.Row row : t.rows) {
+            any |= row.header;
+        }
+        if (!any) {
+            return;
+        }
+        for (Element tr : rows) {
+            if ("thead".equals(parentName(tr))) {
+                Map<String, String> decl = ctx.declared(tr.parent(), look);
+                boolean names = decl.containsKey("break-inside") || decl.containsKey("page-break-inside");
+                if (names && !BoxCss.avoidsBreaks(decl)) {
+                    clearHeader(t);
+                    return;
+                }
+                break;
+            }
+        }
+        float room = ctx.pageRoom();
+        if (room > 0 && headerHeight(t, look) > room / 4) {
+            clearHeader(t);
+        }
+    }
+
+    private static void clearHeader(Table t) {
+        for (Table.Row row : t.rows) {
+            row.header = false;
+        }
+    }
+
+    private float headerHeight(Table t, Look look) {
+        float height = 0;
+        for (Table.Row row : t.rows) {
+            if (!row.header) {
+                continue;
+            }
+            float rowHeight = Math.max(0, row.height);
+            int col = 0;
+            for (Table.Cell cell : row.cells) {
+                float width = 0;
+                for (int c = col; c < col + Math.max(1, cell.gridSpan) && c < t.columnWidths.size(); c++) {
+                    width += t.columnWidths.get(c);
+                }
+                col += Math.max(1, cell.gridSpan);
+                if (cell.vMerge == 2) {
+                    continue;
+                }
+                rowHeight = Math.max(rowHeight,
+                        cellHeight(cell, width - t.cellMarginLeft - t.cellMarginRight, look));
+            }
+            height += rowHeight;
+        }
+        return height;
+    }
+
+    // Rough line estimate against the page: overestimating only leaves a header unrepeated
+    private static float cellHeight(Table.Cell cell, float width, Look look) {
+        float size = Math.max(1, look.size);
+        float perLine = Math.max(1, Math.max(MIN_COLUMN, width) / (size * 0.5f));
+        float height = 0;
+        for (Paragraph p : cell.flatParagraphs()) {
+            int chars = 0;
+            float paraSize = size;
+            for (Inline in : p.inlines) {
+                if (in instanceof Inline.Text text) {
+                    chars += text.text().length();
+                    if (text.style() != null) {
+                        paraSize = Math.max(paraSize, text.style().size());
+                    }
+                } else if (in instanceof Inline.Break) {
+                    chars += (int) perLine;
+                }
+            }
+            float line = Math.max(size, paraSize) * 1.2f;
+            if (p.lineRule != Paragraph.LineRule.AUTO && p.lineHeight > 0) {
+                line = Math.max(Math.max(size, paraSize), p.lineHeight);
+            }
+            height += Math.max(1, (int) Math.ceil(chars / perLine)) * line + Math.max(0, p.spaceBefore)
+                    + Math.max(0, p.spaceAfter);
+        }
+        return height;
     }
 
     private static final float MAX_SPACER_ROW = 90;
@@ -796,9 +952,12 @@ final class HtmlTables {
         return fill != null && fill >= 0 && fill != 0xFFFFFF;
     }
 
-    /** True for a table that only stacks things: one cell a row and no borders drawn. */
+    /** True for a table that only stacks things: one cell a row and no borders drawn. A table with a
+     * repeating header or footer, or rows that ask to avoid breaks, needs the grid: stacking its
+     * cells as paragraphs would lose the repeat and the keeps. */
     static boolean layoutOnly(Element table, Map<String, String> d, HtmlContext ctx, Look look) {
-        if (frameBorder(table) > 0 || BoxCss.border(d, "top") > 0 || BoxCss.border(d, "bottom") > 0) {
+        if (frameBorder(table) > 0 || BoxCss.border(d, "top") > 0 || BoxCss.border(d, "bottom") > 0
+                || BoxCss.avoidsBreaks(d)) {
             return false;
         }
         Elements rows = table.select(ROW_QUERY);
@@ -808,6 +967,15 @@ final class HtmlTables {
         String given = table.hasAttr("width") ? table.attr("width") : d.getOrDefault("width", "auto");
         boolean shrinks = given.isBlank() || given.strip().equalsIgnoreCase("auto");
         for (Element tr : rows) {
+            String group = tr.parent() == null ? "" : tr.parent().normalName();
+            if (group.equals("thead") || group.equals("tfoot")) {
+                return false;
+            }
+            Map<String, String> rd = ctx.declared(tr, look);
+            if (BoxCss.avoidsBreaks(rd) || breakAvoid(rd, "break-after", "page-break-after")
+                    || breakAvoid(rd, "break-before", "page-break-before")) {
+                return false;
+            }
             Elements cells = tr.select(CELL_QUERY);
             if (cells.size() > 1) {
                 return false;
