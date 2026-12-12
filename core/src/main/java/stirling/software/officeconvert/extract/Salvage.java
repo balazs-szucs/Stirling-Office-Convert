@@ -328,26 +328,36 @@ public final class Salvage {
         int offset;
         try {
             count = Integer.parseInt(n.group(1));
+        } catch (NumberFormatException e) {
+            count = -1;
+        }
+        try {
             offset = Integer.parseInt(first.group(1));
         } catch (NumberFormatException e) {
-            return;
-        }
-        if (count <= 0 || count > MAX_OBJECTS || offset <= 0 || offset > decoded.length) {
-            return;
+            offset = -1;
         }
         String content = new String(decoded, StandardCharsets.ISO_8859_1);
-        String[] index = content.substring(0, offset).trim().split("\\s+");
-        List<int[]> members = new ArrayList<>();
-        for (int i = 0; i + 1 < index.length && members.size() < count; i += 2) {
-            try {
-                int number = Integer.parseInt(index[i]);
-                int at = Integer.parseInt(index[i + 1]);
-                if (number <= 0 || number >= 8_000_000 || at < 0 || offset + (long) at > content.length()) {
+        List<int[]> members = declaredHeader(content, offset, count);
+        if (members == null) {
+            members = scannedHeader(content);
+        }
+        if (members == null) {
+            if (count <= 0 || count > MAX_OBJECTS || offset <= 0 || offset > decoded.length) {
+                return;
+            }
+            String[] index = content.substring(0, offset).trim().split("\\s+");
+            members = new ArrayList<>();
+            for (int i = 0; i + 1 < index.length && members.size() < count; i += 2) {
+                try {
+                    int number = Integer.parseInt(index[i]);
+                    int at = Integer.parseInt(index[i + 1]);
+                    if (number <= 0 || number >= 8_000_000 || at < 0 || offset + (long) at > content.length()) {
+                        break;
+                    }
+                    members.add(new int[] {number, offset + at});
+                } catch (NumberFormatException e) {
                     break;
                 }
-                members.add(new int[] {number, offset + at});
-            } catch (NumberFormatException e) {
-                break;
             }
         }
         for (int i = 0; i < members.size(); i++) {
@@ -365,6 +375,120 @@ public final class Salvage {
                 order.put(members.get(i)[0], ((long) start << 20) + 1 + i);
             }
         }
+    }
+
+    private static List<int[]> declaredHeader(String content, int offset, int count) {
+        if (offset <= 0 || offset > content.length()) {
+            return null;
+        }
+        List<int[]> pairs = new ArrayList<>();
+        int at = 0;
+        int lastEnd = -1;
+        int previous = -1;
+        while (true) {
+            at = skipWhitespace(content, at);
+            if (at >= offset) {
+                break;
+            }
+            int[] number = scanUnsigned(content, at);
+            if (number == null || number[1] > offset) {
+                return null;
+            }
+            at = skipWhitespace(content, number[1]);
+            if (at >= offset) {
+                return null;
+            }
+            int[] where = scanUnsigned(content, at);
+            if (where == null || where[1] > offset) {
+                return null;
+            }
+            at = where[1];
+            lastEnd = at;
+            if (number[0] <= 0 || number[0] >= 8_000_000 || where[0] < previous
+                    || offset + (long) where[0] > content.length()) {
+                return null;
+            }
+            previous = where[0];
+            pairs.add(new int[] {number[0], where[0]});
+        }
+        if (pairs.isEmpty() || lastEnd < 0 || skipWhitespace(content, lastEnd) != offset) {
+            return null;
+        }
+        if (count > 0 && count <= MAX_OBJECTS && pairs.size() != count) {
+            return null;
+        }
+        List<int[]> members = new ArrayList<>(pairs.size());
+        for (int[] pair : pairs) {
+            members.add(new int[] {pair[0], offset + pair[1]});
+        }
+        return members;
+    }
+
+    private static List<int[]> scannedHeader(String content) {
+        List<int[]> pairs = new ArrayList<>();
+        int base = -1;
+        int at = 0;
+        int previous = -1;
+        while (pairs.size() < MAX_OBJECTS) {
+            int start = skipWhitespace(content, at);
+            int[] number = scanUnsigned(content, start);
+            if (number == null) {
+                break;
+            }
+            int[] where = scanUnsigned(content, skipWhitespace(content, number[1]));
+            if (where == null) {
+                break;
+            }
+            int end = skipWhitespace(content, where[1]);
+            if (number[0] <= 0 || number[0] >= 8_000_000 || where[0] < previous
+                    || (pairs.isEmpty() && where[0] != 0) || end + (long) where[0] >= content.length()) {
+                break;
+            }
+            previous = where[0];
+            pairs.add(new int[] {number[0], where[0]});
+            base = end;
+            at = where[1];
+        }
+        if (base < 0 || pairs.isEmpty()) {
+            return null;
+        }
+        List<int[]> members = new ArrayList<>(pairs.size());
+        for (int[] pair : pairs) {
+            members.add(new int[] {pair[0], base + pair[1]});
+        }
+        return members;
+    }
+
+    private static int[] scanUnsigned(String content, int from) {
+        if (from < 0 || from >= content.length()) {
+            return null;
+        }
+        long value = 0;
+        int at = from;
+        while (at < content.length()) {
+            char c = content.charAt(at);
+            if (c < '0' || c > '9') {
+                break;
+            }
+            value = value * 10 + (c - '0');
+            if (value > Integer.MAX_VALUE) {
+                return null;
+            }
+            at++;
+        }
+        return at == from ? null : new int[] {(int) value, at};
+    }
+
+    private static int skipWhitespace(String content, int from) {
+        int at = from;
+        while (at < content.length()) {
+            char c = content.charAt(at);
+            if (c != ' ' && c != '\t' && c != '\r' && c != '\n' && c != '\f' && c != 0) {
+                break;
+            }
+            at++;
+        }
+        return at;
     }
 
     private static int indexOf(byte[] data, String word, int from, int end) {
