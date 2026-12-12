@@ -44,6 +44,12 @@ final class EpubBook {
 
     private EpubBook() {}
 
+    private record StyleChunk(String css, int chapter, String sheet) {}
+
+    private static final Pattern IMPORT = Pattern.compile(
+            "@import\\s+(?:url\\(\\s*(?:\"([^\"]*)\"|'([^']*)'|([^)'\"\\s]+))\\s*\\)|\"([^\"]*)\"|'([^']*)')\\s*([^;{}]*);",
+            Pattern.CASE_INSENSITIVE);
+
     record Book(String html, String title, String author, Map<String, String> fonts) {
 
         Book(String html, String title, String author) {
@@ -138,7 +144,8 @@ final class EpubBook {
         }
         Map<String, List<Integer>> linkedBy = new LinkedHashMap<>();
         int linking = 0;
-        StringBuilder styles = new StringBuilder();
+        List<StyleChunk> chunks = new ArrayList<>();
+        long chunkChars = 0;
         StringBuilder body = new StringBuilder();
         Map<String, String> fonts = new LinkedHashMap<>();
         boolean coverShown = false;
@@ -152,25 +159,34 @@ final class EpubBook {
                 throw new IOException("The eBook chapter " + path + " is missing or exceeds the asset size limit");
             }
             Document doc = Jsoup.parse(xhtmlAsHtml(markup(bytes)), "");
-            List<Element> links = doc.select("link[rel~=(?i)stylesheet][href]");
-            if (!links.isEmpty()) {
-                linking++;
-            }
-            for (Element link : links) {
-                String sheet = resolve(path, link.attr("href"));
-                if (sheet != null) {
-                    List<Integer> by = linkedBy.computeIfAbsent(sheet, k -> new ArrayList<>());
-                    if (!by.contains(i)) {
-                        by.add(i);
+            boolean chapterLinks = false;
+            for (Element el : doc.getAllElements()) {
+                String name = el.normalName();
+                if (name.equals("style")) {
+                    fontFaces(el.data(), path, fonts);
+                    if (chunkChars + body.length() + el.data().length() > MAX_BOOK_CHARS) {
+                        throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
+                    }
+                    String expanded = expandImports(el.data(), path, files, new HashSet<>(), 0);
+                    fontFaces(expanded, path, fonts);
+                    String css = packageUrls(expanded, path);
+                    String scopedCss = scoped(css, i, 0) + "\n";
+                    chunks.add(new StyleChunk(scopedCss, i, null));
+                    chunkChars += scopedCss.length();
+                } else if (name.equals("link") && el.is("link[rel~=(?i)stylesheet][href]")) {
+                    chapterLinks = true;
+                    String sheet = resolve(path, el.attr("href"));
+                    if (sheet != null) {
+                        List<Integer> by = linkedBy.computeIfAbsent(sheet, k -> new ArrayList<>());
+                        if (!by.contains(i)) {
+                            by.add(i);
+                        }
+                        chunks.add(new StyleChunk(null, i, sheet));
                     }
                 }
             }
-            for (Element style : doc.select("style")) {
-                fontFaces(style.data(), path, fonts);
-                if (styles.length() + body.length() + style.data().length() > MAX_BOOK_CHARS) {
-                    throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
-                }
-                styles.append(scoped(style.data(), i, 0)).append('\n');
+            if (chapterLinks) {
+                linking++;
             }
             Element b = doc.body();
             unwrapSvgPictures(b);
@@ -201,28 +217,42 @@ final class EpubBook {
                 body.append(" style=\"").append(escape(style)).append('"');
             }
             String chapterHtml = b.html();
-            if (styles.length() + body.length() + chapterHtml.length() > MAX_BOOK_CHARS) {
+            if (chunkChars + body.length() + chapterHtml.length() > MAX_BOOK_CHARS) {
                 throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
             }
             body.append('>').append(chapterHtml).append("</section>\n");
         }
         Set<String> sheets = new LinkedHashSet<>();
+        Map<String, String> inlinedSheets = new LinkedHashMap<>();
         long inlined = 0;
         for (Map.Entry<String, List<Integer>> e : linkedBy.entrySet()) {
-            byte[] read = fonts.size() < MAX_FONT_FACES || e.getValue().size() < linking ? files.read(e.getKey()) : null;
-            if (read != null) {
+            byte[] read = files.read(e.getKey());
+            if (read != null && (fonts.size() < MAX_FONT_FACES || e.getValue().size() < linking)) {
                 fontFaces(new String(read, StandardCharsets.UTF_8), e.getKey(), fonts);
             }
-            byte[] css = e.getValue().size() < linking ? read : null;
-            long cost = css == null ? 0 : (long) css.length * e.getValue().size();
-            if (css == null || inlined + cost > MAX_SCOPED_SHEET_CHARS) {
+            String text = read == null ? null
+                    : packageUrls(expandImports(new String(read, StandardCharsets.UTF_8), e.getKey(), files,
+                            new HashSet<>(Set.of(e.getKey())), 0), e.getKey());
+            if (text != null) {
+                fontFaces(text, e.getKey(), fonts);
+            }
+            long cost = text == null ? 0 : (long) text.length() * e.getValue().size();
+            if (text == null || inlined + cost > MAX_SCOPED_SHEET_CHARS) {
                 sheets.add(e.getKey());
                 continue;
             }
             inlined += cost;
-            String text = packageUrls(new String(css, StandardCharsets.UTF_8), e.getKey());
-            for (int chapter : e.getValue()) {
-                styles.append(scoped(text, chapter, 0)).append('\n');
+            inlinedSheets.put(e.getKey(), text);
+        }
+        StringBuilder styles = new StringBuilder();
+        for (StyleChunk chunk : chunks) {
+            if (chunk.sheet() == null) {
+                styles.append(chunk.css());
+            } else {
+                String text = inlinedSheets.get(chunk.sheet());
+                if (text != null) {
+                    styles.append(scoped(text, chunk.chapter(), 0)).append('\n');
+                }
             }
         }
         StringBuilder html = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
@@ -498,6 +528,60 @@ final class EpubBook {
     private static final Pattern CSS_URL = Pattern.compile(
             "url\\(\\s*+(?:(['\"])([^'\"]*+)\\1|([^'\"()]++))\\s*+\\)");
 
+    static String expandImports(String css, String base, HtmlAssets files, Set<String> seen, int depth)
+            throws IOException {
+        Matcher m = IMPORT.matcher(css);
+        StringBuilder out = new StringBuilder(css.length());
+        while (m.find()) {
+            OfficeToPdf.stopIfInterrupted();
+            String ref = null;
+            for (int g = 1; g <= 5 && ref == null; g++) {
+                ref = m.group(g);
+            }
+            String media = importMedia(m.group(6));
+            String replacement = "";
+            String sheet = ref == null ? null : resolve(base, ref.strip());
+            if (sheet != null && depth <= 4 && !seen.contains(sheet)) {
+                byte[] read = files.read(sheet);
+                if (read != null) {
+                    Set<String> next = new HashSet<>(seen);
+                    next.add(sheet);
+                    String imported = expandImports(new String(read, StandardCharsets.UTF_8), sheet, files, next,
+                            depth + 1);
+                    imported = packageUrls(imported, sheet);
+                    replacement = media.isEmpty() ? imported : "@media " + media + "{" + imported + "}\n";
+                }
+            }
+            m.appendReplacement(out, Matcher.quoteReplacement(replacement));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+
+    // Keeps the media condition of an @import, dropping layer and supports clauses it cannot wrap.
+    private static String importMedia(String condition) {
+        String media = condition.strip().replaceAll("(?i)\\blayer\\b\\s*([A-Za-z_][\\w-]*)?", " ");
+        while (true) {
+            int at = media.toLowerCase(Locale.ROOT).indexOf("supports(");
+            if (at < 0) {
+                break;
+            }
+            int level = 0;
+            int end = at + "supports".length();
+            for (; end < media.length(); end++) {
+                if (media.charAt(end) == '(') {
+                    level++;
+                } else if (media.charAt(end) == ')' && --level == 0) {
+                    break;
+                }
+            }
+            media = (media.substring(0, at) + " " + media.substring(Math.min(end + 1, media.length()))).strip();
+        }
+        media = media.replaceAll("\\s+", " ").strip();
+        media = media.replaceAll("(?i)^and\\b\\s*", "").replaceAll("(?i)\\s*\\band$", "").strip();
+        return media;
+    }
+
     static String packageUrls(String css, String sheet) {
         Matcher m = CSS_URL.matcher(css);
         StringBuilder out = new StringBuilder(css.length());
@@ -627,34 +711,31 @@ final class EpubBook {
             String inner = s.substring(open + 1, Math.min(close, s.length()));
             i = Math.min(close, s.length()) + 1;
             String at = head.toLowerCase(Locale.ROOT);
-            if (at.startsWith("@media") || at.startsWith("@supports")) {
+            if (at.startsWith("@media") || at.startsWith("@supports") || at.startsWith("@layer")
+                    || at.startsWith("@container")) {
                 if (depth >= 8) {
                     throw new IOException("The eBook style sheet has more than eight nested conditions");
                 }
                 out.append(head).append('{').append(scoped(inner, chapter, depth + 1)).append("}\n");
-            } else if (at.startsWith("@font-face")) {
+            } else if (at.startsWith("@font-face") || at.startsWith("@page") || at.contains("keyframes")
+                    || at.startsWith("@property")) {
                 out.append(head).append('{').append(inner).append("}\n");
             } else if (!at.startsWith("@") && !head.isEmpty()) {
                 boolean first = true;
-                int from = 0;
-                while (from <= head.length()) {
+                for (String part : selectorList(head)) {
                     OfficeToPdf.stopIfInterrupted();
-                    int comma = head.indexOf(',', from);
-                    String selector = head.substring(from, comma < 0 ? head.length() : comma).strip();
-                    if (!selector.isEmpty()) {
-                        if (++selectors > 100_000) {
-                            throw new IOException("The eBook style sheet has more than 100000 selectors");
-                        }
-                        if (!first) {
-                            out.append(", ");
-                        }
-                        out.append(scopedSelector(selector, chapter));
-                        first = false;
+                    String selector = part.strip();
+                    if (selector.isEmpty()) {
+                        continue;
                     }
-                    if (comma < 0) {
-                        break;
+                    if (++selectors > 100_000) {
+                        throw new IOException("The eBook style sheet has more than 100000 selectors");
                     }
-                    from = comma + 1;
+                    if (!first) {
+                        out.append(", ");
+                    }
+                    out.append(scopedSelector(selector, chapter));
+                    first = false;
                 }
                 out.append('{').append(inner).append("}\n");
             }
@@ -665,20 +746,94 @@ final class EpubBook {
         return out.toString();
     }
 
-    private static final Pattern ROOT_STEP = Pattern.compile("^(?:html\\s*>?\\s*)?body(?![A-Za-z0-9_-])|^html(?![A-Za-z0-9_-])");
-
-    private static final Pattern ID_STEP = Pattern.compile("#([A-Za-z_][A-Za-z0-9_-]*)");
+    private static final Pattern ROOT_STEP = Pattern.compile(
+            "^(?:(?:html\\s*>?\\s*)?(?:body|:root|:scope)(?![A-Za-z0-9_-])|html(?![A-Za-z0-9_-]))");
 
     static String scopedSelector(String selector, int chapter) {
         String scope = "#epub-c" + chapter;
         Matcher m = ROOT_STEP.matcher(selector);
         boolean root = m.find();
         String rest = root ? selector.substring(m.end()) : " " + selector;
-        String scopedRest = scope + ID_STEP.matcher(rest).replaceAll("#epub-c" + chapter + "-$1");
+        String scopedRest = scope + scopeIds(rest, chapter);
         if (root || !selector.startsWith(".")) {
             return scopedRest;
         }
-        return scopedRest + ", " + scope + ID_STEP.matcher(selector).replaceAll("#epub-c" + chapter + "-$1");
+        return scopedRest + ", " + scope + scopeIds(selector, chapter);
+    }
+
+    private static List<String> selectorList(String head) {
+        List<String> parts = new ArrayList<>();
+        int depth = 0;
+        int brackets = 0;
+        char quote = 0;
+        int from = 0;
+        for (int i = 0; i < head.length(); i++) {
+            char c = head.charAt(i);
+            if (quote != 0) {
+                if (c == quote && head.charAt(i - 1) != '\\') {
+                    quote = 0;
+                }
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(') {
+                depth++;
+            } else if (c == '[') {
+                brackets++;
+            } else if (c == ')' && depth > 0) {
+                depth--;
+            } else if (c == ']' && brackets > 0) {
+                brackets--;
+            } else if (c == ',' && depth == 0 && brackets == 0) {
+                parts.add(head.substring(from, i));
+                from = i + 1;
+            }
+        }
+        parts.add(head.substring(from));
+        return parts;
+    }
+
+    // Rewrites id selectors only, leaving quoted or bracketed hash characters untouched.
+    private static String scopeIds(String selector, int chapter) {
+        StringBuilder out = new StringBuilder(selector.length() + 16);
+        int brackets = 0;
+        char quote = 0;
+        for (int i = 0; i < selector.length(); i++) {
+            char c = selector.charAt(i);
+            if (quote != 0) {
+                out.append(c);
+                if (c == quote && selector.charAt(i - 1) != '\\') {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                quote = c;
+                out.append(c);
+                continue;
+            }
+            if (c == '[') {
+                brackets++;
+            } else if (c == ']' && brackets > 0) {
+                brackets--;
+            }
+            if (c == '#' && brackets == 0 && i + 1 < selector.length()
+                    && (Character.isLetter(selector.charAt(i + 1)) || selector.charAt(i + 1) == '_')) {
+                int end = i + 1;
+                while (end < selector.length()) {
+                    char n = selector.charAt(end);
+                    if (!Character.isLetterOrDigit(n) && n != '-' && n != '_') {
+                        break;
+                    }
+                    end++;
+                }
+                out.append("#epub-c").append(chapter).append('-');
+                out.append(selector, i + 1, end);
+                i = end - 1;
+                continue;
+            }
+            out.append(c);
+        }
+        return out.toString();
     }
 
     static String withoutComments(String css) {
