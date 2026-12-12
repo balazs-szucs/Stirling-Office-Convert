@@ -58,6 +58,23 @@ final class CalibratedColours {
         }
     }
 
+    static CalibratedColours session() {
+        return new CalibratedColours();
+    }
+
+    void seedRange(PDDocument document, int first, int last) {
+        try {
+            for (int i = first; i <= last; i++) {
+                PDPage page = document.getPage(i);
+                PDResources resources = page.getResources();
+                resources(resources == null ? null : resources.getCOSObject(), 0);
+                annotations(page.getCOSObject().getCOSArray(COSName.ANNOTS));
+            }
+        } catch (RuntimeException e) {
+            return;
+        }
+    }
+
     private void annotations(COSArray annots) {
         if (annots == null) {
             return;

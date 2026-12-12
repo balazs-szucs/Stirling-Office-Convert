@@ -49,6 +49,10 @@ public final class PageReader {
     private final OptionalContent layers;
     private final Map<Integer, Integer> annotationSeqs = new HashMap<>();
 
+    private final Set<COSDictionary> textSeen = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    private final CalibratedColours colours = CalibratedColours.session();
+
     private boolean slantAsArt = true;
 
     private boolean reading;
@@ -68,8 +72,6 @@ public final class PageReader {
         this.pages = new PageIndex(document);
         this.layers = OptionalContent.of(document);
         document.setResourceCache(new KeptResources());
-        TextMaps.seed(document);
-        CalibratedColours.seed(document);
     }
 
     private Map<COSDictionary, Integer> pageIndex;
@@ -83,6 +85,7 @@ public final class PageReader {
     public void read(int first, int last, boolean withGraphics, PageConsumer consumer)
             throws IOException {
         reading = true;
+        seedRange(first, last);
         GlyphCollector.read(
                 document,
                 first,
@@ -91,6 +94,19 @@ public final class PageReader {
                 withGraphics ? parsed : null,
                 slantAsArt,
                 (index, page, raw, annotationSeq) -> consumer.accept(build(index, page, raw, annotationSeq, withGraphics)));
+    }
+
+    // Seed font text maps and calibrated colours for the pages about to be read, not for the whole document: converting page
+    private void seedRange(int first, int last) {
+        int lo = Math.max(0, first);
+        int hi = Math.min(last, document.getNumberOfPages() - 1);
+        if (hi < lo) {
+            return;
+        }
+        for (int i = lo; i <= hi; i++) {
+            TextMaps.seedPage(document, document.getPage(i), textSeen);
+        }
+        colours.seedRange(document, lo, hi);
     }
 
     private PageData build(int index, PDPage page, List<RawGlyph> raw, int annotationSeq, boolean withGraphics)
@@ -169,6 +185,7 @@ public final class PageReader {
     }
 
     public PageData complete(PageData glyphsOnly) throws IOException {
+        seedRange(glyphsOnly.index(), glyphsOnly.index());
         PDPage page = document.getPage(glyphsOnly.index());
         AffineTransform toDisplay = displayTransform(page.getCropBox(), glyphsOnly.direction());
         PageGraphics graphics =

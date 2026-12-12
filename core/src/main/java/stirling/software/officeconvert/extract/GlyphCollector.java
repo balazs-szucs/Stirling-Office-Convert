@@ -247,15 +247,18 @@ final class GlyphCollector extends PDFStreamEngine {
         collector.document = doc;
         collector.layers = OptionalContent.of(doc);
         collector.hiddenContent = new HiddenContent(collector.layers);
-        collector.startPage = first + 1;
+        int lo = Math.max(0, first);
+        int hi = Math.min(last, doc.getNumberOfPages() - 1);
+        collector.startPage = lo + 1;
         collector.endPage = last + 1;
-        collector.nextIndex = first;
-        collector.currentPageNo = 1;
-        for (PDPage page : doc.getPages()) {
+        collector.nextIndex = lo;
+        collector.currentPageNo = lo + 1;
+        for (int i = lo; i <= hi; i++) {
+            PDPage page = doc.getPage(i);
+            collector.currentPageNo = i + 1;
             if (page.hasContents() || Annotations.any(page)) {
                 collector.processPage(page);
             }
-            collector.currentPageNo++;
         }
         collector.blankPagesBefore(last + 1);
     }
