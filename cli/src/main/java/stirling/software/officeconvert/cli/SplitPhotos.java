@@ -24,6 +24,15 @@ final class SplitPhotos {
 
     static final String COMMAND = "split-photos";
 
+    private static final Set<String> VALUE_OPTIONS = Set.of("--output", "--angle-threshold", "--tolerance",
+            "--min-area", "--min-contour-area", "--border-size", "--dpi", "--method", "--max-pixels",
+            "--angle_threshold", "--min_area", "--min_contour_area", "--border_size", "--max_pixels");
+
+    private static final Set<String> OPTIONS = Set.of("-o", "-h", "-q", "--help", "--output", "--overwrite",
+            "--quiet", "--angle-threshold", "--tolerance", "--min-area", "--min-contour-area", "--border-size",
+            "--dpi", "--method", "--max-pixels", "--angle_threshold", "--min_area", "--min_contour_area",
+            "--border_size", "--max_pixels");
+
     private SplitPhotos() {}
 
     static int run(String[] args) {
@@ -33,18 +42,30 @@ final class SplitPhotos {
         PhotoSplitter.Options options = PhotoSplitter.Options.defaults();
         List<String> bases;
         try {
+            Usage.Expanded expanded = Usage.expand(args, VALUE_OPTIONS);
+            args = expanded.args();
+            Set<Integer> literal = expanded.literalValues();
+            boolean positional = false;
             for (int i = 0; i < args.length; i++) {
                 String a = args[i];
+                if (!positional && a.equals("--")) {
+                    positional = true;
+                    continue;
+                }
+                if (positional) {
+                    inputs.add(path(a));
+                    continue;
+                }
                 switch (a.replace('_', '-')) {
-                    case "-o", "--output" -> output = path(value(args, ++i, a));
-                    case "--angle-threshold" -> options = options.angleThreshold(integer(value(args, ++i, a), a));
-                    case "--tolerance" -> options = options.tolerance(integer(value(args, ++i, a), a));
-                    case "--min-area" -> options = options.minArea(integer(value(args, ++i, a), a));
-                    case "--min-contour-area" -> options = options.minContourArea(integer(value(args, ++i, a), a));
-                    case "--border-size" -> options = options.borderSize(integer(value(args, ++i, a), a));
-                    case "--dpi" -> options = options.dpi(number(value(args, ++i, a), a));
-                    case "--method" -> options = options.method(method(value(args, ++i, a)));
-                    case "--max-pixels" -> options = options.maxPixels(count(value(args, ++i, a), a));
+                    case "-o", "--output" -> output = path(value(args, ++i, a, OPTIONS, literal));
+                    case "--angle-threshold" -> options = options.angleThreshold(integer(value(args, ++i, a, OPTIONS, literal), a));
+                    case "--tolerance" -> options = options.tolerance(integer(value(args, ++i, a, OPTIONS, literal), a));
+                    case "--min-area" -> options = options.minArea(integer(value(args, ++i, a, OPTIONS, literal), a));
+                    case "--min-contour-area" -> options = options.minContourArea(integer(value(args, ++i, a, OPTIONS, literal), a));
+                    case "--border-size" -> options = options.borderSize(integer(value(args, ++i, a, OPTIONS, literal), a));
+                    case "--dpi" -> options = options.dpi(number(value(args, ++i, a, OPTIONS, literal), a));
+                    case "--method" -> options = options.method(method(value(args, ++i, a, OPTIONS, literal)));
+                    case "--max-pixels" -> options = options.maxPixels(count(value(args, ++i, a, OPTIONS, literal), a));
                     case "--overwrite" -> options = options.overwrite(true);
                     case "-q", "--quiet" -> quiet = true;
                     case "-h", "--help" -> {
@@ -234,7 +255,8 @@ final class SplitPhotos {
                         + "--tolerance (default 30) is how far a colour may stray from the scanner bed and still count as bed;"
                         + " a region smaller than --min-area pixels (default 10000) in its box or --min-contour-area (default"
                         + " 500) in its outline is ignored; --border-size (default 0) trims that many pixels from each side of"
-                        + " every photo. The underscore spellings split_photos.py takes (--min_area) work too."
+                        + " every photo. The underscore spellings split_photos.py takes (--min_area) work too, as do"
+                        + " --option=value and a final -- before a scan whose name starts with -."
                         + System.lineSeparator()
                         + "--max-pixels (default " + PhotoSplitter.MAX_PIXELS + ") refuses an image or TIFF page with more"
                         + " pixels than that; a PDF page is drawn below --dpi when it would exceed it."
