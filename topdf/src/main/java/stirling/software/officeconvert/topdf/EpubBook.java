@@ -161,6 +161,7 @@ final class EpubBook {
         StringBuilder styles = new StringBuilder();
         StringBuilder body = new StringBuilder();
         Map<String, String> fonts = new LinkedHashMap<>();
+        String chapterLanguage = null;
         boolean coverShown = false;
         boolean afterCover = false;
         boolean covered = false;
@@ -193,6 +194,9 @@ final class EpubBook {
                 styles.append(scoped(style.data(), i, 0)).append('\n');
             }
             Element b = doc.body();
+            if (chapterLanguage == null) {
+                chapterLanguage = declaredLanguage(doc.selectFirst("html"), b);
+            }
             unwrapSvgPictures(b);
             rewrite(b, path, i, chapterOf);
             if (cover != null && b.select("img[src], image").stream()
@@ -245,6 +249,10 @@ final class EpubBook {
                 styles.append(scoped(text, chapter, 0)).append('\n');
             }
         }
+        String effective = languageTag(language);
+        if (effective == null) {
+            effective = chapterLanguage;
+        }
         StringBuilder html = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
         if (title != null) {
             html.append("<title>").append(escape(title)).append("</title>");
@@ -255,8 +263,8 @@ final class EpubBook {
         if (identifier != null && !identifier.isBlank()) {
             html.append("<meta name=\"identifier\" content=\"").append(escape(identifier.strip())).append("\">");
         }
-        if (language != null && !language.isBlank()) {
-            html.append("<meta name=\"language\" content=\"").append(escape(language.strip())).append("\">");
+        if (effective != null) {
+            html.append("<meta name=\"language\" content=\"").append(escape(effective)).append("\">");
         }
         if (subject != null && !subject.isBlank()) {
             html.append("<meta name=\"subject\" content=\"").append(escape(subject.strip())).append("\">");
@@ -281,7 +289,7 @@ final class EpubBook {
         }
         return new Book(html.toString(), title, author, fonts,
                 identifier == null || identifier.isBlank() ? null : identifier.strip(),
-                language == null || language.isBlank() ? null : language.strip(),
+                effective,
                 subject == null || subject.isBlank() ? null : subject.strip());
     }
 
@@ -537,15 +545,6 @@ final class EpubBook {
         return first;
     }
 
-    private static String text(Document opf, String query) {
-        Element e = opf.selectFirst(query);
-        if (e == null) {
-            return null;
-        }
-        String t = e.text().strip();
-        return t.isEmpty() ? null : t;
-    }
-
     // EPUB 3 refinements: <meta refines="#id" property="role" scheme="marc:relators">aut</meta>
     private static Map<String, Map<String, String>> refinements(Document opf) {
         Map<String, Map<String, String>> out = new HashMap<>();
@@ -661,8 +660,43 @@ final class EpubBook {
         return subtitle == null || subtitle.equals(base) ? base : base + ": " + subtitle;
     }
 
+    private static final Pattern LANGUAGE_TAG = Pattern.compile("[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,7}");
+
     private static String language(Document opf) {
-        return text(opf, "dc|language, language");
+        for (Element e : opf.select("dc|language, language")) {
+            String tag = languageTag(e.text());
+            if (tag != null) {
+                return tag;
+            }
+        }
+        return null;
+    }
+
+    // A usable language tag, or null: "und" (undetermined) counts as no language,
+    // so a chapter's own declaration can still supply one.
+    private static String languageTag(String value) {
+        if (value == null) {
+            return null;
+        }
+        String tag = value.strip();
+        return LANGUAGE_TAG.matcher(tag).matches() && !tag.equalsIgnoreCase("und") ? tag : null;
+    }
+
+    // The language a chapter declares on its <html> or <body> (xml:lang wins over lang).
+    private static String declaredLanguage(Element html, Element body) {
+        for (Element e : new Element[] {html, body}) {
+            if (e == null) {
+                continue;
+            }
+            String tag = languageTag(e.attr("xml:lang"));
+            if (tag == null) {
+                tag = languageTag(e.attr("lang"));
+            }
+            if (tag != null) {
+                return tag;
+            }
+        }
+        return null;
     }
 
     private static String subjects(Document opf) {

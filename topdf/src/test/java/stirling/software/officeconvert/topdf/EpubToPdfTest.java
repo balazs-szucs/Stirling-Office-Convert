@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import javax.imageio.ImageIO;
@@ -40,6 +41,9 @@ import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPa
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import stirling.software.officeconvert.PdfToDocx;
+import stirling.software.officeconvert.PdfToEpub;
 
 class EpubToPdfTest {
 
@@ -266,6 +270,74 @@ class EpubToPdfTest {
             assertEquals("de", doc.getDocumentCatalog().getLanguage());
             assertEquals("Legacy Subject", doc.getDocumentInformation().getSubject());
         }
+    }
+
+    private Path fixture(String name) throws IOException {
+        Path file = dir.resolve(name);
+        try (var in = EpubToPdfTest.class.getResourceAsStream("/synth/ef11-lang/" + name)) {
+            assertTrue(in != null, name);
+            Files.copy(in, file);
+        }
+        return file;
+    }
+
+    @Test
+    void dcLanguageFixtureReachesThePdfLanguage() throws IOException {
+        Path out = dir.resolve("dc-lang.pdf");
+        OfficeToPdf.convert(fixture("A-dc-language.epub"), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals("en", doc.getDocumentCatalog().getLanguage());
+        }
+    }
+
+    @Test
+    void chapterXmlLangReachesThePdfLanguageWithoutDcLanguage() throws IOException {
+        Path out = dir.resolve("chapter-lang.pdf");
+        OfficeToPdf.convert(fixture("B-chapter-xml-lang.epub"), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals("en", doc.getDocumentCatalog().getLanguage());
+        }
+    }
+
+    @Test
+    void undPackageLanguageFallsBackToTheChapterLanguage() throws IOException {
+        Map<String, byte[]> rich = book();
+        String opf = new String(rich.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("<dc:title>The Test Book</dc:title>",
+                        "<dc:title>The Test Book</dc:title><dc:language>und</dc:language>");
+        rich.put("OEBPS/content.opf", utf8(opf));
+        String one = new String(rich.get("OEBPS/text/one.xhtml"), StandardCharsets.UTF_8)
+                .replace("<html xmlns=\"http://www.w3.org/1999/xhtml\">",
+                        "<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"fr\">");
+        rich.put("OEBPS/text/one.xhtml", utf8(one));
+        Path out = dir.resolve("und-lang.pdf");
+        OfficeToPdf.convert(epub("und-lang.epub", rich), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals("fr", doc.getDocumentCatalog().getLanguage());
+        }
+    }
+
+    @Test
+    void pdfCatalogLanguageBecomesTheEpubDcLanguage() throws IOException {
+        Path epub = dir.resolve("tagged-lang.epub");
+        PdfToEpub.convert(fixture("C-tagged-lang.pdf"), epub, PdfToDocx.Options.defaults());
+        String opf = null;
+        String chapter = null;
+        try (var zip = new ZipInputStream(Files.newInputStream(epub))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                String text = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                if (e.getName().endsWith(".opf")) {
+                    opf = text;
+                } else if (e.getName().endsWith(".xhtml")) {
+                    chapter = text;
+                }
+            }
+        }
+        assertTrue(opf != null && opf.contains("<dc:language>en</dc:language>"), String.valueOf(opf));
+        assertTrue(chapter != null && chapter.contains("xml:lang=\"en\""), String.valueOf(chapter));
     }
 
     @Test

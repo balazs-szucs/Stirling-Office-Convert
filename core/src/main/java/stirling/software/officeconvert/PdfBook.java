@@ -42,6 +42,10 @@ final class PdfBook {
         } catch (RuntimeException e) {
             LOG.debug("No language for the book", e);
         }
+        if (language != null) {
+            // PDF producers also write en_US-style tags; dc:language wants BCP-47 dashes
+            language = language.strip().replace('_', '-');
+        }
         return new EpubWriter.Book(cover(doc, options, paletteCover), language, book);
     }
 

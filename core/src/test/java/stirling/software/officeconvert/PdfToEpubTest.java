@@ -8,6 +8,7 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -101,6 +102,29 @@ class PdfToEpubTest {
     private static String part(String name) {
         byte[] b = parts.get(name);
         return b == null ? null : new String(b, StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void underscoreCatalogLanguageIsNormalized() throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, REGULAR, 12, 72, 700, "Underscore language body line.");
+            }
+            doc.getDocumentCatalog().setLanguage("en_US");
+            PdfToEpub.convert(doc, bytes, PdfToDocx.Options.defaults());
+        }
+        String opf = null;
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                if (e.getName().endsWith(".opf")) {
+                    opf = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+        }
+        assertTrue(opf != null && opf.contains("<dc:language>en-US</dc:language>"), String.valueOf(opf));
     }
 
     @Test
