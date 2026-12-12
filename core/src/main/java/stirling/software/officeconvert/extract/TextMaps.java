@@ -20,6 +20,7 @@ import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.pdmodel.font.PDCIDFontType0;
 import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDFontFactory;
@@ -108,11 +109,21 @@ final class TextMaps {
         }
         try {
             PDFont font = PDFontFactory.createFont(dict);
-            if (!(font instanceof PDType0Font t0) || !t0.isEmbedded() || !(t0.getDescendantFont() instanceof PDCIDFontType2 cid)
-                    || cid.getTrueTypeFont() == null) {
+            if (!(font instanceof PDType0Font t0) || !t0.isEmbedded()) {
                 return;
             }
-            Map<Integer, String> text = UnicodeRecovery.programText(t0, codes(cid));
+            int codes;
+            if (t0.getDescendantFont() instanceof PDCIDFontType2 cid && cid.getTrueTypeFont() != null) {
+                codes = codes(cid);
+            } else if (t0.getDescendantFont() instanceof PDCIDFontType0 c0 && c0.getCFFFont() != null
+                    && c0.getCFFFont().getCharset() != null) {
+                // CFF subsets without a text map (name-keyed charsets carry
+                // uniXXXX/plain names; CID-keyed cidXXXXX names yield none).
+                codes = codes(c0);
+            } else {
+                return;
+            }
+            Map<Integer, String> text = UnicodeRecovery.programText(t0, codes);
             if (text.isEmpty()) {
                 return;
             }
@@ -137,6 +148,20 @@ final class TextMaps {
             }
         }
         return Math.min(MAX_CODES, cid.getTrueTypeFont().getNumberOfGlyphs());
+    }
+
+    private static int codes(PDCIDFontType0 cid) {
+        var charset = cid.getCFFFont().getCharset();
+        int glyphs = cid.getCFFFont().getNumCharStrings();
+        if (!charset.isCIDFont()) {
+            // Name-keyed programs use the glyph index directly as the code.
+            return Math.min(MAX_CODES, glyphs);
+        }
+        int max = 0;
+        for (int gid = 0; gid < glyphs; gid++) {
+            max = Math.max(max, charset.getCIDForGID(gid));
+        }
+        return Math.min(MAX_CODES, max + 1);
     }
 
     private static String cmap(Map<Integer, String> text) {

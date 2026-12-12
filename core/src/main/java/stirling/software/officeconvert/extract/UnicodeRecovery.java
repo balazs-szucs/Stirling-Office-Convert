@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.IntFunction;
 
+import org.apache.fontbox.cff.CFFCharset;
+import org.apache.fontbox.cff.CFFFont;
 import org.apache.fontbox.ttf.CmapSubtable;
 import org.apache.fontbox.ttf.CmapTable;
 import org.apache.fontbox.ttf.GlyphData;
@@ -15,10 +17,12 @@ import org.apache.fontbox.ttf.PostScriptTable;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.fontbox.ttf.WGL4Names;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.pdmodel.font.PDCIDFontType0;
 import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDTrueTypeFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
+import org.apache.pdfbox.pdmodel.font.PDType1CFont;
 import org.apache.pdfbox.pdmodel.font.encoding.GlyphList;
 import org.apache.pdfbox.text.TextPosition;
 
@@ -75,7 +79,12 @@ final class UnicodeRecovery {
         }
         PDFont font = tp.getFont();
         FontInfo info = fonts.resolve(font);
-        if (pua && (info.symbolic() || info.substituted())) {
+        // Symbolic families (Symbol, Wingdings, ...) use PUA codes genuinely.
+        // Substituted families (TeX engines, non-office faces) must still
+        // recover from the embedded program: pdfTeX/XeTeX/LuaTeX subsets map
+        // glyphs without a glyphtounicode/cmap entry to PUA in ToUnicode,
+        // and the embedded cmap/charset names are the only reading left.
+        if (pua && info.symbolic()) {
             return unicode;
         }
         Lookup lookup = lookups.get(font.getCOSObject());
@@ -102,13 +111,22 @@ final class UnicodeRecovery {
         if (s == null || s.isEmpty()) {
             return false;
         }
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c < 0xE000 || c > 0xF8FF) {
+        // Code-point based: TeX engines also use the supplementary PUA planes
+        // (U+F0000..) for unmapped glyphs, which arrive as surrogate pairs.
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            if (!isPrivateUse(cp)) {
                 return false;
             }
+            i += Character.charCount(cp);
         }
         return true;
+    }
+
+    private static boolean isPrivateUse(int cp) {
+        return cp >= 0xE000 && cp <= 0xF8FF
+                || cp >= 0xF0000 && cp <= 0xFFFFD
+                || cp >= 0x100000 && cp <= 0x10FFFD;
     }
 
     static IntFunction<String> programText(PDFont font) {
@@ -132,18 +150,55 @@ final class UnicodeRecovery {
     }
 
     private record Lookup(PDFont font, TrueTypeFont ttf, CmapSubtable cmap, PostScriptTable post,
-            boolean standardOrder, Map<Integer, Boolean> blanks, Map<Integer, String> drawn) {
+            boolean standardOrder, Map<Integer, Boolean> blanks, Map<Integer, String> drawn,
+            CFFCharset cff, Map<String, Integer> cffByName) {
 
         static Lookup of(PDFont font) {
             try {
                 TrueTypeFont ttf = trueType(font);
-                if (ttf == null) {
+                if (ttf != null) {
+                    return new Lookup(font, ttf, unicodeCmap(ttf), ttf.getPostScript(),
+                            standardOrder(ttf), new HashMap<>(), new HashMap<>(), null, null);
+                }
+                // Bare CFF programs (CIDFontType0C subsets from TeX engines,
+                // name-keyed Type1C): the charset names are the only glyph
+                // identity left when ToUnicode maps to PUA or is absent.
+                // CID-keyed charsets name glyphs cidXXXXX, which yields no
+                // reading and correctly falls back to the text map.
+                CFFFont cffFont = cffFont(font);
+                if (cffFont == null || cffFont.getCharset() == null) {
                     return null;
                 }
-                return new Lookup(font, ttf, unicodeCmap(ttf), ttf.getPostScript(), standardOrder(ttf), new HashMap<>(), new HashMap<>());
+                CFFCharset charset = cffFont.getCharset();
+                Map<String, Integer> byName = font instanceof PDType1CFont ? byName(charset, cffFont) : null;
+                return new Lookup(font, null, null, null, false, new HashMap<>(), new HashMap<>(),
+                        charset, byName);
             } catch (IOException | RuntimeException e) {
                 return null;
             }
+        }
+
+        private static Map<String, Integer> byName(CFFCharset charset, CFFFont cffFont) {
+            Map<String, Integer> byName = new HashMap<>();
+            int glyphs = cffFont.getNumCharStrings();
+            for (int gid = 0; gid < glyphs; gid++) {
+                String name = charset.getNameForGID(gid);
+                if (name != null) {
+                    byName.putIfAbsent(name, gid);
+                }
+            }
+            return byName;
+        }
+
+        private static CFFFont cffFont(PDFont font) {
+            if (font instanceof PDType0Font t0 && t0.isEmbedded()
+                    && t0.getDescendantFont() instanceof PDCIDFontType0 cid && cid.isEmbedded()) {
+                return cid.getCFFFont();
+            }
+            if (font instanceof PDType1CFont t1 && t1.isEmbedded()) {
+                return t1.getCFFType1Font();
+            }
+            return null;
         }
 
         String encoded(int code, String unicode) {
@@ -220,7 +275,7 @@ final class UnicodeRecovery {
         private boolean isBlank(int c) {
             try {
                 int gid = gid(c);
-                if (gid <= 0 || ttf.getGlyph() == null) {
+                if (ttf == null || gid <= 0 || ttf.getGlyph() == null) {
                     return false;
                 }
                 GlyphData data = ttf.getGlyph().getGlyph(gid);
@@ -231,22 +286,40 @@ final class UnicodeRecovery {
         }
 
         private int gid(int code) throws IOException {
-            return font instanceof PDType0Font t0 ? t0.codeToGID(code) : ((PDTrueTypeFont) font).codeToGID(code);
+            return gidFor(code);
+        }
+
+        private int gidFor(int code) throws IOException {
+            if (font instanceof PDType0Font t0) {
+                return t0.codeToGID(code);
+            }
+            if (font instanceof PDType1CFont t1) {
+                if (cffByName == null) {
+                    return -1;
+                }
+                String name = t1.codeToName(code);
+                Integer gid = name == null ? null : cffByName.get(name);
+                return gid == null ? -1 : gid;
+            }
+            return ((PDTrueTypeFont) font).codeToGID(code);
         }
 
         String text(int code) {
             try {
-                int gid = font instanceof PDType0Font t0 ? t0.codeToGID(code) : ((PDTrueTypeFont) font).codeToGID(code);
+                int gid = gidFor(code);
                 if (gid <= 0) {
                     return null;
                 }
                 if (cmap != null) {
                     List<Integer> codes = cmap.getCharCodes(gid);
-                    if (codes != null && !codes.isEmpty()) {
+                    if (codes != null && !codes.isEmpty() && !isPrivateUse(codes.getFirst())) {
                         return Character.toString(codes.getFirst());
                     }
+                    // A cmap that only offers PUA (symbol/icon faces) carries
+                    // no reading; fall through to the glyph name.
                 }
-                String name = post == null ? null : post.getName(gid);
+                String name = cff != null ? cff.getNameForGID(gid)
+                        : post == null ? null : post.getName(gid);
                 if ((name == null || name.startsWith("glyph")) && standardOrder && gid < WGL4Names.NUMBER_OF_MAC_GLYPHS) {
                     name = WGL4Names.getGlyphName(gid);
                 }
