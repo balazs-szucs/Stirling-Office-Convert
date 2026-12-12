@@ -68,12 +68,50 @@ final class MediaPlacer {
         media.endPage();
     }
 
-    private static Object mediaKey(ImageDraw d) {
+    private static Object mediaKey(ImageDraw d, int backdropRgb) {
         if (d.key() == null) {
             return new Object();
         }
         int opacity = Math.round(d.alpha() * 255);
-        return d.stencilRgb() >= 0 || opacity < 255 ? List.of(d.key(), d.stencilRgb(), opacity) : d.key();
+        return d.stencilRgb() >= 0 || opacity < 255 || backdropRgb != 0xFFFFFF
+                ? List.of(d.key(), d.stencilRgb(), opacity, backdropRgb) : d.key();
+    }
+
+    // Colour painted under the picture in the PDF, over which its transparency was composed there.
+    // Output pages are white, so a transparent picture left as-is loses a coloured backdrop.
+    private static int backdrop(PageGraphics graphics, ImageDraw d) {
+        int order = graphics.order(d);
+        float x = d.clipX();
+        float y = d.clipTop();
+        float w = d.clipRight() - x;
+        float h = d.clipBottom() - y;
+        int rgb = 0xFFFFFF;
+        int best = -1;
+        for (PageGraphics.Fill f : graphics.fills()) {
+            int at = graphics.order(f);
+            if (at < order && at > best && f.x() <= x && f.top() <= y && f.right() >= x + w && f.bottom() >= y + h) {
+                best = at;
+                rgb = f.rgb();
+            }
+        }
+        for (PageGraphics.VectorMark m : graphics.marks()) {
+            if (m.shading() || !m.filled() || m.rgb() < 0) {
+                continue;
+            }
+            int at = graphics.order(m);
+            if (at >= order || at <= best) {
+                continue;
+            }
+            PageGraphics.Outline outline = graphics.outline(m);
+            boolean covered = outline != null ? outline.path().contains(x, y, w, h)
+                    : !m.curved() && !m.diagonal() && m.x() <= x && m.top() <= y && m.right() >= x + w
+                            && m.bottom() >= y + h;
+            if (covered) {
+                best = at;
+                rgb = m.rgb();
+            }
+        }
+        return rgb;
     }
 
     Picture picture(PageLayout.Item item, PageLayout layout, java.awt.geom.AffineTransform toDisplay)
@@ -84,10 +122,11 @@ final class MediaPlacer {
             if (d.skewed()) {
                 return figurePicture(new Box(d.clipX(), d.clipTop(), d.clipRight(), d.clipBottom()), page, toDisplay, false);
             }
-            Object key = mediaKey(d);
+            int backdropRgb = backdrop(page.graphics(), d);
+            Object key = mediaKey(d, backdropRgb);
             Picture.MediaRef ref = sink.media(key);
             if (ref == null) {
-                MediaEncoder.Encoded enc = media.image(d);
+                MediaEncoder.Encoded enc = media.image(d, backdropRgb);
                 if (enc == null) {
                     return null;
                 }
