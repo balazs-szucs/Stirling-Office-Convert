@@ -498,6 +498,8 @@ final class ParaFlow {
         s.line = paraStart ? index : -1;
         s.lines = complete && paraStart ? count : 0;
         s.widow = !Boolean.FALSE.equals(pi.para.pp.widowControl);
+        s.orphans = pi.para.pp.orphanLines();
+        s.widows = pi.para.pp.widowLines();
         s.keepLines = Boolean.TRUE.equals(pi.para.pp.keepLines);
         s.keepNext = Boolean.TRUE.equals(pi.para.pp.keepNext);
         boolean firstLine = index == 0 && paraStart;

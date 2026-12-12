@@ -220,8 +220,12 @@ final class Flow {
     }
 
     private void walkChildren(Element parent, Look look, Frame frame, int depth) throws IOException {
+        walkNodes(parent.childNodes(), look, frame, depth);
+    }
+
+    private void walkNodes(List<Node> nodes, Look look, Frame frame, int depth) throws IOException {
         Set<Element> skipping = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Node child : parent.childNodes()) {
+        for (Node child : nodes) {
             Admission.checkpoint();
             if (ctx.stopped()) {
                 return;
@@ -1158,7 +1162,7 @@ final class Flow {
         blockLook = look;
         blockFrame = inner;
         inColumns = true;
-        walkChildren(e, look, inner, depth);
+        walkColumns(e, look, frame, inner, depth, base, set);
         flush();
         inColumns = false;
         Paragraph closing = sectionMark(inner);
@@ -1171,6 +1175,48 @@ final class Flow {
         pad(BoxCss.padding(d.get("padding-bottom"), em, frame.width()));
         margin(bottom);
         return true;
+    }
+
+    // column-span:all breaks the columns and spans full width.
+    private void walkColumns(Element e, Look look, Frame frame, Frame inner, int depth, Section base,
+            Section set) throws IOException {
+        List<Node> segment = new ArrayList<>();
+        for (Node child : e.childNodes()) {
+            if (child instanceof Element spanner && spansAll(spanner, look)) {
+                walkNodes(segment, look, inner, depth);
+                segment.clear();
+                flush();
+                Paragraph closing = sectionMark(inner);
+                closing.endsSection = ctx.ending(set);
+                ctx.count();
+                emit(closing);
+                inColumns = false;
+                blockFrame = frame;
+                element(spanner, look, frame, depth + 1);
+                flush();
+                Paragraph opening = sectionMark(frame);
+                opening.endsSection = ctx.ending(base);
+                ctx.count();
+                emit(opening);
+                inColumns = true;
+                blockFrame = inner;
+            } else {
+                segment.add(child);
+            }
+        }
+        walkNodes(segment, look, inner, depth);
+    }
+
+    private boolean spansAll(Element e, Look look) {
+        Map<String, String> d = ctx.declared(e, look);
+        if (!"all".equalsIgnoreCase(d.getOrDefault("column-span", "").strip())
+                || Positioned.outOfFlow(d)
+                || !"none".equalsIgnoreCase(d.getOrDefault("float", "none").strip())) {
+            return false;
+        }
+        String display = d.getOrDefault("display", BLOCKS.contains(e.normalName()) ? "block" : "inline").strip()
+                .toLowerCase(Locale.ROOT);
+        return !display.equals("none") && !display.startsWith("inline") && !display.equals("contents");
     }
 
     private Paragraph sectionMark(Frame frame) {

@@ -32,6 +32,15 @@ final class ColumnBalance {
     }
 
     static boolean fits(List<Placed> list, float[] gaps, float height, int cols, boolean topSuppressed) {
+        return fits(list, gaps, height, cols, topSuppressed, false);
+    }
+
+    static boolean fitsLegal(List<Placed> list, float[] gaps, float height, int cols, boolean topSuppressed) {
+        return fits(list, gaps, height, cols, topSuppressed, true);
+    }
+
+    private static boolean fits(List<Placed> list, float[] gaps, float height, int cols, boolean topSuppressed,
+            boolean legal) {
         int c = 0;
         float at = 0;
         for (int k = 0; k < list.size(); k++) {
@@ -41,7 +50,7 @@ final class ColumnBalance {
                 c++;
                 at = 0;
                 g = topSuppressed ? 0 : gaps[k];
-                if (c >= cols) {
+                if (c >= cols || legal && !legalBreak(p)) {
                     return false;
                 }
             }
@@ -50,7 +59,20 @@ final class ColumnBalance {
         return true;
     }
 
+    // Keep orphans behind and widows ahead of a break.
+    private static boolean legalBreak(Placed p) {
+        Strip s = p.strip;
+        if (s.lines <= 0 || s.line <= 0) {
+            return true;
+        }
+        if (s.keepLines) {
+            return false;
+        }
+        return s.line >= s.orphans && s.lines - s.line >= s.widows;
+    }
+
     static float shortest(List<Placed> list, float[] gaps, float lo, float hi, int cols, boolean topSuppressed) {
+        float bound = hi;
         for (int it = 0; it < 30 && hi - lo > 0.05f; it++) {
             float mid = (lo + hi) / 2;
             if (fits(list, gaps, mid, cols, topSuppressed)) {
@@ -58,6 +80,14 @@ final class ColumnBalance {
             } else {
                 lo = mid;
             }
+        }
+        // Step up until breaks are legal.
+        float step = 1;
+        for (Placed p : list) {
+            step = Math.max(step, p.strip.height);
+        }
+        for (int guard = 0; guard < 10_000 && hi < bound && !fitsLegal(list, gaps, hi, cols, topSuppressed); guard++) {
+            hi = Math.min(bound, hi + step);
         }
         return hi;
     }

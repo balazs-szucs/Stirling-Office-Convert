@@ -604,6 +604,39 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void columnSpanAllBreaksTheColumnsAndStretchesAcrossThem() throws IOException {
+        String first = java.util.stream.IntStream.range(0, 40).mapToObj(i -> "First" + i).reduce("", (a, b) -> a + " " + b);
+        String second = java.util.stream.IntStream.range(0, 40).mapToObj(i -> "Second" + i).reduce("", (a, b) -> a + " " + b);
+        String span = java.util.stream.IntStream.range(0, 30).mapToObj(i -> "Span" + i).reduce("", (a, b) -> a + " " + b);
+        Laid l = lay("<html><head><style>.cols{column-count:3;column-gap:18px}h2{column-span:all}</style></head><body>"
+                + "<div class=cols><p>" + first + "</p><h2>" + span + "</h2><p>" + second + "</p></div></body></html>");
+        assertEquals(1, l.pages());
+        Word head = l.word("First0");
+        Word spanner = l.word("Span0");
+        Word after = l.word("Second0");
+        // Spanner starts at the container edge.
+        assertEquals(head.left(), spanner.left(), 1f, l.words().toString());
+        assertTrue(spanner.top() > head.top() + 14, l.words().toString());
+        assertTrue(after.top() > spanner.top() + 5, l.words().toString());
+        assertEquals(head.left(), after.left(), 1f, l.words().toString());
+        // Spanner uses the full width.
+        Word mid = l.word("Span5");
+        float third = (l.pageWidth() - 2 * head.left()) / 3;
+        assertTrue(Math.abs(mid.top() - spanner.top()) < 1.5 && mid.left() > head.left() + third, l.words().toString());
+    }
+
+    @Test
+    void balancedColumnsDoNotSplitAShortParagraphAgainstWidows() throws IOException {
+        String words = java.util.stream.IntStream.range(0, 9).mapToObj(i -> "Tok" + i).reduce("", (a, b) -> a + " " + b);
+        Laid l = lay("<html><head><style>.cols{column-count:3;column-gap:18px}</style></head><body>"
+                + "<div class=cols><p>" + words + "</p></div></body></html>");
+        Word first = l.word("Tok0");
+        Word secondLine = l.word("Tok6");
+        assertTrue(secondLine.top() > first.top(), l.words().toString());
+        assertEquals(first.left(), secondLine.left(), 1f, l.words().toString());
+    }
+
+    @Test
     void svgTextIsSetAsTextWhereTheDrawingPutsIt() throws IOException {
         Laid l = lay("""
                 <html><body style="margin:0;font-family:Arial"><p>Chart</p>
