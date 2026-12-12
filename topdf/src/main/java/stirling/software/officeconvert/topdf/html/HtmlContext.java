@@ -245,11 +245,24 @@ final class HtmlContext {
         return tables;
     }
 
+    private String roomName = "";
+
+    private float roomValue;
+
     float pageRoom() {
         if (cover != null && HtmlDocument.BOOK_COVER.equals(pageName)) {
             return cover.pageHeight - cover.marginTop - cover.marginBottom;
         }
-        return pageRoom;
+        if (pageName.isEmpty()) {
+            return pageRoom;
+        }
+        if (!pageName.equals(roomName)) {
+            Section named = section(pageName);
+            roomName = pageName;
+            roomValue = named == null ? pageRoom
+                    : named.pageHeight - named.marginTop - named.marginBottom;
+        }
+        return roomValue;
     }
 
     String heading(String id, RunStyle look) {

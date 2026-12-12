@@ -58,6 +58,8 @@ public final class UnsupportedFormats {
                     + " document";
             case "odb" -> "OpenDocument databases are not supported";
             case "odc", "odi", "otc", "oti" -> "OpenDocument charts and images on their own are not supported";
+            case "kfx", "azw8", "kpf", "kfx-zip" -> "Kindle KFX books (.kfx) are not supported: the KFX container"
+                    + " is a proprietary Ion format; convert the book to EPUB or AZW3 (KF8) first";
             default -> null;
         };
     }

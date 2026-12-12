@@ -30,6 +30,7 @@ class UnsupportedFormatsTest {
         assertTrue(refusal("flyer.pub", new byte[] {1, 2, 3}).contains("Publisher"));
         assertTrue(refusal("plan.vsd", new byte[] {1, 2, 3}).contains("Visio"));
         assertTrue(refusal("budget.wk1", new byte[] {1, 2, 3}).contains("Lotus"));
+        assertTrue(refusal("book.kfx", new byte[] {1, 2, 3}).contains("KFX"));
     }
 
     @Test
