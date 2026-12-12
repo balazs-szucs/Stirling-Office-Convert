@@ -30,8 +30,10 @@ final class Recoder {
 
     private static final COSName DCT_ABBREVIATION = COSName.getPDFName("DCT");
 
+    private static final long MIN_METADATA_SAVE = 1024;
+
     enum Kind {
-        CONTENT, PAGE_CONTENT, IMAGE, KEEP, TRUETYPE, OTHER
+        CONTENT, PAGE_CONTENT, IMAGE, KEEP, TRUETYPE, OTHER, METADATA
     }
 
     record Plan(byte[] data, Map<COSName, COSBase> replace, boolean recoded) {}
@@ -109,6 +111,9 @@ final class Recoder {
         }
         List<COSName> rest = filters.subList(peeled, filters.size());
         List<COSBase> restParms = parms.subList(peeled, parms.size());
+        if (kind == Kind.METADATA && rest.isEmpty()) {
+            data = Xmp.withoutPadding(data);
+        }
         boolean tidied = false;
         if (kind == Kind.TRUETYPE && rest.isEmpty()) {
             byte[] tidy = Sfnt.tidy(data);
@@ -178,7 +183,14 @@ final class Recoder {
             data = null;
         }
         byte[] flated = rest.isEmpty() ? Deflate.best(flateInput, quick, effort) : quick;
-        best = better(best, candidate(flated, flateFilters, flateParms));
+        if (kind == Kind.METADATA && rest.isEmpty()) {
+            long saved = (long) data.length - flated.length;
+            if (saved >= MIN_METADATA_SAVE && flated.length * 4L <= (long) data.length * 3) {
+                best = better(best, candidate(flated, flateFilters, flateParms));
+            }
+        } else {
+            best = better(best, candidate(flated, flateFilters, flateParms));
+        }
         if (best.data == raw) {
             return original(raw);
         }
