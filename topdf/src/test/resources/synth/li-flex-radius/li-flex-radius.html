@@ -1,0 +1,20 @@
+<!doctype html>
+<html><head><style>
+@page { margin: 24pt }
+body { font-family: sans-serif }
+ul, ol { margin: 0 0 18pt 0 }
+li { background: #2050c0; color: #fff; padding: 24px; border-radius: 24px; margin: 0 0 12pt 0 }
+li.bordered { border: 3px solid #000 }
+.row { display: flex; gap: 16px; background: #2050c0; color: #fff; padding: 24px; border-radius: 24px; margin: 0 0 18pt 0 }
+.row div { flex: 1 }
+.g { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; background: #2050c0; color: #fff; padding: 24px; border-radius: 24px; margin: 0 0 18pt 0 }
+p.card { background: #2050c0; color: #fff; padding: 24px; border-radius: 24px }
+</style></head><body>
+<ol>
+<li>List item one with a rounded background</li>
+<li class="bordered">List item two, bordered and rounded</li>
+</ol>
+<div class="row"><div>Flexone text here follows beside the others in this row</div><div>Flextwo text here follows beside the others in this row</div><div>Flexthree text here follows beside the others in this row</div></div>
+<div class="g"><div>Gridone text here follows beside the others in this row</div><div>Gridtwo text here follows beside the others in this row</div><div>Gridthree text here follows beside the others in this row</div></div>
+<p class="card">Paragraph card</p>
+</body></html>

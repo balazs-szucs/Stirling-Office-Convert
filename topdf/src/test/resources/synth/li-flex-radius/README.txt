@@ -1,0 +1,3 @@
+li-flex-radius: border-radius on list items, flex and grid containers (and paragraphs).
+li-flex-radius.html is the synthesised input; li-flex-radius.pdf is this converter's output with the fix (rounded corners on every blue box, list markers kept, flex/grid items still side by side). Chromium headless print of the same styles also rounds every corner.
+Outside markers sit before each item's border box, right-aligned to its edge less a space's width (Chromium: "1." at x=46.65-56.66pt, box edge 60.5pt, text 78pt), inheriting the item colour -- white on the white page here, so the marker area paints nothing, as in Chromium. The bordered item's marker is at the same x.

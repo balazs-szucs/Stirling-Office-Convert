@@ -1268,6 +1268,104 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void listItemsPaintTheirBorderRadiusAndKeepTheirMarker() throws IOException {
+        for (String style : new String[] {"background:#2050c0;color:#fff;padding:24px;border-radius:24px",
+                "background:#2050c0;color:#fff;padding:24px;border-radius:24px;border:3px solid #000000"}) {
+            Laid l = lay("""
+                    <html><body><ol><li style="STYLE">Listitemone</li></ol></body></html>""".replace("STYLE", style));
+            int[] b = box(l.first(), 0x2050c0);
+            assertTrue((l.first().getRGB(b[0], b[1]) & 0xFFFFFF) != 0x2050c0, style + l.words());
+            assertTrue((l.first().getRGB(b[2], b[1]) & 0xFFFFFF) != 0x2050c0, style + l.words());
+            assertTrue((l.first().getRGB(b[0], b[3]) & 0xFFFFFF) != 0x2050c0, style + l.words());
+            assertTrue((l.first().getRGB(b[2], b[3]) & 0xFFFFFF) != 0x2050c0, style + l.words());
+            assertEquals(0x2050c0, l.first().getRGB((b[0] + b[2]) / 2, b[1] + 4) & 0xFFFFFF, style);
+            assertEquals(0x2050c0, l.first().getRGB(b[0] + 4, (b[1] + b[3]) / 2) & 0xFFFFFF, style);
+            assertTrue(l.words().stream().anyMatch(w -> w.text().equals("1.")), l.words().toString());
+            // An outside marker sits before the item's border box, right-aligned to its edge less a small gap (Chromium: ~3.3pt at
+            Word marker = l.word("1.");
+            float borderPt = style.contains("border:") ? 2.25f : 0;
+            float gap = l.word("Listitemone").left() - 18 - borderPt - marker.right();
+            assertTrue(gap > 1.5 && gap < 6, style + " gap=" + gap + " marker=" + marker
+                    + " box=" + java.util.Arrays.toString(b) + l.words());
+            assertTrue(marker.right() < b[0], style + " marker=" + marker
+                    + " box=" + java.util.Arrays.toString(b));
+            assertTrue(marker.right() < l.word("Listitemone").left(), l.words().toString());
+            // white marker text on the white page outside the box paints nothing, as in Chromium
+            for (int y = (int) marker.top(); y < marker.top() + 14; y++) {
+                for (int x = (int) marker.left(); x < marker.right(); x++) {
+                    assertEquals(0xFFFFFF, l.first().getRGB(x, y) & 0xFFFFFF,
+                            style + " marker=" + marker + " at " + x + "," + y);
+                }
+            }
+        }
+        // a plain multi-item list still numbers every item, rounded or not
+        Laid both = lay("""
+                <html><body><ol><li style="background:#2050c0;color:#fff;padding:24px;border-radius:24px">Firstli</li><li style="background:#2050c0;color:#fff;padding:24px;border-radius:24px">Secondli</li></ol></body></html>""");
+        assertTrue(both.words().stream().anyMatch(w -> w.text().equals("1.")), both.words().toString());
+        assertTrue(both.words().stream().anyMatch(w -> w.text().equals("2.")), both.words().toString());
+        // the plain (unboxed) path places markers the same way, relative to the border box
+        for (String[] c : new String[][] {{"padding:24px", "18", "0"}, {"padding:0", "0", "0"},
+                {"padding:24px;border:3px solid #000000", "18", "2.25"}}) {
+            Laid plain = lay("""
+                    <html><body><ol><li style="STYLE">Plainitem</li><li style="STYLE">Plainnext</li></ol></body></html>"""
+                    .replace("STYLE", c[0]));
+            float padPt = Float.parseFloat(c[1]);
+            float borderPt = Float.parseFloat(c[2]);
+            for (String[] pair : new String[][] {{"1.", "Plainitem"}, {"2.", "Plainnext"}}) {
+                Word marker = plain.word(pair[0]);
+                float borderLeft = plain.word(pair[1]).left() - padPt - borderPt;
+                float gap = borderLeft - marker.right();
+                assertTrue(gap > 1 && gap < 6, c[0] + " " + pair[0] + " gap=" + gap
+                        + " words=" + plain.words());
+            }
+        }
+    }
+
+    @Test
+    void paragraphsAndHeadingsPaintTheirBorderRadius() throws IOException {
+        for (String html : new String[] {
+                "<p style=\"background:#2050c0;color:#fff;padding:24px;border-radius:24px\">Cardpara</p>",
+                "<h2 style=\"background:#2050c0;color:#fff;padding:24px;border-radius:24px\">Headcard</h2>",
+                "<p style=\"background:#2050c0;color:#fff;padding:24px;border-radius:24px;"
+                        + "border:3px solid #000000\">Bordcard</p>"}) {
+            Laid l = lay("<html><body>" + html + "</body></html>");
+            int[] b = box(l.first(), 0x2050c0);
+            assertTrue((l.first().getRGB(b[0], b[1]) & 0xFFFFFF) != 0x2050c0, html);
+            assertTrue((l.first().getRGB(b[2], b[3]) & 0xFFFFFF) != 0x2050c0, html);
+            assertEquals(0x2050c0, l.first().getRGB((b[0] + b[2]) / 2, b[1] + 4) & 0xFFFFFF, html);
+            assertEquals(0x2050c0, l.first().getRGB(b[0] + 4, (b[1] + b[3]) / 2) & 0xFFFFFF, html);
+        }
+    }
+
+    @Test
+    void flexAndGridContainersPaintTheirBorderRadius() throws IOException {
+        String longText = " text here follows beside the others in this row";
+        for (String html : new String[] {
+                "<div style=\"display:flex;gap:16px;background:#2050c0;color:#fff;padding:24px;"
+                        + "border-radius:24px\"><div>Flexone" + longText + "</div><div>Flextwo" + longText
+                        + "</div><div>Flexthree" + longText + "</div></div>",
+                "<div style=\"display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;background:#2050c0;"
+                        + "color:#fff;padding:24px;border-radius:24px\"><div>Gridone" + longText
+                        + "</div><div>Gridtwo" + longText + "</div><div>Gridthree" + longText + "</div></div>",
+                "<div style=\"display:flex;gap:16px;background:#2050c0;color:#fff;padding:24px;"
+                        + "border-radius:24px;border:3px solid #000000\"><div>Shortone</div><div>Shorttwo</div></div>"}) {
+            Laid l = lay("<html><body>" + html + "</body></html>");
+            int[] b = box(l.first(), 0x2050c0);
+            assertTrue((l.first().getRGB(b[0], b[1]) & 0xFFFFFF) != 0x2050c0, html + l.words());
+            assertTrue((l.first().getRGB(b[2], b[1]) & 0xFFFFFF) != 0x2050c0, html + l.words());
+            assertTrue((l.first().getRGB(b[0], b[3]) & 0xFFFFFF) != 0x2050c0, html + l.words());
+            assertTrue((l.first().getRGB(b[2], b[3]) & 0xFFFFFF) != 0x2050c0, html + l.words());
+            assertEquals(0x2050c0, l.first().getRGB((b[0] + b[2]) / 2, b[1] + 1) & 0xFFFFFF, html);
+            assertEquals(0x2050c0, l.first().getRGB(b[0] + 1, (b[1] + b[3]) / 2) & 0xFFFFFF, html);
+            // side-by-side is kept: the second item starts well to the right of the first, on its line
+            Word firstItem = l.words().stream().filter(w -> w.text().contains("one")).findFirst().orElseThrow();
+            Word secondItem = l.words().stream().filter(w -> w.text().contains("two")).findFirst().orElseThrow();
+            assertTrue(secondItem.left() > firstItem.right(), html + l.words());
+            assertTrue(Math.abs(secondItem.top() - firstItem.top()) < 20, html + l.words());
+        }
+    }
+
+    @Test
     void boxShadowsFadeOutBelowTheBox() throws IOException {
         Laid l = lay("""
                 <html><body><div style="background:#dde0ff;padding:12px;border-radius:8px;

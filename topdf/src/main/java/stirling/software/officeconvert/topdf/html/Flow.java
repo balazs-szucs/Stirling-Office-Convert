@@ -29,8 +29,7 @@ import stirling.software.officeconvert.model.Table;
 import stirling.software.officeconvert.sink.Links;
 import stirling.software.officeconvert.topdf.docx.BlockFlow;
 
-/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space
- * before the next paragraph, and padding and nesting add up to its indents. */
+/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space */
 final class Flow {
 
     // Compiled once: String.matches compiles its pattern again on every call, once per element here
@@ -99,6 +98,7 @@ final class Flow {
     private float pendingMargin;
     private boolean pendingBreak;
     private Paragraph.ListRef pendingMarker;
+    private float pendingMarkerIndent = -18;
     private boolean lastSpace = true;
     private String link;
     private final List<String> pendingAnchors = new ArrayList<>();
@@ -946,8 +946,13 @@ final class Flow {
             plan = null;
         }
         boolean tall = !absolutes.isEmpty() && BoxCss.height(d, look) > 0 && e.selectFirst("table") == null;
-        if (plan == null && (tall || boxed(e, tag, d, fill, paddedCell)) && !ctx.holdsRow(e, look, inner.width())) {
-            box(e, d, look, frame, depth, fill, top, bottom, absolutes);
+        boolean rounded = BoxPaint.corner(d, em, 400, 400) > 0;
+        // a flex/grid (or inline-block) row keeps its side-by-side plan inside the box, so its own rounded background paints
+        boolean planBox = plan != null && rounded && !inCell && forceInline == 0
+                && roundedContainer(d, fill, paddedCell) && Layout.text(e, BOX_TEXT).length() < BOX_TEXT;
+        if (!ctx.holdsRow(e, look, inner.width())
+                && (plan == null && (tall || boxed(e, tag, d, fill, paddedCell, rounded)) || planBox)) {
+            box(e, d, look, frame, depth, fill, top, bottom, absolutes, plan);
             return;
         }
         boolean avoid = !inCell && BoxCss.avoidsBreaks(d);
@@ -1001,7 +1006,10 @@ final class Flow {
             lists.open(e, tag, look);
         }
         if (tag.equals("li")) {
-            pendingMarker = lists.marker(look);
+            float padStart = Math.max(0, BoxCss.padding(d.get(look.rightToLeft ? "padding-right" : "padding-left"),
+                    em, frame.width()));
+            float borderStart = BoxCss.border(d, look.rightToLeft ? "right" : "left");
+            pendMarker(e, look, padStart, borderStart);
         }
         String outerFloat = floatOf;
         Element only = e.children().size() == 1 ? e.child(0) : null;
@@ -1058,6 +1066,7 @@ final class Flow {
         }
         if (tag.equals("li")) {
             pendingMarker = null;
+            pendingMarkerIndent = -18;
         }
         float borderBottom = BoxCss.border(d, "bottom");
         float padBottom = BoxCss.padding(d.get("padding-bottom"), em, frame.width());
@@ -1283,6 +1292,9 @@ final class Flow {
     private static final Set<String> NOT_BOXES = Set.of("p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li",
             "menu", "dl", "dt", "dd", "table", "tr", "td", "th", "caption", "body", "html");
 
+    // Of those, text lines with a border-radius: shading their lines paints square corners, so they take the box path and its
+    private static final Set<String> ROUNDED_LINES = Set.of("p", "h1", "h2", "h3", "h4", "h5", "h6", "li");
+
     private static final int BOX_TEXT = 4_000;
 
     private static final int MAX_ANCHORS = 100_000;
@@ -1300,21 +1312,39 @@ final class Flow {
         return -1;
     }
 
-    // A container drawn as a box (a coloured panel, a bordered card) keeps its background and edges in one piece
-    private boolean boxed(Element e, String tag, Map<String, String> d, int fill, boolean paddedCell) {
-        if (inCell || forceInline > 0 || NOT_BOXES.contains(tag) && !paddedCell) {
-            return false;
-        }
-        int edges = 0;
-        for (String side : new String[] {"top", "bottom", "left", "right"}) {
-            edges += BoxCss.border(d, side) > 0 ? 1 : 0;
-        }
-        boolean painted = fill >= 0 && (fill != 0xFFFFFF || paddedCell && ctx.canvas() >= 0)
+    // The background a container paints itself, as opposed to the shading its lines inherit
+    private boolean selfPainted(Map<String, String> d, int fill, boolean paddedCell) {
+        return fill >= 0 && (fill != 0xFFFFFF || paddedCell && ctx.canvas() >= 0)
                 && fill != blockFrame.shading()
                 || Backgrounds.url(d) != null && Backgrounds.drawable(d, ctx.images());
+    }
+
+    private static int edges(Map<String, String> d) {
+        int count = 0;
+        for (String side : new String[] {"top", "bottom", "left", "right"}) {
+            count += BoxCss.border(d, side) > 0 ? 1 : 0;
+        }
+        return count;
+    }
+
+    // A row container with something of its own to round: a painted fill, at least three edges, a shadow or a gradient
+    private boolean roundedContainer(Map<String, String> d, int fill, boolean paddedCell) {
+        return selfPainted(d, fill, paddedCell) || edges(d) >= 3
+                || !BoxPaint.shadows(d.get("box-shadow"), Look.ROOT_SIZE, 0).isEmpty()
+                || Gradient.parse(d.get("background-gradient")) != null;
+    }
+
+    // A container drawn as a box (a coloured panel, a bordered card) keeps its background and edges in one piece
+    private boolean boxed(Element e, String tag, Map<String, String> d, int fill, boolean paddedCell,
+            boolean rounded) {
+        if (inCell || forceInline > 0
+                || NOT_BOXES.contains(tag) && !paddedCell && !(rounded && ROUNDED_LINES.contains(tag))) {
+            return false;
+        }
         boolean bar = BoxCss.border(d, "left") > 0 || BoxCss.border(d, "right") > 0;
         boolean shadow = !BoxPaint.shadows(d.get("box-shadow"), Look.ROOT_SIZE, 0).isEmpty();
-        return (painted || edges >= 3 || bar || shadow) && Layout.text(e, BOX_TEXT).length() < BOX_TEXT;
+        return (selfPainted(d, fill, paddedCell) || edges(d) >= 3 || bar || shadow)
+                && Layout.text(e, BOX_TEXT).length() < BOX_TEXT;
     }
 
     private float[] narrowed(Element e, Map<String, String> d, Look look, float room) {
@@ -1369,7 +1399,7 @@ final class Flow {
     }
 
     private void box(Element e, Map<String, String> d, Look look, Frame frame, int depth, int fill, float top,
-            float bottom, List<Positioned.Item> absolutes) throws IOException {
+            float bottom, List<Positioned.Item> absolutes, Layout.Plan plan) throws IOException {
         float em = look.size;
         float marginLeft = Math.max(0, BoxCss.length(d.get("margin-left"), em, frame.width()));
         float marginRight = Math.max(0, BoxCss.length(d.get("margin-right"), em, frame.width()));
@@ -1387,9 +1417,30 @@ final class Flow {
         cell.right = HtmlTables.border(d, "right", 0);
         Flow inner = new Flow(ctx, cell::add, true);
         inner.pad(Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width())));
+        if (e.normalName().equals("li")) {
+            // the box path would lose the marker its paragraphs carry; hand it to the first one inside.
+            pendMarker(e, look, look.rightToLeft ? padRight : padLeft, 0);
+            inner.pendingMarker = pendingMarker;
+            inner.pendingMarkerIndent = pendingMarkerIndent;
+            pendingMarker = null;
+            pendingMarkerIndent = -18;
+        }
         ctx.enterCell();
         try {
-            inner.children(e, look, new Frame(0, 0, Math.max(24, width - padLeft - padRight), -1), depth);
+            Frame cellFrame = new Frame(0, 0, Math.max(24, width - padLeft - padRight), -1);
+            if (plan == null) {
+                inner.children(e, look, cellFrame, depth);
+            } else {
+                // a side-by-side container keeps its plan inside the box instead of stacking its items
+                inner.blockLook = look;
+                inner.blockFrame = cellFrame;
+                if (plan.inline()) {
+                    inner.inlineRow(plan, d, look, cellFrame, depth);
+                } else {
+                    inner.row(plan, look, cellFrame, depth);
+                }
+                inner.flush();
+            }
         } finally {
             ctx.leaveCell();
         }
@@ -1919,6 +1970,20 @@ final class Flow {
         para.inlines.add(in);
     }
 
+    /** Queue an item's outside marker. */
+    private void pendMarker(Element e, Look look, float padStart, float borderStart) {
+        HtmlLists.MarkerInfo info = lists.marker(e, look);
+        if (info == null) {
+            pendingMarker = null;
+            pendingMarkerIndent = -18;
+            return;
+        }
+        pendingMarker = info.ref();
+        RunStyle rs = look.run();
+        pendingMarkerIndent = -(padStart + borderStart + Measure.width(" ", rs)
+                + Measure.width(info.label(), rs));
+    }
+
     private void start() {
         Look l = blockLook;
         Frame f = blockFrame;
@@ -1956,8 +2021,11 @@ final class Flow {
         }
         if (pendingMarker != null) {
             p.list = pendingMarker;
-            p.indentFirst = -18;
+            p.indentFirst = pendingMarkerIndent;
+            // a marker inherits the item's text look (colour included), as ::marker does; without a mark style the label would fall
+            p.markStyle = l.run();
             pendingMarker = null;
+            pendingMarkerIndent = -18;
         }
         para = p;
         p.inlines.addAll(pendingFloats);

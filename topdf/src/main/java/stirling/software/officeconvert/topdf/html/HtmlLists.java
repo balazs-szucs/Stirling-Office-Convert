@@ -2,6 +2,8 @@ package stirling.software.officeconvert.topdf.html;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.Map;
 
 import org.jsoup.nodes.Element;
 
@@ -12,8 +14,14 @@ final class HtmlLists {
 
     private record ListLevel(Numbering.Instance list, int level, boolean bullets) {}
 
+    /** A list item's marker: its numbering reference plus the label text it will draw. */
+    record MarkerInfo(Paragraph.ListRef ref, String label) {}
+
     private final HtmlContext ctx;
     private final Deque<ListLevel> lists = new ArrayDeque<>();
+    private final Map<Long, Integer> nextByLevel = new HashMap<>();
+    private Element markedItem;
+    private MarkerInfo markedInfo;
 
     HtmlLists(HtmlContext ctx) {
         this.ctx = ctx;
@@ -88,11 +96,62 @@ final class HtmlLists {
         };
     }
 
-    Paragraph.ListRef marker(Look look) {
+    /** The marker for one item element, formatted with that element's own counter value. */
+    MarkerInfo marker(Element item, Look look) {
+        if (item == markedItem) {
+            return markedInfo;
+        }
+        markedItem = item;
         ListLevel l = lists.peek();
         if (l == null || "none".equals(look.listStyle)) {
+            markedInfo = null;
             return null;
         }
-        return new Paragraph.ListRef(l.list().numId, l.level());
+        Numbering.Level def = l.list().definition.levels[l.level()];
+        String format = def == null ? "decimal" : def.format();
+        long key = (long) l.list().numId << 4 | l.level();
+        int n = nextByLevel.getOrDefault(key, l.list().starts[l.level()]);
+        nextByLevel.put(key, n + 1);
+        markedInfo = new MarkerInfo(new Paragraph.ListRef(l.list().numId, l.level()), label(format, def, n));
+        return markedInfo;
+    }
+
+    private static String label(String format, Numbering.Level def, int n) {
+        return switch (format) {
+            case "bullet" -> def == null ? "\u2022" : def.text();
+            case "none" -> "";
+            case "decimalZero" -> (n >= 0 && n < 10 ? "0" : "") + n + ".";
+            case "lowerLetter" -> letters(n, false) + ".";
+            case "upperLetter" -> letters(n, true) + ".";
+            case "lowerRoman" -> roman(n, false) + ".";
+            case "upperRoman" -> roman(n, true) + ".";
+            default -> n + ".";
+        };
+    }
+
+    private static String letters(int n, boolean upper) {
+        StringBuilder sb = new StringBuilder();
+        int v = Math.max(1, n);
+        while (v > 0) {
+            v--;
+            sb.append((char) ((upper ? 'A' : 'a') + v % 26));
+            v /= 26;
+        }
+        return sb.reverse().toString();
+    }
+
+    private static String roman(int n, boolean upper) {
+        int[] values = {1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1};
+        String[] symbols = {"m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i"};
+        StringBuilder sb = new StringBuilder();
+        int v = n;
+        for (int i = 0; i < values.length; i++) {
+            while (v >= values[i]) {
+                sb.append(symbols[i]);
+                v -= values[i];
+            }
+        }
+        String s = sb.toString();
+        return upper ? s.toUpperCase(java.util.Locale.ROOT) : s;
     }
 }
