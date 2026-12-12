@@ -131,7 +131,12 @@ final class MediaEncoder {
                 return png(lossless ? st : limit(st));
             }
             int subsampling = subsampling(draw, lossless);
-            BufferedImage bi = subsampling > 1 ? fitted.getImage(null, subsampling) : fitted.getImage();
+            BufferedImage bi;
+            if (subsampling > 1 && ImageBudget.affordable(image)) {
+                bi = averaged(fitted.getImage(), subsampling);
+            } else {
+                bi = subsampling > 1 ? fitted.getImage(null, subsampling) : fitted.getImage();
+            }
             if (bi == null) {
                 return null;
             }
@@ -148,7 +153,6 @@ final class MediaEncoder {
         }
     }
 
-    // A timeout or memory stop ends the conversion rather than drop one picture; out of memory is not caught at all
     private static void stopIfStopping(Exception e) throws InterruptedIOException {
         Throwable t = e;
         for (int depth = 0; t != null && depth < 16; depth++, t = t.getCause()) {
@@ -454,6 +458,64 @@ final class MediaEncoder {
         g.drawImage(bi, 0, 0, null);
         g.dispose();
         return out;
+    }
+
+    private static BufferedImage averaged(BufferedImage bi, int step) {
+        int sw = bi.getWidth();
+        int sh = bi.getHeight();
+        int tw = Math.max(1, (sw + step - 1) / step);
+        int th = Math.max(1, (sh + step - 1) / step);
+        int type = bi.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB;
+        BufferedImage out = new BufferedImage(tw, th, type);
+        boolean intData = bi.getType() == BufferedImage.TYPE_INT_ARGB || bi.getType() == BufferedImage.TYPE_INT_RGB;
+        int[] src = intData ? ((java.awt.image.DataBufferInt) bi.getRaster().getDataBuffer()).getData() : null;
+        if (src != null && src.length == sw * sh) {
+            int[] dst = ((java.awt.image.DataBufferInt) out.getRaster().getDataBuffer()).getData();
+            boolean alpha = type == BufferedImage.TYPE_INT_ARGB;
+            for (int ty = 0; ty < th; ty++) {
+                int sy0 = ty * step;
+                int sy1 = Math.min(sy0 + step, sh);
+                for (int tx = 0; tx < tw; tx++) {
+                    int sx0 = tx * step;
+                    int sx1 = Math.min(sx0 + step, sw);
+                    long r = 0;
+                    long g = 0;
+                    long b = 0;
+                    long a = 0;
+                    for (int y = sy0; y < sy1; y++) {
+                        int row = y * sw;
+                        for (int x = sx0; x < sx1; x++) {
+                            int p = src[row + x];
+                            int pa = alpha ? p >>> 24 : 255;
+                            a += pa;
+                            r += (p >> 16 & 0xFF) * pa;
+                            g += (p >> 8 & 0xFF) * pa;
+                            b += (p & 0xFF) * pa;
+                        }
+                    }
+                    int count = (sx1 - sx0) * (sy1 - sy0);
+                    int oa = (int) Math.round((double) a / count);
+                    int pixel;
+                    if (!alpha) {
+                        pixel = (int) Math.round((double) r / count) << 16 | (int) Math.round((double) g / count) << 8
+                                | (int) Math.round((double) b / count);
+                    } else if (a == 0) {
+                        pixel = 0;
+                    } else {
+                        pixel = oa << 24 | Math.clamp((int) Math.round((double) r / a), 0, 255) << 16
+                                | Math.clamp((int) Math.round((double) g / a), 0, 255) << 8
+                                | Math.clamp((int) Math.round((double) b / a), 0, 255);
+                    }
+                    dst[ty * tw + tx] = pixel;
+                }
+            }
+            return out;
+        }
+        BufferedImage argb = new BufferedImage(sw, sh, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = argb.createGraphics();
+        g.drawImage(bi, 0, 0, null);
+        g.dispose();
+        return averaged(argb, step);
     }
 
     private static BufferedImage limit(BufferedImage bi) {
