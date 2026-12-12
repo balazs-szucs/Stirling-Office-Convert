@@ -259,10 +259,29 @@ final class BoxCss {
         return v == null || v.contains("%") || v.contains("vw") ? null : Css.length(v, look.size, 0);
     }
 
-    // Overflow hidden under a fixed or maximum height, or a line clamp, shows only what fits; -1 when it does not clip
+    static boolean clipsY(Map<String, String> d) {
+        String y = axis(d, "overflow-y", true);
+        if (y.equals("visible") && scrollable(axis(d, "overflow-x", false))) {
+            y = "auto";
+        }
+        return y.equals("hidden") || y.equals("clip") || y.equals("auto") || y.equals("scroll") || y.equals("overlay");
+    }
+
+    private static boolean scrollable(String v) {
+        return v.equals("hidden") || v.equals("auto") || v.equals("scroll") || v.equals("overlay");
+    }
+
+    private static String axis(Map<String, String> d, String longhand, boolean y) {
+        String own = d.get(longhand);
+        if (own != null) {
+            return own.strip().toLowerCase(Locale.ROOT);
+        }
+        String[] tokens = d.getOrDefault("overflow", "").strip().toLowerCase(Locale.ROOT).split("\\s+");
+        return tokens.length > 1 && y ? tokens[1] : tokens[0];
+    }
+
     static float clipHeight(Map<String, String> d, Look look) {
-        String overflow = d.getOrDefault("overflow-y", d.getOrDefault("overflow", "")).strip().toLowerCase(Locale.ROOT);
-        if (!overflow.startsWith("hidden") && !overflow.startsWith("clip")) {
+        if (!clipsY(d)) {
             return -1;
         }
         String clamp = d.getOrDefault("-webkit-line-clamp", d.getOrDefault("line-clamp", "")).strip();

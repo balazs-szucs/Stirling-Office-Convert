@@ -1460,4 +1460,41 @@ class HtmlLayoutTest {
         float ratio = (both.get(0).right() - both.get(0).left()) / (both.get(1).right() - both.get(1).left());
         assertEquals(9.35f / 9.5f, ratio, 0.004f);
     }
+
+    @Test
+    void scrollContainersClipAtTheirHeightInPrint() throws IOException {
+        String paras = "<p style=\"margin:0\">Alpha line</p><p style=\"margin:0\">Bravo line</p>"
+                + "<p style=\"margin:0\">Charlie line</p><p style=\"margin:0\">Delta line</p>";
+        for (String mode : new String[] {"auto", "scroll", "overlay"}) {
+            Laid l = lay("<!doctype html><html><body style=\"margin:0\">"
+                    + "<div style=\"height:40px;overflow:" + mode + ";font-size:13px;line-height:18px\">"
+                    + paras + "</div><p style=\"margin:0\">After</p></body></html>");
+            assertTrue(l.text().contains("Alpha") && l.text().contains("After"), mode + ": " + l.text());
+            assertFalse(l.text().contains("Charlie") || l.text().contains("Delta"), mode + ": " + l.text());
+        }
+        Laid maxed = lay("<!doctype html><html><body style=\"margin:0\">"
+                + "<div style=\"max-height:40px;overflow-y:auto;font-size:13px;line-height:18px\">"
+                + paras + "</div></body></html>");
+        assertTrue(maxed.text().contains("Alpha"), maxed.text());
+        assertFalse(maxed.text().contains("Delta"), maxed.text());
+        Laid pair = lay("<!doctype html><html><body style=\"margin:0\">"
+                + "<div style=\"height:40px;overflow:visible hidden;font-size:13px;line-height:18px\">"
+                + paras + "</div></body></html>");
+        assertTrue(pair.text().contains("Alpha"), pair.text());
+        assertFalse(pair.text().contains("Delta"), pair.text());
+        Laid computed = lay("<!doctype html><html><body style=\"margin:0\">"
+                + "<div style=\"height:40px;overflow:auto visible;font-size:13px;line-height:18px\">"
+                + paras + "</div></body></html>");
+        assertTrue(computed.text().contains("Alpha"), computed.text());
+        assertFalse(computed.text().contains("Delta"), computed.text());
+        Laid shown = lay("<!doctype html><html><body style=\"margin:0\">"
+                + "<div style=\"height:40px;overflow:visible;font-size:13px;line-height:18px\">"
+                + paras + "</div></body></html>");
+        assertTrue(shown.text().contains("Delta"), shown.text());
+        Laid empty = lay("<!doctype html><html><body style=\"margin:0\">"
+                + "<div style=\"height:0;overflow:auto;font-size:13px;line-height:18px\">"
+                + paras + "</div><p style=\"margin:0\">After</p></body></html>");
+        assertTrue(empty.text().contains("After"), empty.text());
+        assertFalse(empty.text().contains("Alpha"), empty.text());
+    }
 }
