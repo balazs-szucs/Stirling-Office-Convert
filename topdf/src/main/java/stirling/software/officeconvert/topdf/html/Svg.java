@@ -81,7 +81,9 @@ final class Svg {
         if (!(width > 0) || !(height > 0)) {
             return null;
         }
-        float scale = 2f / 0.75f;
+        // 4 CSS pixels per CSS pixel (384 dpi at print size), so thin strokes and small text stay crisp when the
+        // PDF is zoomed or printed; the pixel cap below still bounds a large drawing to the same total pixels
+        float scale = 4f / 0.75f;
         long px = (long) Math.ceil(width * scale) * (long) Math.ceil(height * scale);
         if (px > MAX_PIXELS) {
             scale *= (float) Math.sqrt((double) MAX_PIXELS / px);
