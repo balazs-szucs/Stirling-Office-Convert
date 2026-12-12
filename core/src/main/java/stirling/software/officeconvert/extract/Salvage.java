@@ -93,9 +93,13 @@ public final class Salvage {
         }
         Map<Integer, String> bodies = new java.util.HashMap<>();
         Map<Integer, Long> order = new java.util.HashMap<>();
+        Map<Integer, Integer> packedOffsets = new java.util.HashMap<>();
         TreeMap<Integer, String> packed = new TreeMap<>();
-        scan(data, text, offsets, bodies, order, packed);
-        packed.keySet().removeAll(offsets.keySet());
+        scan(data, text, offsets, bodies, order, packed, packedOffsets);
+        // MuPDF Bug 708286: a packed member replaces a plain object only when its
+        // ObjStm sits later in the file; an earlier ObjStm loses to a later plain one.
+        packed.keySet().removeIf(n -> offsets.containsKey(n)
+                && packedOffsets.getOrDefault(n, -1) < offsets.get(n));
         if (offsets.size() + packed.size() > MAX_OBJECTS) {
             return null;
         }
@@ -176,7 +180,8 @@ public final class Salvage {
     }
 
     private static void scan(byte[] data, String text, TreeMap<Integer, Integer> offsets, Map<Integer, String> bodies,
-            Map<Integer, Long> order, TreeMap<Integer, String> packed) throws IOException {
+            Map<Integer, Long> order, TreeMap<Integer, String> packed, Map<Integer, Integer> packedOffsets)
+            throws IOException {
         List<Map.Entry<Integer, Integer>> byOffset = new ArrayList<>(offsets.entrySet());
         byOffset.sort(Map.Entry.comparingByValue());
         BrotliBudget budget = BrotliBudget.create();
@@ -194,7 +199,7 @@ public final class Salvage {
             bodies.put(number, head);
             order.put(number, (long) start << 20);
             if (stream >= 0 && left[0] > 0 && OBJECT_STREAM.matcher(head).find()) {
-                unpack(data, start, Math.min(end, data.length), head, packed, order, budget, left);
+                unpack(data, start, Math.min(end, data.length), head, packed, packedOffsets, order, budget, left);
             }
         }
     }
@@ -265,7 +270,8 @@ public final class Salvage {
     }
 
     private static void unpack(byte[] data, int start, int end, String head, Map<Integer, String> packed,
-            Map<Integer, Long> order, BrotliBudget budget, long[] left) throws IOException {
+            Map<Integer, Integer> packedOffsets, Map<Integer, Long> order, BrotliBudget budget, long[] left)
+            throws IOException {
         int cap = (int) Math.min(MAX_UNPACKED, left[0]);
         Matcher n = COUNT.matcher(head);
         Matcher first = FIRST.matcher(head);
@@ -361,7 +367,10 @@ public final class Salvage {
                 continue;
             }
             String body = content.substring(at, to).strip();
-            if (!body.isEmpty() && packed.putIfAbsent(members.get(i)[0], body) == null) {
+            if (!body.isEmpty()) {
+                // Scan visits ObjStms in file order, so a later ObjStm supersedes an earlier member.
+                packed.put(members.get(i)[0], body);
+                packedOffsets.put(members.get(i)[0], start);
                 order.put(members.get(i)[0], ((long) start << 20) + 1 + i);
             }
         }

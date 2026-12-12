@@ -7,11 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.zip.DeflaterOutputStream;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -250,6 +252,107 @@ class DamagedPdfLoadingTest {
         Path in = write(DamagedPdf.hello().without(5));
         IOException e = assertThrows(IOException.class, () -> PdfFiles.openUnrepaired(in, null));
         assertTrue(e.getMessage().startsWith("The PDF could not be opened"), e.getMessage());
+    }
+
+    // MuPDF Bug 708286: when a plain object and an ObjStm member share a number, the
+    // later one in the file wins. Twins omit xref/trailer; they call Salvage.rebuild
+    // directly because PdfFiles.open may be rescued by PDFBox's parser before Salvage.
+    @Test
+    void aLaterObjStmVersionOfAPlainPageWinsInSalvage() throws IOException {
+        Path in = writeOrdered("objstm-later", List.of(
+                new Entry(1, bytes("<< /Type /Catalog /Pages 2 0 R >>")),
+                new Entry(2, bytes("<< /Type /Pages /Kids [3 0 R] /Count 1 >>")),
+                new Entry(3, bytes(pageTo(5))),
+                new Entry(4, bytes("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")),
+                new Entry(5, bytes(content("OLDPLAINTOKEN"))),
+                new Entry(6, objStm(3, pageTo(7))),
+                new Entry(7, bytes(content("NEWOBJSTMTOKEN")))));
+        assertSalvageServes(in, "NEWOBJSTMTOKEN");
+    }
+
+    @Test
+    void aLaterPlainVersionOfAPackedPageWinsInSalvage() throws IOException {
+        Path in = writeOrdered("plain-later", List.of(
+                new Entry(1, bytes("<< /Type /Catalog /Pages 2 0 R >>")),
+                new Entry(2, bytes("<< /Type /Pages /Kids [3 0 R] /Count 1 >>")),
+                new Entry(6, objStm(3, pageTo(5))),
+                new Entry(4, bytes("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")),
+                new Entry(5, bytes(content("OLDPLAINTOKEN"))),
+                new Entry(3, bytes(pageTo(7))),
+                new Entry(7, bytes(content("NEWOBJSTMTOKEN")))));
+        assertSalvageServes(in, "NEWOBJSTMTOKEN");
+    }
+
+    private void assertSalvageServes(Path in, String expected) throws IOException {
+        Path out = dir.resolve(in.getFileName() + "-rebuilt.pdf");
+        Salvage.Rebuilt rebuilt = Salvage.rebuild(in, out);
+        assertNotNull(rebuilt);
+        assertEquals(1, rebuilt.pages());
+        try (PDDocument doc = PdfFiles.open(out, null)) {
+            assertEquals(1, doc.getNumberOfPages());
+            assertEquals(expected, text(doc));
+        }
+    }
+
+    @Test
+    void aLaterObjStmVersionWinsWhenSalvageServesTheDocument() throws IOException {
+        // No catalog/pages: PDFBox cannot open it, so PdfFiles must serve the Salvage copy.
+        Path in = writeOrdered("objstm-later-salvaged", List.of(
+                new Entry(3, bytes(pageTo(5))),
+                new Entry(4, bytes("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")),
+                new Entry(5, bytes(content("OLDPLAINTOKEN"))),
+                new Entry(6, objStm(3, pageTo(7))),
+                new Entry(7, bytes(content("NEWOBJSTMTOKEN")))));
+        try (PDDocument doc = PdfFiles.open(in, null)) {
+            assertNotNull(PdfFiles.repairs(doc).salvaged());
+            assertEquals(1, doc.getNumberOfPages());
+            assertEquals("NEWOBJSTMTOKEN", text(doc));
+        }
+    }
+
+    private record Entry(int number, byte[] body) {}
+
+    private Path writeOrdered(String name, List<Entry> entries) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.writeBytes(bytes("%PDF-1.4\n"));
+        for (Entry e : entries) {
+            out.writeBytes(bytes(e.number() + " 0 obj\n"));
+            out.writeBytes(e.body());
+            out.writeBytes(bytes("\nendobj\n"));
+        }
+        Path path = dir.resolve(name + ".pdf");
+        Files.write(path, out.toByteArray());
+        return path;
+    }
+
+    private static String pageTo(int contents) {
+        return "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources 4 0 R /Contents "
+                + contents + " 0 R >>";
+    }
+
+    private static String content(String token) {
+        String data = "BT /F1 24 Tf 100 700 Td (" + token + ") Tj ET";
+        return "<< /Length " + data.getBytes(StandardCharsets.ISO_8859_1).length + " >>\nstream\n" + data
+                + "\nendstream";
+    }
+
+    private static byte[] objStm(int member, String memberBody) throws IOException {
+        String header = member + " 0 ";
+        byte[] plain = bytes(header + memberBody);
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        try (DeflaterOutputStream deflate = new DeflaterOutputStream(compressed)) {
+            deflate.write(plain);
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.writeBytes(bytes("<< /Type /ObjStm /N 1 /First " + header.length() + " /Length "
+                + compressed.size() + " /Filter /FlateDecode >>\nstream\n"));
+        out.writeBytes(compressed.toByteArray());
+        out.writeBytes(bytes("\nendstream"));
+        return out.toByteArray();
+    }
+
+    private static byte[] bytes(String s) {
+        return s.getBytes(StandardCharsets.ISO_8859_1);
     }
 
     @Test
