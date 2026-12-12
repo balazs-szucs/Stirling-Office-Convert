@@ -303,7 +303,8 @@ public final class Type1ToCff {
         Type1CharString cs = font.getType1CharString(name);
         List<Object> seq = new Type1CharStringParser(font.getName()).parse(raw, font.getSubrsArray(), name);
         Type2 t = new Type2();
-        int width = cs.getWidth();
+        Double exact = exactWidth(seq);
+        double width = exact != null ? exact : cs.getWidth();
         if (width != 0) {
             t.arg(width);
         }
@@ -339,6 +340,39 @@ public final class Type1ToCff {
         }
         path(t, glyph, masks);
         return t.op(14).bytes();
+    }
+
+    // FontBox getWidth() truncates to int, losing fractional widths (e.g. sbw wx built with div);
+    // the width operand is read back exactly from the parsed sequence instead.
+    private static Double exactWidth(List<Object> seq) {
+        List<Double> stack = new ArrayList<>();
+        for (Object o : seq) {
+            if (o instanceof Number n) {
+                stack.add(n.doubleValue());
+                continue;
+            }
+            if (!(o instanceof CharStringCommand c) || c.getType1KeyWord() == null) {
+                return null;
+            }
+            switch (c.getType1KeyWord()) {
+                case DIV -> {
+                    if (stack.size() < 2 || stack.get(stack.size() - 1) == 0) {
+                        return null;
+                    }
+                    double b = stack.remove(stack.size() - 1);
+                    double a = stack.remove(stack.size() - 1);
+                    stack.add(a / b);
+                }
+                case HSBW -> {
+                    return stack.size() >= 2 ? stack.get(1) : null;
+                }
+                case SBW -> {
+                    return stack.size() >= 3 ? stack.get(2) : null;
+                }
+                default -> stack.clear();
+            }
+        }
+        return null;
     }
 
     private boolean componentsPresent(List<Object> seq) {

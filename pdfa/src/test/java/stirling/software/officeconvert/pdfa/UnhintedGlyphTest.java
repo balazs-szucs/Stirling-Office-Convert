@@ -1,9 +1,21 @@
 package stirling.software.officeconvert.pdfa;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.TreeMap;
 
+import org.apache.fontbox.ttf.TTFParser;
+import org.apache.fontbox.ttf.TrueTypeFont;
+import org.apache.pdfbox.pdmodel.PDDocument;
 import org.junit.jupiter.api.Test;
 
 class UnhintedGlyphTest {
@@ -48,6 +60,54 @@ class UnhintedGlyphTest {
             org.junit.jupiter.api.Assertions.assertNotNull(t.getGlyph());
             org.junit.jupiter.api.Assertions.assertEquals(250, t.getAdvanceWidth(1));
         }
+    }
+
+    private static byte[] liberation() throws Exception {
+        try (InputStream in = PDDocument.class.getResourceAsStream(
+                "/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {
+            return in.readAllBytes();
+        }
+    }
+
+    private static TrueTypeFont parseFont(byte[] font) throws Exception {
+        return new TTFParser().parseEmbedded(new ByteArrayInputStream(font));
+    }
+
+    private static byte[] unhintedCopy(byte[] font) throws Exception {
+        TrueTypeFont ttf = parseFont(font);
+        int gid = ttf.getUnicodeCmapLookup().getGlyphId('A');
+        TrueTypeWriter w = new TrueTypeWriter(ttf);
+        w.dropHinting();
+        w.addCopy(gid, ttf.getAdvanceWidth(gid));
+        return w.build(ttf.getName(), new TreeMap<>(Map.of(0xF041, 1)), 0);
+    }
+
+    @Test
+    void dropHintingStripsOrdinaryFontsAndTheirInstructionBudget() throws Exception {
+        TrueTypeFont out = parseFont(unhintedCopy(liberation()));
+        assertFalse(out.getTableMap().containsKey("fpgm"), "fpgm");
+        assertFalse(out.getTableMap().containsKey("prep"), "prep");
+        assertFalse(out.getTableMap().containsKey("cvt "), "cvt");
+        assertEquals(0, out.getMaximumProfile().getMaxSizeOfInstructions());
+    }
+
+    @Test
+    void dropHintingKeepsFreeTypesTrickyFonts() throws Exception {
+        byte[] named = liberation();
+        byte[] from = "Liberati".getBytes(StandardCharsets.UTF_16BE);
+        byte[] to = "PMingLiU".getBytes(StandardCharsets.UTF_16BE);
+        int replaced = 0;
+        for (int i = 0; i + from.length <= named.length; i++) {
+            if (Arrays.equals(named, i, i + from.length, from, 0, from.length)) {
+                System.arraycopy(to, 0, named, i, to.length);
+                replaced++;
+            }
+        }
+        assertTrue(replaced > 0);
+        TrueTypeFont out = parseFont(unhintedCopy(named));
+        assertTrue(out.getTableMap().containsKey("fpgm"), "tricky fonts keep the hinting tables");
+        assertTrue(out.getMaximumProfile().getMaxSizeOfInstructions() > 0,
+                "and the instruction budget that goes with them");
     }
 
     @Test

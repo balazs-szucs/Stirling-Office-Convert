@@ -80,6 +80,7 @@ class Type1ToCffTest {
     private static final byte[] CLOSEPATH = {9};
     private static final byte[] ENDCHAR = {14};
     private static final byte[] DIV = {12, 12};
+    private static final byte[] SBW = {12, 7};
     private static final byte[] SEAC = {12, 6};
     private static final byte[] CALLSUBR = {10};
     private static final byte[] CALLOTHERSUBR = {12, 16};
@@ -406,6 +407,40 @@ class Type1ToCffTest {
             assertEquals("g" + c, cff.getEncoding().getName(c), "code " + c);
         }
         assertFalse(cff.getPath("g255").getBounds2D().isEmpty());
+    }
+
+    private static double firstOperand(byte[] cs) {
+        int b = cs[0] & 0xFF;
+        if (b == 255) {
+            int v = (cs[1] & 0xFF) << 24 | (cs[2] & 0xFF) << 16 | (cs[3] & 0xFF) << 8 | cs[4] & 0xFF;
+            return v / 65536.0;
+        }
+        if (b == 28) {
+            return (short) ((cs[1] & 0xFF) << 8 | cs[2] & 0xFF);
+        }
+        if (b >= 32 && b <= 246) {
+            return b - 139;
+        }
+        if (b >= 247 && b <= 254) {
+            return b <= 250 ? (b - 247) * 256 + (cs[1] & 0xFF) + 108 : -((b - 251) * 256 + (cs[1] & 0xFF) + 108);
+        }
+        throw new AssertionError("first byte is an operator: " + b);
+    }
+
+    @Test
+    void fractionalWidthsBuiltWithDivSurviveConversion() throws Exception {
+        Map<String, byte[]> glyphs = new LinkedHashMap<>();
+        glyphs.put(".notdef", ops(0, 250, HSBW, ENDCHAR));
+        glyphs.put("A", ops(20, 600, HSBW, 0, 0, RMOVETO, box(500, 700), ENDCHAR));
+        // sbw whose width is 1001/2: FontBox getWidth() truncates it to 500 on read,
+        // so the converted width operand is decoded from the charstring bytes instead.
+        glyphs.put("Bsbw", ops(10, 0, 1001, 2, DIV, 0, SBW, 0, 0, RMOVETO, box(400, 500), ENDCHAR));
+        Type1Font t1 = type1(program("TestFracWidth", glyphs));
+        CFFType1Font cff = parse(Type1ToCff.convert(t1, Map.of(65, "A", 66, "Bsbw"), Set.of("A", "Bsbw")));
+        assertEquals(600.0, firstOperand(charString(cff, "A")), 0.001, "integer hsbw width");
+        assertEquals(500.5, firstOperand(charString(cff, "Bsbw")), 0.001,
+                "fractional sbw width built with div");
+        assertSameOutline(t1.getPath("Bsbw"), cff.getPath("Bsbw"), "Bsbw");
     }
 
     @Test

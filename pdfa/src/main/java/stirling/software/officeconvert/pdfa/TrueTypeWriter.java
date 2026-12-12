@@ -3,6 +3,7 @@ package stirling.software.officeconvert.pdfa;
 import java.awt.geom.GeneralPath;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -15,10 +16,12 @@ import java.util.Set;
 import java.util.TreeMap;
 
 import org.apache.fontbox.ttf.HorizontalMetricsTable;
+import org.apache.fontbox.ttf.NameRecord;
 import org.apache.fontbox.ttf.TTFTable;
 import org.apache.fontbox.ttf.TrueTypeFont;
 
 import stirling.software.officeconvert.extract.PdfFiles;
+import stirling.software.officeconvert.fonts.Unhinted;
 
 final class TrueTypeWriter {
 
@@ -105,7 +108,32 @@ final class TrueTypeWriter {
     }
 
     void dropHinting() {
+        // FreeType's tricky fonts place strokes with their instructions; core Unhinted
+        // already keeps those, and the same exemption applies here. Every name record
+        // is checked, because getName() alone may read only the Macintosh record.
+        if (source != null && trickyFont()) {
+            return;
+        }
         hinting = false;
+    }
+
+    private boolean trickyFont() {
+        try {
+            if (source.getNaming() != null) {
+                for (NameRecord r : source.getNaming().getNameRecords()) {
+                    int id = r.getNameId();
+                    if ((id == 1 || id == 4 || id == 6 || id == 16) && Unhinted.tricky(r.getString())) {
+                        return true;
+                    }
+                }
+            }
+            return Unhinted.tricky(source.getName());
+        } catch (InterruptedIOException e) {
+            Thread.currentThread().interrupt();
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return Thread.currentThread().isInterrupted();
+        }
     }
 
     int unitsPerEm() {
@@ -590,7 +618,11 @@ final class TrueTypeWriter {
             byte[] m = source.getTableBytes(source.getTableMap().get("maxp"));
             if (m.length >= 32 && ByteBuffer.wrap(m).getInt(0) == 0x00010000) {
                 m = java.util.Arrays.copyOf(m, 32);
-                ByteBuffer.wrap(m).putShort(4, (short) glyphs.size());
+                ByteBuffer b = ByteBuffer.wrap(m);
+                b.putShort(4, (short) glyphs.size());
+                if (!hinting) {
+                    b.putShort(26, (short) 0);
+                }
                 return m;
             }
         }
