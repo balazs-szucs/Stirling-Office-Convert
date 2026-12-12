@@ -123,7 +123,7 @@ public final class EpubWriter implements DocSink, Closeable {
         this.cover = book.cover();
         this.language = book.language();
         this.options = book.options();
-        blocks.relativeSizes(options.device() == EbookOptions.Device.KINDLE);
+        blocks.relativeSizes(options.device() != EbookOptions.Device.TABLET);
         blocks.pictureFiles(this::pictureFile);
     }
 
@@ -308,13 +308,20 @@ public final class EpubWriter implements DocSink, Closeable {
         return label(labels, key);
     }
 
+    private boolean kobo() {
+        return options.device() == EbookOptions.Device.KOBO;
+    }
+
     private void open(Writer w, Chapter chapter, String bookTitle) throws IOException {
         zip.putNextEntry(new ZipEntry("OEBPS/" + chapter.file()));
         w.write(xhtmlHead(chapter.title() != null ? chapter.title() : escaped(bookTitle), "../styles/book.css"));
+        if (kobo()) {
+            w.write("<div id=\"book-columns\"><div id=\"book-inner\">\n");
+        }
     }
 
     private void close(Writer w) throws IOException {
-        w.write("</body>\n</html>\n");
+        w.write((kobo() ? "</div></div>\n" : "") + "</body>\n</html>\n");
         w.flush();
         zip.closeEntry();
     }
@@ -322,6 +329,9 @@ public final class EpubWriter implements DocSink, Closeable {
     private void writeNotes(Writer w, String file, ListLabels labels) throws IOException {
         zip.putNextEntry(new ZipEntry("OEBPS/" + file));
         StringBuilder sb = new StringBuilder(xhtmlHead("Notes", "../styles/book.css"));
+        if (kobo()) {
+            sb.append("<div id=\"book-columns\"><div id=\"book-inner\">\n");
+        }
         sb.append("<section class=\"footnotes\" epub:type=\"footnotes\">\n");
         for (Map.Entry<Integer, List<Paragraph>> n : notes.entrySet()) {
             sb.append("<aside id=\"fn-").append(n.getKey()).append("\" epub:type=\"footnote\">\n");
@@ -332,7 +342,7 @@ public final class EpubWriter implements DocSink, Closeable {
             sb.append(LOCAL_LINK.matcher(xhtml(inner.toString())).replaceAll(m -> Matcher.quoteReplacement(
                     "href=\"\0A" + m.group(1) + "\0\""))).append("</aside>\n");
         }
-        sb.append("</section>\n</body>\n</html>\n");
+        sb.append("</section>\n").append(kobo() ? "</div></div>\n" : "").append("</body>\n</html>\n");
         String text = sb.toString();
         Matcher m = Pattern.compile("\\x00([^\\x00]*)\\x00").matcher(text);
         StringBuilder out = new StringBuilder(text.length());
@@ -449,14 +459,18 @@ public final class EpubWriter implements DocSink, Closeable {
         sb.append(">\n")
                 .append("<head>\n<meta charset=\"utf-8\"/>\n<title>");
         sb.append(title);
-        sb.append("</title>\n<link rel=\"stylesheet\" type=\"text/css\" href=\"").append(css).append("\"/>\n")
-                .append("</head>\n<body>\n");
+        sb.append("</title>\n<link rel=\"stylesheet\" type=\"text/css\" href=\"").append(css).append("\"/>\n");
+        if (kobo()) {
+            sb.append("<style type=\"text/css\" id=\"kobostylehacks\">div#book-inner { margin-top: 0; margin-bottom: 0; }</style>\n")
+                    .append("<style type=\"text/css\" id=\"koboSpanStyle\">.koboSpan { -webkit-text-combine: inherit; }</style>\n");
+        }
+        sb.append("</head>\n<body>\n");
         return sb.toString();
     }
 
     private String css() {
         StringBuilder sb = new StringBuilder(2048);
-        float base = options.device() == EbookOptions.Device.KINDLE ? styles.normal.size() : 0;
+        float base = options.device() != EbookOptions.Device.TABLET ? styles.normal.size() : 0;
         sb.append("body{").append(HtmlText.css(styles.normal, base)).append(";line-height:1.2}\n")
                 .append("p,h1,h2,h3,h4,h5,h6{margin:0;white-space:pre-wrap;tab-size:4;overflow-wrap:break-word}\n")
                 .append("h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}\n")
@@ -479,6 +493,9 @@ public final class EpubWriter implements DocSink, Closeable {
 
     private String nav(String bookTitle, String notesFile) {
         StringBuilder sb = new StringBuilder(xhtmlHead(escaped(bookTitle), "styles/book.css"));
+        if (kobo()) {
+            sb.append("<div id=\"book-columns\"><div id=\"book-inner\">\n");
+        }
         sb.append("<nav epub:type=\"toc\" id=\"toc\">\n<h1>Contents</h1>\n");
         List<Entry> entries = entries(notesFile);
         int depth = 0;
@@ -510,7 +527,8 @@ public final class EpubWriter implements DocSink, Closeable {
         }
         sb.append("</nav>\n<nav epub:type=\"landmarks\" id=\"landmarks\" hidden=\"hidden\">\n<h2>Guide</h2>\n<ol>\n")
                 .append("<li><a epub:type=\"bodymatter\" href=\"").append(chapters.get(0).file())
-                .append("\">Start</a></li>\n</ol>\n</nav>\n</body>\n</html>\n");
+                .append("\">Start</a></li>\n</ol>\n</nav>\n").append(kobo() ? "</div></div>\n" : "")
+                .append("</body>\n</html>\n");
         return sb.toString();
     }
 

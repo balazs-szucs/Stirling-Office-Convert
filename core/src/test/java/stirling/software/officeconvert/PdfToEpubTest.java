@@ -254,4 +254,27 @@ class PdfToEpubTest {
         String tablet = part("OEBPS/styles/book.css");
         assertTrue(tablet.contains(".s-Heading1{font-family:'Arial', 'Liberation Sans', 'Arimo', sans-serif;font-size:24pt;"), tablet);
     }
+
+    @Test
+    void koboBooksWrapChaptersInKoboDivs() throws Exception {
+        Map<String, String> kobo = convertWith(EbookOptions.defaults().device(EbookOptions.Device.KOBO));
+        for (int c = 0; c < CHAPTERS.length; c++) {
+            String chapter = kobo.get("OEBPS/text/ch" + (c + 1) + ".xhtml");
+            assertTrue(chapter.contains("<div id=\"book-columns\"><div id=\"book-inner\">"), chapter);
+            assertTrue(chapter.contains("</div></div>\n</body>"), chapter);
+            int body = chapter.indexOf("<body>");
+            assertTrue(chapter.indexOf("book-inner", body) < chapter.indexOf(CHAPTERS[c], body), chapter);
+            assertTrue(chapter.contains("<style type=\"text/css\" id=\"kobostylehacks\">"
+                    + "div#book-inner { margin-top: 0; margin-bottom: 0; }</style>"), chapter);
+        }
+        assertTrue(kobo.get("OEBPS/styles/book.css").contains("serif;font-size:1em;"), kobo.get("OEBPS/styles/book.css"));
+        for (Map.Entry<String, String> e : kobo.entrySet()) {
+            if (e.getKey().matches(".*\\.(xhtml|opf|ncx|xml)")) {
+                DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                        .parse(new ByteArrayInputStream(e.getValue().getBytes(StandardCharsets.UTF_8)));
+            }
+        }
+        assertFalse(part("OEBPS/text/ch1.xhtml").contains("book-columns"), part("OEBPS/text/ch1.xhtml"));
+        assertFalse(part("OEBPS/text/ch1.xhtml").contains("kobostylehacks"), part("OEBPS/text/ch1.xhtml"));
+    }
 }
