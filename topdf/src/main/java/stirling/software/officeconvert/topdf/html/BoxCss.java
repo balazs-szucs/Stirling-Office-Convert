@@ -259,6 +259,33 @@ final class BoxCss {
         return v == null || v.contains("%") || v.contains("vw") ? null : Css.length(v, look.size, 0);
     }
 
+    static boolean ellipsizes(Map<String, String> d) {
+        if (!"ellipsis".equalsIgnoreCase(d.getOrDefault("text-overflow", "").strip())) {
+            return false;
+        }
+        String x = d.getOrDefault("overflow-x", d.getOrDefault("overflow", "visible")).strip()
+                .toLowerCase(Locale.ROOT);
+        return !x.isEmpty() && !x.startsWith("visible");
+    }
+
+    static float ellipsisContentWidth(Map<String, String> d, Look look, float room) {
+        if (!ellipsizes(d)) {
+            return -1;
+        }
+        Float w = boxLength(d.get("width"), look, room);
+        Float max = boxLength(d.get("max-width"), look, room);
+        Float spec = w == null ? max : max == null ? w : Math.min(w, max);
+        if (spec == null) {
+            return -1;
+        }
+        if ("border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip())) {
+            float em = look.size;
+            spec -= length(d.get("padding-left"), em, room) + length(d.get("padding-right"), em, room)
+                    + border(d, "left") + border(d, "right");
+        }
+        return Math.max(0, spec);
+    }
+
     // Overflow hidden under a fixed or maximum height, or a line clamp, shows only what fits; -1 when it does not clip
     static float clipHeight(Map<String, String> d, Look look) {
         String overflow = d.getOrDefault("overflow-y", d.getOrDefault("overflow", "")).strip().toLowerCase(Locale.ROOT);

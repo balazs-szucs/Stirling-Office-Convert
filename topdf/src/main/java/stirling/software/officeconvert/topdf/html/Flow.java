@@ -133,6 +133,7 @@ final class Flow {
     private RunStyle rightStyle;
     // the height left in a box that clips its overflow, as a browser shows only what fits
     private float clipLeft = Float.MAX_VALUE;
+    private float ellipsisWidth = -1;
 
     Flow(HtmlContext ctx, Out out, boolean inCell) {
         this(ctx, out, inCell, false);
@@ -656,6 +657,22 @@ final class Flow {
                     leadingGap(edge(d, "left", look, frame), look);
                     if (forceInline > 0 && display.endsWith("flex")) {
                         flexInline(e, look, frame, depth, Layout.gap(d, look));
+                    } else if (inlineBlockEllipsis(d, look, frame, display)) {
+                        float outer = ellipsisWidth;
+                        Look outerLook = blockLook;
+                        Frame outerFrame = blockFrame;
+                        flush();
+                        ellipsisWidth = BoxCss.ellipsisContentWidth(d, look, frame.width());
+                        blockLook = look;
+                        blockFrame = frame;
+                        try {
+                            walkChildren(e, look, frame, depth);
+                            flush();
+                        } finally {
+                            ellipsisWidth = outer;
+                            blockLook = outerLook;
+                            blockFrame = outerFrame;
+                        }
                     } else {
                         walkChildren(e, look, frame, depth);
                     }
@@ -758,6 +775,13 @@ final class Flow {
                 text(t.getWholeText(), look);
             }
         }
+    }
+
+    private boolean inlineBlockEllipsis(Map<String, String> d, Look look, Frame frame, String display) {
+        return display.equals("inline-block") && forceInline == 0 && rowItemStart < 0 && pendingEdges.isEmpty()
+                && (para == null || para.inlines.isEmpty()) && "nowrap".equals(look.whiteSpace)
+                && BoxCss.ellipsisContentWidth(d, look, frame.width()) >= 0
+                && edge(d, "left", look, frame) < 0.5f && edge(d, "right", look, frame) < 0.5f;
     }
 
     private static boolean padded(Element e, Map<String, String> d, Look look) {
@@ -1020,6 +1044,9 @@ final class Flow {
             clipLeft = Math.min(clipLeft, clip);
         }
         float inside = clipLeft;
+        float outerEllipsis = ellipsisWidth;
+        ellipsisWidth = plan == null && "nowrap".equals(look.whiteSpace) && BoxCss.ellipsizes(d)
+                ? inner.width() : -1;
         boolean spacer = plan == null && absolutes.isEmpty() && BoxCss.height(d, look) > 0
                 && BoxCss.height(d, look) <= MAX_SPACER
                 && "none".equalsIgnoreCase(d.getOrDefault("float", "none").strip()) && blankSpacer(e);
@@ -1053,6 +1080,7 @@ final class Flow {
         if (clip >= 0) {
             clipLeft = outerClip == Float.MAX_VALUE ? outerClip : outerClip - (inside - clipLeft);
         }
+        ellipsisWidth = outerEllipsis;
         if (list) {
             lists.close();
         }
@@ -1386,6 +1414,9 @@ final class Flow {
         cell.left = HtmlTables.border(d, "left", 0);
         cell.right = HtmlTables.border(d, "right", 0);
         Flow inner = new Flow(ctx, cell::add, true);
+        if ("nowrap".equals(look.whiteSpace) && BoxCss.ellipsizes(d)) {
+            inner.ellipsisWidth = Math.max(0, width - padLeft - padRight);
+        }
         inner.pad(Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width())));
         ctx.enterCell();
         try {
@@ -2002,6 +2033,12 @@ final class Flow {
         }
         if (p.inlines.isEmpty()) {
             return;
+        }
+        if (ellipsisWidth >= 0 && "nowrap".equals(blockLook.whiteSpace)) {
+            TextFit.ellipsis(p, ellipsisWidth - Math.max(0, p.indentFirst));
+            if (p.inlines.isEmpty()) {
+                return;
+            }
         }
         if (clipLeft != Float.MAX_VALUE && !fits(p)) {
             return;
