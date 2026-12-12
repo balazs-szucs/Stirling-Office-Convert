@@ -30,7 +30,8 @@ final class PdfBook {
 
     private static final Log LOG = LogFactory.getLog(PdfBook.class);
 
-    static final int COVER_SIDE = 800;
+    // Longest side of the internal cover; KDP wants at least 1200px, ideally 2560px tall.
+    static final int COVER_SIDE = 2560;
 
     private PdfBook() {}
 
