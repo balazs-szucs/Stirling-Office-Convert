@@ -60,6 +60,8 @@ final class HtmlText {
         return "#" + ColourHex.lower(rgb);
     }
 
+    static final String PRINT_EXACT = "print-color-adjust:exact;-webkit-print-color-adjust:exact;";
+
     static String name(String font) {
         return font == null ? "" : font.replaceAll("[\"'\\\\;{}<>]", "");
     }
@@ -121,7 +123,7 @@ final class HtmlText {
             sb.append("color:").append(hex(s.rgb())).append(';');
         }
         if (s.highlight() >= 0) {
-            sb.append("background-color:").append(hex(s.highlight())).append(';');
+            sb.append("background-color:").append(hex(s.highlight())).append(';').append(PRINT_EXACT);
         }
         if (s.smallCaps()) {
             sb.append("font-variant:small-caps;");
