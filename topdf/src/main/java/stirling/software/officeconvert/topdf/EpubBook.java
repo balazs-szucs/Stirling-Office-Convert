@@ -632,7 +632,7 @@ final class EpubBook {
                     throw new IOException("The eBook style sheet has more than eight nested conditions");
                 }
                 out.append(head).append('{').append(scoped(inner, chapter, depth + 1)).append("}\n");
-            } else if (at.startsWith("@font-face")) {
+            } else if (at.startsWith("@font-face") || at.startsWith("@page")) {
                 out.append(head).append('{').append(inner).append("}\n");
             } else if (!at.startsWith("@") && !head.isEmpty()) {
                 boolean first = true;

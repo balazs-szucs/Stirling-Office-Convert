@@ -510,7 +510,9 @@ class EpubToPdfTest {
         assertEquals("#epub-c1{color:red}\n", EpubBook.scoped("body{color:red}", 1, 0));
         assertEquals("#epub-c1 p, #epub-c1.x{a:b}\n", EpubBook.scoped("p, body.x{a:b}", 1, 0));
         assertEquals("@media print{#epub-c1 h1{a:b}\n}\n", EpubBook.scoped("@media print{h1{a:b}}", 1, 0));
-        assertEquals("", EpubBook.scoped("@page{margin:0}", 1, 0));
+        assertEquals("@page{margin:0}\n", EpubBook.scoped("@page{margin:0}", 1, 0));
+        assertEquals("@page wide{size:600pt 300pt}\n", EpubBook.scoped("@page wide{size:600pt 300pt}", 1, 0));
+        assertEquals("@media print{@page{margin:0}\n}\n", EpubBook.scoped("@media print{@page{margin:0}}", 1, 0));
         assertEquals("#epub-c2 #epub-c2-intro p{a:b}\n", EpubBook.scoped("#intro p{a:b}", 2, 0));
         assertEquals("#epub-c1 p{a:b}\n", EpubBook.scoped("/* note */p{a:b}/* open", 1, 0));
     }
@@ -760,6 +762,43 @@ class EpubToPdfTest {
             assertEquals(227, doc.getPage(1).getMediaBox().getWidth(), 1);
             assertFalse(left.isEmpty());
             assertTrue(left.stream().allMatch(x -> x < 30), left.toString());
+        }
+    }
+
+    @Test
+    void aBookThatSizesItsOwnPaperInAChapterStyleKeepsItsPaper() throws IOException {
+        Map<String, byte[]> book = book();
+        book.put("OEBPS/text/two.xhtml", utf8(chapter(
+                "<style>@page { size: 80mm 160mm; margin: 5pt 5mm }</style>",
+                "<h1 id=\"later\">Chapter Two</h1><p>Second chapter closing line.</p>")));
+        Path out = dir.resolve("styled-receipt.pdf");
+        OfficeToPdf.convert(epub("styled-receipt.epub", book), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertTrue(pageText(doc, doc.getNumberOfPages()).contains("Chapter Two"));
+            assertEquals(227, doc.getPage(doc.getNumberOfPages() - 1).getMediaBox().getWidth(), 1);
+        }
+    }
+
+    @Test
+    void aNamedPageInAChapterStyleSizesItsPage() throws IOException {
+        Map<String, byte[]> book = book();
+        book.put("OEBPS/text/two.xhtml", utf8(chapter(
+                "<style>@page wide { size: 600pt 300pt; margin: 10pt } .wide { page: wide }</style>",
+                "<h1 id=\"later\">Chapter Two</h1><p class=\"wide\">On the wide page.</p>")));
+        Path out = dir.resolve("styled-wide.pdf");
+        OfficeToPdf.convert(epub("styled-wide.epub", book), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            boolean wide = false;
+            for (int i = 1; i <= doc.getNumberOfPages(); i++) {
+                if (pageText(doc, i).contains("On the wide page.")) {
+                    wide = true;
+                    assertEquals(600, doc.getPage(i - 1).getMediaBox().getWidth(), 1);
+                    assertEquals(300, doc.getPage(i - 1).getMediaBox().getHeight(), 1);
+                }
+            }
+            assertTrue(wide);
         }
     }
 
