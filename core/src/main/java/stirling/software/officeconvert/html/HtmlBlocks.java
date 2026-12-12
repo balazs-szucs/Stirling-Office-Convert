@@ -31,8 +31,13 @@ final class HtmlBlocks {
 
     private static final float CELL_SLACK = 1f;
 
+    private record DiffKey(RunStyle style, RunStyle base, boolean relative) {}
+
+    private static final int MAX_DIFFS = 8192;
+
     private final MediaStore media;
     private final Map<String, String> dataUris = new HashMap<>();
+    private final Map<DiffKey, String> diffs = new HashMap<>();
     private StyleSheet styles;
     private int section = -1;
     private boolean relative;
@@ -65,7 +70,20 @@ final class HtmlBlocks {
     }
 
     static String styleClass(String id) {
-        return "s-" + id.replaceAll("[^A-Za-z0-9_-]", "");
+        StringBuilder sb = null;
+        for (int i = 0; i < id.length(); i++) {
+            char c = id.charAt(i);
+            boolean keep = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                    || c == '_' || c == '-';
+            if (!keep) {
+                if (sb == null) {
+                    sb = new StringBuilder("s-").append(id, 0, i);
+                }
+            } else if (sb != null) {
+                sb.append(c);
+            }
+        }
+        return sb == null ? "s-" + id : sb.toString();
     }
 
     void paragraph(StringBuilder sb, Paragraph p, int section) throws IOException {
@@ -81,8 +99,11 @@ final class HtmlBlocks {
     void paragraph(StringBuilder sb, Paragraph p) throws IOException {
         List<Inline> before = new ArrayList<>();
         List<Inline> after = new ArrayList<>();
+        boolean columnBreak = false;
         for (Inline in : p.inlines) {
-            if (floating(in)) {
+            if (in instanceof Inline.ColumnBreak) {
+                columnBreak = true;
+            } else if (floating(in)) {
                 (below(in, p) ? after : before).add(in);
             }
         }
@@ -107,7 +128,8 @@ final class HtmlBlocks {
         }
         boolean gaps = justified(p);
         Paragraph.TabStop rightTab = rightTab(p);
-        String css = paragraphCss(p, base(p).size()) + (columnBreak(p) ? "break-after:column;" : "")
+        RunStyle base = base(p);
+        String css = paragraphCss(p, base.size()) + (columnBreak ? "break-after:column;" : "")
                 + (shapes.isEmpty() ? "" : "position:relative;")
                 + (rightTab != null ? "display:flex;align-items:baseline;" : "");
         if (!css.isEmpty()) {
@@ -129,7 +151,7 @@ final class HtmlBlocks {
                     .append(p.list.level()).append(MARK).append("</span>");
         }
         int start = sb.length();
-        int tab = runs(sb, p, base(p), gaps);
+        int tab = runs(sb, p, base, gaps);
         if (rightTab != null) {
             leader(sb, start, tab, rightTab.leader());
         }
@@ -175,8 +197,11 @@ final class HtmlBlocks {
     }
 
     private static String tag(String style) {
-        if (style.matches("Heading[1-6]")) {
-            return "h" + style.charAt(7);
+        if (style.length() == 8 && style.startsWith("Heading")) {
+            char level = style.charAt(7);
+            if (level >= '1' && level <= '6') {
+                return "h" + level;
+            }
         }
         return "Title".equals(style) ? "h1" : "p";
     }
@@ -388,7 +413,20 @@ final class HtmlBlocks {
             close.add("</a>");
         }
         if (s != null) {
-            String css = HtmlText.diff(s, base, relative);
+            // Only a differing font makes diff build a font-family value; other runs keep the plain path.
+            String css;
+            if (s.font() != null && !s.font().equals(base.font())) {
+                DiffKey key = new DiffKey(s, base, relative);
+                css = diffs.get(key);
+                if (css == null) {
+                    css = HtmlText.diff(s, base, relative);
+                    if (diffs.size() < MAX_DIFFS) {
+                        diffs.put(key, css);
+                    }
+                }
+            } else {
+                css = HtmlText.diff(s, base, relative);
+            }
             if (!css.isEmpty()) {
                 sb.append("<span style=\"").append(css).append("\">");
                 close.add("</span>");

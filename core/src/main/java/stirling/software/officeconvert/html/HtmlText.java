@@ -61,7 +61,21 @@ final class HtmlText {
     }
 
     static String name(String font) {
-        return font == null ? "" : font.replaceAll("[\"'\\\\;{}<>]", "");
+        if (font == null) {
+            return "";
+        }
+        StringBuilder sb = null;
+        for (int i = 0; i < font.length(); i++) {
+            char c = font.charAt(i);
+            if (c == '"' || c == '\'' || c == '\\' || c == ';' || c == '{' || c == '}' || c == '<' || c == '>') {
+                if (sb == null) {
+                    sb = new StringBuilder(font.length()).append(font, 0, i);
+                }
+            } else if (sb != null) {
+                sb.append(c);
+            }
+        }
+        return sb == null ? font : sb.toString();
     }
 
     static String family(String font) {
