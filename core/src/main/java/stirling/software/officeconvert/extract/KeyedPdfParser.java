@@ -8,6 +8,9 @@ import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSDocument;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNull;
+import org.apache.pdfbox.cos.COSNumber;
+import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.cos.COSObjectKey;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.io.RandomAccessRead;
@@ -113,11 +116,27 @@ final class KeyedPdfParser extends PDFParser {
 
     @Override
     protected COSStream parseCOSStream(COSDictionary dic) throws IOException {
+        dropBogusLength(dic);
         COSStream stream = super.parseCOSStream(dic);
         if (COSName.XREF.equals(dic.getItem(COSName.TYPE)) && BrotliStreams.uses(stream)) {
             decodeBrotli(stream);
         }
         return stream;
+    }
+
+    /** A stream whose /Length is an indirect reference to object 0 (or to an object that does not exist. */
+    private void dropBogusLength(COSDictionary dic) {
+        COSBase length = dic.getItem(COSName.LENGTH);
+        if (length != null && !(length instanceof COSNumber)
+                && !(length instanceof COSObject ref && !isBogus(ref))) {
+            dic.removeItem(COSName.LENGTH);
+        }
+    }
+
+    private boolean isBogus(COSObject length) {
+        COSObjectKey key = length.getKey();
+        return key == null || key.getNumber() == 0 || !document.getXrefTable().containsKey(key)
+                || length.getObject() == COSNull.NULL;
     }
 
     @Override

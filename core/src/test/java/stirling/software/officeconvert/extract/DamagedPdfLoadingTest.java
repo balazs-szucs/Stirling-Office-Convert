@@ -79,6 +79,17 @@ class DamagedPdfLoadingTest {
     }
 
     @Test
+    void aStreamLengthReferencingNoObjectKeepsItsContents() throws IOException {
+        String stream = "\nstream\n" + DamagedPdf.HELLO + "\nendstream";
+        assertReadsOnePage(DamagedPdf.hello().object(4, "<< /Length 0 0 R >>" + stream), false);
+        assertReadsOnePage(DamagedPdf.hello().object(4, "<< /Length 99 0 R >>" + stream), false);
+        int length = DamagedPdf.HELLO.getBytes(StandardCharsets.ISO_8859_1).length;
+        assertReadsOnePage(DamagedPdf.hello()
+                .object(4, "<< /Length 6 0 R >>" + stream)
+                .object(6, Integer.toString(length)), false);
+    }
+
+    @Test
     void aWrongPageCountIsCorrected() throws IOException {
         assertReadsOnePage(DamagedPdf.hello().object(1, "<< /Kids [2 0 R] /Type /Pages /Count 9 >>"), false);
         assertReadsOnePage(DamagedPdf.hello().object(1, "<< /Kids [2 0 R] /Type /Pages >>"), false);
