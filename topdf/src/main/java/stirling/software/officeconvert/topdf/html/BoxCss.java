@@ -284,7 +284,8 @@ final class BoxCss {
     static float[] relativeShift(Map<String, String> d, Look look, Flow.Frame frame, Transform turn) {
         float dx = turn.dx();
         float dy = turn.dy();
-        if (Positioned.position(d).equals("relative")) {
+        String mode = Positioned.position(d);
+        if (mode.equals("relative") || mode.equals("sticky")) {
             Float left = shiftBy(d.get("left"), look, frame.width());
             Float right = shiftBy(d.get("right"), look, frame.width());
             Float top = shiftBy(d.get("top"), look, 0);
