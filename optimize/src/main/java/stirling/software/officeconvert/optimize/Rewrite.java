@@ -900,6 +900,10 @@ final class Rewrite {
         e.writeTo(out);
     }
 
+    // The optimizer is a lossless rewrite, so the trailer /ID is copied verbatim (or omitted
+    // when the source trailer carried no array): element 0 is the permanent identifier and,
+    // with encryption preserved, its bytes feed R <= 4 key derivation, so they must not change.
+    // Settling a broken /ID is the PDF/A writer's job, not this one's.
     private static Bytes trailerId(COSArray id) throws IOException {
         Bytes trailerId = new Bytes(96);
         if (id != null) {

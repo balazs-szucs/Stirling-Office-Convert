@@ -135,16 +135,44 @@ final class Conversion {
     private static void save(PDDocument doc, OutputStream out, PdfALevel level) throws IOException {
         doc.setVersion(level.pdfVersion());
         doc.getDocumentCatalog().getCOSObject().removeItem(COSName.VERSION);
-        COSArray id = doc.getDocument().getDocumentID();
-        if (id == null || id.size() != 2 || !(id.getObject(0) instanceof COSString)
-                || !(id.getObject(1) instanceof COSString)) {
-            byte[] h = digest(doc);
-            COSArray a = new COSArray();
-            a.add(new COSString(h));
-            a.add(new COSString(h));
-            doc.getDocument().setDocumentID(a);
-        }
+        doc.getDocument().setDocumentID(documentId(doc));
         PdfWriter.write(doc, out, level);
+    }
+
+    /**
+     * Trailer {@code /ID} for the rewrite, element by element: element 0 is the permanent
+     * identifier and element 1 the revision identifier. A usable element (a non-empty byte
+     * string, of any length) is kept byte-for-byte, so a document keeps its permanent identity
+     * and short or long identifiers are never padded or truncated to 16 bytes, that length
+     * applies only to identifiers minted here. A broken element 1 alone is minted afresh
+     * without touching a usable element 0. When element 0 is unusable the document has no
+     * permanent identifier to keep, so both elements are minted equal, as at creation.
+     * Encryption has already been stripped by the time this runs, so minting cannot
+     * invalidate a key: for R &le; 4 the key derivation consumes element 0, which is exactly
+     * why a usable element 0 must never be rewritten on a path that keeps encryption.
+     */
+    private static COSArray documentId(PDDocument doc) {
+        COSArray id = doc.getDocument().getDocumentID();
+        COSString first = usable(id, 0);
+        COSArray pair = new COSArray();
+        if (first == null) {
+            byte[] h = digest(doc);
+            pair.add(new COSString(h));
+            pair.add(new COSString(h));
+            return pair;
+        }
+        pair.add(first);
+        COSString second = usable(id, 1);
+        pair.add(second != null ? second : new COSString(digest(doc)));
+        return pair;
+    }
+
+    private static COSString usable(COSArray id, int index) {
+        if (id == null || id.size() <= index || !(id.getObject(index) instanceof COSString s)
+                || s.getBytes().length == 0) {
+            return null;
+        }
+        return s;
     }
 
     private static byte[] digest(PDDocument doc) {

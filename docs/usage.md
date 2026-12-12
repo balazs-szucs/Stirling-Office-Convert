@@ -954,7 +954,13 @@ exactly what is written.
   missing Info entries; valid rights, language alternatives, labels, ratings, Photoshop properties and history remain.
   Multiple creator names share one matching author string. Extension schemas and carried values are type-checked;
   converter identification and timestamps are written afresh with `pdfaid:part` and `pdfaid:conformance`. The
-  file gets a trailer ID. Parts 2 and 3 are written with object streams and a cross-reference stream; part 1 with a
+  trailer `/ID` is settled element by element: element 0 is the permanent identifier and element 1 the revision
+  identifier, and a usable element (a non-empty byte string, whatever its length) is kept byte-for-byte, so a
+  document keeps its permanent identity and a short or long identifier is never padded or truncated to 16 bytes —
+  that length applies only to identifiers minted here. A missing, empty or non-string element is minted on its own
+  without touching the other element, except that when element 0 is unusable there is no permanent identifier to
+  keep, so both elements are minted equal, as at creation. Encryption is stripped before the ID is settled, so
+  minting can never invalidate a key. Parts 2 and 3 are written with object streams and a cross-reference stream; part 1 with a
   classic table. Objects are numbered without gaps and unfiltered streams are compressed. Structure elements are
   written without their optional type and with a lone kid in place of a one-item array.
 
