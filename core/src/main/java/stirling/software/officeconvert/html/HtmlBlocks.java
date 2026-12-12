@@ -24,6 +24,9 @@ final class HtmlBlocks {
 
     static final char MARK = '\0';
 
+    // A decorated box that breaks across pages keeps its border and background on every fragment
+    static final String CLONE = "-webkit-box-decoration-break:clone;box-decoration-break:clone;";
+
     // Small repeated pictures (logos, icons) are encoded once
     private static final int CACHED_URI_CHARS = 64 << 10;
 
@@ -205,6 +208,9 @@ final class HtmlBlocks {
         if (p.borderBottom > 0) {
             sb.append("border-bottom:").append(HtmlText.pt(p.borderBottom)).append(" solid ")
                     .append(HtmlText.hex(p.borderBottomRgb)).append(';');
+        }
+        if (p.shading >= 0 || p.borderBottom > 0) {
+            sb.append(CLONE);
         }
         if (p.pageBreakBefore) {
             sb.append("break-before:page;");
@@ -462,6 +468,9 @@ final class HtmlBlocks {
                     css.append("border-radius:6pt;");
                 }
                 if (!css.isEmpty()) {
+                    css.append(CLONE);
+                }
+                if (!css.isEmpty()) {
                     sb.append(" style=\"").append(css).append('"');
                 }
                 sb.append(">\n");
@@ -570,6 +579,10 @@ final class HtmlBlocks {
         border(sb, "right", cell.right);
         if (cell.shading >= 0) {
             sb.append("background-color:").append(HtmlText.hex(cell.shading)).append(';');
+        }
+        if (cell.shading >= 0 || (cell.top != null && cell.top.visible()) || (cell.bottom != null && cell.bottom.visible())
+                || (cell.left != null && cell.left.visible()) || (cell.right != null && cell.right.visible())) {
+            sb.append(CLONE);
         }
         if (cell.vAlign != Table.VAlign.TOP) {
             sb.append("vertical-align:").append(cell.vAlign == Table.VAlign.CENTER ? "middle" : "bottom").append(';');

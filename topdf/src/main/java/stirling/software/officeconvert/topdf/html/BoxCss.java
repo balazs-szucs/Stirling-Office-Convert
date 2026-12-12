@@ -59,6 +59,12 @@ final class BoxCss {
         return border(rule, "rule");
     }
 
+    // box-decoration-break:clone wraps every fragment in the full border and background again
+    static boolean clones(Map<String, String> d) {
+        String v = d.getOrDefault("box-decoration-break", d.getOrDefault("-webkit-box-decoration-break", "")).strip();
+        return v.equalsIgnoreCase("clone");
+    }
+
     static boolean avoidsBreaks(Map<String, String> d) {
         String v = d.getOrDefault("break-inside", d.getOrDefault("page-break-inside", "")).strip();
         return v.toLowerCase(Locale.ROOT).startsWith("avoid");

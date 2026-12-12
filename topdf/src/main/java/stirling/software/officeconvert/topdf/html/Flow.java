@@ -1314,7 +1314,9 @@ final class Flow {
                 || Backgrounds.url(d) != null && Backgrounds.drawable(d, ctx.images());
         boolean bar = BoxCss.border(d, "left") > 0 || BoxCss.border(d, "right") > 0;
         boolean shadow = !BoxPaint.shadows(d.get("box-shadow"), Look.ROOT_SIZE, 0).isEmpty();
-        return (painted || edges >= 3 || bar || shadow) && Layout.text(e, BOX_TEXT).length() < BOX_TEXT;
+        // A cloned box repeats its borders on every fragment, so even a lone top or bottom edge is drawn as a box
+        boolean cloned = BoxCss.clones(d) && edges >= 1;
+        return (painted || edges >= 3 || bar || shadow || cloned) && Layout.text(e, BOX_TEXT).length() < BOX_TEXT;
     }
 
     private float[] narrowed(Element e, Map<String, String> d, Look look, float room) {
