@@ -28,7 +28,8 @@ final class Css {
     static final int MAX_NESTING = 16;
 
     private static final Pattern MARGIN_BOX = Pattern.compile(
-            "@((?:top|bottom)-(?:left|center|right))\\s*\\{([^{}]*)\\}", Pattern.CASE_INSENSITIVE);
+            "@((?:top|bottom)-(?:left-corner|right-corner)|(?:top|bottom)-(?:left|center|right)"
+                    + "|(?:left|right)-(?:top|middle|bottom))\\s*\\{([^{}]*)\\}", Pattern.CASE_INSENSITIVE);
 
     // The size of the root element's font, which rem lengths count in; set while one document converts
     private static final ThreadLocal<Float> ROOT_SIZE = ThreadLocal.withInitial(() -> 12f);

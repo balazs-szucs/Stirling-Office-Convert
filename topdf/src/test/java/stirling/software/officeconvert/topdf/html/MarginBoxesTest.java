@@ -137,6 +137,83 @@ class MarginBoxesTest {
         }
     }
 
+    @Test
+    void cornerAndSideBoxesAppearOnEveryPageAtTheirEdges() throws IOException {
+        String html = "<html><head><style>@page { size: 500pt 600pt; margin: 90pt; "
+                + "@top-left-corner { content: \"CornerTL\"; font-size: 8pt } "
+                + "@top-right-corner { content: \"CornerTR\"; font-size: 8pt } "
+                + "@bottom-left-corner { content: \"CornerBL\"; font-size: 8pt } "
+                + "@bottom-right-corner { content: \"CornerBR\"; font-size: 8pt } "
+                + "@left-top { content: \"SideLT\"; font-size: 8pt } "
+                + "@left-middle { content: \"SideLM\"; font-size: 8pt } "
+                + "@left-bottom { content: \"SideLB\"; font-size: 8pt } "
+                + "@right-top { content: \"SideRT\"; font-size: 8pt } "
+                + "@right-middle { content: \"SideRM\"; font-size: 8pt } "
+                + "@right-bottom { content: \"SideRB\"; font-size: 8pt } "
+                + "@top-center { content: \"TopCentre\"; font-size: 8pt } }"
+                + "p{margin:0}</style></head><body>" + body(80) + "</body></html>";
+        try (PDDocument doc = convert(html)) {
+            int pages = doc.getNumberOfPages();
+            assertTrue(pages >= 2, "pages " + pages);
+            String[] tokens = {"CornerTL", "CornerTR", "CornerBL", "CornerBR", "SideLT", "SideLM", "SideLB",
+                    "SideRT", "SideRM", "SideRB", "TopCentre"};
+            for (int i = 1; i <= pages; i++) {
+                String text = page(doc, i);
+                for (String token : tokens) {
+                    assertTrue(text.contains(token), token + " on page " + i + ": " + text);
+                }
+            }
+            float[] tl = position(doc, "CornerTL");
+            assertTrue(tl[0] >= 0 && tl[0] < 90 && tl[1] < 90, "TL corner " + java.util.Arrays.toString(tl));
+            float[] tr = position(doc, "CornerTR");
+            assertTrue(tr[0] > 400 && tr[1] < 90, "TR corner " + java.util.Arrays.toString(tr));
+            float[] bl = position(doc, "CornerBL");
+            assertTrue(bl[0] >= 0 && bl[0] < 90 && bl[1] > 510, "BL corner " + java.util.Arrays.toString(bl));
+            float[] br = position(doc, "CornerBR");
+            assertTrue(br[0] > 400 && br[1] > 510, "BR corner " + java.util.Arrays.toString(br));
+            float[] lt = position(doc, "SideLT");
+            assertTrue(lt[0] >= 0 && lt[0] < 90 && lt[1] > 80 && lt[1] < 190,
+                    "LT side " + java.util.Arrays.toString(lt));
+            float[] lm = position(doc, "SideLM");
+            assertTrue(lm[0] >= 0 && lm[0] < 90 && lm[1] > 240 && lm[1] < 360,
+                    "LM side " + java.util.Arrays.toString(lm));
+            float[] lb = position(doc, "SideLB");
+            assertTrue(lb[0] >= 0 && lb[0] < 90 && lb[1] > 440, "LB side " + java.util.Arrays.toString(lb));
+            float[] rt = position(doc, "SideRT");
+            assertTrue(rt[0] > 400 && rt[1] > 80 && rt[1] < 190, "RT side " + java.util.Arrays.toString(rt));
+            float[] rm = position(doc, "SideRM");
+            assertTrue(rm[0] > 400 && rm[1] > 240 && rm[1] < 360, "RM side " + java.util.Arrays.toString(rm));
+            float[] rb = position(doc, "SideRB");
+            assertTrue(rb[0] > 400 && rb[1] > 440, "RB side " + java.util.Arrays.toString(rb));
+        }
+    }
+
+    @Test
+    void cornerCounterAndFirstPageSideBoxesFollowThePage() throws IOException {
+        String html = "<html><head><style>@page { size: 500pt 600pt; margin: 90pt; "
+                + "@top-left-corner { content: \"Pg \" counter(page); font-size: 8pt } "
+                + "@bottom-right-corner { content: \"EveryCorner\"; font-size: 8pt } "
+                + "@left-middle { content: \"EverySide\"; font-size: 8pt } } "
+                + "@page :first { @bottom-right-corner { content: \"FirstCorner\"; font-size: 8pt } "
+                + "@left-middle { content: \"FirstSide\"; font-size: 8pt } } "
+                + "p{margin:0}</style></head><body>" + body(80) + "</body></html>";
+        try (PDDocument doc = convert(html)) {
+            assertTrue(doc.getNumberOfPages() >= 2);
+            String first = page(doc, 1);
+            assertTrue(first.contains("Pg 1"), first);
+            assertTrue(first.contains("FirstCorner"), first);
+            assertTrue(first.contains("FirstSide"), first);
+            assertFalse(first.contains("EveryCorner"), first);
+            assertFalse(first.contains("EverySide"), first);
+            String second = page(doc, 2);
+            assertTrue(second.contains("Pg 2"), second);
+            assertTrue(second.contains("EveryCorner"), second);
+            assertTrue(second.contains("EverySide"), second);
+            assertFalse(second.contains("FirstCorner"), second);
+            assertFalse(second.contains("FirstSide"), second);
+        }
+    }
+
     private static String page(PDDocument doc, int i) throws IOException {
         PDFTextStripper s = new PDFTextStripper();
         s.setStartPage(i);
@@ -234,8 +311,9 @@ class MarginBoxesTest {
         PDFTextStripper s = new PDFTextStripper() {
             @Override
             protected void writeString(String text, List<TextPosition> positions) {
-                if (found[0] < 0 && text.contains(needle)) {
-                    TextPosition p = positions.get(0);
+                int at = text.indexOf(needle);
+                if (found[0] < 0 && at >= 0 && at < positions.size()) {
+                    TextPosition p = positions.get(at);
                     found[0] = p.getXDirAdj();
                     found[1] = p.getYDirAdj();
                     found[2] = p.getFontSizeInPt();

@@ -301,6 +301,9 @@ public final class HtmlDocument {
                     left == null ? List.of() : orBlank(left.header(), sided), left == null ? List.of()
                     : orBlank(left.footer(), sided), first, title == null ? List.of() : title.header(),
                     title == null ? List.of() : title.footer());
+            running = withMarginBoxes(running, MarginBoxes.sideBoxes(odd, root, page),
+                    sided ? MarginBoxes.sideBoxes(even, root, page) : List.of(),
+                    first ? MarginBoxes.sideBoxes(opening, root, page) : List.of(), root);
             page.titlePage = first;
             page.headerDistance = Math.max(6, page.marginTop / 2 - 6);
             page.footerDistance = Math.max(6, page.marginBottom / 2 - 6);
@@ -398,6 +401,28 @@ public final class HtmlDocument {
             return -1;
         }
         return color;
+    }
+
+    // Corner and side-edge margin boxes ride in the header their page side asks for, as page-absolute
+    // text boxes, so each variant (right, left, first) carries its own
+    private static DocSink.HeaderFooterSet withMarginBoxes(DocSink.HeaderFooterSet running, List<Inline> odd,
+            List<Inline> even, List<Inline> first, Look look) {
+        return new DocSink.HeaderFooterSet(anchored(running.header(), odd, look), running.footer(),
+                anchored(running.evenHeader(), even, look), running.evenFooter(), running.titlePage(),
+                anchored(running.firstHeader(), first, look), running.firstFooter());
+    }
+
+    private static List<Paragraph> anchored(List<Paragraph> part, List<Inline> drawings, Look look) {
+        if (drawings.isEmpty()) {
+            return part;
+        }
+        List<Paragraph> list = new ArrayList<>(part);
+        if (list.isEmpty()) {
+            list.add(Flow.anchorParagraph(drawings, 0, look.run()));
+        } else {
+            list.get(0).inlines.addAll(0, drawings);
+        }
+        return list;
     }
 
     private static DocSink.HeaderFooterSet withFixed(DocSink.HeaderFooterSet running, List<Inline> drawings,
