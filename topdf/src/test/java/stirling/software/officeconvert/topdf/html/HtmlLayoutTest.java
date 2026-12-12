@@ -372,6 +372,51 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void aBoxedDivHonoursBreakBeforeAndBreakAfter() throws IOException {
+        String head = "<html><head><style>@page{size:A4;margin:36pt}body{margin:0}</style></head><body>";
+        String boxed = "background:#bfb;border:2px solid #008000;padding:10px";
+        Laid before = lay(head + "<p>One</p><div style='break-before:page;" + boxed + "'>Two</div>"
+                + "<p>Three</p></body></html>");
+        assertEquals(2, before.pages());
+        assertEquals(1, before.word("One").page());
+        assertEquals(2, before.word("Two").page());
+        assertEquals(0, greenPixels(before.first()));
+        try (PDDocument doc = Loader.loadPDF(dir.resolve("page.pdf").toFile())) {
+            BufferedImage second = new PDFRenderer(doc).renderImage(1, 1f);
+            assertTrue(greenPixels(second) > 10, "border should paint on page 2");
+        }
+        Laid after = lay(head + "<div style='break-after:page;" + boxed + "'>One</div>"
+                + "<p>Two</p></body></html>");
+        assertEquals(2, after.pages());
+        assertEquals(1, after.word("One").page());
+        assertEquals(2, after.word("Two").page());
+        Laid plain = lay(head + "<p>One</p><div style='page-break-before:always;" + boxed
+                + "'>Two</div></body></html>");
+        assertEquals(2, plain.pages());
+        assertEquals(2, plain.word("Two").page());
+        Laid columns = lay(head + "<p>One</p><div style='break-before:page;columns:2'>ColA words here "
+                + "and more words to wrap around in columns indeed yes indeed</div></body></html>");
+        assertEquals(2, columns.pages());
+        assertEquals(2, columns.word("ColA").page());
+    }
+
+    private static int greenPixels(BufferedImage img) {
+        int green = 0;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int rgb = img.getRGB(x, y);
+                int r = rgb >> 16 & 0xFF;
+                int g = rgb >> 8 & 0xFF;
+                int b = rgb & 0xFF;
+                if (g > 100 && r < 80 && b < 80) {
+                    green++;
+                }
+            }
+        }
+        return green;
+    }
+
+    @Test
     void aBoldLabelStaysWithTheParagraphItIntroduces() throws IOException {
         String head = "<html><head><style>@page{margin:72pt}p{margin:0;font-size:12pt;line-height:14pt}</style>"
                 + "</head><body>";

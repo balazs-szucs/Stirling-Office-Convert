@@ -879,7 +879,13 @@ final class Flow {
         float em = look.size;
         Transform turn = forceInline > 0 ? Transform.NONE : Transform.of(d.get("transform"), em, frame.width(), 0);
         if (!turn.shiftOnly() && ctx.positions()) {
+            if (BoxCss.isPageBreak(d.get("break-before"))) {
+                pendingBreak = true;
+            }
             lifted(e, d, look, frame, depth);
+            if (BoxCss.isPageBreak(d.get("break-after"))) {
+                pendingBreak = true;
+            }
             return;
         }
         float[] shift = BoxCss.relativeShift(d, look, frame, turn);
@@ -931,7 +937,13 @@ final class Flow {
         if (paddedCell && fill < 0) {
             fill = frame.shading();
         }
+        if (BoxCss.isPageBreak(d.get("break-before"))) {
+            pendingBreak = true;
+        }
         if (columns(e, d, look, frame, depth, left, right, top, bottom, fill)) {
+            if (BoxCss.isPageBreak(d.get("break-after"))) {
+                pendingBreak = true;
+            }
             return;
         }
         TextFit.measureFixed(ctx, e, d, look, frame, left, right);
@@ -948,6 +960,9 @@ final class Flow {
         boolean tall = !absolutes.isEmpty() && BoxCss.height(d, look) > 0 && e.selectFirst("table") == null;
         if (plan == null && (tall || boxed(e, tag, d, fill, paddedCell)) && !ctx.holdsRow(e, look, inner.width())) {
             box(e, d, look, frame, depth, fill, top, bottom, absolutes);
+            if (BoxCss.isPageBreak(d.get("break-after"))) {
+                pendingBreak = true;
+            }
             return;
         }
         boolean avoid = !inCell && BoxCss.avoidsBreaks(d);
@@ -1492,10 +1507,11 @@ final class Flow {
         }
         t.rows.add(row);
         margin(top);
-        if (pendingSpace > 0) {
+        boolean newPage = pendingBreak && !sectionStarted;
+        if (pendingSpace > 0 && !newPage) {
             spacer(pendingSpace, frame);
         }
-        breakBefore(t, pendingBreak && !sectionStarted, frame);
+        breakBefore(t, newPage, frame);
         sectionStarted = false;
         ctx.count();
         emit(t);
@@ -2246,6 +2262,9 @@ final class Flow {
             float slack = room - (margins < room ? Math.min(width, room - margins) : width);
             float left = StackedTables.stackIndent(e, d, look, legacy, room, slack);
             Frame inside = frame.inner(left, slack - left, fill == null ? -1 : fill);
+            if (BoxCss.isPageBreak(d.get("break-before"))) {
+                pendingBreak = true;
+            }
             for (Element tr : e.select(HtmlTables.ROW_QUERY)) {
                 for (Element cell : tr.select(HtmlTables.CELL_QUERY)) {
                     stackedCell = cell;
@@ -2253,6 +2272,9 @@ final class Flow {
                 }
             }
             flush();
+            if (BoxCss.isPageBreak(d.get("break-after"))) {
+                pendingBreak = true;
+            }
             return;
         }
         float em = look.size;
@@ -2274,6 +2296,9 @@ final class Flow {
         breakBefore(t, newPage, frame);
         ctx.count();
         emit(t);
+        if (BoxCss.isPageBreak(d.get("break-after"))) {
+            pendingBreak = true;
+        }
     }
 
     // A table nested past the limit: each row becomes a line, its cells side by side with their own formatting
