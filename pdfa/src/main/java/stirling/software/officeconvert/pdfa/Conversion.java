@@ -106,6 +106,7 @@ final class Conversion {
         }
         StructureSlimming.run(doc);
         Metadata.run(doc, level);
+        GlyphWidthSync.run(doc, usage, report);
         PdfFiles.stopIfInterrupted();
         save(doc, out, level);
         return new PdfToPdfA.Result(options.level(), pages, report.warnings(), report.flattenedPages(),

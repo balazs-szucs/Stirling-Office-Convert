@@ -46,7 +46,17 @@ final class FontUsage {
 
     private final Map<COSDictionary, Set<Integer>> silent = new IdentityHashMap<>();
 
+    private final Set<COSDictionary> shown = Collections.newSetFromMap(new IdentityHashMap<>());
+
     FontUsage() {}
+
+    void markUsed(COSDictionary font) {
+        shown.add(font);
+    }
+
+    Set<COSDictionary> shownFonts() {
+        return shown;
+    }
 
     Map<COSDictionary, Set<Integer>> silent() {
         return silent;
@@ -96,6 +106,9 @@ final class FontUsage {
                 case "Tf" -> {
                     if (i - start >= 2 && tokens.get(i - 2) instanceof COSName fn) {
                         font = font(resources, fn);
+                        if (font != null) {
+                            codes.computeIfAbsent(font, k -> new TreeSet<>());
+                        }
                     }
                 }
                 case "gs" -> {
@@ -109,15 +122,13 @@ final class FontUsage {
                 case "Tj", "'", "\"" -> {
                     if (i - start >= 1 && tokens.get(i - 1) instanceof COSString s) {
                         show(font, owner, s.getBytes());
+                    } else if (i - start >= 1 && tokens.get(i - 1) instanceof COSArray a) {
+                        showArray(font, owner, a);
                     }
                 }
                 case "TJ" -> {
                     if (i - start >= 1 && tokens.get(i - 1) instanceof COSArray a) {
-                        for (int k = 0; k < a.size(); k++) {
-                            if (a.getObject(k) instanceof COSString s) {
-                                show(font, owner, s.getBytes());
-                            }
-                        }
+                        showArray(font, owner, a);
                     }
                 }
                 case "Do" -> {
@@ -139,6 +150,14 @@ final class FontUsage {
     }
 
     private static final COSDictionary NONE = new COSDictionary();
+
+    private void showArray(COSDictionary font, COSDictionary owner, COSArray a) {
+        for (int k = 0; k < a.size(); k++) {
+            if (a.getObject(k) instanceof COSString s) {
+                show(font, owner, s.getBytes());
+            }
+        }
+    }
 
     private void show(COSDictionary font, COSDictionary owner, byte[] bytes) {
         if (font != null) {
