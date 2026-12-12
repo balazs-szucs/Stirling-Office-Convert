@@ -13,6 +13,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -525,8 +526,34 @@ public final class EpubWriter implements DocSink, Closeable {
                 Chapter c = chapters.get(i);
                 entries.add(new Entry(1, c.title() != null ? c.title() : "Part " + (i + 1), c.file(), null, false));
             }
-        } else if (!toc.get(0).file().equals(chapters.get(0).file()) || chapterStartsLater()) {
-            entries.add(0, new Entry(entries.get(0).level(), "Start", chapters.get(0).file(), null, false));
+        } else {
+            if (!toc.get(0).file().equals(chapters.get(0).file()) || chapterStartsLater()) {
+                entries.add(0, new Entry(entries.get(0).level(), "Start", chapters.get(0).file(), null, false));
+            }
+            Map<String, Integer> chapterIndex = new HashMap<>();
+            for (int i = 0; i < chapters.size(); i++) {
+                chapterIndex.put(chapters.get(i).file(), i);
+            }
+            Set<String> represented = new HashSet<>();
+            for (Entry e : entries) {
+                represented.add(e.file());
+            }
+            int baseLevel = entries.stream().mapToInt(Entry::level).min().orElse(1);
+            for (int i = 1; i < chapters.size(); i++) {
+                Chapter c = chapters.get(i);
+                if (represented.contains(c.file())) {
+                    continue;
+                }
+                int at = entries.size();
+                for (int j = 0; j < entries.size(); j++) {
+                    if (chapterIndex.getOrDefault(entries.get(j).file(), -1) > i) {
+                        at = j;
+                        break;
+                    }
+                }
+                entries.add(at, new Entry(baseLevel, c.title() != null ? c.title() : "Part " + (i + 1), c.file(), null,
+                        false));
+            }
         }
         if (notesFile != null) {
             entries.add(new Entry(entries.stream().mapToInt(Entry::level).min().orElse(1), "Notes", notesFile, null, false));

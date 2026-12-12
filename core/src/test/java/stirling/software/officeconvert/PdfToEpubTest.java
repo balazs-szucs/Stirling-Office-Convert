@@ -8,6 +8,7 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -34,6 +35,13 @@ import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import stirling.software.officeconvert.html.EpubWriter;
+import stirling.software.officeconvert.model.Numbering;
+import stirling.software.officeconvert.model.Paragraph;
+import stirling.software.officeconvert.model.RunStyle;
+import stirling.software.officeconvert.model.StyleSheet;
+import stirling.software.officeconvert.sink.SampleDocument;
 
 class PdfToEpubTest {
 
@@ -237,6 +245,41 @@ class PdfToEpubTest {
             assertTrue(nav.contains(chapter), nav);
             assertTrue(book.get("OEBPS/text/ch1.xhtml").contains(chapter));
         }
+    }
+
+    @Test
+    void sizeSplitChaptersStillAppearInNavigation() throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (EpubWriter w = new EpubWriter(bytes, Pictures.LOSSLESS)) {
+            StyleSheet styles = new StyleSheet(SampleDocument.BODY);
+            styles.use("Heading1", new RunStyle("Arial", 18, true, false, false, false, 0, -1, 0, false));
+            w.begin(styles, null);
+            Paragraph start = SampleDocument.paragraph("Huge Start");
+            start.style = "Heading1";
+            w.block(start);
+            String chunk = "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor. ".repeat(20);
+            for (int i = 0; i < 160; i++) {
+                w.block(SampleDocument.paragraph(chunk + "block " + i));
+            }
+            Paragraph tail = SampleDocument.paragraph("After The Flood");
+            tail.style = "Heading1";
+            w.block(tail);
+            w.block(SampleDocument.paragraph("Tail text."));
+            w.finish(SampleDocument.section(1), null, new Numbering(), styles, "Huge Book", null);
+        }
+        Map<String, String> book = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                book.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        assertTrue(book.containsKey("OEBPS/text/ch1.xhtml"), book.keySet().toString());
+        assertTrue(book.containsKey("OEBPS/text/ch2.xhtml"), book.keySet().toString());
+        assertTrue(book.containsKey("OEBPS/text/ch3.xhtml"), book.keySet().toString());
+        String nav = book.get("OEBPS/nav.xhtml");
+        String ncx = book.get("OEBPS/toc.ncx");
+        assertTrue(nav.contains("<a href=\"text/ch2.xhtml\">"), nav);
+        assertTrue(ncx.contains("src=\"text/ch2.xhtml\""), ncx);
     }
 
     @Test
