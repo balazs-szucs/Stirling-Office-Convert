@@ -191,6 +191,7 @@ class PdfToEpubTest {
         String file = images.get(0).substring("OEBPS/".length());
         assertTrue(part("OEBPS/content.opf").contains("href=\"" + file + "\""));
         assertTrue(part("OEBPS/text/ch2.xhtml").contains("src=\"../" + file + "\""));
+        assertFalse(part("OEBPS/text/ch2.xhtml").contains(";height:"), part("OEBPS/text/ch2.xhtml"));
         for (String name : parts.keySet()) {
             if (name.endsWith(".xhtml")) {
                 assertFalse(part(name).contains("data:image"), name);

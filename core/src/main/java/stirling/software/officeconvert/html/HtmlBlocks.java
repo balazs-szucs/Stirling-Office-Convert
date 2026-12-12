@@ -508,7 +508,10 @@ final class HtmlBlocks {
         }
         sb.append("<img src=\"").append(uri).append("\" alt=\"");
         HtmlText.escape(sb, pic.description == null ? "" : pic.description);
-        sb.append("\" style=\"width:").append(HtmlText.pt(pic.width)).append(";height:").append(HtmlText.pt(pic.height));
+        sb.append("\" style=\"width:").append(HtmlText.pt(pic.width));
+        if (files == null) {
+            sb.append(";height:").append(HtmlText.pt(pic.height));
+        }
         if (inline && Math.abs(pic.baselineShift) >= 0.5f) {
             sb.append(";vertical-align:").append(HtmlText.pt(-pic.baselineShift));
         }
