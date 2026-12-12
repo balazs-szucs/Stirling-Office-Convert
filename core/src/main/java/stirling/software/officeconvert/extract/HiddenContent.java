@@ -48,6 +48,14 @@ public final class HiddenContent {
         depth = 0;
     }
 
+    public int depth() {
+        return depth;
+    }
+
+    public void restore(int depth) {
+        this.depth = depth;
+    }
+
     public boolean active() {
         return depth > 0;
     }

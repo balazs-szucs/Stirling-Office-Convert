@@ -594,7 +594,7 @@ public final class FixedHtml {
 
         @Override
         protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
-            return new GuardedRenderer.Drawer(parameters, PASS) {
+            return new GuardedRenderer.Drawer(parameters, PASS, document) {
                 @Override
                 protected void showFontGlyph(Matrix matrix, PDFont font, int code, Vector displacement)
                         throws IOException {

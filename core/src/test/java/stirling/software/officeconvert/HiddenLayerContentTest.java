@@ -225,6 +225,25 @@ class HiddenLayerContentTest {
         }
     }
 
+    @Test
+    void anUnclosedHiddenSequenceInAFormDoesNotHideTheRestOfThePage() throws IOException {
+        try (PDDocument doc = layered(false, null)) {
+            PDFormXObject form = new PDFormXObject(doc);
+            form.setBBox(new PDRectangle(612, 792));
+            form.setResources(doc.getPage(0).getResources());
+            try (OutputStream out = form.getContentStream().createOutputStream()) {
+                out.write(("/OC /L1 BDC BT /F1 12 Tf 72 650 Td (" + HIDDEN
+                        + ") Tj ET").getBytes(StandardCharsets.US_ASCII));
+            }
+            doc.getPage(0).getResources().put(COSName.getPDFName("Fm1"), form);
+            doc.getPage(0).setContents(stream(doc, "BT /F1 12 Tf 72 700 Td (" + SHOWN + ") Tj ET /Fm1 Do "
+                    + "BT /F1 12 Tf 72 600 Td (" + AFTER + ") Tj ET"));
+            String text = text(doc);
+            assertTrue(text.contains(SHOWN) && text.contains(AFTER), text);
+            assertFalse(text.contains("Secret"), text);
+        }
+    }
+
     private static PDDocument layered(boolean on, String viewState) throws IOException {
         PDDocument doc = new PDDocument();
         PDPage page = new PDPage(PDRectangle.LETTER);

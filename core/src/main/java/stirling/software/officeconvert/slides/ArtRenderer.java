@@ -112,7 +112,7 @@ final class ArtRenderer extends PDFRenderer {
 
     @Override
     protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
-        return new Drawer(parameters);
+        return new Drawer(parameters, document);
     }
 
     private final class Drawer extends GuardedRenderer.Drawer {
@@ -121,8 +121,8 @@ final class ArtRenderer extends PDFRenderer {
         private int group;
         private int nested;
 
-        Drawer(PageDrawerParameters parameters) throws IOException {
-            super(parameters, "drawing slide art", tokens);
+        Drawer(PageDrawerParameters parameters, PDDocument document) throws IOException {
+            super(parameters, "drawing slide art", tokens, document);
         }
 
         @Override
@@ -144,10 +144,12 @@ final class ArtRenderer extends PDFRenderer {
                 return;
             }
             int[] span = enterGroup();
+            int layerDepth = hidden.depth();
             try {
                 super.showForm(form);
             } finally {
                 exitGroup(span);
+                hidden.restore(layerDepth);
             }
         }
 
@@ -157,10 +159,12 @@ final class ArtRenderer extends PDFRenderer {
                 return;
             }
             int[] span = enterGroup();
+            int layerDepth = hidden.depth();
             try {
                 super.showTransparencyGroup(RgbGroup.of(form));
             } finally {
                 exitGroup(span);
+                hidden.restore(layerDepth);
             }
         }
 

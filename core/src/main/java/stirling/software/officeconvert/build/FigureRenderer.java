@@ -54,7 +54,6 @@ final class FigureRenderer extends PDFRenderer {
 
     private boolean slanted;
 
-    // Flow documents draw slanted text as artwork, so text-free renders still paint it.
     FigureRenderer withSlantedText(boolean on) {
         slanted = on;
         return this;
@@ -67,7 +66,7 @@ final class FigureRenderer extends PDFRenderer {
     @Override
     protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
         Rectangle2D target = span;
-        return new GuardedRenderer.Drawer(parameters, "rendering a figure", tokens) {
+        return new GuardedRenderer.Drawer(parameters, "rendering a figure", tokens, document) {
             private boolean painting;
             private int masks;
 
