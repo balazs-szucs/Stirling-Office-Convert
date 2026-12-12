@@ -91,6 +91,28 @@ class OdsWriterTest {
     }
 
     @Test
+    void charactersOutsideTheBmpSurviveInOds() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (OdsWriter w = new OdsWriter(out)) {
+            w.startSheet(new SheetSetup("S", false, true, "", ""));
+            w.row(new Row(0, Float.NaN, List.of(new Row.Cell(0,
+                    CellValue.text("emoji \uD83D\uDE00 and \uD840\uDC00 end"), CellStyle.DEFAULT))));
+            w.endSheet(new SheetEnd(List.of(90f), 0, List.of()));
+            w.finish("T", "A");
+        }
+        try (ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(out.toByteArray()))) {
+            String content = "";
+            for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
+                if (e.getName().equals("content.xml")) {
+                    content = new String(z.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+            assertTrue(content.contains("\uD83D\uDE00"), content);
+            assertTrue(content.contains("\uD840\uDC00"), content);
+        }
+    }
+
+    @Test
     void sheetsWiderThanThePageFitToOnePageWide() throws Exception {
         Element props = pageLayout(sheet(true, List.of(400f, 400f)));
         String style = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
