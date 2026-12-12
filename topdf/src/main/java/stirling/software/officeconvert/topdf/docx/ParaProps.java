@@ -52,6 +52,7 @@ final class ParaProps {
     Boolean autoSpaceDN;
     Float autoSpaceEm;
     Boolean overflowPunct;
+    String textWrap;
 
     ParaProps copy() {
         ParaProps p = new ParaProps();
@@ -114,6 +115,7 @@ final class ParaProps {
         autoSpaceDN = o.autoSpaceDN != null ? o.autoSpaceDN : autoSpaceDN;
         autoSpaceEm = o.autoSpaceEm != null ? o.autoSpaceEm : autoSpaceEm;
         overflowPunct = o.overflowPunct != null ? o.overflowPunct : overflowPunct;
+        textWrap = o.textWrap != null ? o.textWrap : textWrap;
     }
 
     static List<TabStop> mergeTabs(List<TabStop> base, List<TabStop> over) {
@@ -240,6 +242,10 @@ final class ParaProps {
     }
 
     private void spacing(XEl k) {
+        String tw = k.attr("so:tw");
+        if ("balance".equals(tw) || "pretty".equals(tw)) {
+            textWrap = tw;
+        }
         Float b = Ooxml.twips(k.attr("before"));
         Float a = Ooxml.twips(k.attr("after"));
         Integer bl = Ooxml.integer(k.attr("beforeLines"));

@@ -130,6 +130,11 @@ final class BodyXml {
         if (p.halfLeading && p.lineRule == Paragraph.LineRule.AT_LEAST) {
             sb.append(" so:halfLeading=\"1\"");
         }
+        if (p.textWrap == Paragraph.TextWrap.BALANCE) {
+            sb.append(" so:tw=\"balance\"");
+        } else if (p.textWrap == Paragraph.TextWrap.PRETTY) {
+            sb.append(" so:tw=\"pretty\"");
+        }
         sb.append("/>");
         int left = Xml.twips(p.bidi ? p.indentRight : p.indentLeft);
         int right = Xml.twips(p.bidi ? p.indentLeft : p.indentRight);
