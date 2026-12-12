@@ -106,6 +106,7 @@ final class JpxImages {
         PDImageXObject mask;
         JpxEncoder.Planes maskPlanes = null;
         RawJpx raw = colourSpace == null ? null : RawJpx.of(jpx, colourSpace, smaskInData, decoded);
+        boolean straight = raw == null && jpx.premultipliedAlpha();
         if (raw != null) {
             from = raw.colours(doc);
             mask = raw.alpha(doc);
@@ -139,7 +140,7 @@ final class JpxImages {
                 mask = new PDImageXObject(new PDStream(smaller), null);
             }
         }
-        if (mask != null && smaskInData == 2) {
+        if (mask != null && smaskInData == 2 && !straight) {
             int colours = components(from.getDictionaryObject(COSName.COLORSPACE));
             if (colours > 0) {
                 mask.getCOSObject().setItem(COSName.getPDFName("Matte"), matte(s, colours));

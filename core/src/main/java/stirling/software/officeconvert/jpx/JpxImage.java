@@ -39,6 +39,18 @@ public final class JpxImage {
         return copy;
     }
 
+    public boolean premultipliedAlpha() {
+        if (boxes.definitions == null) {
+            return false;
+        }
+        for (int[] d : boxes.definitions) {
+            if (d[1] == 2) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public BufferedImage toBufferedImage() {
         return new ImageComposer(raster, boxes).compose();
     }
