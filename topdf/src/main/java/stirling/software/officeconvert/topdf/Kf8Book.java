@@ -219,6 +219,16 @@ final class Kf8Book {
                 if (f.length() == 0) {
                     continue;
                 }
+                long corrected = pastSplitTag(part, (int) at);
+                if (corrected < 0) {
+                    throw new IOException(DAMAGED);
+                }
+                if (corrected != at) {
+                    // Some KF8 writers point a fragment into the middle of the tag it belongs
+                    // after; splice after that tag instead, and keep kindle:pos mapping honest.
+                    fragments.set(next - 1, new Fragment(start + corrected, f.length()));
+                    at = corrected;
+                }
                 copied += part.length + f.length();
                 if (copied > MAX_ASSEMBLY_BYTES) {
                     throw new IOException(DAMAGED);
@@ -237,6 +247,29 @@ final class Kf8Book {
             starts.add(start);
             previous = cursor;
         }
+    }
+
+    // The splice point unchanged when it falls between tags, or just past the '>' of the tag it
+    // splits (the head ends after a '<' whose '>' has not been seen); -1 when that tag never closes.
+    private static long pastSplitTag(byte[] part, int at) {
+        int headLt = -1;
+        int headGt = -1;
+        for (int i = at - 1; i >= 0 && (headLt < 0 || headGt < 0); i--) {
+            if (part[i] == '<' && headLt < 0) {
+                headLt = i;
+            } else if (part[i] == '>' && headGt < 0) {
+                headGt = i;
+            }
+        }
+        if (headLt <= headGt) {
+            return at;
+        }
+        for (int i = at; i < part.length; i++) {
+            if (part[i] == '>') {
+                return i + 1L;
+            }
+        }
+        return -1;
     }
 
     private static String page(String html, List<Fragment> fragments, List<byte[]> parts, List<Long> starts,
