@@ -797,7 +797,7 @@ public final class OfficeToPdf {
                     throw ConversionWorker.rethrow(real);
                 }
                 Exception e = (Exception) real;
-                if (!attempts.leaveOut(e) && !attempts.salvageMain(source, e)) {
+                if (!attempts.salvageDamaged(source, e) && !attempts.leaveOut(e) && !attempts.salvageMain(source, e)) {
                     Exception reported = attempts.first == null ? e : attempts.first;
                     if (reported != e) {
                         reported.addSuppressed(e);
@@ -825,6 +825,36 @@ public final class OfficeToPdf {
         Exception first;
 
         final Set<String> salvaged = new LinkedHashSet<>();
+
+        boolean salvageDamaged(Path source, Exception e) {
+            if (saving || Thread.currentThread().isInterrupted() || e instanceof InterruptedIOException
+                    || e instanceof RenderJob.PageLimitReached || SecureXml.refusedDoctype(e)) {
+                return false;
+            }
+            OfficeZip.DamagedPart d = damagedPart(e);
+            if (d == null || d.getCause() instanceof OfficeZip.Oversized) {
+                return false;
+            }
+            String part = d.part();
+            if (part == null || salvaged.contains(part) || salvaged.size() >= MAX_DAMAGED_PARTS
+                    || damaged.containsKey(part)) {
+                return false;
+            }
+            try (OfficeZip zip = OfficeZip.open(source, OfficeZip.Limits.DEFAULT, damaged.keySet())) {
+                if (!zip.salvageable(part)) {
+                    return false;
+                }
+            } catch (IOException | RuntimeException x) {
+                return false;
+            }
+            if (first == null) {
+                first = e;
+            } else {
+                first.addSuppressed(e);
+            }
+            salvaged.add(part);
+            return true;
+        }
 
         // A main part or its relationships part that is not well-formed is read up to its damage, once each, before
         // the document is given up

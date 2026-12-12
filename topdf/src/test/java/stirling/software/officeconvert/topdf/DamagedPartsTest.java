@@ -402,6 +402,16 @@ class DamagedPartsTest {
         throw new IllegalArgumentException("no end record");
     }
 
+    @Test
+    void aSlideDamagedPastItsEndIsSalvagedNotLeftOut() throws Exception {
+        Fixtures.Zip z = Fixtures.edit(Fixtures.pptx("First slide", "Second slide survives"));
+        String slide = z.text("ppt/slides/slide2.xml");
+        Converted c = convert("salvaged-slide.pptx", z.put("ppt/slides/slide2.xml", slide + "<junk-unclosed").bytes());
+        assertTrue(c.text.contains("First slide"), c.text);
+        assertTrue(c.text.contains("Second slide survives"), c.text);
+        assertTrue(c.warned("/ppt/slides/slide2.xml is damaged; only its start"), c.result.warnings().toString());
+    }
+
     private Converted convert(String name, byte[] data) throws IOException {
         Path in = Fixtures.write(dir, name, data);
         Path out = dir.resolve(name + ".pdf");
