@@ -38,6 +38,7 @@ final class TableXml {
         }
         sb.append("</a:tblGrid>");
         int cols = t.columnWidths.size();
+        float rowTop = shape.y();
         for (int r = 0; r < t.rows.size(); r++) {
             Table.Row row = t.rows.get(r);
             float h = rowHeight(t, r);
@@ -50,7 +51,8 @@ final class TableXml {
                 int span = Math.max(1, Math.min(cell.gridSpan, cols - col));
                 boolean continued = cell.vMerge == 2;
                 int rowSpan = cell.vMerge == 1 ? t.rowSpan(r, col) : 1;
-                cell(sb, t, cell, span, rowSpan, continued, h, spanned(t, r, rowSpan), offsets.get(cell));
+                cell(sb, t, cell, span, rowSpan, continued, h, spanned(t, r, rowSpan), offsets.get(cell),
+                        rowTop + spanned(t, r, rowSpan));
                 for (int k = 1; k < span; k++) {
                     sb.append("<a:tc hMerge=\"1\"").append(continued ? " vMerge=\"1\"" : "").append('>');
                     emptyCell(sb, h);
@@ -64,12 +66,13 @@ final class TableXml {
                 sb.append("</a:tc>");
             }
             sb.append("</a:tr>");
+            rowTop += h;
         }
         sb.append("</a:tbl></a:graphicData></a:graphic></p:graphicFrame>");
     }
 
     private void cell(StringBuilder sb, Table t, Table.Cell cell, int span, int rowSpan, boolean continued, float rowHeight,
-            float room, Float offset) {
+            float room, Float offset, float cellBottom) {
         sb.append("<a:tc");
         if (span > 1) {
             sb.append(" gridSpan=\"").append(span).append('"');
@@ -90,11 +93,12 @@ final class TableXml {
         }
         float lead = offset != null ? offset : paras.isEmpty() ? 0 : cell.top.width() + paras.getFirst().spaceBefore;
         float top = paras.isEmpty() ? 0 : topInset(cell, rowSpan > 1 ? Float.MAX_VALUE : rowHeight, lead);
+        float bottom = bottomMargin(cell, paras, cellBottom, room);
         float left = t.cellMarginLeft + (cell.left.visible() ? 0.5f : 0);
         float right = t.cellMarginRight + (cell.right.visible() ? 0.5f : 0);
         sb.append("</a:txBody><a:tcPr marL=\"").append(Ooxml.emu(left)).append("\" marR=\"").append(Ooxml.emu(right))
                 .append("\" marT=\"").append(Ooxml.emu(top))
-                .append("\" marB=\"0\" anchor=\"").append(switch (cell.vAlign) {
+                .append("\" marB=\"").append(Ooxml.emu(bottom)).append("\" anchor=\"").append(switch (cell.vAlign) {
                     case CENTER -> "ctr";
                     case BOTTOM -> "b";
                     default -> "t";
@@ -145,6 +149,18 @@ final class TableXml {
             content += (i == 0 ? 0 : p.spaceBefore) + Math.max(1, p.sourceLines) * Math.max(1f, p.lineHeight);
         }
         return Math.clamp(inset, 0, Math.max(0, rowHeight - content));
+    }
+
+    // A bottom-anchored cell sits on marB, just as top-anchored text sits below marT.
+    private static float bottomMargin(Table.Cell cell, List<Paragraph> paras, float cellBottom, float room) {
+        if (cell.vAlign != Table.VAlign.BOTTOM || paras.isEmpty()) {
+            return 0;
+        }
+        float sourceBottom = paras.getLast().sourceBottom;
+        if (Float.isNaN(sourceBottom)) {
+            return 0;
+        }
+        return Math.clamp(cellBottom - sourceBottom, 0, Math.max(0, room));
     }
 
     private static String fontOf(Paragraph p) {
