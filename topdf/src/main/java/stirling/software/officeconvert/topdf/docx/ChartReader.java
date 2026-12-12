@@ -219,7 +219,23 @@ final class ChartReader {
     private Chart.Text title(XEl chart, List<Chart.Group> groups, XEl global) {
         XEl t = chart.child("c:title");
         if (t == null) {
-            return null;
+            XEl at = chart.child("c:autoTitleDeleted");
+            if (at == null || Ooxml.flag(at.val(), true)) {
+                return null;
+            }
+            int series = 0;
+            String name = null;
+            for (Chart.Group g : groups) {
+                series += g.series().size();
+                if (!g.series().isEmpty()) {
+                    name = g.series().get(0).name();
+                }
+            }
+            if (series != 1 || name == null || name.isBlank()) {
+                return null;
+            }
+            float base = size(global, -1);
+            return new Chart.Text(name, base > 0 ? base * 1.2f : 14, base > 0, color(global, Color.BLACK));
         }
         float base = size(global, -1);
         return base > 0 ? titleText(t, base * 1.2f, true, groups) : titleText(t, 14, false, groups);

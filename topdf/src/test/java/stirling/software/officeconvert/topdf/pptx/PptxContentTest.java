@@ -40,6 +40,28 @@ class PptxContentTest {
     }
 
     @Test
+    void anAutoTitleShowsTheSingleSeriesName() throws IOException {
+        String shown = chartText("chartauto0.pptx", ChartXml.barAuto("SeriesAutoXYZ", "0"));
+        assertTrue(shown.contains("SeriesAutoXYZ"), shown);
+        String deleted = chartText("chartauto1.pptx", ChartXml.barAuto("SeriesAutoXYZ", "1"));
+        assertFalse(deleted.contains("SeriesAutoXYZ"), deleted);
+    }
+
+    private String chartText(String name, String chartXml) throws IOException {
+        Fixtures.Zip z = Fixtures.edit(Decks.deck(ppt -> ppt.createSlide()));
+        z.put("ppt/charts/chart1.xml", chartXml);
+        z.override("/ppt/charts/chart1.xml", "application/vnd.openxmlformats-officedocument.drawingml.chart+xml");
+        z.relationship("/ppt/slides/slide1.xml", "rIdChart", Fixtures.REL + "chart", "../charts/chart1.xml", false);
+        z.insertBefore("ppt/slides/slide1.xml", "</p:spTree>", "<p:graphicFrame " + Decks.NS + "><p:nvGraphicFramePr>"
+                + "<p:cNvPr id=\"9\" name=\"Chart\"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off"
+                + " x=\"635000\" y=\"635000\"/><a:ext cx=\"6350000\" cy=\"4064000\"/></p:xfrm><a:graphic><a:graphicData"
+                + " uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart"
+                + " xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" r:id=\"rIdChart\"/>"
+                + "</a:graphicData></a:graphic></p:graphicFrame>");
+        return Decks.convert(dir, name, z.bytes()).text();
+    }
+
+    @Test
     void hiddenShapesAreLeftOut() throws IOException {
         String visible = Decks.textBox(5, 635000, 635000, 3000000, 500000, "<a:bodyPr/>",
                 "<a:p>" + Decks.run("VisibleShape", "") + "</a:p>");
