@@ -53,7 +53,6 @@ public final class PageReader {
 
     private boolean reading;
 
-    // Slides turn slanted text into rotated text boxes themselves, so they keep it as text.
     public PageReader keepSlantedText() {
         if (reading) {
             throw new IllegalStateException("The slanted text policy is fixed once reading starts");
@@ -245,7 +244,6 @@ public final class PageReader {
             long x1 = (int) Math.floor(g.x + reachX);
             long y0 = (int) Math.floor(g.baseline - reachY);
             long y1 = (int) Math.floor(g.baseline + reachY);
-            // Font sizes and text matrices are supplied by the PDF, independent of its page dimensions.
             if (!Float.isFinite(reachX) || !Float.isFinite(reachY)
                     || (double) (x1 - x0 + 1) * (y1 - y0 + 1) > 1_000_000) {
                 throw new IOException("Text geometry exceeds the duplicate-detection work limit");
@@ -271,11 +269,15 @@ public final class PageReader {
                         if ((remaining & 1023) == 0) {
                             PdfFiles.stopIfInterrupted();
                         }
+                        float reach = reachX;
+                        if (o.seq != g.seq - 1 && o.width > 0 && g.width > 0) {
+                            reach = Math.min(reachX, 0.5f * Math.min(o.width, g.width));
+                        }
                         if (o.text.equals(g.text)
-                                && Math.abs(o.x - g.x) < reachX
+                                && Math.abs(o.x - g.x) < reach
                                 && Math.abs(o.baseline - g.baseline) < reachY
                                 && Math.abs(o.size - g.size) < 0.5f
-                                && !(o.seq == g.seq - 1 && g.x - o.x > Math.max(0.75f * o.width, 0.12f * o.size))) {
+                                && !(o.seq == g.seq - 1 && g.x - o.x > advanceOf(o))) {
                             twin = o;
                             break outer;
                         }
@@ -307,11 +309,14 @@ public final class PageReader {
         return out;
     }
 
+    private static float advanceOf(Glyph o) {
+        return o.width > 0 ? 0.75f * o.width : Math.max(0.75f * o.width, 0.12f * o.size);
+    }
+
     private static long key(int x, int y) {
         return (((long) x << 32) ^ (y & 0xFFFFFFFFL)) * 0x9E3779B97F4A7C15L;
     }
 
-    // Glyphs by whole-point cell, looked up without boxing: open addressing on the already mixed keys
     private static final class Cells {
 
         private long[] keys;

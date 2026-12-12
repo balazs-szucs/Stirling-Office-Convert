@@ -59,6 +59,45 @@ class DuplicateTextTest {
     }
 
     @Test
+    void condensedTextKeepsDoubledLetters() throws IOException {
+        String line = "Alle Stellen sollen Hallo Mitte Wille Kommission Illustration still";
+        StringBuilder content = new StringBuilder();
+        int y = 720;
+        for (int tz : new int[] {100, 80, 50, 20, 10, 5}) {
+            content.append("BT /F1 11 Tf ").append(tz).append(" Tz 72 ").append(y).append(" Td (")
+                    .append(line).append(") Tj ET ");
+            y -= 18;
+        }
+        for (int tz : new int[] {20, 10, 5}) {
+            content.append("BT /F1 24 Tf ").append(tz).append(" Tz 72 ").append(y).append(" Td (")
+                    .append("Hallo Mitte Wille Kommission Illustration still Brunnen Kaffee").append(") Tj ET ");
+            y -= 34;
+        }
+        String text = text(content.toString());
+        assertTrue(occurrences(text, line) == 6, text);
+        assertTrue(occurrences(text, "Hallo Mitte Wille Kommission Illustration still Brunnen Kaffee") == 3, text);
+    }
+
+    private static int occurrences(String text, String needle) {
+        int count = 0;
+        for (int at = 0; (at = text.indexOf(needle, at)) >= 0; at += needle.length()) {
+            count++;
+        }
+        return count;
+    }
+
+    @Test
+    void condensedFakeBoldStillReadsOnce() throws IOException {
+        String text = text("BT /F1 24 Tf 20 Tz 72 700 Td (Hallo) Tj ET"
+                + " BT /F1 24 Tf 20 Tz 72 700 Td (Hallo) Tj ET"
+                + " BT /F1 24 Tf 20 Tz 1 0 0 1 72 650 Tm (Hallo) Tj ET"
+                + " BT /F1 24 Tf 20 Tz 1 0 0 1 72.3 650 Tm (Hallo) Tj ET"
+                + " BT /F1 24 Tf 20 Tz 72 600 Td (Hallo) Tj ET");
+        assertFalse(text.contains("HHallo"), text);
+        assertFalse(text.contains("Halllo"), text);
+    }
+
+    @Test
     void doubledLettersNextToEachOtherAreNotAShadow() throws IOException {
         String text = text("BT /F1 12 Tf 72 700 Td (Balloons fill all small rooms.) Tj ET");
         assertTrue(text.contains("Balloons fill all small rooms."), text);
