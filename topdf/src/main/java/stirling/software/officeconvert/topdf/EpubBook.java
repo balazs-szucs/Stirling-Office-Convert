@@ -700,6 +700,184 @@ final class EpubBook {
         return out.toString();
     }
 
+    private record SrcsetCandidate(String url, long width, double density) {}
+
+    // Widest w, else densest x, else first.
+    static String bestSrcsetCandidate(String srcset) {
+        if (srcset == null || srcset.isBlank()) {
+            return null;
+        }
+        String s = srcset;
+        int n = s.length();
+        int i = 0;
+        List<SrcsetCandidate> candidates = new ArrayList<>();
+        while (true) {
+            while (i < n && (Character.isWhitespace(s.charAt(i)) || s.charAt(i) == ',')) {
+                i++;
+            }
+            if (i >= n) {
+                break;
+            }
+            if (candidates.size() >= 1_000) {
+                return null;
+            }
+            String url;
+            boolean endedByComma = false;
+            char c = s.charAt(i);
+            if (c == '"' || c == '\'') {
+                int close = s.indexOf(c, i + 1);
+                if (close < 0) {
+                    return null;
+                }
+                url = s.substring(i + 1, close);
+                i = close + 1;
+                if (i < n && !Character.isWhitespace(s.charAt(i)) && s.charAt(i) != ',') {
+                    return null;
+                }
+            } else if (s.regionMatches(true, i, "data:", 0, 5)) {
+                int start = i;
+                int firstComma = s.indexOf(',', i);
+                if (firstComma < 0) {
+                    return null;
+                }
+                boolean base64 = s.substring(i + 5, firstComma).toLowerCase(Locale.ROOT).endsWith(";base64");
+                int urlEnd;
+                if (base64) {
+                    i = firstComma + 1;
+                    while (i < n) {
+                        char p = s.charAt(i);
+                        if (p == ',') {
+                            endedByComma = true;
+                            break;
+                        }
+                        if (Character.isWhitespace(p)) {
+                            break;
+                        }
+                        if (!Character.isLetterOrDigit(p) && p != '+' && p != '/' && p != '=') {
+                            return null;
+                        }
+                        i++;
+                    }
+                    urlEnd = i;
+                    if (i == firstComma + 1) {
+                        return null;
+                    }
+                    if (endedByComma) {
+                        i++;
+                    }
+                } else {
+                    while (i < n && !Character.isWhitespace(s.charAt(i))) {
+                        i++;
+                    }
+                    urlEnd = stripTrailingCommas(s, start, i);
+                    endedByComma = urlEnd < i;
+                }
+                url = s.substring(start, urlEnd);
+            } else {
+                int start = i;
+                while (i < n && !Character.isWhitespace(s.charAt(i)) && s.charAt(i) != ',') {
+                    i++;
+                }
+                url = s.substring(start, i);
+                if (i < n && s.charAt(i) == ',') {
+                    endedByComma = true;
+                    i++;
+                }
+            }
+            if (url.isBlank()) {
+                return null;
+            }
+            long width = -1;
+            double density = -1;
+            boolean hasW = false;
+            boolean hasX = false;
+            boolean hasH = false;
+            if (!endedByComma) {
+                while (true) {
+                    while (i < n && Character.isWhitespace(s.charAt(i))) {
+                        i++;
+                    }
+                    if (i >= n) {
+                        break;
+                    }
+                    if (s.charAt(i) == ',') {
+                        i++;
+                        break;
+                    }
+                    int dstart = i;
+                    while (i < n && !Character.isWhitespace(s.charAt(i)) && s.charAt(i) != ',') {
+                        i++;
+                    }
+                    String descriptor = s.substring(dstart, i);
+                    if (descriptor.isEmpty() || descriptor.length() < 2) {
+                        return null;
+                    }
+                    char kind = Character.toLowerCase(descriptor.charAt(descriptor.length() - 1));
+                    String num = descriptor.substring(0, descriptor.length() - 1);
+                    try {
+                        if (kind == 'w') {
+                            if (hasW || !num.matches("[0-9]+")) {
+                                return null;
+                            }
+                            width = Long.parseLong(num);
+                            if (width <= 0) {
+                                return null;
+                            }
+                            hasW = true;
+                        } else if (kind == 'x') {
+                            if (hasX || !num.matches("([0-9]+(\\.[0-9]*)?|\\.[0-9]+)")) {
+                                return null;
+                            }
+                            density = Double.parseDouble(num);
+                            if (!(density > 0) || !Double.isFinite(density)) {
+                                return null;
+                            }
+                            hasX = true;
+                        } else if (kind == 'h') {
+                            if (hasH || !num.matches("[0-9]+") || Long.parseLong(num) <= 0) {
+                                return null;
+                            }
+                            hasH = true;
+                        } else {
+                            return null;
+                        }
+                    } catch (NumberFormatException e) {
+                        return null;
+                    }
+                    if (hasW && hasX) {
+                        return null;
+                    }
+                }
+            }
+            candidates.add(new SrcsetCandidate(url, width, density));
+        }
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        SrcsetCandidate best = null;
+        for (SrcsetCandidate candidate : candidates) {
+            if (candidate.width() >= 0 && (best == null || candidate.width() > best.width())) {
+                best = candidate;
+            }
+        }
+        if (best != null) {
+            return best.url();
+        }
+        for (SrcsetCandidate candidate : candidates) {
+            if (candidate.density() >= 0 && (best == null || candidate.density() > best.density())) {
+                best = candidate;
+            }
+        }
+        return best != null ? best.url() : candidates.get(0).url();
+    }
+
+    private static int stripTrailingCommas(String s, int start, int end) {
+        while (end > start && s.charAt(end - 1) == ',') {
+            end--;
+        }
+        return end;
+    }
+
     private static void rewrite(Element body, String chapterPath, int chapter, Map<String, Integer> chapterOf) {
         for (Element e : body.select("[id]")) {
             e.attr("id", "epub-c" + chapter + "-" + e.id());
@@ -709,11 +887,15 @@ final class EpubBook {
                 e.attr("name", "epub-c" + chapter + "-" + e.attr("name"));
             }
         }
+        for (Element img : body.select("img[srcset]")) {
+            String best = bestSrcsetCandidate(img.attr("srcset"));
+            if (best != null && !best.isBlank()) {
+                img.attr("src", best);
+            }
+            img.removeAttr("srcset");
+        }
         for (Element img : body.select("img[src]")) {
             packageAbsolute(img, "src", chapterPath);
-        }
-        for (Element img : body.select("img[srcset]")) {
-            img.removeAttr("srcset");
         }
         for (Element image : body.select("image")) {
             for (String attr : new String[] {"href", "xlink:href"}) {
