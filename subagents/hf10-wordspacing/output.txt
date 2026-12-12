@@ -1,0 +1,8 @@
+Measured from this build (CLI conversion of input.html via OfficeToPdf, pdftotext -bbox; points):
+y=28  control            left=27.75 right=151.98 gaps=[4.17, 4.17]
+y=46  word-spacing:20px  left=27.75 right=181.98 gaps=[19.17, 19.17]   (delta +15.00)
+y=63  word-spacing:1em   left=27.75 right=181.98 gaps=[19.17, 19.17]   (delta +15.00)
+y=80  word-spacing:-4px  left=27.75 right=145.98 gaps=[1.17, 1.17]     (delta -3.00)
+y=97  justify line 1     left=27.75 right=327.74 gaps=[26.02, 26.01, 26.01]  (flush: 27.75+300-0.01)
+y=115 justify line 2     left=27.75 right=327.73 gaps=[20.64, 20.64, 20.64]  (flush)
+y=132 justify last line  left=27.75 right=317.81 gaps=[19.17, 19.17, 19.17]  (not stretched; base spacing only)

@@ -38,6 +38,7 @@ final class Look {
     int vertAlign;
     boolean smallCaps;
     float spacing;
+    float wordSpacing;
     Paragraph.Align align = Paragraph.Align.LEFT;
     boolean alignFixed;
     float lineMultiple;
@@ -75,6 +76,7 @@ final class Look {
         l.vertAlign = vertAlign;
         l.smallCaps = smallCaps;
         l.spacing = spacing;
+        l.wordSpacing = wordSpacing;
         l.align = align;
         l.alignFixed = alignFixed;
         l.lineMultiple = lineMultiple;
@@ -168,6 +170,18 @@ final class Look {
         if ((v = d.get("letter-spacing")) != null) {
             Float pt = Css.length(v, l.size, l.size);
             l.spacing = pt == null ? 0 : Math.max(-20, Math.min(20, pt));
+        }
+        if ((v = d.get("word-spacing")) != null) {
+            // em/% resolve against this element's size and inherit as a fixed length (Blink computed value)
+            String kw = v.strip().toLowerCase(Locale.ROOT);
+            if (kw.equals("normal") || kw.equals("initial")) {
+                l.wordSpacing = 0;
+            } else if (!kw.equals("inherit") && !kw.equals("unset")) {
+                Float pt = Css.length(v, l.size, l.size);
+                if (pt != null) {
+                    l.wordSpacing = Math.max(-20, Math.min(20, pt));
+                }
+            }
         }
         if ((v = d.get("text-align")) != null) {
             l.align = align(v, align);
@@ -428,7 +442,7 @@ final class Look {
 
     RunStyle run() {
         return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false, spacing, 100,
-                smallCaps);
+                smallCaps).withWordSpacing(wordSpacing);
     }
 
     String transform(String text) {

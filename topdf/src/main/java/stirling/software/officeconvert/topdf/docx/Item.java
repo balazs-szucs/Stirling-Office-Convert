@@ -114,20 +114,31 @@ final class Item {
     }
 
     private float measure(String s) {
+        float word = look.style().wordSpacing() * spaces(s);
         if (emojiBox) {
             return ColorEmoji.clusters(s) * emojiAdvance * look.size() * look.style().horizontalScale() / 100f
-                    + look.style().charSpacing() * s.codePointCount(0, s.length());
+                    + look.style().charSpacing() * s.codePointCount(0, s.length()) + word;
         }
         if (emoji != null) {
             return emoji.advance(s, emojiAdvance) * look.size() * look.style().horizontalScale() / 100f
-                    + look.style().charSpacing() * s.codePointCount(0, s.length());
+                    + look.style().charSpacing() * s.codePointCount(0, s.length()) + word;
         }
         if (shaped) {
             GlyphRun run = look.face().shape(s, rtl);
             return run.width(look.size()) * look.style().horizontalScale() / 100f
-                    + look.style().charSpacing() * s.codePointCount(0, s.length());
+                    + look.style().charSpacing() * s.codePointCount(0, s.length()) + word;
         }
         return look.style().width(s);
+    }
+
+    private static long spaces(String s) {
+        long n = 0;
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) == ' ') {
+                n++;
+            }
+        }
+        return n;
     }
 
     float width() {

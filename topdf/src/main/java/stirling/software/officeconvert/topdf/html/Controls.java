@@ -117,7 +117,7 @@ final class Controls {
         Paragraph shown = new Paragraph();
         shown.align = look.align == Paragraph.Align.JUSTIFY ? Paragraph.Align.LEFT : look.align;
         RunStyle style = new RunStyle(look.font, look.size, look.bold, look.italic, look.underline, look.strike,
-                look.color, -1, 0, false, look.spacing, 100, look.smallCaps);
+                look.color, -1, 0, false, look.spacing, 100, look.smallCaps).withWordSpacing(look.wordSpacing);
         shown.markStyle = style;
         if (bottomOnly) {
             shown.borderBottom = borders[2].width();
@@ -304,7 +304,8 @@ final class Controls {
 
     private static void listLines(Paragraph p, FormField field, RunStyle style) {
         RunStyle chosen = new RunStyle(style.font(), style.size(), style.bold(), style.italic(), style.underline(),
-                style.strike(), style.rgb(), SELECTED_GREY, 0, false, style.spacing(), 100, style.smallCaps());
+                style.strike(), style.rgb(), SELECTED_GREY, 0, false, style.spacing(), 100, style.smallCaps())
+                .withWordSpacing(style.wordSpacing());
         for (FormField.Choice c : field.choices()) {
             if (!p.inlines.isEmpty()) {
                 p.inlines.add(new Inline.Break());
@@ -317,7 +318,7 @@ final class Controls {
 
     private static RunStyle withColor(RunStyle s, int rgb) {
         return new RunStyle(s.font(), s.size(), s.bold(), s.italic(), s.underline(), s.strike(), rgb, s.highlight(),
-                s.vertAlign(), s.symbol(), s.spacing(), s.scale(), s.smallCaps());
+                s.vertAlign(), s.symbol(), s.spacing(), s.scale(), s.smallCaps()).withWordSpacing(s.wordSpacing());
     }
 
     private static String typed(Element e, String kind) {

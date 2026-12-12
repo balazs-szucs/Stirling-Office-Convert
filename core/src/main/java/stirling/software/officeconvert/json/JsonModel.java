@@ -513,6 +513,7 @@ public final class JsonModel {
         return new RunStyle(font, in.num("size", base.size(), 1, 1638), in.flag("bold"),
                 in.flag("italic"), in.flag("underline"), in.flag("strike"), in.color("color", 0), in.color("highlight", -1),
                 vert, in.flag("symbol"), in.num("spacing", 0, -100, 100), in.integer("scale", 100, 1, 600),
-                in.flag("smallCaps"), in.color("border", -1));
+                in.flag("smallCaps"), in.color("border", -1))
+                .withWordSpacing(in.num("wordSpacing", 0, -100, 100));
     }
 }

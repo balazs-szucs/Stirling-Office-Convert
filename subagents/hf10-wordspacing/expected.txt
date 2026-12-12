@@ -1,0 +1,11 @@
+word-spacing fixture expectations (font-size:20px = 15pt, Arial, A4, left margin 27.75pt).
+Chrome reference (headless Chrome, getBoundingClientRect/range rects, "alpha beta gamma"):
+  control width delta baseline; 20px -> +20px/space; 1em -> +20px/space; -4px -> -4px/space;
+  50% -> +10px/space; 0.5em at parent 40px inherited by 10px child -> +20px/space (fixed computed length).
+In PDF points (px x 0.75) per inter-word space:
+  control gap ~= 4.17pt (space advance at 15pt)
+  word-spacing:20px  gap = control + 15.00pt
+  word-spacing:1em   gap = control + 15.00pt
+  word-spacing:-4px  gap = control - 3.00pt
+  justified 400px (300pt) box, word-spacing:20px: each non-last line right edge = left + 300pt;
+  last line not stretched, its gaps = control gap + 15.00pt.

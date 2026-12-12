@@ -186,6 +186,9 @@ final class RunXml {
         if (Math.abs(s.spacing() - base.spacing()) >= 0.05f) {
             sb.append("<w:spacing w:val=\"").append(Xml.twips(s.spacing())).append("\"/>");
         }
+        if (Math.abs(s.wordSpacing() - base.wordSpacing()) >= 0.05f) {
+            sb.append("<so:wordSpacing so:val=\"").append(Xml.twips(s.wordSpacing())).append("\"/>");
+        }
         if (s.scale() != base.scale()) {
             sb.append("<w:w w:val=\"").append(s.scale()).append("\"/>");
         }
