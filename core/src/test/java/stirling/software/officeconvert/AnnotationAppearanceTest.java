@@ -292,6 +292,33 @@ class AnnotationAppearanceTest {
     }
 
     @Test
+    void staleAppearanceUnderNeedAppearancesIsReadFromItsValue() throws IOException {
+        // pdfcraft #7867: with /NeedAppearances the viewer draws the field from /V, so a
+        // stored appearance that no longer matches /V is not what the page shows.
+        try (PDDocument d = document(null, List.of())) {
+            COSDictionary form = new COSDictionary();
+            form.setBoolean(COSName.NEED_APPEARANCES, true);
+            d.getDocumentCatalog().getCOSObject().setItem(COSName.ACRO_FORM, form);
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 260, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "fresh value words");
+            field.getCOSObject().setString(COSName.DA, "0 g /F1 12 Tf");
+            PDAppearanceStream appearance = new PDAppearanceStream(stream(d,
+                    "BT /F1 12 Tf 0 g 4 10 Td (stale drawn words) Tj ET").getCOSObject());
+            appearance.setBBox(new PDRectangle(260, 30));
+            appearance.setResources(d.getPage(0).getResources());
+            PDAppearanceDictionary ap = new PDAppearanceDictionary();
+            ap.setNormalAppearance(appearance);
+            field.setAppearance(ap);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("fresh value words"), text);
+            assertFalse(text.contains("stale drawn words"), text);
+        }
+    }
+
+    @Test
     void hiddenFreeTextWithoutAppearanceStaysOut() throws IOException {
         try (PDDocument d = document(null, List.of())) {
             PDAnnotationFreeText note = new PDAnnotationFreeText();
@@ -323,6 +350,18 @@ class AnnotationAppearanceTest {
             annots(d).add(field);
             String text = PdfToText.text(d, PdfToDocx.Options.defaults());
             assertFalse(text.contains("hunter2secret"), text);
+        }
+    }
+
+    @Test
+    void synthesizedStaleAppearanceFixtureReadsItsValue() throws IOException {
+        try (InputStream in = AnnotationAppearanceTest.class.getResourceAsStream(
+                        "/synth/pc13-stale-appearance/input.pdf")) {
+            try (PDDocument d = Loader.loadPDF(in.readAllBytes())) {
+                String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+                assertTrue(text.contains("fresh value words"), text);
+                assertFalse(text.contains("stale drawn words"), text);
+            }
         }
     }
 

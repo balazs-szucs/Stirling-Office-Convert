@@ -192,6 +192,7 @@ final class GlyphCollector extends PDFStreamEngine {
     private float cropY;
     private int nextIndex;
     private PDDocument document;
+    private boolean needAppearances;
     private OptionalContent layers;
     private HiddenContent hiddenContent = new HiddenContent(OptionalContent.of(null));
     private OperatorBudget budget = new OperatorBudget("reading text");
@@ -282,6 +283,7 @@ final class GlyphCollector extends PDFStreamEngine {
         GlyphCollector collector = new GlyphCollector(fonts, sink, parsed);
         collector.slantAsArt = slantAsArt;
         collector.document = doc;
+        collector.needAppearances = needAppearances(doc);
         collector.layers = OptionalContent.of(doc);
         collector.hiddenContent = new HiddenContent(collector.layers);
         collector.startPage = first + 1;
@@ -364,6 +366,11 @@ final class GlyphCollector extends PDFStreamEngine {
 
     @Override
     protected void processAnnotation(PDAnnotation annotation, PDAppearanceStream appearance) throws IOException {
+        if (staleWidgetAppearance(annotation)) {
+            // /NeedAppearances: the viewer constructs this widget from /V, so the stored
+            // appearance is not what the page shows; synthesizedAnnotationText adds /V.
+            return;
+        }
         int mark = clips.mark();
         int level = clips.level();
         try {
@@ -463,7 +470,7 @@ final class GlyphCollector extends PDFStreamEngine {
         } else {
             return;
         }
-        if (text == null || text.isBlank() || hasTextAppearance(a)) {
+        if (text == null || text.isBlank() || (hasTextAppearance(a) && !staleWidgetAppearance(a))) {
             return;
         }
         PDRectangle rect = a.getRectangle();
@@ -539,6 +546,41 @@ final class GlyphCollector extends PDFStreamEngine {
             }
         }
         return false;
+    }
+
+    private static boolean needAppearances(PDDocument doc) {
+        try {
+            return doc.getDocumentCatalog().getCOSObject().getDictionaryObject(COSName.ACRO_FORM)
+                    instanceof COSDictionary form && form.getBoolean(COSName.NEED_APPEARANCES, false);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    // pdfcraft #7867: under /NeedAppearances a text/choice widget is shown from /V, so a stored
+    // appearance that disagrees with /V is stale. Only the unrotated case synthesis above can lay
+    // out is suppressed; password fields keep their appearance (their value is never synthesized).
+    private boolean staleWidgetAppearance(PDAnnotation a) {
+        if (!needAppearances || Math.floorMod(rotation, 360) != 0) {
+            return false;
+        }
+        try {
+            COSDictionary dict = a.getCOSObject();
+            if (!COSName.WIDGET.equals(dict.getCOSName(COSName.SUBTYPE))) {
+                return false;
+            }
+            COSName type = inheritableName(dict, COSName.FT);
+            if (!TX.equals(type) && !CH.equals(type)) {
+                return false;
+            }
+            if ((inheritableInt(dict, FF) & PASSWORD) != 0) {
+                return false;
+            }
+            return !(dict.getDictionaryObject(COSName.MK) instanceof COSDictionary mk
+                    && mk.getInt(COSName.getPDFName("R"), 0) % 360 != 0);
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     // An appearance only counts as drawn text when it actually shows some: producers also emit
