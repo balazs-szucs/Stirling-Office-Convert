@@ -303,6 +303,13 @@ final class Css {
                 out.put(name + "-bottom", v[2]);
                 out.put(name + "-left", v[3]);
             }
+            case "inset" -> {
+                String[] v = box(value);
+                out.put("top", v[0]);
+                out.put("right", v[1]);
+                out.put("bottom", v[2]);
+                out.put("left", v[3]);
+            }
             case "margin-inline", "padding-inline" -> {
                 List<String> t = tokens(value);
                 String box = name.substring(0, name.indexOf('-'));

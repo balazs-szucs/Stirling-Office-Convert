@@ -218,16 +218,23 @@ final class Positioned {
         boolean rounded = rounded(d.get("border-radius"), em);
         boolean even = bT > 0 && bT == bB && bT == bL && bT == bR;
         int line = even ? borderColor(d, "top", look) : -1;
+        boolean gradientPainted = false;
         if (t.rotation() == 0) {
             drawings.addAll(Backgrounds.paint(d, look, ctx.images(), x, y, sw, sh, true));
+            Inline gradient = gradientPicture(ctx, d, x, y, sw, sh);
+            if (gradient != null) {
+                drawings.add(gradient);
+                gradientPainted = true;
+            }
             if (!even) {
                 sides(drawings, d, look, x, y, sw, sh, bT * k, bB * k, bL * k, bR * k);
             }
         }
+        int effFill = gradientPainted ? -1 : fill;
         boolean empty = paragraphs.isEmpty() && nested.isEmpty();
         if (empty && t.rotation() == 0) {
-            if (fill >= 0 || even) {
-                drawings.add(0, new Inline.Shape(x, y, sw, sh, fill, line, even ? bT * k : 0, rounded, ellipse(d),
+            if (effFill >= 0 || even) {
+                drawings.add(0, new Inline.Shape(x, y, sw, sh, effFill, line, even ? bT * k : 0, rounded, ellipse(d),
                         true, 0, rounded ? BoxPaint.corner(d, em, sw, sh) : 0));
             }
             return new Placed(drawings, fromBottom, sw, sh);
@@ -246,7 +253,7 @@ final class Positioned {
             }
         }
         boolean grow = cssH == null && t.rotation() == 0 && !(top != null && bottom != null && knownHeight);
-        drawings.add(new Inline.TextBox(x, y, sw, sh, fill, (pL + bL) * k, (pR + bR) * k, 0, paragraphs, line,
+        drawings.add(new Inline.TextBox(x, y, sw, sh, effFill, (pL + bL) * k, (pR + bR) * k, 0, paragraphs, line,
                 even ? bT * k : 0, rounded, true, 0, -1, false, t.rotation(), true, grow));
         return new Placed(drawings, fromBottom, sw, sh);
     }
@@ -343,6 +350,23 @@ final class Positioned {
             }
         }
         return out;
+    }
+
+    private static Inline gradientPicture(HtmlContext ctx, Map<String, String> d, float x, float y, float w, float h)
+            throws IOException {
+        Gradient g = Gradient.parse(d.get("background-gradient"));
+        if (g == null) {
+            return null;
+        }
+        Picture pic = ctx.images().gradient(g, w, h, 0);
+        if (pic == null) {
+            return null;
+        }
+        pic.wrap = Picture.Wrap.NONE;
+        pic.x = x;
+        pic.y = y;
+        pic.fromParagraph = true;
+        return new Inline.Image(pic);
     }
 
     private static void sides(List<Inline> into, Map<String, String> d, Look look, float x, float y, float w, float h,
