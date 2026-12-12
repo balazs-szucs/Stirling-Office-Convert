@@ -34,7 +34,7 @@ record FrontMatter(String title, String body) {
             lineEnd = lineEnd(text, at);
             String line = text.substring(at, lineEnd);
             String trimmed = line.strip();
-            if (trimmed.equals(fence) || yaml && trimmed.equals("...")) {
+            if (isFence(line, fence) || yaml && isFence(line, "...")) {
                 return keyed ? new FrontMatter(title, text.substring(next(text, lineEnd))) : new FrontMatter(null, text);
             }
             if (!trimmed.isEmpty() && !trimmed.startsWith("#")) {
@@ -51,6 +51,19 @@ record FrontMatter(String title, String body) {
             }
         }
         return new FrontMatter(null, text);
+    }
+
+    private static boolean isFence(String line, String fence) {
+        if (!line.startsWith(fence)) {
+            return false;
+        }
+        for (int i = fence.length(); i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c != ' ' && c != '\t') {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static int lineEnd(String text, int from) {

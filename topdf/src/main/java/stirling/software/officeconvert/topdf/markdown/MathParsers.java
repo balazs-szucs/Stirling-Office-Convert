@@ -119,12 +119,15 @@ final class MathParsers {
             String rest = line.subSequence(i + 2, line.length()).toString().strip();
             DisplayParser parser = new DisplayParser();
             if (!rest.isEmpty()) {
-                if (!rest.endsWith("$$") || rest.length() < 3 || rest.indexOf("$$") != rest.length() - 2) {
+                if (rest.endsWith("$$") && rest.length() >= 3 && rest.indexOf("$$") == rest.length() - 2) {
+                    parser.text.append(rest, 0, rest.length() - 2);
+                    parser.closed = true;
+                    parser.block.closed(true);
+                } else if (rest.indexOf("$$") < 0 && line.charAt(i + 2) != '$') {
+                    parser.text.append(rest);
+                } else {
                     return BlockStart.none();
                 }
-                parser.text.append(rest, 0, rest.length() - 2);
-                parser.closed = true;
-                parser.block.closed(true);
             }
             return BlockStart.of(parser).atIndex(line.length());
         }
@@ -151,7 +154,7 @@ final class MathParsers {
             CharSequence line = state.getLine().getContent();
             String rest = line.subSequence(state.getIndex(), line.length()).toString();
             String stripped = rest.strip();
-            if (stripped.endsWith("$$")) {
+            if (state.getIndent() < 4 && stripped.endsWith("$$")) {
                 line(stripped.substring(0, stripped.length() - 2));
                 closed = true;
                 block.closed(true);

@@ -126,8 +126,15 @@ final class GitHubBlocks implements PostProcessor {
 
     private static String info(FencedCodeBlock code) {
         String info = code.getInfo() == null ? "" : code.getInfo().strip();
-        int space = info.indexOf(' ');
-        return (space < 0 ? info : info.substring(0, space)).toLowerCase(Locale.ROOT);
+        int split = info.length();
+        for (int i = 0; i < info.length(); i++) {
+            char c = info.charAt(i);
+            if (c == ' ' || c == '\t') {
+                split = i;
+                break;
+            }
+        }
+        return info.substring(0, split).toLowerCase(Locale.ROOT);
     }
 
     static String raw(String html) {
