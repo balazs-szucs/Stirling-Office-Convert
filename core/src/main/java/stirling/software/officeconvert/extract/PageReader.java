@@ -204,23 +204,40 @@ public final class PageReader {
     }
 
     private static int dominantDirection(List<RawGlyph> raw) {
-        Map<Integer, Integer> counts = new HashMap<>();
+        // Array counts avoid a boxed map update per glyph; directions are 0..359.
+        int[] counts = new int[360];
+        int[] order = new int[360];
+        int distinct = 0;
         int visible = 0;
         for (RawGlyph r : raw) {
             if (!r.invisible()) {
-                counts.merge(r.direction(), 1, Integer::sum);
+                int direction = r.direction();
+                if (counts[direction] == 0) {
+                    order[distinct++] = direction;
+                }
+                counts[direction]++;
                 visible++;
             }
         }
         if (visible * 10 < raw.size()) {
-            counts.clear();
+            Arrays.fill(counts, 0);
+            distinct = 0;
             for (RawGlyph r : raw) {
-                counts.merge(r.direction(), 1, Integer::sum);
+                int direction = r.direction();
+                if (counts[direction] == 0) {
+                    order[distinct++] = direction;
+                }
+                counts[direction]++;
             }
+        }
+        Map<Integer, Integer> byDirection = new HashMap<>();
+        for (int i = 0; i < distinct; i++) {
+            int direction = order[i];
+            byDirection.put(direction, counts[direction]);
         }
         int best = 0;
         int bestCount = -1;
-        for (Map.Entry<Integer, Integer> e : counts.entrySet()) {
+        for (Map.Entry<Integer, Integer> e : byDirection.entrySet()) {
             if (e.getValue() > bestCount || e.getValue() == bestCount && e.getKey() == 0) {
                 best = e.getKey();
                 bestCount = e.getValue();

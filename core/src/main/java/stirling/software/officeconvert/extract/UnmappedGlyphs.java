@@ -109,6 +109,11 @@ final class UnmappedGlyphs {
     private final OperatorBudget operators = new OperatorBudget("The document", "reading the shapes of glyphs without a text map",
             "the remaining glyphs in those fonts are left unread");
     private int ids;
+    private COSDictionary lastShapesKey;
+    private Shapes lastShapes;
+    private Shapes lastReadShapes;
+    private int lastReadCode;
+    private Read lastRead;
     private boolean rawCodesLie;
     private int inks;
     private long inkElements;
@@ -144,8 +149,8 @@ final class UnmappedGlyphs {
     }
 
     IconShape icon(PDFont font, int code, Matrix trm, int rgb) {
-        Shapes shapes = fonts.get(font.getCOSObject());
-        Read read = shapes == null ? null : shapes.reads.get(code);
+        Shapes shapes = shapesOrNull(font);
+        Read read = readOrNull(shapes, code);
         if (read == null || read.outline == null) {
             return null;
         }
@@ -167,20 +172,20 @@ final class UnmappedGlyphs {
     }
 
     boolean shapeRead(PDFont font, int code, String text) {
-        Shapes shapes = fonts.get(font.getCOSObject());
-        Read read = shapes == null ? null : shapes.reads.get(code);
+        Shapes shapes = shapesOrNull(font);
+        Read read = readOrNull(shapes, code);
         return read != null && read.ref != null && read.text.equals(text);
     }
 
     String alternative(PDFont font, int code, String text) {
-        Shapes shapes = fonts.get(font.getCOSObject());
-        Read read = shapes == null ? null : shapes.reads.get(code);
+        Shapes shapes = shapesOrNull(font);
+        Read read = readOrNull(shapes, code);
         return read == null || !read.text.equals(text) ? null : read.alternative;
     }
 
     float rise(PDFont font, int code, Matrix trm) {
-        Shapes shapes = fonts.get(font.getCOSObject());
-        Read read = shapes == null ? null : shapes.reads.get(code);
+        Shapes shapes = shapesOrNull(font);
+        Read read = readOrNull(shapes, code);
         if (read == null || read.base == 0) {
             return 0;
         }
@@ -189,14 +194,14 @@ final class UnmappedGlyphs {
     }
 
     float size(PDFont font, int code, Matrix trm) {
-        Shapes shapes = fonts.get(font.getCOSObject());
-        Read read = shapes == null ? null : shapes.reads.get(code);
+        Shapes shapes = shapesOrNull(font);
+        Read read = readOrNull(shapes, code);
         return read == null ? Float.NaN : read.em * scale(trm);
     }
 
     float drawnWidth(PDFont font, int code, Matrix trm) {
-        Shapes shapes = fonts.get(font.getCOSObject());
-        Read read = shapes == null || !shapes.carriers ? null : shapes.reads.get(code);
+        Shapes shapes = shapesOrNull(font);
+        Read read = shapes == null || !shapes.carriers ? null : readOrNull(shapes, code);
         if (read == null || !(read.right > 0)) {
             return Float.NaN;
         }
@@ -204,14 +209,45 @@ final class UnmappedGlyphs {
     }
 
     int style(PDFont font) {
-        Shapes shapes = fonts.get(font.getCOSObject());
+        Shapes shapes = shapesOrNull(font);
         return shapes == null ? 0 : shapes.style;
+    }
+
+    // Null here means absent or stored null; shapes() refreshes this after creating an entry.
+    private Shapes shapesOrNull(PDFont font) {
+        COSDictionary key = font.getCOSObject();
+        if (key != null && key == lastShapesKey) {
+            return lastShapes;
+        }
+        lastShapesKey = key;
+        lastShapes = fonts.get(key);
+        return lastShapes;
+    }
+
+    // Only positive reads are cached, since reads are populated lazily after pooling.
+    private Read readOrNull(Shapes shapes, int code) {
+        if (shapes == null) {
+            return null;
+        }
+        if (shapes == lastReadShapes && code == lastReadCode && lastRead != null) {
+            return lastRead;
+        }
+        Read read = shapes.reads.get(code);
+        if (read != null) {
+            lastReadShapes = shapes;
+            lastReadCode = code;
+            lastRead = read;
+        }
+        return read;
     }
 
     private Shapes shapes(PDFont font, Matrix trm) {
         COSDictionary key = font.getCOSObject();
         if (fonts.containsKey(key)) {
-            return fonts.get(key);
+            Shapes shapes = fonts.get(key);
+            lastShapesKey = key;
+            lastShapes = shapes;
+            return shapes;
         }
         Shapes shapes = null;
         try {
@@ -225,6 +261,8 @@ final class UnmappedGlyphs {
             shapes = null;
         }
         fonts.put(key, shapes);
+        lastShapesKey = key;
+        lastShapes = shapes;
         return shapes;
     }
 

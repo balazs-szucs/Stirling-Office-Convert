@@ -1,6 +1,5 @@
 package stirling.software.officeconvert.extract;
 
-import java.awt.geom.Point2D;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -43,6 +42,11 @@ final class TextPositions {
     private int pageRotation;
     private PDRectangle pageSize;
     private Matrix translateMatrix;
+    private COSDictionary lastMetricKey;
+    private float lastFontHeight;
+    private float lastSpaceWidthText;
+    private COSDictionary lastEncodingKey;
+    private String[] lastEncoding;
 
     TextPositions(UnmappedGlyphs unmapped) {
         this.unmapped = unmapped;
@@ -58,8 +62,49 @@ final class TextPositions {
         }
     }
 
+    // Reused for every glyph; valid only until the next fill, which the collector respects.
+    static final class Position {
+        Matrix textMatrix;
+        PDFont font;
+        int code;
+        String unicode;
+        float endX;
+        float endY;
+        float dxDisplay;
+        float fontSize;
+        int fontSizePt;
+        int direction;
+        float xDirAdj;
+        float yDirAdj;
+        float widthDirAdj;
+        float xScale;
+        float yScale;
+        float widthOfSpace;
+        float heightDir;
+        float pageWidth;
+        float pageHeight;
+    }
+
+    private final Position fast = new Position();
+
     TextPosition of(PDGraphicsState state, Matrix textMatrix, Matrix trm, PDFont font, int code, Vector displacement)
             throws IOException {
+        Position p = fill(state, textMatrix, trm, font, code, displacement);
+        if (p == null) {
+            return null;
+        }
+        return new TextPosition(pageRotation, p.pageWidth, p.pageHeight, p.textMatrix, p.endX, p.endY,
+                p.heightDir, p.dxDisplay, p.widthOfSpace, p.unicode, new int[] {code}, p.font, p.fontSize,
+                p.fontSizePt);
+    }
+
+    Position ofFast(PDGraphicsState state, Matrix textMatrix, Matrix trm, PDFont font, int code,
+            Vector displacement) throws IOException {
+        return fill(state, textMatrix, trm, font, code, displacement);
+    }
+
+    private Position fill(PDGraphicsState state, Matrix textMatrix, Matrix trm, PDFont font, int code,
+            Vector displacement) throws IOException {
         Matrix ctm = state.getCurrentTransformationMatrix();
         float fontSize = state.getTextState().getFontSize();
         float horizontalScaling = state.getTextState().getHorizontalScaling() / 100f;
@@ -85,38 +130,53 @@ final class TextPositions {
         float nextY;
         if (Math.abs(tx) <= POINT_TRANSFORM_LIMIT && Math.abs(ty) <= POINT_TRANSFORM_LIMIT
                 && boundedAffine(textMatrix) && boundedAffine(ctm)) {
-            Point2D.Float advanced = textMatrix.transformPoint(tx, ty);
-            Point2D.Float next = ctm.transformPoint(advanced.x, advanced.y);
-            nextX = next.x;
-            nextY = next.y;
+            // Matrix.transformPoint arithmetic, without allocating its points.
+            float advancedX = tx * textMatrix.getScaleX() + ty * textMatrix.getShearX()
+                    + textMatrix.getTranslateX();
+            float advancedY = tx * textMatrix.getShearY() + ty * textMatrix.getScaleY()
+                    + textMatrix.getTranslateY();
+            nextX = advancedX * ctm.getScaleX() + advancedY * ctm.getShearX() + ctm.getTranslateX();
+            nextY = advancedX * ctm.getShearY() + advancedY * ctm.getScaleY() + ctm.getTranslateY();
         } else {
             Matrix next = Matrix.getTranslateInstance(tx, ty).multiply(textMatrix).multiply(ctm);
             nextX = next.getTranslateX();
             nextY = next.getTranslateY();
         }
         float dxDisplay = nextX - trm.getTranslateX();
-        Float fontHeight = fontHeights.get(font.getCOSObject());
-        if (fontHeight == null) {
-            fontHeight = fontHeight(font);
-            fontHeights.put(font.getCOSObject(), fontHeight);
-        }
-        float dyDisplay = fontHeight * trm.getScalingFactorY();
-        float glyphToText = 0.001f;
-        if (font instanceof PDType3Font) {
-            glyphToText = font.getFontMatrix().getScaleX();
-        }
-        float spaceWidthText = 0;
-        try {
-            spaceWidthText = font.getSpaceWidth() * glyphToText;
-        } catch (Exception e) {
-            LOG.warn(e, e);
-        }
-        if (Float.compare(spaceWidthText, 0) == 0) {
-            spaceWidthText = font.getAverageFontWidth() * glyphToText;
-            spaceWidthText *= 0.8f;
-        }
-        if (Float.compare(spaceWidthText, 0) == 0) {
-            spaceWidthText = 1.0f;
+        COSDictionary fontKey = font.getCOSObject();
+        float dyDisplay;
+        float spaceWidthText;
+        if (fontKey != null && fontKey == lastMetricKey) {
+            dyDisplay = lastFontHeight * trm.getScalingFactorY();
+            spaceWidthText = lastSpaceWidthText;
+        } else {
+            Float cachedHeight = fontKey == null ? null : fontHeights.get(fontKey);
+            float height = cachedHeight == null ? fontHeight(font) : cachedHeight;
+            if (fontKey != null) {
+                fontHeights.put(fontKey, height);
+            }
+            float glyphToText = 0.001f;
+            if (font instanceof PDType3Font) {
+                glyphToText = font.getFontMatrix().getScaleX();
+            }
+            float space = 0;
+            try {
+                space = font.getSpaceWidth() * glyphToText;
+            } catch (Exception e) {
+                LOG.warn(e, e);
+            }
+            if (Float.compare(space, 0) == 0) {
+                space = font.getAverageFontWidth() * glyphToText;
+                space *= 0.8f;
+            }
+            if (Float.compare(space, 0) == 0) {
+                space = 1.0f;
+            }
+            dyDisplay = height * trm.getScalingFactorY();
+            spaceWidthText = space;
+            lastMetricKey = fontKey;
+            lastFontHeight = height;
+            lastSpaceWidthText = space;
         }
         float spaceWidthDisplay = spaceWidthText * trm.getScalingFactorX();
         String unicode = builtInText(font, code);
@@ -158,9 +218,55 @@ final class TextPositions {
             nextX -= pageSize.getLowerLeftX();
             nextY -= pageSize.getLowerLeftY();
         }
-        return new TextPosition(pageRotation, pageSize.getWidth(), pageSize.getHeight(), translated, nextX, nextY,
-                Math.abs(dyDisplay), dxDisplay, Math.abs(spaceWidthDisplay), unicode, new int[] {code}, font, fontSize,
-                (int) (fontSize * textMatrix.getScalingFactorX()));
+        Position p = fast;
+        p.textMatrix = translated;
+        p.font = font;
+        p.code = code;
+        p.unicode = unicode;
+        p.endX = nextX;
+        p.endY = nextY;
+        p.dxDisplay = dxDisplay;
+        p.fontSize = fontSize;
+        p.fontSizePt = (int) (fontSize * textMatrix.getScalingFactorX());
+        p.heightDir = Math.abs(dyDisplay);
+        p.widthOfSpace = Math.abs(spaceWidthDisplay);
+        p.pageWidth = pageSize.getWidth();
+        p.pageHeight = pageSize.getHeight();
+        float a = translated.getScaleY();
+        float b = translated.getShearY();
+        float c = translated.getShearX();
+        float d = translated.getScaleX();
+        int dir;
+        if (a > 0 && Math.abs(b) < d && Math.abs(c) < a && d > 0) {
+            dir = 0;
+        } else if (a < 0 && Math.abs(b) < Math.abs(d) && Math.abs(c) < Math.abs(a) && d < 0) {
+            dir = 180;
+        } else if (Math.abs(a) < Math.abs(c) && b > 0 && c < 0 && Math.abs(d) < b) {
+            dir = 90;
+        } else if (Math.abs(a) < c && b < 0 && c > 0 && Math.abs(d) < Math.abs(b)) {
+            dir = 270;
+        } else {
+            dir = 0;
+        }
+        p.direction = dir;
+        float translateX = translated.getTranslateX();
+        float translateY = translated.getTranslateY();
+        p.xDirAdj = switch (dir) {
+            case 90 -> translateY;
+            case 180 -> p.pageWidth - translateX;
+            case 270 -> p.pageHeight - translateY;
+            default -> translateX;
+        };
+        p.yDirAdj = switch (dir) {
+            case 180 -> p.pageHeight - (p.pageHeight - translateY);
+            case 90 -> p.pageWidth - (p.pageWidth - translateX);
+            case 270 -> p.pageWidth - translateX;
+            default -> p.pageHeight - translateY;
+        };
+        p.widthDirAdj = dir == 90 || dir == 270 ? Math.abs(nextY - translateY) : Math.abs(nextX - translateX);
+        p.xScale = translated.getScalingFactorX();
+        p.yScale = translated.getScalingFactorY();
+        return p;
     }
 
     boolean mapped(PDFont font, int code) {
@@ -179,10 +285,18 @@ final class TextPositions {
     }
 
     private String builtInText(PDFont font, int code) {
-        String[] encoding = builtInEncodings.computeIfAbsent(font.getCOSObject(), k -> {
-            String[] found = BuiltInEncodings.of(font);
-            return found == null ? NO_ENCODING : found;
-        });
+        COSDictionary key = font.getCOSObject();
+        String[] encoding;
+        if (key != null && key == lastEncodingKey) {
+            encoding = lastEncoding;
+        } else {
+            encoding = builtInEncodings.computeIfAbsent(key, k -> {
+                String[] found = BuiltInEncodings.of(font);
+                return found == null ? NO_ENCODING : found;
+            });
+            lastEncodingKey = key;
+            lastEncoding = encoding;
+        }
         return code >= 0 && code < encoding.length ? encoding[code] : null;
     }
 

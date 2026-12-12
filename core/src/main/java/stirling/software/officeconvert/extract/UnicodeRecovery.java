@@ -20,7 +20,6 @@ import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDTrueTypeFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.font.encoding.GlyphList;
-import org.apache.pdfbox.text.TextPosition;
 
 final class UnicodeRecovery {
 
@@ -49,21 +48,41 @@ final class UnicodeRecovery {
         }
     };
 
+    private COSDictionary lastCollectionKey;
+    private Optional<CollectionText> lastCollection;
+    private COSDictionary lastLookupKey;
+    private Lookup lastLookup;
+    private Lookup lastDrawnLookup;
+    private int lastDrawnCode;
+    private String lastDrawnUnicode;
+    private String lastDrawnText;
+    private Lookup lastBlankLookup;
+    private int lastBlankCode;
+    private boolean lastBlank;
+
     UnicodeRecovery(FontResolver fonts) {
         this.fonts = fonts;
     }
 
-    String text(TextPosition tp, String unicode) {
-        if (unicode == null || tp.getCharacterCodes().length != 1) {
+    String text(PDFont font, int code, String unicode) {
+        if (unicode == null) {
             return unicode;
         }
-        if (tp.getFont() instanceof PDType0Font t0) {
-            Optional<CollectionText> known = collections.get(t0.getCOSObject());
-            if (known == null) {
-                known = Optional.ofNullable(CollectionText.of(t0));
-                collections.put(t0.getCOSObject(), known);
+        if (font instanceof PDType0Font t0) {
+            COSDictionary collectionKey = t0.getCOSObject();
+            Optional<CollectionText> known;
+            if (collectionKey != null && collectionKey == lastCollectionKey) {
+                known = lastCollection;
+            } else {
+                known = collections.get(collectionKey);
+                if (known == null) {
+                    known = Optional.ofNullable(CollectionText.of(t0));
+                    collections.put(collectionKey, known);
+                }
+                lastCollectionKey = collectionKey;
+                lastCollection = known;
             }
-            String collected = known.isPresent() ? known.get().text(tp.getCharacterCodes()[0], unicode) : null;
+            String collected = known.isPresent() ? known.get().text(code, unicode) : null;
             if (collected != null) {
                 return collected;
             }
@@ -73,26 +92,51 @@ final class UnicodeRecovery {
         if (!pua && !mark) {
             return unicode;
         }
-        PDFont font = tp.getFont();
         FontInfo info = fonts.resolve(font);
         if (pua && (info.symbolic() || info.substituted())) {
             return unicode;
         }
-        Lookup lookup = lookups.get(font.getCOSObject());
-        if (lookup == null) {
+        COSDictionary lookupKey = font.getCOSObject();
+        Lookup lookup;
+        if (lookupKey != null && lookupKey == lastLookupKey) {
+            lookup = lastLookup;
+        } else if (lookups.containsKey(lookupKey)) {
+            lookup = lookups.get(lookupKey);
+            lastLookupKey = lookupKey;
+            lastLookup = lookup;
+        } else {
             lookup = Lookup.of(font);
-            if (lookup == null) {
-                return unicode;
-            }
-            lookups.put(font.getCOSObject(), lookup);
+            lookups.put(lookupKey, lookup);
+            lastLookupKey = lookupKey;
+            lastLookup = lookup;
         }
-        int code = tp.getCharacterCodes()[0];
+        if (lookup == null) {
+            return unicode;
+        }
         if (mark) {
-            String drawn = lookup.encoded(code, unicode);
+            String drawn;
+            if (lookup == lastDrawnLookup && code == lastDrawnCode && unicode.equals(lastDrawnUnicode)) {
+                drawn = lastDrawnText;
+            } else {
+                drawn = lookup.encoded(code, unicode);
+                lastDrawnLookup = lookup;
+                lastDrawnCode = code;
+                lastDrawnUnicode = unicode;
+                lastDrawnText = drawn;
+            }
             if (!drawn.isEmpty()) {
                 return drawn;
             }
-            return !Character.isWhitespace(unicode.codePointAt(0)) && lookup.blank(code) ? " " : unicode;
+            boolean blank;
+            if (lookup == lastBlankLookup && code == lastBlankCode) {
+                blank = lastBlank;
+            } else {
+                blank = lookup.blank(code);
+                lastBlankLookup = lookup;
+                lastBlankCode = code;
+                lastBlank = blank;
+            }
+            return !Character.isWhitespace(unicode.codePointAt(0)) && blank ? " " : unicode;
         }
         String found = lookup.text(code);
         return found == null ? unicode : found;

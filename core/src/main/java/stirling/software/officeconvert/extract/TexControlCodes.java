@@ -8,7 +8,6 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.font.encoding.DictionaryEncoding;
-import org.apache.pdfbox.text.TextPosition;
 
 import stirling.software.officeconvert.extract.GlyphCollector.RawGlyph;
 
@@ -20,13 +19,12 @@ final class TexControlCodes {
 
     private TexControlCodes() {}
 
-    static String placeholder(TextPosition tp, String unicode) {
-        int[] codes = tp.getCharacterCodes();
-        if (codes == null || codes.length != 1 || !(tp.getFont() instanceof PDType3Font font) || !controlCode(codes[0])
+    static String placeholder(PDFont candidate, int code, String unicode) {
+        if (!(candidate instanceof PDType3Font font) || !controlCode(code)
                 || unicode != null && !(unicode.length() == 1 && (unicode.charAt(0) < 0x20 || unicode.charAt(0) >= 0x80 && unicode.charAt(0) <= 0x9F))) {
             return null;
         }
-        return pkFont(font, codes[0]) ? String.valueOf((char) (BASE + codes[0])) : null;
+        return pkFont(font, code) ? String.valueOf((char) (BASE + code)) : null;
     }
 
     private static boolean controlCode(int code) {

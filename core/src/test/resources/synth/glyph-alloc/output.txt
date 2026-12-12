@@ -1,0 +1,8 @@
+==PAGE 0 dir=0
+G:Dense line one jumps over the lazy dogTJ kerning array hereRight column lineRight column twoLeft column lineLeft column two
+H:
+R:RotatedVertical
+==PAGE 1 dir=0
+G:fiAfter ligature line
+H:
+R:

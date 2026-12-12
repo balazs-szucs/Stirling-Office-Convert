@@ -78,7 +78,6 @@ import org.apache.pdfbox.pdmodel.graphics.state.PDGraphicsState;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
-import org.apache.pdfbox.text.TextPosition;
 import org.apache.pdfbox.util.Matrix;
 import org.apache.pdfbox.util.Vector;
 
@@ -165,6 +164,8 @@ final class GlyphCollector extends PDFStreamEngine {
     private final TextClips clips = new TextClips();
 
     private final TextObjects textObjects = new TextObjects();
+    private PDColor lastColour;
+    private int lastColourRgb;
     private int currentPageNo;
     private int startPage;
     private int endPage;
@@ -437,8 +438,8 @@ final class GlyphCollector extends PDFStreamEngine {
             skippedHidden();
             return;
         }
-        TextPosition position = clippedAway(trm, displacement) ? null
-                : positions.of(getGraphicsState(), getTextMatrix(), trm, font, code, displacement);
+        TextPositions.Position position = clippedAway(trm, displacement) ? null
+                : positions.ofFast(getGraphicsState(), getTextMatrix(), trm, font, code, displacement);
         if (position != null) {
             processTextPosition(position);
         }
@@ -590,7 +591,18 @@ final class GlyphCollector extends PDFStreamEngine {
 
     private int clipPaintRgb() {
         PDColor colour = getGraphicsState().getNonStrokingColor();
-        return colour.getColorSpace() instanceof PDPattern ? TextClips.KEEP : PdfColours.toRgb(colour, 0);
+        return colour.getColorSpace() instanceof PDPattern ? TextClips.KEEP : rgbOf(colour);
+    }
+
+    // PDColor components never change after construction, so identity is a sound key.
+    private int rgbOf(PDColor colour) {
+        if (colour != null && colour == lastColour) {
+            return lastColourRgb;
+        }
+        int rgb = PdfColours.toRgb(colour, 0);
+        lastColour = colour;
+        lastColourRgb = rgb;
+        return rgb;
     }
 
     private void composeOverlines(List<RawGlyph> glyphs) {
@@ -801,17 +813,17 @@ final class GlyphCollector extends PDFStreamEngine {
 
     private boolean slantAsArt = true;
 
-    private void processTextPosition(TextPosition tp) {
-        if (slantAsArt && tp.getFont() instanceof PDVectorFont && getGraphicsState().getTextState().getRenderingMode().isFill()
-                && SkewedText.skewed(tp.getTextMatrix())) {
+    private void processTextPosition(TextPositions.Position tp) {
+        if (slantAsArt && tp.font instanceof PDVectorFont && getGraphicsState().getTextState().getRenderingMode().isFill()
+                && SkewedText.skewed(tp.textMatrix)) {
             return;
         }
         boolean notdef = notdef(tp);
         if (notdef && outerActual == null) {
             return;
         }
-        String raw = notdef ? null : recovery.text(tp, tp.getUnicode());
-        String tex = notdef ? null : TexControlCodes.placeholder(tp, raw);
+        String raw = notdef ? null : recovery.text(tp.font, tp.code, tp.unicode);
+        String tex = notdef ? null : TexControlCodes.placeholder(tp.font, tp.code, raw);
         String unicode = notdef ? null : tex != null ? tex : clean(raw);
         if (unicode == null && outerActual != null) {
             unicode = HIDDEN;
@@ -824,14 +836,12 @@ final class GlyphCollector extends PDFStreamEngine {
         boolean invisible = mode == RenderingMode.NEITHER || mode == RenderingMode.NEITHER_CLIP;
         PDColor colour =
                 mode.isStroke() && !mode.isFill() ? gs.getStrokingColor() : gs.getNonStrokingColor();
-        int rgb = colour.getColorSpace() instanceof PDPattern ? patternRgb(colour, tp) : PdfColours.toRgb(colour, 0);
+        int rgb = colour.getColorSpace() instanceof PDPattern ? patternRgb(colour, tp) : rgbOf(colour);
 
-        PDFont pdFont = tp.getFont();
+        PDFont pdFont = tp.font;
         FontInfo font = fonts.resolve(pdFont);
-        int[] codes = tp.getCharacterCodes();
-        float drawnSize = codes != null && codes.length == 1
-                ? positions.unmapped.size(pdFont, codes[0], tp.getTextMatrix()) : Float.NaN;
-        if (drawnSize > 0 && pdFont.toUnicode(codes[0], TextPositions.GLYPHS) != null) {
+        float drawnSize = positions.unmapped.size(pdFont, tp.code, tp.textMatrix);
+        if (drawnSize > 0 && pdFont.toUnicode(tp.code, TextPositions.GLYPHS) != null) {
             drawnSize = Float.NaN;
         }
         float size = drawnSize > 0 && drawnSize < 400f ? drawnSize : fontSize(tp, fontScale(pdFont));
@@ -842,7 +852,7 @@ final class GlyphCollector extends PDFStreamEngine {
         boolean bold = font.bold() || (drawnStyle & GlyphRef.BOLD) != 0
                 || mode == RenderingMode.FILL_STROKE && strokeIsVisible(gs, size);
         boolean italic = font.italic() || (drawnStyle & GlyphRef.ITALIC) != 0 || isSheared(tp);
-        float width = tp.getWidthDirAdj();
+        float width = tp.widthDirAdj;
         if (!(width > 0)) {
             width = Math.max(size * 0.1f, 0.1f);
         }
@@ -852,7 +862,7 @@ final class GlyphCollector extends PDFStreamEngine {
         if (!onPage(tp, size, width)) {
             return;
         }
-        float x = tp.getXDirAdj();
+        float x = tp.xDirAdj;
         float[] ink = combiningMarks(unicode) ? ink(tp) : null;
         if (ink != null) {
             x += ink[0];
@@ -860,7 +870,7 @@ final class GlyphCollector extends PDFStreamEngine {
         }
         boolean overline = false;
         if (stretchedAcross(tp)) {
-            float[] shown = clippedSpan(tp.getTextMatrix(), width);
+            float[] shown = clippedSpan(tp.textMatrix, width);
             if (shown == null) {
                 return;
             }
@@ -876,7 +886,7 @@ final class GlyphCollector extends PDFStreamEngine {
                         unicode,
                         x,
                         width,
-                        tp.getYDirAdj(),
+                        tp.yDirAdj,
                         size,
                         size * m[0],
                         size * m[1],
@@ -896,19 +906,18 @@ final class GlyphCollector extends PDFStreamEngine {
         }
         boolean dingbat = font.symbolic() && pdFont.isEmbedded()
                 && (size >= DINGBAT_SIZE && !textLike(unicode) || belowSymbolRange(unicode));
-        if ((font.icons() || dingbat) && codes != null && codes.length == 1) {
-            g.icon = IconShape.of(pdFont, codes[0], size, rgb);
+        if (font.icons() || dingbat) {
+            g.icon = IconShape.of(pdFont, tp.code, size, rgb);
         }
-        if (g.icon == null && unicode.equals(UnmappedGlyphs.STAND_IN) && codes != null && codes.length == 1) {
-            g.icon = positions.unmapped.icon(pdFont, codes[0], tp.getTextMatrix(), rgb);
+        if (g.icon == null && unicode.equals(UnmappedGlyphs.STAND_IN)) {
+            g.icon = positions.unmapped.icon(pdFont, tp.code, tp.textMatrix, rgb);
         }
-        String alternative = codes != null && codes.length == 1
-                ? positions.unmapped.alternative(pdFont, codes[0], unicode) : null;
+        String alternative = positions.unmapped.alternative(pdFont, tp.code, unicode);
         if (alternative != null) {
             alternatives.put(g, alternative);
         }
-        if (WordContext.mark(unicode) && codes != null && codes.length == 1
-                && (positions.mapped(pdFont, codes[0]) || positions.unmapped.shapeRead(pdFont, codes[0], unicode))) {
+        if (WordContext.mark(unicode)
+                && (positions.mapped(pdFont, tp.code) || positions.unmapped.shapeRead(pdFont, tp.code, unicode))) {
             marks.add(g);
         }
         if (tex != null) {
@@ -922,28 +931,27 @@ final class GlyphCollector extends PDFStreamEngine {
         if (mode == RenderingMode.NEITHER_CLIP) {
             clips.clip(g);
         }
-        Matrix tm = tp.getTextMatrix();
+        Matrix tm = tp.textMatrix;
         if (current.size() >= MAX_PAGE_GLYPHS) {
             throw new PageTooComplexException("More than " + MAX_PAGE_GLYPHS + " characters on one page");
         }
         current.add(
                 new RawGlyph(
                         g,
-                        Math.floorMod(Math.round(tp.getDir()), 360),
+                        Math.floorMod(tp.direction, 360),
                         invisible,
                         tm.getTranslateX(),
                         tm.getTranslateY()));
     }
 
-    private static boolean notdef(TextPosition tp) {
-        int[] codes = tp.getCharacterCodes();
-        if (codes == null || codes.length != 1 || !(tp.getFont() instanceof PDSimpleFont simple)
+    private static boolean notdef(TextPositions.Position tp) {
+        if (!(tp.font instanceof PDSimpleFont simple)
                 || simple instanceof PDType3Font
                 || !(simple.getEncoding() instanceof DictionaryEncoding encoding)) {
             return false;
         }
         try {
-            return NOTDEF.equals(encoding.getDifferences().get(codes[0])) && simple.toUnicode(codes[0]) == null;
+            return NOTDEF.equals(encoding.getDifferences().get(tp.code)) && simple.toUnicode(tp.code) == null;
         } catch (RuntimeException e) {
             return false;
         }
@@ -951,9 +959,9 @@ final class GlyphCollector extends PDFStreamEngine {
 
     private static final String NOTDEF = ".notdef";
 
-    private boolean stretchedAcross(TextPosition tp) {
-        Matrix m = tp.getTextMatrix();
-        return Math.round(tp.getDir()) == 0 && rotation % 360 == 0 && Math.abs(m.getShearX()) < 1e-3f
+    private boolean stretchedAcross(TextPositions.Position tp) {
+        Matrix m = tp.textMatrix;
+        return tp.direction == 0 && rotation % 360 == 0 && Math.abs(m.getShearX()) < 1e-3f
                 && Math.abs(m.getShearY()) < 1e-3f && Math.abs(m.getScaleX()) > STRETCHED * Math.abs(m.getScaleY());
     }
 
@@ -1018,6 +1026,9 @@ final class GlyphCollector extends PDFStreamEngine {
     }
 
     static boolean combiningMarks(String s) {
+        if (s.length() == 1 && s.charAt(0) < 0x300) {
+            return false; // No combining mark sits below U+0300.
+        }
         for (int i = 0; i < s.length(); ) {
             int cp = s.codePointAt(i);
             int type = Character.getType(cp);
@@ -1029,16 +1040,15 @@ final class GlyphCollector extends PDFStreamEngine {
         return !s.isEmpty();
     }
 
-    private float[] ink(TextPosition tp) {
-        int[] codes = tp.getCharacterCodes();
-        if (!(tp.getFont() instanceof PDVectorFont vector) || codes == null || codes.length != 1) {
+    private float[] ink(TextPositions.Position tp) {
+        if (!(tp.font instanceof PDVectorFont vector)) {
             return null;
         }
-        float along = Math.round(tp.getDir()) % 180 != 0 ? tp.getYScale() : tp.getXScale();
+        float along = tp.direction % 180 != 0 ? tp.yScale : tp.xScale;
         if (!(along > 0)) {
             return null;
         }
-        float[] em = inks.computeIfAbsent(tp.getFont().getCOSObject(), k -> new HashMap<>()).computeIfAbsent(codes[0], c -> {
+        float[] em = inks.computeIfAbsent(tp.font.getCOSObject(), k -> new HashMap<>()).computeIfAbsent(tp.code, c -> {
             try {
                 Rectangle2D box = vector.getNormalizedPath(c).getBounds2D();
                 return box.isEmpty() ? new float[0] : new float[] {(float) box.getMinX(), (float) box.getMaxX(),
@@ -1050,8 +1060,8 @@ final class GlyphCollector extends PDFStreamEngine {
         return em.length == 4 ? new float[] {em[0] / 1000f * along, em[1] / 1000f * along, em[2], em[3]} : null;
     }
 
-    private float hang(TextPosition tp, float size) {
-        if (Math.round(tp.getDir()) != 0) {
+    private float hang(TextPositions.Position tp, float size) {
+        if (tp.direction != 0) {
             return Float.NaN;
         }
         float[] ink = ink(tp);
@@ -1061,15 +1071,15 @@ final class GlyphCollector extends PDFStreamEngine {
         return -(ink[2] + ink[3]) / 2000f * size;
     }
 
-    private boolean onPage(TextPosition tp, float size, float width) {
-        float x = tp.getXDirAdj();
-        float y = tp.getYDirAdj();
+    private boolean onPage(TextPositions.Position tp, float size, float width) {
+        float x = tp.xDirAdj;
+        float y = tp.yDirAdj;
         if (!(size > 0) || !Float.isFinite(x) || !Float.isFinite(y)) {
             return false;
         }
-        float w = tp.getPageWidth();
-        float h = tp.getPageHeight();
-        if (Math.round(tp.getDir()) == 0 && rotation % 360 == 0) {
+        float w = tp.pageWidth;
+        float h = tp.pageHeight;
+        if (tp.direction == 0 && rotation % 360 == 0) {
             return x < w + 1 && x + width > -1 && y > -1 && y - size < h + 1;
         }
         float side = Math.max(w, h) + size;
@@ -1083,17 +1093,17 @@ final class GlyphCollector extends PDFStreamEngine {
         return lw > size * 0.005f;
     }
 
-    private static boolean isSheared(TextPosition tp) {
-        if (Math.round(tp.getDir()) != 0) {
+    private static boolean isSheared(TextPositions.Position tp) {
+        if (tp.direction != 0) {
             return false;
         }
-        Matrix tm = tp.getTextMatrix();
+        Matrix tm = tp.textMatrix;
         float d = tm.getScaleY();
         return d > 0 && Math.abs(tm.getShearY()) < 0.01f * d && Math.abs(tm.getShearX() / d) > ITALIC_SHEAR;
     }
 
-    private int patternRgb(PDColor colour, TextPosition tp) {
-        Matrix trm = tp.getTextMatrix();
+    private int patternRgb(PDColor colour, TextPositions.Position tp) {
+        Matrix trm = tp.textMatrix;
         float[] centre = {trm.getTranslateX() + cropX + 0.25f * trm.getScaleX() + 0.3f * trm.getShearX(),
             trm.getTranslateY() + cropY + 0.25f * trm.getShearY() + 0.3f * trm.getScaleY()};
         int tone = PatternPaint.at(colour, getResources(), centre[0], centre[1]);
@@ -1155,31 +1165,31 @@ final class GlyphCollector extends PDFStreamEngine {
         return found;
     }
 
-    private static float spaceWidth(TextPosition tp, PDFont font, float size, float spaceEm) {
+    private static float spaceWidth(TextPositions.Position tp, PDFont font, float size, float spaceEm) {
         float space = !Float.isNaN(spaceEm) ? spaceEm * size * horizontalScale(tp)
-                : font instanceof PDType3Font ? tp.getWidthOfSpace() : size * DEFAULT_SPACE_EM;
+                : font instanceof PDType3Font ? tp.widthOfSpace : size * DEFAULT_SPACE_EM;
         return space > 0 ? Math.clamp(space, size * MIN_SPACE_EM, size * MAX_SPACE_EM) : size * DEFAULT_SPACE_EM;
     }
 
-    static float horizontalScale(TextPosition tp) {
-        boolean vertical = Math.round(tp.getDir()) % 180 != 0;
-        float along = vertical ? tp.getYScale() : tp.getXScale();
-        float across = vertical ? tp.getXScale() : tp.getYScale();
+    static float horizontalScale(TextPositions.Position tp) {
+        boolean vertical = tp.direction % 180 != 0;
+        float along = vertical ? tp.yScale : tp.xScale;
+        float across = vertical ? tp.xScale : tp.yScale;
         float s = across > 0.5f ? along / across : 1f;
         return Float.isFinite(s) && s > 0.2f && s < 5f ? s : 1f;
     }
 
-    static float fontSize(TextPosition tp, float scale) {
-        float size = Math.abs(tp.getYScale());
-        if (Math.round(tp.getDir()) % 180 != 0) {
-            size = Math.abs(tp.getXScale());
+    static float fontSize(TextPositions.Position tp, float scale) {
+        float size = Math.abs(tp.yScale);
+        if (tp.direction % 180 != 0) {
+            size = Math.abs(tp.xScale);
         }
         size *= scale;
         if (size <= 0.5f || size > 400f) {
-            size = tp.getFontSizeInPt();
+            size = tp.fontSizePt;
         }
         if (size <= 0.5f || size > 400f) {
-            size = Math.max(tp.getHeightDir() * 1.4f, 4f);
+            size = Math.max(tp.heightDir * 1.4f, 4f);
         }
         return size;
     }

@@ -151,8 +151,9 @@ final class TextMaps {
                 sb.append(Math.min(BLOCK, left)).append(" beginbfchar\n");
             }
             sb.append('<').append(HEX.toHexDigits((char) e.getKey().intValue())).append("> <");
-            for (char c : e.getValue().toCharArray()) {
-                sb.append(HEX.toHexDigits(c));
+            String value = e.getValue();
+            for (int i = 0; i < value.length(); i++) {
+                sb.append(HEX.toHexDigits(value.charAt(i)));
             }
             sb.append(">\n");
             left--;

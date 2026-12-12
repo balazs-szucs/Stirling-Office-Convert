@@ -343,7 +343,9 @@ final class Clusters {
     }
 
     static boolean preBase(String text) {
-        return text.length() == 1 && PRE_BASE.indexOf(text.charAt(0)) >= 0 || medial(text);
+        // U+093F is the smallest pre-base char, so lower chars skip the scan.
+        return text.length() == 1 && text.charAt(0) >= 0x093F && PRE_BASE.indexOf(text.charAt(0)) >= 0
+                || medial(text);
     }
 
     private static boolean medial(String text) {
