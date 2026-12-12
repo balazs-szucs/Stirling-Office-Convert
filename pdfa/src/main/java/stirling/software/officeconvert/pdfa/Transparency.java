@@ -57,6 +57,8 @@ final class Transparency {
 
     private int counter;
 
+    private boolean rewritten;
+
     private Transparency(PDDocument doc, float dpi, Report report) {
         this.doc = doc;
         this.dpi = dpi;
@@ -64,7 +66,7 @@ final class Transparency {
         invisible = new InvisibleText(doc);
     }
 
-    static void run(PDDocument doc, float dpi, Report report) throws IOException {
+    static boolean run(PDDocument doc, float dpi, Report report) throws IOException {
         Transparency t = new Transparency(doc, dpi, report);
         Map<COSDictionary, COSBase> groups = transferredMaskGroups(doc);
         try {
@@ -86,6 +88,7 @@ final class Transparency {
             }
         }
         t.neutralise();
+        return t.rewritten || !t.flattenedAnnots.isEmpty() || !groups.isEmpty();
     }
 
     private static Map<COSDictionary, COSBase> transferredMaskGroups(PDDocument doc) throws IOException {
@@ -183,6 +186,7 @@ final class Transparency {
         }
         List<Object> out = rewrite(tokens, ops, insert, image, region, res, page);
         ContentTokens.replacePage(p, out);
+        rewritten = true;
         for (COSDictionary a : annots) {
             flattenedAnnots.add(a);
         }

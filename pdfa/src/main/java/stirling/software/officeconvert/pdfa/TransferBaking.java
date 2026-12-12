@@ -154,7 +154,7 @@ final class TransferBaking {
         this.doc = doc;
     }
 
-    static void run(PDDocument doc, ContentGraph graph, Report report, DeviceColours colours) throws IOException {
+    static boolean run(PDDocument doc, ContentGraph graph, Report report, DeviceColours colours) throws IOException {
         TransferBaking b = new TransferBaking(doc);
         boolean any = false;
         for (COSDictionary res : graph.resources()) {
@@ -171,7 +171,7 @@ final class TransferBaking {
             }
         }
         if (!any) {
-            return;
+            return false;
         }
         for (ContentGraph.Node n : graph.nodes()) {
             PdfFiles.stopIfInterrupted();
@@ -191,6 +191,7 @@ final class TransferBaking {
         if (b.lost) {
             report.warn("Some transfer functions could not be applied to the content they change");
         }
+        return true;
     }
 
     private void dropReplaced(ContentGraph graph) {

@@ -68,12 +68,12 @@ final class PageSize {
         }
     }
 
-    static void run(PDDocument doc, PdfALevel level, Report report) throws IOException {
+    static boolean run(PDDocument doc, PdfALevel level, Report report) throws IOException {
         for (PDPage page : doc.getPages()) {
             directBoxes(page.getCOSObject());
         }
         if (level.part() == 1 || level.part() == 4) {
-            return;
+            return false;
         }
         Map<COSDictionary, Float> scaled = new IdentityHashMap<>();
         for (PDPage page : doc.getPages()) {
@@ -119,6 +119,7 @@ final class PageSize {
             report.warn("Gave pages larger than " + (int) MAX + " or smaller than " + (int) MIN + " units a UserUnit, "
                     + "as " + level.label() + " allows, so they keep their size");
         }
+        return !scaled.isEmpty();
     }
 
     private static int index(PDDocument doc, PDPage page) {

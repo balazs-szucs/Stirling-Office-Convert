@@ -32,9 +32,9 @@ final class ContentFixer {
 
     private record Shared(List<COSStream> streams, COSDictionary resources) {}
 
-    static void run(ContentGraph graph, PdfALevel level, Report report, FontUsage usage, DeviceColours colours)
+    static boolean run(ContentGraph graph, PdfALevel level, Report report, FontUsage usage, DeviceColours colours)
             throws IOException {
-        ExplicitResources.run(graph);
+        boolean nested = ExplicitResources.run(graph);
         Map<Shared, COSBase> pages = new HashMap<>();
         Map<COSStream, COSDictionary> glyphResources = UndefinedResources.glyphResources(graph);
         for (ContentGraph.Node n : graph.nodes()) {
@@ -145,6 +145,7 @@ final class ContentFixer {
                 if (res != null) {
                     result = Nesting.flatten(result, res, level, report);
                     changed = true;
+                    nested = true;
                 }
             }
             ContentTokens.replace(n, result);
@@ -153,6 +154,7 @@ final class ContentFixer {
             }
         }
         usage.resolve();
+        return nested;
     }
 
     /** Rewrites every content stream PDFBox cannot read to the end, so no later pass sees less than was kept. */

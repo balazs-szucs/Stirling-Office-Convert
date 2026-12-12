@@ -85,6 +85,28 @@ final class ContentGraph {
         return nodes;
     }
 
+    // Picks up resources dictionaries that passes after this graph was built attached to
+    // existing owners (ExplicitResources subsets, a resources dictionary created for a
+    // page), so the late colour/dictionary passes see the same set a fresh walk would.
+    // Node streams and owners are unchanged; only the resources reference is refreshed.
+    // GLYPH nodes keep their snapshot resources, matching a fresh walk.
+    void absorbLiveResources() {
+        for (int i = 0; i < nodes.size(); i++) {
+            Node n = nodes.get(i);
+            if (n.kind() == Kind.GLYPH || n.owner() == null) {
+                continue;
+            }
+            COSDictionary live = dict(n.owner().getDictionaryObject(COSName.RESOURCES));
+            if (live == null) {
+                continue;
+            }
+            resources.add(live);
+            if (live != n.resources()) {
+                nodes.set(i, new Node(n.kind(), n.page(), n.owner(), n.streams(), live));
+            }
+        }
+    }
+
     Set<COSDictionary> resources() {
         return resources;
     }
