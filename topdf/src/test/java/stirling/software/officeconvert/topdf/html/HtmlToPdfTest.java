@@ -71,6 +71,22 @@ class HtmlToPdfTest {
     }
 
     @Test
+    void thePageBackgroundAndBorderPaintTheWholeSheet() throws IOException {
+        Pdf pdf = convert("pagepaint.html", "<html><head><style>@page{size:200pt 200pt;margin:20pt;"
+                + "background:#ffff00;border:6pt solid #ff0000}body{margin:0}</style></head>"
+                + "<body><p>HELLOAREA</p></body></html>");
+        assertTrue(pdf.text().contains("HELLOAREA"), pdf.text());
+        try (PDDocument doc = Loader.loadPDF(dir.resolve("pagepaint.html.pdf").toFile())) {
+            java.awt.image.BufferedImage img = new org.apache.pdfbox.rendering.PDFRenderer(doc)
+                    .renderImage(0, 1f);
+            assertEquals(0xFFFF00, img.getRGB(5, 5) & 0xFFFFFF, "the page background covers the margins");
+            assertEquals(0xFF0000, img.getRGB(23, 100) & 0xFFFFFF, "the page border sits inside the margin");
+            assertEquals(0xFF0000, img.getRGB(100, 23) & 0xFFFFFF);
+            assertEquals(0xFFFF00, img.getRGB(100, 100) & 0xFFFFFF, "the page background shows inside the border");
+        }
+    }
+
+    @Test
     void aMixedSizeCellLabelStaysOnOnePrintedLine() throws IOException {
         Pdf pdf = convert("inline-label.html", "<table style='width:300px'><tr><td>"
                 + "<span style='font-size:32px'>Wide</span>Label</td><td>"
