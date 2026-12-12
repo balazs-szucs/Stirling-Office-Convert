@@ -190,6 +190,8 @@ final class Content {
         }
         List<COSName> operandNames = new ArrayList<>();
         List<ContentLexer.Kind> operandKinds = new ArrayList<>();
+        int depth = 0;
+        COSName previous = null;
         try {
             ContentLexer lex = new ContentLexer(in);
             while (lex.next()) {
@@ -199,7 +201,19 @@ final class Content {
                         return new Usage(names, false);
                     }
                     operandKinds.add(kind);
-                    operandNames.add(kind == ContentLexer.Kind.NAME ? COSName.getPDFName(lex.nameBytes()) : null);
+                    COSName name = kind == ContentLexer.Kind.NAME ? COSName.getPDFName(lex.nameBytes()) : null;
+                    operandNames.add(name);
+                    if (kind == ContentLexer.Kind.OPEN_DICT || kind == ContentLexer.Kind.OPEN_ARRAY) {
+                        depth++;
+                    } else if (kind == ContentLexer.Kind.CLOSE_DICT || kind == ContentLexer.Kind.CLOSE_ARRAY) {
+                        depth = Math.max(0, depth - 1);
+                    } else if (name != null) {
+                        // a name following /OC inside an inline property dict is a Properties key too (<< /OC /ocOff ... >> BDC)
+                        if (depth > 0 && previous != null && "OC".equals(previous.getName())) {
+                            names.get(Category.PROPERTIES).add(name);
+                        }
+                        previous = name;
+                    }
                     continue;
                 }
                 if (lex.operator("ID") || lex.operator("EI")) {
@@ -244,6 +258,8 @@ final class Content {
                 }
                 operandNames.clear();
                 operandKinds.clear();
+                previous = null;
+                depth = 0;
             }
             if (!operandKinds.isEmpty()) {
                 return new Usage(names, false);
