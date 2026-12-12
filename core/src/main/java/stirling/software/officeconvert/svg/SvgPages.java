@@ -11,6 +11,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 
+import stirling.software.officeconvert.extract.FieldAppearances;
 import stirling.software.officeconvert.extract.HiddenContent;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.html.FixedHtml;
@@ -25,6 +26,7 @@ public final class SvgPages {
     private final HiddenContent hidden;
 
     public SvgPages(PDDocument doc, FixedHtml.FontSource source) {
+        FieldAppearances.regenerateStale(doc);
         this.doc = doc;
         this.fonts = new SvgFonts(source);
         this.hidden = HiddenContent.of(doc);

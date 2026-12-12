@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.apache.pdfbox.contentstream.PDFStreamEngine;
 import org.apache.pdfbox.contentstream.operator.DrawObject;
@@ -58,18 +60,24 @@ import org.apache.pdfbox.contentstream.operator.color.SetStrokingColorSpace;
 import org.apache.pdfbox.contentstream.operator.color.SetStrokingDeviceCMYKColor;
 import org.apache.pdfbox.contentstream.operator.color.SetStrokingDeviceGrayColor;
 import org.apache.pdfbox.contentstream.operator.color.SetStrokingDeviceRGBColor;
+import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
 import org.apache.pdfbox.pdmodel.font.PDSimpleFont;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.font.PDVectorFont;
 import org.apache.pdfbox.pdmodel.font.encoding.DictionaryEncoding;
+import org.apache.pdfbox.pdfparser.PDFStreamParser;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
@@ -77,6 +85,7 @@ import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.state.PDGraphicsState;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceEntry;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
 import org.apache.pdfbox.text.TextPosition;
 import org.apache.pdfbox.util.Matrix;
@@ -85,6 +94,34 @@ import org.apache.pdfbox.util.Vector;
 final class GlyphCollector extends PDFStreamEngine {
 
     private static final int MAX_PAGE_GLYPHS = 200_000;
+
+    private static final int MAX_SYNTH_LINES = 5_000;
+
+    private static final Set<String> SHOW_TEXT_OPS = Set.of("Tj", "TJ", "'", "\"");
+
+    private static final int PASSWORD = 1 << 13;
+
+    private static final COSName FREETEXT = COSName.getPDFName("FreeText");
+
+    private static final COSName TX = COSName.getPDFName("Tx");
+
+    private static final COSName CH = COSName.getPDFName("Ch");
+
+    private static final COSName FF = COSName.getPDFName("Ff");
+
+    private static final Pattern DA_FONT = Pattern.compile("/(\\S+)\\s+([0-9]*\\.?[0-9]+)\\s+Tf");
+
+    private static final Pattern DA_LEADING = Pattern.compile("([0-9]*\\.?[0-9]+)\\s+TL");
+
+    private static final PDType1Font SYNTH_FONT = synthFont();
+
+    private static PDType1Font synthFont() {
+        try {
+            return new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
 
     private static final int MAX_SPAN_DEPTH = 256;
 
@@ -120,7 +157,6 @@ final class GlyphCollector extends PDFStreamEngine {
     }
 
     private final FontResolver fonts;
-    // The TeX maths name test is a regex, so it runs once per resolved font rather than per glyph
     private FontInfo texChecked;
     private boolean texMath;
     private COSDictionary scaledFont;
@@ -155,6 +191,7 @@ final class GlyphCollector extends PDFStreamEngine {
     private float cropY;
     private int nextIndex;
     private PDDocument document;
+    private Boolean needAppearancesCache;
     private OptionalContent layers;
     private HiddenContent hiddenContent = new HiddenContent(OptionalContent.of(null));
     private OperatorBudget budget = new OperatorBudget("reading text");
@@ -327,6 +364,9 @@ final class GlyphCollector extends PDFStreamEngine {
 
     @Override
     protected void processAnnotation(PDAnnotation annotation, PDAppearanceStream appearance) throws IOException {
+        if (regeneratesFromValue(annotation)) {
+            return;
+        }
         int mark = clips.mark();
         int level = clips.level();
         try {
@@ -368,6 +408,7 @@ final class GlyphCollector extends PDFStreamEngine {
             hiddenContent.reset();
             annotationSeq = seq;
             Annotations.show(this, page, layers);
+            synthesizedAnnotationText(page);
             endPage(page);
             page.removePageResourceFromCache();
         } catch (IOException e) {
@@ -377,6 +418,451 @@ final class GlyphCollector extends PDFStreamEngine {
             BrokenOperators.brokenStream(e);
             endPage(page);
         }
+    }
+
+    private void synthesizedAnnotationText(PDPage page) {
+        if (Math.floorMod(rotation, 360) != 0) {
+            return;
+        }
+        for (PDAnnotation a : Annotations.shown(page, layers)) {
+            try {
+                synthesize(a, page);
+            } catch (RuntimeException e) {
+            }
+        }
+    }
+
+    private void synthesize(PDAnnotation a, PDPage page) {
+        COSDictionary dict = a.getCOSObject();
+        COSName subtype = dict.getCOSName(COSName.SUBTYPE);
+        String text;
+        String da;
+        int align = dict.getInt(COSName.getPDFName("Q"), 0);
+        if (FREETEXT.equals(subtype)) {
+            if (dict.getInt(COSName.ROTATE, 0) % 360 != 0) {
+                return;
+            }
+            text = dict.getString(COSName.CONTENTS);
+            da = dict.getString(COSName.DA);
+        } else if (COSName.WIDGET.equals(subtype)) {
+            COSDictionary mk = dict.getDictionaryObject(COSName.MK) instanceof COSDictionary m ? m : null;
+            if (mk != null && mk.getInt(COSName.getPDFName("R"), 0) % 360 != 0) {
+                return;
+            }
+            COSName type = inheritableName(dict, COSName.FT);
+            if (!TX.equals(type) && !CH.equals(type)) {
+                return;
+            }
+            if ((inheritableInt(dict, FF) & PASSWORD) != 0) {
+                return;
+            }
+            text = inheritableText(dict, COSName.V);
+            da = inheritableString(dict, COSName.DA);
+        } else {
+            return;
+        }
+        if (text == null || text.isBlank() || (!regeneratesFromValue(a) && hasTextAppearance(a))) {
+            return;
+        }
+        PDRectangle rect = a.getRectangle();
+        PDRectangle crop = page.getCropBox();
+        if (rect == null || !(rect.getWidth() > 0) || !(rect.getHeight() > 0)
+                || rect.getUpperRightX() < crop.getLowerLeftX() || rect.getLowerLeftX() > crop.getUpperRightX()
+                || rect.getUpperRightY() < crop.getLowerLeftY() || rect.getLowerLeftY() > crop.getUpperRightY()) {
+            return;
+        }
+        DaStyle style = parseDa(da);
+        float size = style.size > 0 ? style.size : Math.min(12f, Math.max(4f, rect.getHeight() * 0.75f));
+        if (!(size >= 3f) || size > 400f) {
+            return;
+        }
+        float leading = style.leading > 0 ? style.leading : size * 1.25f;
+        float pad = 2f;
+        float maxW = rect.getWidth() - 2 * pad;
+        if (!(maxW > 0)) {
+            return;
+        }
+        List<String> lines = wrap(text, maxW, size);
+        FontInfo font = fonts.resolve(null);
+        float baseline = rect.getUpperRightY() - size * 0.95f;
+        for (String line : lines) {
+            float lineW = textWidth(line, size);
+            float offset = align == 1 ? Math.max(0, (maxW - lineW) / 2)
+                    : align == 2 ? Math.max(0, maxW - lineW) : 0;
+            float shownBaseline = crop.getHeight() - (baseline - cropY);
+            boolean rtl = firstStrongRtl(line);
+            float x = rtl
+                    ? rect.getLowerLeftX() + pad + maxW
+                            - (align == 0 ? Math.max(0, maxW - lineW) : align == 1 ? offset : 0)
+                    : rect.getLowerLeftX() + pad + offset;
+            for (int i = 0; i < line.length(); ) {
+                int cp = line.codePointAt(i);
+                i += Character.charCount(cp);
+                String cpText = cp == '\t' ? " " : new String(Character.toChars(cp));
+                String cleaned = clean(cpText);
+                if (cleaned == null) {
+                    continue;
+                }
+                float w = codePointWidth(cp, size);
+                if (rtl) {
+                    x -= w;
+                }
+                // Clip synthesized glyphs by centre in crop, as drawn glyphs are clipped.
+                float centreX = x + w / 2f;
+                float centreY = baseline + 0.3f * size;
+                if (centreX >= crop.getLowerLeftX() && centreX <= crop.getUpperRightX()
+                        && centreY >= crop.getLowerLeftY() && centreY <= crop.getUpperRightY()) {
+                    float gx = x - cropX;
+                    Glyph g = new Glyph(cleaned, gx, w, shownBaseline, size, size * 0.8f, size * 0.2f, font,
+                            style.rgb, seq++, size * 0.278f, style.bold, style.italic);
+                    current.add(new RawGlyph(g, 0, false, gx, baseline - cropY));
+                    if (current.size() >= MAX_PAGE_GLYPHS) {
+                        return;
+                    }
+                }
+                if (!rtl) {
+                    x += w;
+                }
+            }
+            baseline -= leading;
+        }
+    }
+
+    private static boolean firstStrongRtl(String line) {
+        for (int i = 0; i < line.length(); ) {
+            int cp = line.codePointAt(i);
+            i += Character.charCount(cp);
+            byte d = Character.getDirectionality(cp);
+            if (d == Character.DIRECTIONALITY_RIGHT_TO_LEFT
+                    || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) {
+                return true;
+            }
+            if (d == Character.DIRECTIONALITY_LEFT_TO_RIGHT) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private boolean needAppearances() {
+        if (needAppearancesCache == null) {
+            boolean value = false;
+            try {
+                if (document != null
+                        && document.getDocumentCatalog().getCOSObject().getDictionaryObject(COSName.ACRO_FORM)
+                                instanceof COSDictionary acro) {
+                    value = acro.getBoolean(COSName.NEED_APPEARANCES, false);
+                }
+            } catch (RuntimeException e) {
+                value = false;
+            }
+            needAppearancesCache = value;
+        }
+        return needAppearancesCache;
+    }
+
+    private boolean regeneratesFromValue(PDAnnotation a) {
+        if (!needAppearances() || Math.floorMod(rotation, 360) != 0) {
+            return false;
+        }
+        COSDictionary dict = a.getCOSObject();
+        if (!COSName.WIDGET.equals(dict.getCOSName(COSName.SUBTYPE))) {
+            return false;
+        }
+        COSName type = inheritableName(dict, COSName.FT);
+        if (!TX.equals(type) && !CH.equals(type)) {
+            return false;
+        }
+        if ((inheritableInt(dict, FF) & PASSWORD) != 0) {
+            return false;
+        }
+        COSDictionary mk = dict.getDictionaryObject(COSName.MK) instanceof COSDictionary m ? m : null;
+        return mk == null || mk.getInt(COSName.getPDFName("R"), 0) % 360 == 0;
+    }
+
+    private static boolean hasTextAppearance(PDAnnotation a) {
+        try {
+            if (a.getAppearance() == null) {
+                return false;
+            }
+            PDAppearanceEntry normal = a.getAppearance().getNormalAppearance();
+            if (normal == null) {
+                return false;
+            }
+            if (normal.isSubDictionary()) {
+                for (PDAppearanceStream stream : normal.getSubDictionary().values()) {
+                    if (streamShowsText(stream)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            return streamShowsText(normal.getAppearanceStream());
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    private static boolean streamShowsText(PDAppearanceStream stream) {
+        if (stream == null) {
+            return false;
+        }
+        return streamShowsText(stream, Collections.newSetFromMap(new IdentityHashMap<>()), 0);
+    }
+
+    private static boolean streamShowsText(PDFormXObject stream, Set<COSBase> seen, int depth) {
+        if (stream == null || depth > 8 || !seen.add(stream.getCOSObject())) {
+            return false;
+        }
+        PDFStreamParser parser = null;
+        try {
+            parser = new PDFStreamParser(stream);
+            Object token = null;
+            Object previous = null;
+            while ((token = parser.parseNextToken()) != null) {
+                if (token instanceof Operator op && SHOW_TEXT_OPS.contains(op.getName())
+                        && showsNonEmptyText(previous)) {
+                    return true;
+                }
+                if (token instanceof Operator op && "Do".equals(op.getName()) && previous instanceof COSName name
+                        && formShowsText(stream, name, seen, depth)) {
+                    return true;
+                }
+                previous = token;
+            }
+            return false;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        } finally {
+            if (parser != null) {
+                try {
+                    parser.close();
+                } catch (IOException ignored) {
+                }
+            }
+        }
+    }
+
+    private static boolean formShowsText(PDFormXObject stream, COSName name, Set<COSBase> seen,
+            int depth) {
+        try {
+            PDResources resources = stream.getResources();
+            var xobject = resources == null ? null : resources.getXObject(name);
+            return xobject instanceof PDFormXObject form && streamShowsText(form, seen, depth + 1);
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static boolean showsNonEmptyText(Object operand) {
+        if (operand instanceof COSString string) {
+            return string.getBytes().length > 0;
+        }
+        if (operand instanceof COSArray array) {
+            for (COSBase item : array) {
+                if (item instanceof COSString string && string.getBytes().length > 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static COSBase inheritable(COSDictionary dict, COSName name) {
+        for (int depth = 0; dict != null && depth < 32; depth++) {
+            COSBase value = dict.getDictionaryObject(name);
+            if (value != null) {
+                return value;
+            }
+            dict = dict.getCOSDictionary(COSName.PARENT);
+        }
+        return null;
+    }
+
+    private static COSName inheritableName(COSDictionary dict, COSName name) {
+        return inheritable(dict, name) instanceof COSName n ? n : null;
+    }
+
+    private static String inheritableString(COSDictionary dict, COSName name) {
+        return inheritable(dict, name) instanceof COSString s ? s.getString() : null;
+    }
+
+    private static String inheritableText(COSDictionary dict, COSName name) {
+        COSBase value = inheritable(dict, name);
+        if (value instanceof COSString s) {
+            return s.getString();
+        }
+        if (value instanceof COSArray array) {
+            StringBuilder sb = new StringBuilder();
+            for (COSBase item : array) {
+                if (item instanceof COSString s) {
+                    if (!sb.isEmpty()) {
+                        sb.append('\n');
+                    }
+                    sb.append(s.getString());
+                }
+            }
+            return sb.isEmpty() ? null : sb.toString();
+        }
+        return null;
+    }
+
+    private static int inheritableInt(COSDictionary dict, COSName name) {
+        COSBase value = inheritable(dict, name);
+        return value instanceof org.apache.pdfbox.cos.COSNumber n ? n.intValue() : 0;
+    }
+
+    private record DaStyle(float size, float leading, int rgb, boolean bold, boolean italic) {}
+
+    private static DaStyle parseDa(String da) {
+        float size = 0;
+        float leading = 0;
+        int rgb = 0;
+        boolean bold = false;
+        boolean italic = false;
+        if (da == null) {
+            return new DaStyle(0, 0, 0, false, false);
+        }
+        Matcher tf = DA_FONT.matcher(da);
+        String fontName = null;
+        while (tf.find()) {
+            fontName = tf.group(1);
+            size = Float.parseFloat(tf.group(2));
+        }
+        if (fontName != null) {
+            String lower = fontName.toLowerCase(java.util.Locale.ROOT);
+            bold = lower.contains("bold");
+            italic = lower.contains("italic") || lower.contains("oblique");
+        }
+        Matcher tl = DA_LEADING.matcher(da);
+        while (tl.find()) {
+            leading = Float.parseFloat(tl.group(1));
+        }
+        java.util.List<Float> numbers = new java.util.ArrayList<>(4);
+        for (String token : da.trim().split("\\s+")) {
+            switch (token) {
+                case "rg":
+                case "RG":
+                    if (numbers.size() >= 3) {
+                        rgb = rgb(numbers.get(numbers.size() - 3), numbers.get(numbers.size() - 2),
+                                numbers.get(numbers.size() - 1));
+                    }
+                    break;
+                case "g":
+                case "G":
+                    if (!numbers.isEmpty()) {
+                        float v = numbers.get(numbers.size() - 1);
+                        rgb = rgb(v, v, v);
+                    }
+                    break;
+                case "k":
+                case "K":
+                    if (numbers.size() >= 4) {
+                        float c = numbers.get(numbers.size() - 4);
+                        float m = numbers.get(numbers.size() - 3);
+                        float y = numbers.get(numbers.size() - 2);
+                        float k = numbers.get(numbers.size() - 1);
+                        rgb = rgb((1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k));
+                    }
+                    break;
+                default:
+                    try {
+                        numbers.add(Float.parseFloat(token));
+                    } catch (NumberFormatException e) {
+                    }
+            }
+        }
+        return new DaStyle(size, leading, rgb, bold, italic);
+    }
+
+    private static int rgb(float r, float g, float b) {
+        return channel(r) << 16 | channel(g) << 8 | channel(b);
+    }
+
+    private static int channel(float v) {
+        return Math.round(Math.clamp(v, 0f, 1f) * 255f);
+    }
+
+    private static List<String> wrap(String text, float maxW, float size) {
+        List<String> lines = new ArrayList<>();
+        for (String paragraph : text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1)) {
+            String trimmed = paragraph.trim();
+            if (trimmed.isEmpty()) {
+                lines.add("");
+                continue;
+            }
+            StringBuilder line = new StringBuilder();
+            for (String word : trimmed.split(" +")) {
+                if (!line.isEmpty() && textWidth(line + " " + word, size) > maxW) {
+                    lines.add(line.toString());
+                    line = new StringBuilder();
+                }
+                if (line.isEmpty() && textWidth(word, size) > maxW) {
+                    int at = 0;
+                    while (at < word.length()) {
+                        int end = at;
+                        float w = 0;
+                        while (end < word.length()) {
+                            int cp = word.codePointAt(end);
+                            float cw = codePointWidth(cp, size);
+                            if (end > at && w + cw > maxW) {
+                                break;
+                            }
+                            w += cw;
+                            end += Character.charCount(cp);
+                        }
+                        if (end < word.length()) {
+                            lines.add(word.substring(at, end));
+                        } else {
+                            line.append(word, at, end);
+                        }
+                        at = end;
+                    }
+                } else {
+                    if (!line.isEmpty()) {
+                        line.append(' ');
+                    }
+                    line.append(word);
+                }
+            }
+            if (!line.isEmpty()) {
+                lines.add(line.toString());
+            }
+            if (lines.size() >= MAX_SYNTH_LINES) {
+                break;
+            }
+        }
+        return lines;
+    }
+
+    private static float textWidth(String s, float size) {
+        float w = 0;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            i += Character.charCount(cp);
+            w += codePointWidth(cp, size);
+        }
+        return w;
+    }
+
+    private static float codePointWidth(int cp, float size) {
+        if (cp == ' ' || cp == '\t') {
+            return 0.278f * size;
+        }
+        int type = Character.getType(cp);
+        if (type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK) {
+            return 0.05f * size;
+        }
+        if (cp >= 32 && cp <= 255 && SYNTH_FONT != null) {
+            try {
+                float w = SYNTH_FONT.getWidth(cp) / 1000f * size;
+                if (w > 0) {
+                    return w;
+                }
+            } catch (IOException | RuntimeException e) {
+            }
+        }
+        return 0.55f * size;
     }
 
     private void startPage(PDPage page) throws IOException {
@@ -1100,7 +1586,6 @@ final class GlyphCollector extends PDFStreamEngine {
         return tone >= 0 ? tone : PdfColours.toRgb(colour, 0);
     }
 
-    // Glyphs run in one font, so its scale and metrics are kept for the next glyph instead of looked up again
     private float fontScale(PDFont font) {
         COSDictionary key = font == null ? null : font.getCOSObject();
         if (key == null || key != scaledFont) {

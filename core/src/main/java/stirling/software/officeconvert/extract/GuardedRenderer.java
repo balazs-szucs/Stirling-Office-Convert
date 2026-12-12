@@ -48,6 +48,7 @@ public class GuardedRenderer extends PDFRenderer {
     public GuardedRenderer(PDDocument document, String pass) throws IOException {
         super(document);
         FontGuard.check(document);
+        FieldAppearances.regenerateStale(document);
         this.pass = pass;
     }
 
