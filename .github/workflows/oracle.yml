@@ -1,0 +1,62 @@
+name: Oracle gate
+
+# External-oracle verification (MuPDF/mutool + qpdf). Existing CI proves the
+# converter agrees with itself; this job proves independent tools can read
+# what it writes and recover the same text. A missing oracle fails the job
+# (ORACLE_REQUIRED=1 in .github/scripts/oracle-gate.sh), never a silent skip.
+# LibreOffice is deliberately not installed here (heavy); the gate's
+# --with-libreoffice check stays opt-in for local/scheduled runs.
+on:
+  pull_request: {}
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+  schedule:
+    # Weekly: catches oracle/apt drift even when no code changes land.
+    - cron: "15 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_TOOL_OPTIONS: -Djava.awt.headless=true
+  ORACLE_REQUIRED: "1"
+
+jobs:
+  oracle:
+    name: oracle (mutool + qpdf)
+    runs-on: ubuntu-latest
+    # Gate itself takes ~1 min once the jar exists; the budget is mostly the
+    # cold Gradle build. Typical wall time is well under 10 minutes.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Install oracles
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mupdf-tools qpdf fonts-liberation
+          mutool -v 2>&1 | head -n 1 || true
+          qpdf --version 2>&1 | head -n 1 || true
+      - name: Build CLI jar
+        run: ./gradlew :cli:jar --no-daemon --max-workers=2 --stacktrace
+      - name: Run oracle gate
+        run: bash .github/scripts/oracle-gate.sh
+      - name: Upload oracle report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oracle-report
+          path: build/oracle-report
+          if-no-files-found: ignore
+          retention-days: 7
