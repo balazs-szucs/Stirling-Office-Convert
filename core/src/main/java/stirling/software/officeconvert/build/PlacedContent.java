@@ -84,6 +84,10 @@ public final class PlacedContent {
         return tables.build(item, layout, item.x(), item.right());
     }
 
+    public boolean nested(PageLayout.TableItem item) {
+        return tables.nested(item);
+    }
+
     public void endPage() {
         placer.endPage();
     }

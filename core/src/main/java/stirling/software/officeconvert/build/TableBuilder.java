@@ -2,7 +2,10 @@ package stirling.software.officeconvert.build;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
 import stirling.software.officeconvert.extract.PageGraphics.Rule;
 import stirling.software.officeconvert.layout.PageLayout;
@@ -19,10 +22,20 @@ final class TableBuilder {
 
     private static final int MIN_BODY_ROWS = 3;
 
+    private static final int MAX_BUILD_DEPTH = 3;
+
     private final ParagraphFactory paragraphs;
+
+    private final Set<PageLayout.TableItem> nestedItems = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    private int building;
 
     TableBuilder(ParagraphFactory paragraphs) {
         this.paragraphs = paragraphs;
+    }
+
+    boolean nested(PageLayout.TableItem ti) {
+        return nestedItems.contains(ti);
     }
 
     Table build(PageLayout.TableItem ti, PageLayout layout, float colLeft, float colRight) {
@@ -119,10 +132,60 @@ final class TableBuilder {
         widenForText(t, f, ti);
         fitCells(t);
         keepColumnHeaders(t);
+        nestInside(t, ti, layout);
         if (rightToLeft(t)) {
             t.mirror();
         }
         return t;
+    }
+
+    /** Tables whose box lies inside one cell of this table belong inside that cell, not at top level. */
+    private void nestInside(Table t, PageLayout.TableItem outer, PageLayout layout) {
+        if (layout == null || building >= MAX_BUILD_DEPTH) {
+            return;
+        }
+        TableDetection.Found f = outer.table();
+        record Host(PageLayout.TableItem item, TableDetection.FoundCell cell) {}
+        List<Host> hosts = new ArrayList<>();
+        for (PageLayout.Band band : layout.bands()) {
+            for (PageLayout.Column col : band.columns()) {
+                for (PageLayout.Item item : col.items()) {
+                    if (!(item instanceof PageLayout.TableItem ti) || ti == outer || nestedItems.contains(ti)) {
+                        continue;
+                    }
+                    TableDetection.Found inner = ti.table();
+                    for (TableDetection.FoundCell c : f.cells()) {
+                        float cellArea = (c.right() - c.left()) * (c.bottom() - c.top());
+                        float innerArea = (inner.right() - inner.left()) * (inner.bottom() - inner.top());
+                        if (inner.left() >= c.left() - 2 && inner.right() <= c.right() + 2
+                                && inner.top() >= c.top() - 2 && inner.bottom() <= c.bottom() + 2
+                                && innerArea < cellArea) {
+                            hosts.add(new Host(ti, c));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        hosts.sort(java.util.Comparator.comparingDouble(h -> h.item().table().top()));
+        for (Host host : hosts) {
+            if (nestedItems.contains(host.item())) {
+                continue;
+            }
+            Table.Cell cell = t.rows.get(host.cell().row()).cellAt(host.cell().col());
+            if (cell == null) {
+                continue;
+            }
+            nestedItems.add(host.item());
+            building++;
+            Table nested;
+            try {
+                nested = build(host.item(), layout, host.cell().left(), host.cell().right());
+            } finally {
+                building--;
+            }
+            cell.add(nested);
+        }
     }
 
     private static boolean rightToLeft(Table t) {

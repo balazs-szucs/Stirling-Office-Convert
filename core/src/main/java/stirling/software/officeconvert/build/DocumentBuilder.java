@@ -508,6 +508,10 @@ public final class DocumentBuilder {
 
     private float place(PageLayout.Item item, Slot slot, PageLayout.Column col, boolean lastOnPage, PageLayout layout,
             AffineTransform toDisplay) throws IOException {
+        if (item instanceof PageLayout.TableItem ti && tables.nested(ti)) {
+            float ref = slot.ref();
+            return ref < Float.MAX_VALUE / 2 ? Math.max(item.bottom(), ref) : item.bottom();
+        }
         flushCarry();
         float sourceTop = item instanceof PageLayout.ParaItem pi ? paragraphs.wordTop(pi.para()) : item.top();
         float offset = sourceTop - slot.ref();
@@ -1011,7 +1015,9 @@ public final class DocumentBuilder {
     private void emitItem(PageLayout.Item item, PageLayout layout, AffineTransform toDisplay, float colLeft, float colRight,
             float spaceBefore, boolean pageBreak) throws IOException {
         if (item instanceof PageLayout.TableItem ti) {
-            emitTable(tables.build(ti, layout, colLeft, colRight), spaceBefore, pageBreak, item.bottom());
+            if (!tables.nested(ti)) {
+                emitTable(tables.build(ti, layout, colLeft, colRight), spaceBefore, pageBreak, item.bottom());
+            }
         } else if (item instanceof PageLayout.PictureRow row) {
             emitPictureRow(row, layout, toDisplay, colLeft, colRight, spaceBefore, pageBreak);
         } else {
