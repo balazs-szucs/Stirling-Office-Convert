@@ -72,10 +72,14 @@ final class Recoder {
     }
 
     static Plan plan(Job job, PdfOptimizer.Effort effort) throws IOException {
-        return plan(job, effort, MAX_DECODED_BYTES);
+        return plan(job, effort, MAX_DECODED_BYTES, 0);
     }
 
     static Plan plan(Job job, PdfOptimizer.Effort effort, long limit) throws IOException {
+        return plan(job, effort, limit, 0);
+    }
+
+    static Plan plan(Job job, PdfOptimizer.Effort effort, long limit, int contentPrecision) throws IOException {
         byte[] raw = job.raw;
         Kind kind = job.kind;
         Predictors.Layout image = job.image;
@@ -122,7 +126,7 @@ final class Recoder {
             if (rewritten != null) {
                 data = rewritten;
             }
-            byte[] minified = Content.minify(data);
+            byte[] minified = Content.minify(data, contentPrecision);
             if (minified != null && minified.length <= data.length) {
                 data = minified;
             }

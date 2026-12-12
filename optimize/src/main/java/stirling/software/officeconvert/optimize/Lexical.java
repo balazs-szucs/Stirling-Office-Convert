@@ -1,6 +1,9 @@
 package stirling.software.officeconvert.optimize;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 
 final class Lexical {
 
@@ -87,6 +90,39 @@ final class Lexical {
         } else if (hadPoint && intEnd - intStart > 9) {
             out.write('.');
         }
+    }
+
+    /** Rounds a PDF number token in the style of SPEC §9.2: coordinates to {@code precision} significant digits (falling back */
+    static void writeRoundedNumber(byte[] b, int start, int end, int precision, boolean colour, Bytes out) {
+        if (precision <= 0 && !colour) {
+            writeNumber(b, start, end, out);
+            return;
+        }
+        BigDecimal original;
+        try {
+            original = new BigDecimal(new String(b, start, end - start, StandardCharsets.ISO_8859_1));
+        } catch (NumberFormatException e) {
+            writeNumber(b, start, end, out);
+            return;
+        }
+        BigDecimal rounded;
+        if (colour) {
+            rounded = original.setScale(3, RoundingMode.HALF_UP);
+        } else {
+            rounded = original.round(new MathContext(precision, RoundingMode.HALF_UP));
+            if (rounded.subtract(original).abs().compareTo(new BigDecimal("0.0005")) > 0) {
+                rounded = original.setScale(3, RoundingMode.HALF_UP);
+            }
+        }
+        String plain = rounded.stripTrailingZeros().toPlainString();
+        if (plain.startsWith("0.")) {
+            plain = plain.substring(1);
+        } else if (plain.startsWith("-0.")) {
+            plain = "-." + plain.substring(3);
+        } else if (plain.equals("-0")) {
+            plain = "0";
+        }
+        out.ascii(plain);
     }
 
     static String plainNumber(String s) {

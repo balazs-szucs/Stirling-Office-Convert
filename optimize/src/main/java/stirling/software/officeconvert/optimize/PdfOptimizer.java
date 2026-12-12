@@ -46,7 +46,8 @@ public final class PdfOptimizer {
     }
 
     public record Options(String password, Duration timeout, Effort effort, boolean keepPrivateData,
-            boolean alwaysRewrite, Images images, boolean grayscale) {
+            boolean alwaysRewrite, Images images, boolean grayscale, boolean subsetFonts, boolean objectStreams,
+            int contentPrecision) {
 
         public Options {
             Objects.requireNonNull(timeout, "timeout");
@@ -54,45 +55,73 @@ public final class PdfOptimizer {
             if (timeout.isNegative()) {
                 throw new IllegalArgumentException("The timeout must be zero (none) or more, was " + timeout);
             }
+            if (contentPrecision < 0 || contentPrecision > 8) {
+                throw new IllegalArgumentException("The content precision must be from 0 to 8, was "
+                        + contentPrecision);
+            }
         }
 
         public static Options defaults() {
-            return new Options(null, Duration.ofMinutes(5), Effort.DEFAULT, false, false, null, false);
+            return new Options(null, Duration.ofMinutes(5), Effort.DEFAULT, false, false, null, false, true, true,
+                    0);
         }
 
         public Options password(String secret) {
-            return new Options(secret, timeout, effort, keepPrivateData, alwaysRewrite, images, grayscale);
+            return new Options(secret, timeout, effort, keepPrivateData, alwaysRewrite, images, grayscale,
+                    subsetFonts, objectStreams, contentPrecision);
         }
 
         public Options timeout(Duration limit) {
-            return new Options(password, limit, effort, keepPrivateData, alwaysRewrite, images, grayscale);
+            return new Options(password, limit, effort, keepPrivateData, alwaysRewrite, images, grayscale,
+                    subsetFonts, objectStreams, contentPrecision);
         }
 
         public Options effort(Effort level) {
-            return new Options(password, timeout, level, keepPrivateData, alwaysRewrite, images, grayscale);
+            return new Options(password, timeout, level, keepPrivateData, alwaysRewrite, images, grayscale,
+                    subsetFonts, objectStreams, contentPrecision);
         }
 
         public Options keepPrivateData(boolean keep) {
-            return new Options(password, timeout, effort, keep, alwaysRewrite, images, grayscale);
+            return new Options(password, timeout, effort, keep, alwaysRewrite, images, grayscale, subsetFonts,
+                    objectStreams, contentPrecision);
         }
 
         public Options alwaysRewrite(boolean always) {
-            return new Options(password, timeout, effort, keepPrivateData, always, images, grayscale);
+            return new Options(password, timeout, effort, keepPrivateData, always, images, grayscale, subsetFonts,
+                    objectStreams, contentPrecision);
         }
 
         public Options grayscale(boolean gray) {
-            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, images, gray);
+            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, images, gray, subsetFonts,
+                    objectStreams, contentPrecision);
         }
 
         public Options images(Images lossy) {
-            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, lossy, grayscale);
+            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, lossy, grayscale,
+                    subsetFonts, objectStreams, contentPrecision);
+        }
+
+        public Options subsetFonts(boolean subset) {
+            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, images, grayscale, subset,
+                    objectStreams, contentPrecision);
+        }
+
+        public Options objectStreams(boolean pack) {
+            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, images, grayscale,
+                    subsetFonts, pack, contentPrecision);
+        }
+
+        public Options contentPrecision(int precision) {
+            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, images, grayscale,
+                    subsetFonts, objectStreams, precision);
         }
 
         @Override
         public String toString() {
             return "Options[password=" + (password == null ? "none" : "given") + ", timeout=" + timeout + ", effort="
                     + effort + ", keepPrivateData=" + keepPrivateData + ", alwaysRewrite=" + alwaysRewrite
-                    + ", images=" + images + ", grayscale=" + grayscale + "]";
+                    + ", images=" + images + ", grayscale=" + grayscale + ", subsetFonts=" + subsetFonts
+                    + ", objectStreams=" + objectStreams + ", contentPrecision=" + contentPrecision + "]";
         }
     }
 

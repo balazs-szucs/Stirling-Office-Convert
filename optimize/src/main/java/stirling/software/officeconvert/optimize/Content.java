@@ -43,7 +43,16 @@ final class Content {
 
     private Content() {}
 
+    private static final Set<String> COORDINATE_OPS = Set.of("m", "l", "c", "v", "y", "h", "re", "cm", "Td", "TD",
+            "Tm", "TJ", "'", "\"");
+
+    private static final Set<String> COLOUR_OPS = Set.of("g", "G", "rg", "RG", "k", "K", "sc", "SC", "scn", "SCN");
+
     static byte[] minify(byte[] in) {
+        return minify(in, 0);
+    }
+
+    static byte[] minify(byte[] in, int contentPrecision) {
         try {
             boolean leading = in.length > 0 && Lexical.whitespace(in[0] & 0xFF);
             boolean trailing = in.length > 0 && Lexical.whitespace(in[in.length - 1] & 0xFF);
@@ -58,6 +67,7 @@ final class Content {
             int lastRawStart = -1;
             int lastRawEnd = -1;
             boolean lastOperator = false;
+            String lastOperatorName = "";
             while (lex.next()) {
                 ContentLexer.Kind kind = lex.kind();
                 if (kind == ContentLexer.Kind.OPERATOR && (lex.operator("BI") || lex.operator("ID")
@@ -69,6 +79,9 @@ final class Content {
                 int s1 = lex.end();
                 boolean raw = first && !leading || kind != ContentLexer.Kind.NUMBER && kind != ContentLexer.Kind.STRING;
                 boolean startsRegular = raw ? Lexical.regular(input[s0] & 0xFF) : kind == ContentLexer.Kind.NUMBER;
+                if (kind == ContentLexer.Kind.OPERATOR) {
+                    lastOperatorName = lex.text();
+                }
                 if (regularEnd && startsRegular) {
                     out.write(' ');
                 }
@@ -77,7 +90,13 @@ final class Content {
                     out.write(input, s0, s1 - s0);
                     regularEnd = Lexical.regular(input[s1 - 1] & 0xFF) || kind == ContentLexer.Kind.NAME && s1 - s0 == 1;
                 } else if (kind == ContentLexer.Kind.NUMBER) {
-                    Lexical.writeNumber(input, s0, s1, out);
+                    if (contentPrecision > 0 && COLOUR_OPS.contains(lastOperatorName)) {
+                        Lexical.writeRoundedNumber(input, s0, s1, contentPrecision, true, out);
+                    } else if (contentPrecision > 0 && COORDINATE_OPS.contains(lastOperatorName)) {
+                        Lexical.writeRoundedNumber(input, s0, s1, contentPrecision, false, out);
+                    } else {
+                        Lexical.writeNumber(input, s0, s1, out);
+                    }
                     regularEnd = true;
                 } else {
                     Lexical.string(lex.stringBytes(), out);

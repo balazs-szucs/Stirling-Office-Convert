@@ -135,11 +135,10 @@ final class Downsample {
         Downsample run = new Downsample(settings, gray, fresh, BrotliBudget.of(doc));
         Map<COSObjectKey, Double> needed = new LinkedHashMap<>();
         Map<COSObjectKey, COSStream> streams = new HashMap<>();
-        if (settings != null) {
-            Placements placements = placements(doc);
-            needed.putAll(placements.needed);
-            streams.putAll(placements.streams);
-        }
+        // Placements are collected even with no lossy settings: rewrite() then only admits the lossless exact-palette candidates
+        Placements placements = placements(doc);
+        needed.putAll(placements.needed);
+        streams.putAll(placements.streams);
         for (COSStream stream : more) {
             if (stream.getKey() != null && streams.putIfAbsent(stream.getKey(), stream) == null) {
                 needed.put(stream.getKey(), Double.POSITIVE_INFINITY);
@@ -286,7 +285,7 @@ final class Downsample {
     private record Encoded(byte[] data, COSName filter, COSDictionary parms, int bitsPerComponent, int width,
             int height, Output space, int[] palette) {}
 
-    private enum Output { GRAY, RGB, SRGB_PALETTE, SOURCE }
+    private enum Output { GRAY, RGB, SRGB_PALETTE, DEVICE_PALETTE, SOURCE }
 
     private boolean rewrite(COSStream stream, double inchesPerPixel) throws IOException {
         PDImageXObject image = new PDImageXObject(new PDStream(stream), null);
@@ -308,7 +307,16 @@ final class Downsample {
             return false;
         }
         boolean plainSamples = image.getBitsPerComponent() >= 8 && (components == 1 || components == 3 || components == 4);
-        if (!toGray && (settings == null || pixels < MIN_PIXELS || colourKey || !special && !plainSamples)) {
+        // Lossless mode (no image settings, no grayscale): only the exact palette conversion below may run.
+        boolean losslessOnly = settings == null && !gray;
+        if (losslessOnly) {
+            if (special || !"DeviceRGB".equals(family) || components != 3
+                    || image.getBitsPerComponent() != 8 || pixels < MIN_PIXELS
+                    || colourKey || stream.containsKey(COSName.DECODE) || stream.containsKey(COSName.SMASK)
+                    || stream.containsKey(COSName.MASK)) {
+                return false;
+            }
+        } else if (!toGray && (settings == null || pixels < MIN_PIXELS || colourKey || !special && !plainSamples)) {
             return false;
         }
 
@@ -338,17 +346,21 @@ final class Downsample {
         }
         boolean lossySource = hasFilter(stream, COSName.DCT_DECODE) || hasFilter(stream, COSName.JPX_DECODE);
         boolean manyColours = colours(decoded) >= MIN_COLOURS_FOR_JPEG;
-        if (!lossySource && !resample && !gray && !manyColours) {
+        if (!losslessOnly && !lossySource && !resample && !gray && !manyColours) {
             return false;
         }
 
         int width = Math.max(1, (int) Math.round(image.getWidth() * scale));
         int height = Math.max(1, (int) Math.round(image.getHeight() * scale));
         boolean grayOut = gray || (special ? neutral(decoded) : components == 1);
-        Resized resized = resize(decoded, width, height, grayOut);
-        boolean photographic = lossySource
-                || manyColours && (survivesJpeg(resized.image) || resample && survivesJpeg(rawGrayToRgb(decoded)));
-        if (!photographic && !resample && !gray) {
+        // Lossless mode never resamples: the decoded pixels are used as they are, so an exact palette of them reproduces the
+        Resized resized = losslessOnly ? new Resized(decoded, null) : resize(decoded, width, height, grayOut);
+        if (losslessOnly && Palette.exact(resized.image) == null) {
+            return false;
+        }
+        boolean photographic = !losslessOnly && (lossySource
+                || manyColours && (survivesJpeg(resized.image) || resample && survivesJpeg(rawGrayToRgb(decoded))));
+        if (!photographic && !resample && !gray && !losslessOnly) {
             return false;
         }
         float quality = settings == null ? GRAY_QUALITY : settings.quality();
@@ -368,12 +380,15 @@ final class Downsample {
                         grayOut ? Output.GRAY : Output.RGB, null));
             }
             if (resample && !manyColours) {
-                lossless(resized.image, grayOut, false, options);
+                lossless(resized.image, grayOut, false, options, Output.SRGB_PALETTE);
             }
         } else {
-            lossless(resized.image, grayOut, resample, options);
+            // A DeviceRGB source keeps its interpretation with a DeviceRGB palette (no ICC profile to pay for); other sources
+            Output paletteSpace = losslessOnly || "DeviceRGB".equals(family)
+                    ? Output.DEVICE_PALETTE : Output.SRGB_PALETTE;
+            lossless(resized.image, grayOut, resample, options, paletteSpace);
             if (resized.halved != null) {
-                lossless(resized.halved, grayOut, true, options);
+                lossless(resized.halved, grayOut, true, options, paletteSpace);
             }
         }
         int sourceBits = image.getBitsPerComponent();
@@ -417,12 +432,14 @@ final class Downsample {
             case GRAY -> COSName.DEVICEGRAY;
             case RGB -> srgb();
             case SRGB_PALETTE -> indexedSrgb(best.palette);
+            case DEVICE_PALETTE -> indexedDevice(best.palette);
             case SOURCE -> stream.getDictionaryObject(COSName.COLORSPACE);
         });
         return true;
     }
 
-    private static void lossless(BufferedImage image, boolean grayOut, boolean quantise, List<Encoded> options) {
+    private static void lossless(BufferedImage image, boolean grayOut, boolean quantise, List<Encoded> options,
+            Output paletteSpace) {
         int width = image.getWidth();
         int height = image.getHeight();
         options.add(flate(samples(image), grayOut ? 1 : 3, 8, width, height, grayOut ? Output.GRAY : Output.RGB, null));
@@ -441,7 +458,7 @@ final class Downsample {
                 return;
             }
             byte[] packed = Palette.pack(indices, width, height, bits);
-            options.add(flate(packed, 1, bits, width, height, Output.SRGB_PALETTE, palette));
+            options.add(flate(packed, 1, bits, width, height, paletteSpace, palette));
         }
     }
 
@@ -516,6 +533,16 @@ final class Downsample {
         COSArray space = new COSArray();
         space.add(COSName.INDEXED);
         space.add(srgb());
+        space.add(COSInteger.get(palette.length - 1));
+        space.add(new COSString(Palette.lookup(palette)));
+        return space;
+    }
+
+    // DeviceRGB-based indexed space for the lossless pass: same colour interpretation as the DeviceRGB source, so the
+    private static COSArray indexedDevice(int[] palette) {
+        COSArray space = new COSArray();
+        space.add(COSName.INDEXED);
+        space.add(COSName.DEVICERGB);
         space.add(COSInteger.get(palette.length - 1));
         space.add(new COSString(Palette.lookup(palette)));
         return space;

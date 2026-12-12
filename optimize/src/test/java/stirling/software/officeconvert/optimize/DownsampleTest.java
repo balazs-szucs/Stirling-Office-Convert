@@ -113,7 +113,12 @@ class DownsampleTest {
 
     @Test
     void aSavingSmallerThanTheColourProfileItAddsIsNotTaken() throws Exception {
-        Path in = pdf(doc -> draw(doc, LosslessFactory.createFromImage(doc, checks(240, 240)), 144));
+        // CalRGB source: palette conversion normalizes to sRGB and would add an ICC profile.
+        Path in = pdf(doc -> {
+            PDImageXObject image = LosslessFactory.createFromImage(doc, checks(240, 240));
+            image.setColorSpace(new org.apache.pdfbox.pdmodel.graphics.color.PDCalRGB());
+            draw(doc, image, 144);
+        });
         long before = java.nio.file.Files.size(optimize(in, PdfOptimizer.Options.defaults()));
 
         Path out = optimize(in, PdfOptimizer.Options.defaults().images(new PdfOptimizer.Images(72, 0.3f)));
