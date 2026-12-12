@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="520pt" height="670pt" viewBox="0 0 520 670" xml:space="preserve">
+<defs>
+<image id="i1" width="16" height="16" preserveAspectRatio="none" style="image-rendering:optimizeSpeed;image-rendering:pixelated" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAQklEQVR4Xo3IwQkAMBACQftv5ZoMfl3Q+BhwdXeS/vVYm/mXHmsz/9JjbeZfeqzN/EuPtZl/6bE28y891mb+pcdafN4IAJCDeAv4AAAAAElFTkSuQmCC"/>
+</defs>
+<rect width="520" height="670" fill="#fff"/>
+<use xlink:href="#i1" transform="matrix(20 0 0 20 100 50)"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 100 420)" font-size="13" x="0 8.67 15.9 18.78 26.01 29.63 33.24 40.47 44.08 51.31 54.2 60.7 64.31 71.54 75.87 83.1 86.71 96.1 98.98 102.6 109.82 113.44 120.67 127.89 135.12 142.35 145.96 152.46 159.69 162.58 169.81 177.03 181.36 184.98 191.48 198.7 201.59 208.82 219.65 226.88 233.38" font-family="'Helvetica',sans-serif" fill="#000000">Palette picture with deep colour columns.</text>
+</svg>
