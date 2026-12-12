@@ -99,6 +99,11 @@ final class StreamRunner {
         if (page == null) {
             throw new IllegalStateException(NO_PAGE);
         }
+        // A group without a BBox paints nothing (the raster drops it too); a plain form
+        // without one still paints, so only groups are skipped here.
+        if (group.getBBox() == null) {
+            return;
+        }
         PDResources parent = pushResources(group);
         Deque<PDGraphicsState> saved = host.save();
         Matrix parentMatrix = initialMatrix;

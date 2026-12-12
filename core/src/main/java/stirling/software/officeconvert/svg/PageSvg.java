@@ -264,7 +264,8 @@ final class PageSvg extends PDFGraphicsStreamEngine {
 
     @Override
     public void showTransparencyGroup(PDTransparencyGroup group) throws IOException {
-        if (!budget.form() || hidden.hidden(group) || depth >= 64) {
+        // A group without a BBox paints nothing (see StreamRunner); plain forms still paint.
+        if (!budget.form() || hidden.hidden(group) || depth >= 64 || group.getBBox() == null) {
             return;
         }
         flushText();

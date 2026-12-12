@@ -328,6 +328,10 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
         if (hiddenContent != null && hiddenContent.hidden(form)) {
             return;
         }
+        // A group without a BBox paints nothing (see StreamRunner); plain forms still paint.
+        if (form.getBBox() == null) {
+            return;
+        }
         int span = enterGroup();
         formClips.push(clips());
         transparentGroups++;
