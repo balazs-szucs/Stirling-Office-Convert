@@ -120,7 +120,6 @@ final class GlyphCollector extends PDFStreamEngine {
     }
 
     private final FontResolver fonts;
-    // The TeX maths name test is a regex, so it runs once per resolved font rather than per glyph
     private FontInfo texChecked;
     private boolean texMath;
     private COSDictionary scaledFont;
@@ -539,6 +538,7 @@ final class GlyphCollector extends PDFStreamEngine {
         Glyph merged = new Glyph(text, lo, hi - lo, baseline, m.size, m.ascent, m.descent, m.font, m.rgb, m.seq,
                 m.spaceWidth, m.bold, m.italic);
         merged.hscale = m.hscale;
+        merged.tracking = m.tracking;
         span.clear();
         current.add(new RawGlyph(merged, main.direction(), main.invisible(), main.originX(), main.originY()));
         return true;
@@ -894,6 +894,8 @@ final class GlyphCollector extends PDFStreamEngine {
         if (texMath) {
             g.hang = hang(tp, size);
         }
+        boolean vertical = Math.round(tp.getDir()) % 180 != 0;
+        g.tracking = gs.getTextState().getCharacterSpacing() * (vertical ? 1f : g.hscale);
         boolean dingbat = font.symbolic() && pdFont.isEmbedded()
                 && (size >= DINGBAT_SIZE && !textLike(unicode) || belowSymbolRange(unicode));
         if ((font.icons() || dingbat) && codes != null && codes.length == 1) {
@@ -1100,7 +1102,6 @@ final class GlyphCollector extends PDFStreamEngine {
         return tone >= 0 ? tone : PdfColours.toRgb(colour, 0);
     }
 
-    // Glyphs run in one font, so its scale and metrics are kept for the next glyph instead of looked up again
     private float fontScale(PDFont font) {
         COSDictionary key = font == null ? null : font.getCOSObject();
         if (key == null || key != scaledFont) {

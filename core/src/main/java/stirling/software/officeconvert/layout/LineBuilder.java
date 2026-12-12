@@ -102,6 +102,7 @@ public final class LineBuilder {
                 float size = Math.max(Math.min(prev.size, g.size), 1f);
                 float threshold = Math.max(0.1f * size, 0.4f * Math.min(prev.spaceWidth, g.spaceWidth));
                 threshold = Math.max(threshold, tracking + 0.1f * size);
+                threshold = Math.max(threshold, prev.tracking + 0.1f * size);
                 if (prev.vertAlign != g.vertAlign && gap > 0.05f * size) {
                     threshold = Math.min(threshold, 0.18f * size);
                 }
@@ -133,7 +134,7 @@ public final class LineBuilder {
     }
 
     private static float trackingOf(List<Glyph> glyphs) {
-        if (glyphs.size() < 8) {
+        if (glyphs.size() < 3) {
             return 0f;
         }
         float[] all = new float[glyphs.size() - 1];
@@ -146,13 +147,11 @@ public final class LineBuilder {
                 all[n++] = glyphs.get(i).x - glyphs.get(i - 1).right();
             }
         }
-        if (n < 7) {
+        if (n < 2) {
             return 0f;
         }
         float[] gaps = Arrays.copyOf(all, n);
-        // Lower third, not median: in rows of two-letter cells half the gaps are word gaps.
         float tracking = select(gaps, gaps.length / 3);
-        // Gaps wider than an em and a half are cell or word gaps between single characters, not letter spacing.
         float size = glyphs.getFirst().size;
         return tracking > 0.05f * size && tracking < MAX_TRACKING_EM * size ? tracking : 0f;
     }
