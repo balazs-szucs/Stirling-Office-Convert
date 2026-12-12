@@ -129,6 +129,9 @@ final class HtmlText {
         if (Math.abs(s.spacing()) >= 0.05f) {
             sb.append("letter-spacing:").append(pt(s.spacing())).append(';');
         }
+        if (Math.abs(s.wordSpacing()) >= 0.05f) {
+            sb.append("word-spacing:").append(pt(s.wordSpacing())).append(';');
+        }
         return sb.toString();
     }
 }

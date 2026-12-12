@@ -328,6 +328,11 @@ final class LinePainter {
                 pen += step * size * scale;
             }
             pen += spacing * text.codePointCount(i, end);
+            for (int k = i; k < end; k++) {
+                if (text.charAt(k) == ' ') {
+                    pen += it.look.style().wordSpacing();
+                }
+            }
             i = end;
         }
         GlyphRun carrier = ColorEmoji.carrier(it.look.face(), text, pen - x, size);
@@ -342,7 +347,7 @@ final class LinePainter {
         }
         TextStyle style = look.style();
         if (start.wordExtra != 0) {
-            style = style.wordSpacing(start.wordExtra);
+            style = style.wordSpacing(style.wordSpacing() + start.wordExtra);
         }
         if (start.charExtra != 0) {
             style = style.charSpacing(style.charSpacing() + start.charExtra);

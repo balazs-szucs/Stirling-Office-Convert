@@ -170,7 +170,7 @@ final class ModelJson {
         if (s.vertAlign() != 0) {
             o.str("vertAlign", s.vertAlign() > 0 ? "super" : "sub");
         }
-        o.flag("symbol", s.symbol()).num("spacing", s.spacing()).integer("scale", s.scale(), 100)
+        o.flag("symbol", s.symbol()).num("spacing", s.spacing()).num("wordSpacing", s.wordSpacing()).integer("scale", s.scale(), 100)
                 .flag("smallCaps", s.smallCaps()).color("border", s.border()).end();
     }
 

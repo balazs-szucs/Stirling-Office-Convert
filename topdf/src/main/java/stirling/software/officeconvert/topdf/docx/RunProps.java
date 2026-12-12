@@ -38,6 +38,7 @@ final class RunProps {
     Color highlight;
     Color shading;
     Float spacing;
+    Float wordSpacing;
     Integer scale;
     Float position;
     Float lineHeight;
@@ -103,6 +104,7 @@ final class RunProps {
         highlight = o.highlight != null ? o.highlight : highlight;
         shading = o.shading != null ? o.shading : shading;
         spacing = o.spacing != null ? o.spacing : spacing;
+        wordSpacing = o.wordSpacing != null ? o.wordSpacing : wordSpacing;
         scale = o.scale != null ? o.scale : scale;
         position = o.position != null ? o.position : position;
         lineHeight = o.lineHeight != null ? o.lineHeight : lineHeight;
@@ -183,6 +185,7 @@ final class RunProps {
                 }
                 case "w:position" -> position = Ooxml.halfPoints(k.val());
                 case "so:lineHeight" -> lineHeight = Ooxml.twips(k.attr("so:val"));
+                case "so:wordSpacing" -> wordSpacing = Ooxml.twips(k.attr("so:val"));
                 case "so:size" -> {
                     Float exact = Ooxml.twips(k.attr("so:val"));
                     if (exact != null && exact > 0) {

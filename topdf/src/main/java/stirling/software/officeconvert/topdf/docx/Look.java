@@ -38,6 +38,9 @@ record Look(TextStyle style, float ascent, float descent, float leading, float r
         if (rp.spacing != null && rp.spacing != 0) {
             style = style.charSpacing(Math.max(-size, Math.min(200, rp.spacing)));
         }
+        if (rp.wordSpacing != null && rp.wordSpacing != 0) {
+            style = style.wordSpacing(Math.max(-size, Math.min(200, rp.wordSpacing)));
+        }
         float scale = rp.scale == null ? 100 : rp.scale;
         if (cloud != null) {
             scale = scale * cloud.scale() / 100;

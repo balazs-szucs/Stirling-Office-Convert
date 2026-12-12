@@ -547,7 +547,7 @@ final class RunBuilder {
             int scale = Math.round(s.scale() * fix.scale() / 100f);
             return new RunStyle(s.font(), s.size(), s.bold(), s.italic(), s.underline(), s.strike(), s.rgb(),
                     s.highlight(), s.vertAlign(), s.symbol(), fix.spacing() - squeeze, scale, s.smallCaps(), s.border())
-                    .withMath(s.math());
+                    .withMath(s.math()).withWordSpacing(s.wordSpacing());
         }
         return s;
     }

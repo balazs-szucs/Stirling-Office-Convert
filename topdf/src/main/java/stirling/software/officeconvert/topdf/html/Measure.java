@@ -30,16 +30,20 @@ final class Measure {
         } else {
             em = 0.52f;
         }
-        return em * s.size() * (s.bold() ? 1.07f : 1f) + s.spacing();
+        return em * s.size() * (s.bold() ? 1.07f : 1f) + s.spacing() + (c == ' ' ? s.wordSpacing() : 0);
     }
 
     static float width(String text, RunStyle s) {
         float w = 0;
+        long spaces = 0;
         for (int i = 0; i < text.length(); i++) {
             w += advance(text.charAt(i), s);
+            if (text.charAt(i) == ' ') {
+                spaces++;
+            }
         }
         return Math.max(w, Glyphs.measured(text, s.size(), s.font(), s.bold(), s.italic())
-                + text.codePointCount(0, text.length()) * s.spacing());
+                + text.codePointCount(0, text.length()) * s.spacing() + spaces * s.wordSpacing());
     }
 
     static float unwrapped(List<Paragraph> paragraphs) {
