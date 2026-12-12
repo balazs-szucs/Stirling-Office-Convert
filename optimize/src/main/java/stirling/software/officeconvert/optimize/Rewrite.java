@@ -89,7 +89,11 @@ final class Rewrite {
 
     private int brotli;
 
+    private int pieceInfo;
+
     private BrotliBudget brotliBudget;
+
+    static final String PIECE_INFO_WARNING_PREFIX = "Removed application private data (/PieceInfo";
 
     private Rewrite(Index index, Source source, PdfOptimizer.Options options, Spill spill, boolean encrypted) {
         this.index = index;
@@ -131,6 +135,10 @@ final class Rewrite {
             }
             if (index.kind(root) != Index.DICT) {
                 throw new IOException("The PDF has no document catalog");
+            }
+            if (r.pieceInfo > 0 && !options.keepPrivateData()) {
+                warnings.add(PIECE_INFO_WARNING_PREFIX + " in " + r.pieceInfo
+                        + (r.pieceInfo == 1 ? " object" : " objects") + "); use keepPrivateData to keep it");
             }
             if ((options.images() != null || options.grayscale()) && encryption == null) {
                 r.lossy(doc, order, warnings);
@@ -225,6 +233,9 @@ final class Rewrite {
             int id = index.id(key);
             recorder.record(id, object, null);
             roles.collect(id, object);
+            if (object instanceof COSDictionary d && d.containsKey(Cleanup.PIECE_INFO)) {
+                pieceInfo++;
+            }
         };
         source.load(order, visitor);
         int scanned = 0;

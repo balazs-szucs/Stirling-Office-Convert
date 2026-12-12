@@ -158,7 +158,8 @@ public final class PdfOptimizer {
                             + failed[0] + ")");
                 }
                 List<String> warnings = new ArrayList<>(result.warnings());
-                warnings.removeIf(w -> w.startsWith("The PDF was damaged") || w.startsWith("The PDF's line endings"));
+                warnings.removeIf(w -> w.startsWith("The PDF was damaged") || w.startsWith("The PDF's line endings")
+                        || w.startsWith(Rewrite.PIECE_INFO_WARNING_PREFIX));
                 warnings.add("The rewritten PDF failed its own check (" + failed[0] + "), so the input was copied"
                         + " unchanged");
                 Files.copy(in, part, StandardCopyOption.REPLACE_EXISTING);
@@ -173,8 +174,10 @@ public final class PdfOptimizer {
             if (!result.rewritten()
                     || !options.alwaysRewrite() && !options.grayscale() && result.outputBytes() >= size) {
                 Files.copy(in, part, StandardCopyOption.REPLACE_EXISTING);
+                List<String> kept = new ArrayList<>(result.warnings());
+                kept.removeIf(w -> w.startsWith(Rewrite.PIECE_INFO_WARNING_PREFIX));
                 result = new Result(size, size, false, result.objects(), result.mergedObjects(),
-                        result.recodedStreams(), result.warnings());
+                        result.recodedStreams(), kept);
             }
             PdfFiles.moveIntoPlace(part, out);
             return result;

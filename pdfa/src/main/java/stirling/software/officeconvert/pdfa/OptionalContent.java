@@ -23,7 +23,7 @@ final class OptionalContent {
 
     private OptionalContent() {}
 
-    static void configure(PDDocument doc, PdfALevel level) throws InterruptedIOException {
+    static void configure(PDDocument doc, PdfALevel level, Report report) throws InterruptedIOException {
         COSDictionary oc = ContentGraph.dict(doc.getDocumentCatalog().getCOSObject().getDictionaryObject(COSName.OCPROPERTIES));
         if (oc == null) {
             return;
@@ -41,21 +41,25 @@ final class OptionalContent {
             d = new COSDictionary();
             oc.setItem(COSName.D, d);
         }
-        config(d, groups, names, "Default", level);
+        config(d, groups, names, "Default", level, report);
         COSArray configs = ContentGraph.array(oc.getDictionaryObject(CONFIGS));
         if (configs != null) {
             for (int i = 0; i < configs.size(); i++) {
                 COSDictionary c = ContentGraph.dict(configs.getObject(i));
                 if (c != null) {
-                    config(c, groups, names, "Configuration " + (i + 1), level);
+                    config(c, groups, names, "Configuration " + (i + 1), level, report);
                 }
             }
         }
     }
 
     private static void config(COSDictionary c, COSArray groups, Set<String> names, String fallback,
-            PdfALevel level) throws InterruptedIOException {
+            PdfALevel level, Report report) throws InterruptedIOException {
         if (level.part() < 4) {
+            if (c.getItem(AS) != null) {
+                report.warn("Removed optional-content automation settings (/AS), which " + level.label()
+                        + " does not allow");
+            }
             c.removeItem(AS);
         }
         String name = c.getDictionaryObject(COSName.NAME) instanceof COSString s ? s.getString().strip() : "";

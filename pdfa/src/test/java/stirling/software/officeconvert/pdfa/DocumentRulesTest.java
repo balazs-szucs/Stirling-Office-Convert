@@ -103,12 +103,64 @@ class DocumentRulesTest {
         try (PDDocument d = Loader.loadPDF(one.toFile())) {
             assertNull(d.getDocumentCatalog().getOCProperties());
         }
-        Converted.convert(dir, "s12_optional_content", PdfALevel.A2B);
+        PdfToPdfA.Result result = Converted.convert(dir, "s12_optional_content", PdfALevel.A2B);
+        assertTrue(result.warnings().stream().anyMatch(w -> w.contains("/AS")), result.warnings().toString());
         try (PDDocument d = Loader.loadPDF(Converted.out(dir, "s12_optional_content", PdfALevel.A2B).toFile())) {
             COSDictionary config = d.getDocumentCatalog().getOCProperties().getCOSObject().getCOSDictionary(COSName.D);
             assertNotNull(config.getDictionaryObject(COSName.NAME));
             assertNull(config.getDictionaryObject(COSName.getPDFName("AS")));
         }
+    }
+
+    @Test
+    void malformedAnnotationActionsAreRemovedWithAWarning() throws Exception {
+        Path in = dir.resolve("aa.pdf");
+        try (PDDocument d = new PDDocument()) {
+            var page = FontSamples.page(d, "BT /A 14 Tf 50 780 Td (AA) Tj ET", FontSamples.trueType(d));
+            COSDictionary bad = textAnnot();
+            bad.setItem(COSName.AA, new COSArray());
+            COSDictionary mixed = textAnnot();
+            COSDictionary aa = new COSDictionary();
+            aa.setItem(COSName.getPDFName("Fo"), new COSArray());
+            COSDictionary bl = new COSDictionary();
+            bl.setItem(COSName.S, COSName.getPDFName("Named"));
+            bl.setItem(COSName.N, COSName.getPDFName("NextPage"));
+            aa.setItem(COSName.getPDFName("Bl"), bl);
+            mixed.setItem(COSName.AA, aa);
+            COSArray annots = new COSArray();
+            annots.add(bad);
+            annots.add(mixed);
+            page.getCOSObject().setItem(COSName.ANNOTS, annots);
+            d.save(in.toFile());
+        }
+        Path out = dir.resolve("aa-out.pdf");
+        PdfToPdfA.Result result = PdfToPdfA.convert(in, out,
+                PdfToPdfA.Options.defaults().level(PdfALevel.A4).levelFallback(false));
+        assertTrue(result.warnings().stream().anyMatch(w -> w.contains("malformed additional actions (/AA)")),
+                result.warnings().toString());
+        assertTrue(result.warnings().stream().anyMatch(w -> w.contains("malformed action (/Fo)")),
+                result.warnings().toString());
+        try (PDDocument d = Loader.loadPDF(out.toFile())) {
+            COSArray annots = (COSArray) d.getPage(0).getCOSObject().getDictionaryObject(COSName.ANNOTS);
+            assertEquals(2, annots.size());
+            assertFalse(((COSDictionary) annots.getObject(0)).containsKey(COSName.AA));
+            COSDictionary kept = (COSDictionary) annots.getObject(1);
+            COSDictionary keptAa = (COSDictionary) kept.getDictionaryObject(COSName.AA);
+            assertNotNull(keptAa);
+            assertTrue(keptAa.containsKey(COSName.getPDFName("Bl")));
+            assertFalse(keptAa.containsKey(COSName.getPDFName("Fo")));
+        }
+    }
+
+    private static COSDictionary textAnnot() {
+        COSDictionary annot = new COSDictionary();
+        annot.setItem(COSName.TYPE, COSName.ANNOT);
+        annot.setItem(COSName.SUBTYPE, COSName.getPDFName("Text"));
+        annot.setItem(COSName.RECT, new COSArray(java.util.List.of(
+                org.apache.pdfbox.cos.COSInteger.get(100), org.apache.pdfbox.cos.COSInteger.get(650),
+                org.apache.pdfbox.cos.COSInteger.get(120), org.apache.pdfbox.cos.COSInteger.get(670))));
+        annot.setString(COSName.CONTENTS, "note");
+        return annot;
     }
 
     @Test

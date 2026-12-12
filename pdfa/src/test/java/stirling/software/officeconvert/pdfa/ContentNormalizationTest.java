@@ -102,7 +102,7 @@ class ContentNormalizationTest {
             COSDictionary properties = new COSDictionary();
             properties.setItem(COSName.OCGS, groups);
             doc.getDocumentCatalog().getCOSObject().setItem(COSName.OCPROPERTIES, properties);
-            OptionalContent.configure(doc, PdfALevel.A2B);
+            OptionalContent.configure(doc, PdfALevel.A2B, new Report());
             assertTrue(group.getString(COSName.NAME).startsWith("Layer"));
         }
     }

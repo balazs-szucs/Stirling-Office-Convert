@@ -91,7 +91,10 @@ final class Actions {
             throws InterruptedIOException {
         COSDictionary aa = ContentGraph.dict(owner.getDictionaryObject(COSName.AA));
         if (aa == null) {
-            owner.removeItem(COSName.AA);
+            if (owner.containsKey(COSName.AA)) {
+                owner.removeItem(COSName.AA);
+                report.warn("Removed malformed additional actions (/AA), which " + level.label() + " does not allow");
+            }
             return;
         }
         for (COSName key : new java.util.ArrayList<>(aa.keySet())) {
@@ -118,6 +121,7 @@ final class Actions {
                 return;
             }
             owner.removeItem(key);
+            report.warn("Removed a malformed action (/%s), which " + level.label() + " does not allow", key.getName());
             return;
         }
         COSBase kept = filter(a, level, report, report.actions(), 0);

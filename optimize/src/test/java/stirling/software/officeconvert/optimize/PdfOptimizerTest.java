@@ -357,6 +357,58 @@ class PdfOptimizerTest {
         }
     }
 
+    private Path pieceInfoPdf() throws Exception {
+        RawPdf r = RawPdf.page("", "0 0 1 rg 10 10 50 50 re f");
+        r.set(1, "<</Type/Catalog/Pages 2 0 R/PieceInfo<</Editor<</Private(secret)>>>>>>");
+        r.set(3, "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R"
+                + "/PieceInfo<</Illustrator<</Private 5 0 R>>>>>>");
+        r.add(RawPdf.stream("", "x".repeat(5000)));
+        return r.write(dir, "pieceinfo");
+    }
+
+    @Test
+    void droppedPieceInfoIsWarned() throws Exception {
+        Path in = pieceInfoPdf();
+        Path out = dir.resolve("out.pdf");
+        PdfOptimizer.Result result = PdfOptimizer.optimize(in, out, REWRITE);
+        assertTrue(result.rewritten());
+        try (PDDocument d = Loader.loadPDF(out.toFile())) {
+            assertFalse(d.getDocumentCatalog().getCOSObject().containsKey("PieceInfo"));
+            assertFalse(d.getPage(0).getCOSObject().containsKey("PieceInfo"));
+        }
+        assertTrue(result.warnings().stream().anyMatch(w -> w.contains("/PieceInfo")), result.warnings().toString());
+    }
+
+    @Test
+    void keptPieceInfoIsNotWarnedAsRemoved() throws Exception {
+        Path in = pieceInfoPdf();
+        Path out = dir.resolve("out.pdf");
+        PdfOptimizer.Result result = PdfOptimizer.optimize(in, out, REWRITE.keepPrivateData(true));
+        assertTrue(result.rewritten());
+        try (PDDocument d = Loader.loadPDF(out.toFile())) {
+            assertTrue(d.getDocumentCatalog().getCOSObject().containsKey("PieceInfo"));
+            assertTrue(d.getPage(0).getCOSObject().containsKey("PieceInfo"));
+        }
+        assertFalse(result.warnings().stream().anyMatch(w -> w.contains("/PieceInfo")), result.warnings().toString());
+    }
+
+    @Test
+    void copiedUnchangedPieceInfoIsRetainedAndNotWarnedAsRemoved() throws Exception {
+        RawPdf r = new RawPdf();
+        r.add("<</Type/Catalog/Pages 2 0 R/PieceInfo<</Editor<</Private(secret)>>>>>>");
+        r.add("<</Type/Pages/Kids[3 0 R]/Count 1>>");
+        r.add("<</Type/Page/Parent 2 0 R/MediaBox[0 0 20 20]>>");
+        Path in = r.write(dir, "tiny-pieceinfo");
+        Path out = dir.resolve("copy.pdf");
+        PdfOptimizer.Result result = PdfOptimizer.optimize(in, out, PdfOptimizer.Options.defaults());
+        assertFalse(result.rewritten());
+        assertArrayEquals(Files.readAllBytes(in), Files.readAllBytes(out));
+        assertFalse(result.warnings().stream().anyMatch(w -> w.contains("/PieceInfo")), result.warnings().toString());
+        try (PDDocument d = Loader.loadPDF(out.toFile())) {
+            assertTrue(d.getDocumentCatalog().getCOSObject().containsKey("PieceInfo"));
+        }
+    }
+
     @Test
     void aBrokenCrossReferenceTableIsRebuilt() throws Exception {
         byte[] good = RawPdf.page("/Font<<" + RawPdf.helvetica("F1") + ">>", "BT /F1 12 Tf 10 10 Td (Hi) Tj ET")

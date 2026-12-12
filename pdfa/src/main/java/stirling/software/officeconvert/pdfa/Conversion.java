@@ -62,7 +62,7 @@ final class Conversion {
         if (level.part() == 1) {
             OptionalContentRemoval.run(doc, report);
         } else {
-            OptionalContent.configure(doc, level);
+            OptionalContent.configure(doc, level, report);
         }
         PdfFiles.stopIfInterrupted();
         PageSize.run(doc, level, report);
