@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.topdf;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -170,7 +171,7 @@ final class EpubBook {
                 if (styles.length() + body.length() + style.data().length() > MAX_BOOK_CHARS) {
                     throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
                 }
-                styles.append(scoped(style.data(), i, 0)).append('\n');
+                styles.append(scoped(packageUrls(style.data(), path), i, 0)).append('\n');
             }
             Element b = doc.body();
             unwrapSvgPictures(b);
@@ -722,10 +723,16 @@ final class EpubBook {
                 }
             }
         }
+        if (body.hasAttr("style")) {
+            body.attr("style", packageUrls(body.attr("style"), chapterPath));
+        }
+        for (Element e : body.select("[style]")) {
+            e.attr("style", packageUrls(e.attr("style"), chapterPath));
+        }
         for (Element a : body.select("a[href]")) {
             String href = a.attr("href").strip();
             if (href.startsWith("#")) {
-                a.attr("href", "#epub-c" + chapter + "-" + href.substring(1));
+                a.attr("href", "#epub-c" + chapter + "-" + decodedFragment(href.substring(1)));
                 continue;
             }
             if (href.matches("(?i)^[a-z][a-z0-9+.-]*:.*")) {
@@ -739,9 +746,32 @@ final class EpubBook {
             } else if (hash < 0 || hash == href.length() - 1) {
                 a.attr("href", "#epub-c" + other);
             } else {
-                a.attr("href", "#epub-c" + other + "-" + href.substring(hash + 1));
+                a.attr("href", "#epub-c" + other + "-" + decodedFragment(href.substring(hash + 1)));
             }
         }
+    }
+
+    // Fragments name elements by their literal id, so the percent-encoding a
+    // chapter href uses for a non-ASCII or spaced id must come off before the
+    // rewritten id is built (paths already decode in HtmlRefs.resolve).
+    private static String decodedFragment(String fragment) {
+        if (fragment.indexOf('%') < 0) {
+            return fragment;
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream(fragment.length());
+        for (int i = 0; i < fragment.length(); i++) {
+            char c = fragment.charAt(i);
+            int hi = c == '%' && i + 2 < fragment.length() ? Character.digit(fragment.charAt(i + 1), 16) : -1;
+            int lo = hi >= 0 ? Character.digit(fragment.charAt(i + 2), 16) : -1;
+            if (hi >= 0 && lo >= 0) {
+                out.write(hi << 4 | lo);
+                i += 2;
+            } else {
+                byte[] b = String.valueOf(c).getBytes(StandardCharsets.UTF_8);
+                out.write(b, 0, b.length);
+            }
+        }
+        return out.toString(StandardCharsets.UTF_8);
     }
 
     private static void packageAbsolute(Element e, String attr, String chapterPath) {
