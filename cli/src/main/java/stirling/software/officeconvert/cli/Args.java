@@ -319,7 +319,8 @@ record Args(
         return switch (s.toLowerCase(Locale.ROOT)) {
             case "tablet" -> EbookOptions.Device.TABLET;
             case "kindle" -> EbookOptions.Device.KINDLE;
-            default -> throw new Usage("--device is tablet or kindle, not '" + s + "'");
+            case "kobo" -> EbookOptions.Device.KOBO;
+            default -> throw new Usage("--device is tablet, kindle or kobo, not '" + s + "'");
         };
     }
 

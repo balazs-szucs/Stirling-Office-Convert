@@ -6,7 +6,8 @@ public record EbookOptions(boolean chapters, Device device) {
 
     public enum Device {
         TABLET,
-        KINDLE
+        KINDLE,
+        KOBO
     }
 
     public EbookOptions {
