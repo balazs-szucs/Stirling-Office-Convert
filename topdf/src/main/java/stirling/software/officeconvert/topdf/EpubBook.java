@@ -264,7 +264,7 @@ final class EpubBook {
         if (body.selectFirst(NOTES) != null) {
             Element rest = body.clone();
             rest.select(NOTES).remove();
-            if (rest.text().length() < BRIEF_TEXT) {
+            if (rest.text().length() < BRIEF_TEXT && rest.selectFirst("h1, h2, h3, img, svg, image, table") == null) {
                 return true;
             }
         }
