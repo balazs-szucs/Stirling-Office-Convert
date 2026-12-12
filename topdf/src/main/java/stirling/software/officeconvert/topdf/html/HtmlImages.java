@@ -457,6 +457,9 @@ final class HtmlImages {
 
     // The size a picture is shown at, in points, from its CSS and its natural size
     private static float[] box(Map<String, String> d, Look look, float natW, float natH, float maxWidth, float maxHeight) {
+        // a picture with no size of its own is shown at its natural size times the zoom, as a browser shows it
+        natW *= look.zoom;
+        natH *= look.zoom;
         float ratio = aspectRatio(d.get("aspect-ratio"));
         if (ratio > 0) {
             natH = natW / ratio;

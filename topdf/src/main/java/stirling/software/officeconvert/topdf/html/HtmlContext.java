@@ -148,6 +148,9 @@ final class HtmlContext {
                 d.putIfAbsent(box + (rtl ? "-left" : "-right"), end);
             }
         }
+        float effZoom = parent.zoom * Css.zoom(d.get("zoom"));
+        float rootZoom = Css.rootZoom();
+        Css.scaleLengths(d, effZoom, rootZoom == 0 ? effZoom : effZoom / rootZoom);
         return d;
     }
 
