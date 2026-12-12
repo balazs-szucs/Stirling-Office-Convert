@@ -1,6 +1,9 @@
 package stirling.software.officeconvert.html;
 
+import java.awt.image.BufferedImage;
 import java.io.BufferedWriter;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -25,10 +28,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import javax.imageio.ImageIO;
+import javax.imageio.stream.ImageOutputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 import stirling.software.officeconvert.EbookOptions;
 import stirling.software.officeconvert.Pictures;
 import stirling.software.officeconvert.build.DocSink;
+import stirling.software.officeconvert.extract.ExifOrientation;
 import stirling.software.officeconvert.model.Block;
 import stirling.software.officeconvert.model.Inline;
 import stirling.software.officeconvert.model.Numbering;
@@ -396,6 +404,27 @@ public final class EpubWriter implements DocSink, Closeable {
     }
 
     private String picture(String type, byte[] bytes) throws IOException {
+        // A JPEG that reaches the book still carrying EXIF is turned upright here (PNG), so readers that
+        // ignore EXIF show it as taken. Memory-cached streams keep document bytes out of ImageIO's file cache.
+        if (type.equalsIgnoreCase("image/jpeg") || type.equalsIgnoreCase("image/jpg")) {
+            int orientation = ExifOrientation.orientation(bytes);
+            if (orientation > 1) {
+                try {
+                    BufferedImage img = ImageIO.read(new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes)));
+                    if (img != null && (long) img.getWidth() * img.getHeight() <= 25_000_000L) {
+                        ByteArrayOutputStream png = new ByteArrayOutputStream();
+                        try (ImageOutputStream out = new MemoryCacheImageOutputStream(png)) {
+                            if (ImageIO.write(ExifOrientation.turn(img, orientation), "png", out)) {
+                                bytes = png.toByteArray();
+                                type = "image/png";
+                            }
+                        }
+                    }
+                } catch (IOException | RuntimeException broken) {
+                    // Keep the stored bytes; a reader that honours EXIF still shows the picture upright.
+                }
+            }
+        }
         String hash = sha1(bytes);
         Media known = pictures.get(hash);
         if (known != null) {

@@ -13,8 +13,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
@@ -26,6 +29,7 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
@@ -37,6 +41,7 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.rendering.PDFRenderer;
 
 import stirling.software.officeconvert.Pictures;
+import stirling.software.officeconvert.extract.ExifOrientation;
 import stirling.software.officeconvert.extract.ImageBudget;
 import stirling.software.officeconvert.extract.Jpeg;
 import stirling.software.officeconvert.extract.PageGraphics.ImageDraw;
@@ -107,10 +112,44 @@ final class MediaEncoder {
         textFreePage = -1;
     }
 
+    private static final Map<COSStream, Integer> EXIF = Collections.synchronizedMap(new WeakHashMap<>());
+
+    // Only an axis-aligned placement can still owe the picture its EXIF turn: a turned or flipped
+    // placement was already composed by whoever made the PDF, so baking EXIF would turn it twice.
+    static int exifOrientation(ImageDraw draw) throws InterruptedIOException {
+        if (draw.quarterTurns() != 0 || draw.flipH() || draw.flipV() || draw.skewed() || draw.stencilRgb() >= 0
+                || !(draw.image() instanceof PDImageXObject x)) {
+            return 1;
+        }
+        COSStream stream = x.getCOSObject();
+        Integer known = EXIF.get(stream);
+        if (known != null) {
+            return known;
+        }
+        int orientation = 1;
+        try {
+            boolean dct = x.getStream().getFilters().stream().anyMatch(f -> f.equals(COSName.DCT_DECODE)
+                    || f.equals(COSName.DCT_DECODE_ABBREVIATION));
+            if (dct && StreamGuard.fits(stream)) {
+                List<String> stop = List.of(COSName.DCT_DECODE.getName(), COSName.DCT_DECODE_ABBREVIATION.getName());
+                try (InputStream in = x.getStream().createInputStream(stop)) {
+                    orientation = ExifOrientation.orientation(in.readNBytes(1 << 18));
+                }
+            }
+        } catch (InterruptedIOException stop) {
+            throw stop;
+        } catch (IOException | RuntimeException broken) {
+            orientation = 1;
+        }
+        EXIF.put(stream, orientation);
+        return orientation;
+    }
+
     Encoded image(ImageDraw draw) throws InterruptedIOException {
         try {
             PDImage image = draw.image();
-            if (draw.stencilRgb() < 0 && image instanceof PDImageXObject x && opacity(draw) == 255
+            int exif = exifOrientation(draw);
+            if (exif <= 1 && draw.stencilRgb() < 0 && image instanceof PDImageXObject x && opacity(draw) == 255
                     && StreamGuard.fits(x.getCOSObject())) {
                 Encoded raw = rawJpeg(x, lossless);
                 if (raw != null) {
@@ -136,6 +175,7 @@ final class MediaEncoder {
                 return null;
             }
             bi = faded(lossless ? bi : limit(bi), opacity(draw));
+            bi = ExifOrientation.turn(bi, exif);
             boolean alpha = bi.getColorModel().hasAlpha();
             if (!lossless && !alpha && (long) bi.getWidth() * bi.getHeight() >= JPEG_MIN_PIXELS && isPhoto(image)) {
                 return jpeg(bi, 0.9f);

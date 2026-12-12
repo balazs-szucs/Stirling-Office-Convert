@@ -68,12 +68,14 @@ final class MediaPlacer {
         media.endPage();
     }
 
-    private static Object mediaKey(ImageDraw d) {
+    private static Object mediaKey(ImageDraw d) throws IOException {
         if (d.key() == null) {
             return new Object();
         }
         int opacity = Math.round(d.alpha() * 255);
-        return d.stencilRgb() >= 0 || opacity < 255 ? List.of(d.key(), d.stencilRgb(), opacity) : d.key();
+        int exif = MediaEncoder.exifOrientation(d);
+        return d.stencilRgb() >= 0 || opacity < 255 || exif > 1 ? List.of(d.key(), d.stencilRgb(), opacity, exif)
+                : d.key();
     }
 
     Picture picture(PageLayout.Item item, PageLayout layout, java.awt.geom.AffineTransform toDisplay)
@@ -93,21 +95,27 @@ final class MediaPlacer {
                 }
                 ref = sink.media(enc.bytes(), enc.ext(), enc.width(), enc.height(), key);
             }
+            int exif = MediaEncoder.exifOrientation(d);
             boolean quarter = d.quarterTurns() % 2 == 1;
+            boolean swapped = quarter || exif >= 5;
             float fullW = d.right() - d.x();
             float fullH = d.bottom() - d.top();
-            Picture pic = new Picture(ref, quarter ? fullH : fullW, quarter ? fullW : fullH);
+            Picture pic = new Picture(ref, swapped ? fullH : fullW, swapped ? fullW : fullH);
             int order = page.graphics().order(d);
             pic.paintOrder = order == Integer.MAX_VALUE ? -1 : order;
             pic.rotation = d.quarterTurns() * 90;
             pic.flipH = d.flipH();
-            if (d.quarterTurns() == 0 && !d.flipH()) {
+            if (d.quarterTurns() == 0 && !d.flipH() && exif <= 1) {
                 pic.cropLeft = clamp((d.clipX() - d.x()) / fullW);
                 pic.cropRight = clamp((d.right() - d.clipRight()) / fullW);
                 pic.cropTop = clamp((d.clipTop() - d.top()) / fullH);
                 pic.cropBottom = clamp((d.bottom() - d.clipBottom()) / fullH);
                 pic.width = d.clipRight() - d.clipX();
                 pic.height = d.clipBottom() - d.clipTop();
+            } else if (exif > 1) {
+                // Crops name stored axes; the baked media has none left, so only the placed size survives.
+                pic.width = exif >= 5 ? d.clipBottom() - d.clipTop() : d.clipRight() - d.clipX();
+                pic.height = exif >= 5 ? d.clipRight() - d.clipX() : d.clipBottom() - d.clipTop();
             }
             return pic;
         }
