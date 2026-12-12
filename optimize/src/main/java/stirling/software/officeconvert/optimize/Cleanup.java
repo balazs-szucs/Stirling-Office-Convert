@@ -27,6 +27,8 @@ final class Cleanup {
 
     private static final COSName GO_TO = COSName.getPDFName("GoTo");
 
+    private static final COSName SHADING_KEY = COSName.getPDFName("Shading");
+
     private static final Set<COSName> DEFAULT_SPACES = Set.of(COSName.getPDFName("DefaultGray"),
             COSName.getPDFName("DefaultRGB"), COSName.getPDFName("DefaultCMYK"));
 
@@ -73,8 +75,11 @@ final class Cleanup {
                 if (previous != null && previous != category || !usage.complete()) {
                     unsafe.add(sub.loc);
                 }
-                used.computeIfAbsent(sub.loc, k -> new HashSet<>())
-                        .addAll(usage.names().getOrDefault(category, Set.of()));
+                Set<COSName> names = new HashSet<>(usage.names().getOrDefault(category, Set.of()));
+                if (category == Content.Category.COLOR_SPACE) {
+                    names.addAll(colourSpaceReferences(resolver, index, r.loc(), res, names));
+                }
+                used.computeIfAbsent(sub.loc, k -> new HashSet<>()).addAll(names);
             }
         }
         List<Roles.Loc> outside = new ArrayList<>();
@@ -123,6 +128,93 @@ final class Cleanup {
                     ? new Sub(new Roles.Loc(id, new Object[0]), d) : null;
         }
         return v instanceof COSDictionary d && !(d instanceof COSStream) ? new Sub(at.child(key), d) : null;
+    }
+
+    private static Set<COSName> colourSpaceReferences(Resolver resolver, Index index, Roles.Loc at,
+            COSDictionary res, Set<COSName> used) throws IOException {
+        Sub spaces = sub(resolver, index, at, res, COSName.COLORSPACE);
+        if (spaces == null) {
+            return Set.of();
+        }
+        Set<COSName> keys = spaces.dict.keySet();
+        Set<COSName> known = new HashSet<>(used);
+        Set<Integer> seen = new HashSet<>();
+        Sub shadings = sub(resolver, index, at, res, COSName.SHADING);
+        if (shadings != null) {
+            for (COSBase v : shadings.dict.getValues()) {
+                if (resolve(resolver, index, v) instanceof COSDictionary d) {
+                    collect(resolver, index, d.getItem(COSName.COLORSPACE), keys, known, seen, 0);
+                }
+            }
+        }
+        Sub xobjects = sub(resolver, index, at, res, COSName.XOBJECT);
+        if (xobjects != null) {
+            for (COSBase v : xobjects.dict.getValues()) {
+                if (resolve(resolver, index, v) instanceof COSDictionary d) {
+                    collect(resolver, index, d.getItem(COSName.COLORSPACE), keys, known, seen, 0);
+                    if (resolve(resolver, index, d.getItem(COSName.SMASK)) instanceof COSDictionary mask) {
+                        collect(resolver, index, mask.getItem(COSName.COLORSPACE), keys, known, seen, 0);
+                    }
+                }
+            }
+        }
+        Sub patterns = sub(resolver, index, at, res, COSName.PATTERN);
+        if (patterns != null) {
+            for (COSBase v : patterns.dict.getValues()) {
+                if (resolve(resolver, index, v) instanceof COSDictionary d) {
+                    collect(resolver, index, d.getItem(COSName.COLORSPACE), keys, known, seen, 0);
+                    if (resolve(resolver, index, d.getItem(SHADING_KEY)) instanceof COSDictionary shading) {
+                        collect(resolver, index, shading.getItem(COSName.COLORSPACE), keys, known, seen, 0);
+                    }
+                }
+            }
+        }
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            for (COSName name : new ArrayList<>(known)) {
+                int before = known.size();
+                collect(resolver, index, spaces.dict.getItem(name), keys, known, seen, 0);
+                grew |= known.size() != before;
+            }
+        }
+        return known;
+    }
+
+    private static COSBase resolve(Resolver resolver, Index index, COSBase v) throws IOException {
+        if (v instanceof COSObject o && o.getKey() != null) {
+            return resolver.load(index.id(o.getKey()));
+        }
+        return v instanceof COSObject o ? o.getObject() : v;
+    }
+
+    private static void collect(Resolver resolver, Index index, COSBase v, Set<COSName> keys, Set<COSName> out,
+            Set<Integer> seen, int depth) throws IOException {
+        if (v == null || depth > 32) {
+            return;
+        }
+        if (v instanceof COSObject o && o.getKey() != null) {
+            if (!seen.add(index.id(o.getKey()))) {
+                return;
+            }
+            v = resolver.load(index.id(o.getKey()));
+            if (v == null) {
+                return;
+            }
+        }
+        if (v instanceof COSName n) {
+            if (keys.contains(n)) {
+                out.add(n);
+            }
+        } else if (v instanceof COSDictionary d) {
+            for (COSBase e : d.getValues()) {
+                collect(resolver, index, e, keys, out, seen, depth + 1);
+            }
+        } else if (v instanceof COSArray a) {
+            for (int i = 0; i < a.size(); i++) {
+                collect(resolver, index, a.get(i), keys, out, seen, depth + 1);
+            }
+        }
     }
 
     static Map<Integer, List<Removal>> withoutBeads(Map<Integer, List<Removal>> removals, Roles roles) {
