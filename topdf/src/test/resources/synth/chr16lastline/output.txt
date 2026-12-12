@@ -1,0 +1,10 @@
+# Measured from the current build (PDFBox word x..x+width, trailing space runs excluded)
+# Block 1: justify + text-align-last:center
+line1: 72.0..272.0
+line2: 109.7..234.4
+# Block 2: justify + text-align-last:justify
+line3: 72.0..272.0
+line4: 72.0..272.0
+# Block 3: left + text-align-last:right
+line5: 72.0..251.6
+line6: 125.0..272.0

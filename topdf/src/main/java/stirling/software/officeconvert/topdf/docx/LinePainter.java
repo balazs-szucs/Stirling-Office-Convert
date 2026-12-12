@@ -48,6 +48,34 @@ final class LinePainter {
         if (free <= 0.01f) {
             return;
         }
+        String last = pp.lastJc;
+        if (rtl && last != null) {
+            last = switch (last) {
+                case "left", "start" -> "right";
+                case "right", "end" -> "left";
+                default -> last;
+            };
+        }
+        String brk = line.breakType;
+        boolean affected = brk != null;
+        if (affected && last != null) {
+            boolean distribute = jc.equals("distribute") || jc.equals("thaiDistribute");
+            switch (last) {
+                case "center" -> shift(line, free / 2);
+                case "right", "end" -> shift(line, free);
+                case "both", "lowKashida", "mediumKashida", "highKashida" -> {
+                    justify(line, free, distribute);
+                    // Text that cannot stretch to the edge is centred (CSS Text 6.4.3)
+                    float rest = line.right - line.end + line.hang;
+                    if (rest > 0.01f) {
+                        shift(line, rest / 2);
+                    }
+                }
+                default -> {
+                }
+            }
+            return;
+        }
         switch (jc) {
             case "center" -> shift(line, free / 2);
             case "right", "end" -> shift(line, free);

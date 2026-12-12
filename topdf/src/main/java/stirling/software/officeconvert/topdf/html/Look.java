@@ -39,6 +39,7 @@ final class Look {
     boolean smallCaps;
     float spacing;
     Paragraph.Align align = Paragraph.Align.LEFT;
+    String alignLast = "auto";
     boolean alignFixed;
     float lineMultiple;
     float linePoints;
@@ -76,6 +77,7 @@ final class Look {
         l.smallCaps = smallCaps;
         l.spacing = spacing;
         l.align = align;
+        l.alignLast = alignLast;
         l.alignFixed = alignFixed;
         l.lineMultiple = lineMultiple;
         l.hyphens = hyphens;
@@ -175,6 +177,16 @@ final class Look {
             l.alignFixed = keyword.contains("left") || keyword.contains("right")
                     || !keyword.equals("start") && !keyword.equals("end") && l.align == align && alignFixed;
             l.legacyAlign = WEBKIT_ALIGN.matcher(keyword).matches();
+            l.alignLast = keyword.equals("justify-all") ? "justify"
+                    : keyword.equals("match-parent") ? alignLast : "auto";
+        }
+        if ((v = d.get("text-align-last")) != null) {
+            String keyword = v.strip().toLowerCase(Locale.ROOT);
+            l.alignLast = switch (keyword) {
+                case "auto", "start", "end", "left", "right", "center", "justify" -> keyword;
+                case "match-parent" -> alignLast;
+                default -> alignLast;
+            };
         }
         if ((v = d.get("line-height")) != null) {
             lineHeight(l, v.strip().toLowerCase(Locale.ROOT));
@@ -251,7 +263,7 @@ final class Look {
         return switch (v.strip().toLowerCase(Locale.ROOT)) {
             case "center", "-webkit-center", "middle" -> Paragraph.Align.CENTER;
             case "right", "end", "-webkit-right" -> Paragraph.Align.RIGHT;
-            case "justify" -> Paragraph.Align.JUSTIFY;
+            case "justify", "justify-all" -> Paragraph.Align.JUSTIFY;
             case "left", "start", "-webkit-left" -> Paragraph.Align.LEFT;
             default -> parent;
         };
@@ -423,6 +435,18 @@ final class Look {
             case LEFT -> Paragraph.Align.RIGHT;
             case RIGHT -> Paragraph.Align.LEFT;
             default -> align;
+        };
+    }
+
+    Paragraph.Align visualAlignLast() {
+        return switch (alignLast) {
+            case "center" -> Paragraph.Align.CENTER;
+            case "justify" -> Paragraph.Align.JUSTIFY;
+            case "right" -> Paragraph.Align.RIGHT;
+            case "left" -> Paragraph.Align.LEFT;
+            case "end" -> rightToLeft ? Paragraph.Align.LEFT : Paragraph.Align.RIGHT;
+            case "start" -> rightToLeft ? Paragraph.Align.RIGHT : Paragraph.Align.LEFT;
+            default -> null;
         };
     }
 
