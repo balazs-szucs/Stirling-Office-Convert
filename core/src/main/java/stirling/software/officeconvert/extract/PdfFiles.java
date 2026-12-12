@@ -15,11 +15,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.apache.pdfbox.cos.COSDocument;
 import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessRead;
 import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 
 import stirling.software.officeconvert.UnsupportedFormatException;
@@ -35,6 +38,8 @@ public final class PdfFiles {
         T writeTo(Path part) throws IOException;
     }
 
+    private static final Log LOG = LogFactory.getLog(PdfFiles.class);
+
     private PdfFiles() {}
 
     public record Repairs(Salvage.Rebuilt salvaged, boolean pageTree) {}
@@ -46,7 +51,26 @@ public final class PdfFiles {
 
     public static PDDocument open(Path pdf, String password) throws IOException {
         JpxImageIO.install();
-        return load(pdf, password, true, true);
+        PDDocument doc = load(pdf, password, true, true);
+        notePermissions(doc);
+        return doc;
+    }
+
+    /**
+     * Says, once per open, when an encrypted document's permissions forbid copying
+     * its text but the password supplied (or its empty user password) opened it
+     * anyway. Opening with the owner password grants every permission, so it stays
+     * silent, as does any document that allows extraction or is not encrypted.
+     */
+    private static void notePermissions(PDDocument doc) {
+        if (!doc.isEncrypted()) {
+            return;
+        }
+        AccessPermission granted = doc.getCurrentAccessPermission();
+        if (granted != null && !granted.isOwnerPermission() && !granted.canExtractContent()) {
+            Warnings.note(LOG, "The document's permissions forbid copying its text; it was opened with the "
+                    + "password given (or its empty user password), so its text is readable here anyway");
+        }
     }
 
     public static PDDocument openAsStored(Path pdf, String password) throws IOException {
