@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 import org.apache.pdfbox.Loader;
@@ -60,6 +61,26 @@ class MetadataCarryOverTest {
             }
             input = output;
         }
+    }
+
+    @Test
+    void schemaEntryWithoutNamespaceUriDoesNotCrash() throws Exception {
+        String xmp = "<?xpacket begin='﻿' id='W5M0MpCehiHzreSzNTczkc9d'?>"
+                + "<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"
+                + "<rdf:Description rdf:about='' xmlns:pdfaExtension='http://www.aiim.org/pdfa/ns/extension/'"
+                + " xmlns:pdfaSchema='http://www.aiim.org/pdfa/ns/schema#'>"
+                + "<pdfaExtension:schemas><rdf:Bag><rdf:li rdf:parseType='Resource'>"
+                + "<pdfaSchema:schema>Broken Schema</pdfaSchema:schema>"
+                + "<pdfaSchema:prefix>broken</pdfaSchema:prefix>"
+                + "</rdf:li></rdf:Bag></pdfaExtension:schemas></rdf:Description>"
+                + "</rdf:RDF></x:xmpmeta><?xpacket end='w'?>";
+        RawPdf pdf = RawPdf.page("", "0 0 1 rg 10 10 50 50 re f");
+        pdf.add(RawPdf.stream("/Type/Metadata/Subtype/XML", xmp));
+        pdf.set(1, "<</Type/Catalog/Pages 2 0 R/Metadata 5 0 R>>");
+        Path input = Hostile.write(dir, "broken-schema", pdf);
+        Path output = dir.resolve("broken-schema-out.pdf");
+        PdfToPdfA.convert(input, output, PdfToPdfA.Options.defaults().level(PdfALevel.A2B));
+        assertTrue(Files.exists(output));
     }
 
     static String invoiceXmp() {
