@@ -43,6 +43,35 @@ class DamagedPdfLoadingTest {
         }
     }
 
+    private static String pageContent(String word) {
+        return "<< /Length "
+                + ("BT /F0 24 Tf 50 700 Td (" + word + ") Tj ET\n").getBytes(StandardCharsets.ISO_8859_1).length
+                + " >>\nstream\nBT /F0 24 Tf 50 700 Td (" + word + ") Tj ET\nendstream";
+    }
+
+    @Test
+    void salvagedPagesKeepTheOrderOfThePageTreeNotScanOrder() throws IOException {
+        // Kids order (6, 2, 4) differs from file/object-number scan order (2, 4, 6); no usable xref forces salvage
+        DamagedPdf pdf = DamagedPdf.hello().without(2).without(4).without(5)
+                .object(1, "<< /Kids [6 0 R 2 0 R 4 0 R] /Type /Pages /Count 3 >>")
+                .object(2, "<< /Parent 1 0 R /MediaBox [0 0 612 792] /Resources 8 0 R /Type /Page /Contents [3 0 R] >>")
+                .object(3, pageContent("Alpha"))
+                .object(4, "<< /Parent 1 0 R /MediaBox [0 0 612 792] /Resources 8 0 R /Type /Page /Contents [5 0 R] >>")
+                .object(5, pageContent("Bravo"))
+                .object(6, "<< /Parent 1 0 R /MediaBox [0 0 612 792] /Resources 8 0 R /Type /Page /Contents [7 0 R] >>")
+                .object(7, pageContent("Charlie"))
+                .object(8, "<< /Font << /F0 << /BaseFont /Times-Italic /Subtype /Type1 /Type /Font >> >> >>")
+                .object(9, "<< /Pages 1 0 R /Type /Catalog >>")
+                .trailer("/Root 3 0 R");
+        try (PDDocument doc = PdfFiles.open(write(pdf), null)) {
+            assertNotNull(PdfFiles.repairs(doc).salvaged());
+            assertEquals(3, doc.getNumberOfPages());
+            String text = text(doc);
+            assertTrue(text.indexOf("Charlie") >= 0 && text.indexOf("Charlie") < text.indexOf("Alpha")
+                    && text.indexOf("Alpha") < text.indexOf("Bravo"), text);
+        }
+    }
+
     @Test
     void aDocumentWithoutACatalogIsSalvaged() throws IOException {
         assertReadsOnePage(DamagedPdf.hello().without(5), true);

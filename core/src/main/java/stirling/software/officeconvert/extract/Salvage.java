@@ -44,6 +44,10 @@ public final class Salvage {
 
     private static final Pattern COUNT = Pattern.compile("/N\\s+(\\d+)");
 
+    private static final Pattern KIDS = Pattern.compile("/Kids\\s*\\[([^\\]]*)\\]");
+
+    private static final Pattern REFERENCE = Pattern.compile("(\\d+)\\s+\\d+\\s+R");
+
     private static final Pattern FIRST = Pattern.compile("/First\\s+(\\d+)");
 
     private static final int MAX_UNPACKED = 64 << 20;
@@ -133,6 +137,11 @@ public final class Salvage {
                 catalogNumber = -1;
             }
         }
+        List<Integer> ordered = kidsOrder(pagesNumber, bodies, new java.util.HashSet<>(pages));
+        if (ordered != null) {
+            pages.clear();
+            pages.addAll(ordered);
+        }
         String inheritedFrom = packed.containsKey(pagesNumber) && pagesGeneration == 0 ? packed.get(pagesNumber)
                 : generations.getOrDefault(pagesNumber, -1) == pagesGeneration && offsets.containsKey(pagesNumber)
                         ? text.substring(offsets.get(pagesNumber), Math.min(text.length(),
@@ -211,6 +220,47 @@ public final class Salvage {
             }
         }
         return catalog;
+    }
+
+    // Page order recorded in the salvaged page tree wins over scan order (packed objects scan in object-number order)
+    private static List<Integer> kidsOrder(int start, Map<Integer, String> bodies, java.util.Set<Integer> pages) {
+        List<Integer> out = new ArrayList<>();
+        if (!kidsWalk(start, bodies, out, new java.util.HashSet<>(), 0)) {
+            return null;
+        }
+        return out.size() == pages.size() && new java.util.HashSet<>(out).equals(pages) ? out : null;
+    }
+
+    private static boolean kidsWalk(int number, Map<Integer, String> bodies, List<Integer> out,
+            java.util.Set<Integer> visited, int depth) {
+        if (depth > 64 || !visited.add(number)) {
+            return false;
+        }
+        String body = bodies.get(number);
+        if (body == null) {
+            return false;
+        }
+        Matcher kids = KIDS.matcher(body);
+        if (!kids.find()) {
+            if (PAGE.matcher(body).find() && !body.contains("/Kids")) {
+                out.add(number);
+                return true;
+            }
+            return false;
+        }
+        Matcher refs = REFERENCE.matcher(kids.group(1));
+        boolean any = false;
+        while (refs.find()) {
+            any = true;
+            int kid = Integer.parseInt(refs.group(1));
+            String kidBody = bodies.get(kid);
+            if (kidBody != null && PAGE.matcher(kidBody).find() && !kidBody.contains("/Kids")) {
+                out.add(kid);
+            } else if (!kidsWalk(kid, bodies, out, visited, depth + 1)) {
+                return false;
+            }
+        }
+        return any;
     }
 
     private static long appendPacked(TreeMap<Integer, String> packed, int pagesNumber, StringBuilder added,
