@@ -165,7 +165,7 @@ final class RunningContent {
                 boolean total = run < r.totalPages.length && r.totalPages[run] && !page;
                 if (page || total) {
                     if (m.start() > last) {
-                        p.inlines.add(new Inline.Text(s.substring(last, m.start()), t.style(), t.link(), t.anchorPage()));
+                        p.inlines.add(new Inline.Text(s.substring(last, m.start()), t.style(), t.link(), t.anchorPage(), t.linkTitle()));
                     }
                     p.inlines.add(new Inline.PageNumber(t.style(), total));
                     last = m.end();
@@ -173,7 +173,7 @@ final class RunningContent {
                 run++;
             }
             if (last < s.length()) {
-                p.inlines.add(new Inline.Text(s.substring(last), t.style(), t.link(), t.anchorPage()));
+                p.inlines.add(new Inline.Text(s.substring(last), t.style(), t.link(), t.anchorPage(), t.linkTitle()));
             }
         }
     }

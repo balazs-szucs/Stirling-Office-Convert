@@ -398,7 +398,7 @@ final class Positioned {
             for (int i = 0; i < p.inlines.size(); i++) {
                 if (p.inlines.get(i) instanceof Inline.Text t) {
                     p.inlines.set(i, new Inline.Text(t.text(), t.style().withSize(Math.max(1, t.style().size() * k)),
-                            t.link(), t.anchorPage()));
+                            t.link(), t.anchorPage(), t.linkTitle()));
                 }
             }
             if (p.lineRule != Paragraph.LineRule.AUTO) {

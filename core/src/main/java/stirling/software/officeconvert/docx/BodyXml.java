@@ -245,6 +245,7 @@ final class BodyXml {
 
     private void inlines(StringBuilder sb, List<Inline> inlines, RunStyle base) {
         String openLink = null;
+        String openTitle = null;
         String openMath = null;
         Inline.Text afterMath = null;
         RunStyle lineStyle = null;
@@ -260,6 +261,7 @@ final class BodyXml {
                     if (openLink != null) {
                         sb.append("</w:hyperlink>");
                         openLink = null;
+                        openTitle = null;
                     }
                     String lead = t.text().substring(0, t.text().length() - t.text().stripLeading().length());
                     if (!lead.isEmpty()) {
@@ -272,19 +274,36 @@ final class BodyXml {
                 continue;
             }
             openMath = null;
-            String link = in instanceof Inline.Text t ? Links.target(t) : null;
-            if (!Objects.equals(link, openLink)) {
+            String link;
+            String title;
+            if (in instanceof Inline.Text t) {
+                link = Links.target(t);
+                title = link == null ? null : t.linkTitle();
+            } else if (in instanceof Inline.Image img) {
+                link = Links.target(img.picture().link);
+                title = link == null ? null : img.picture().linkTitle;
+            } else {
+                link = null;
+                title = null;
+            }
+            if (!Objects.equals(link, openLink) || !Objects.equals(title, openTitle)) {
                 if (openLink != null) {
                     sb.append("</w:hyperlink>");
                 }
                 if (link != null) {
                     if (link.startsWith("#")) {
-                        sb.append("<w:hyperlink w:anchor=\"").append(Xml.esc(link.substring(1))).append("\" w:history=\"1\">");
+                        sb.append("<w:hyperlink w:anchor=\"").append(Xml.esc(link.substring(1))).append("\"");
                     } else {
-                        sb.append("<w:hyperlink r:id=\"").append(ctx.linkRel(link)).append("\" w:history=\"1\">");
+                        sb.append("<w:hyperlink r:id=\"").append(ctx.linkRel(link)).append("\"");
                     }
+                    if (title != null && !title.isEmpty()) {
+                        sb.append(" w:tooltip=\"").append(Xml.esc(title.replace('\n', ' ').replace('\r', ' ')))
+                                .append("\"");
+                    }
+                    sb.append(" w:history=\"1\">");
                 }
                 openLink = link;
+                openTitle = title;
             }
             switch (in) {
                 case Inline.Text t -> {

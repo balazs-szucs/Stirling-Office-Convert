@@ -56,7 +56,12 @@ public final class PdfOutput implements Closeable {
 
     private record Target(int page, float x, float yTop) {}
 
-    private record Link(PDPage page, PDRectangle rect, Target target, String destination) {}
+    private record Link(PDPage page, PDRectangle rect, Target target, String destination, String title) {
+
+        Link(PDPage page, PDRectangle rect, Target target, String destination) {
+            this(page, rect, target, destination, null);
+        }
+    }
 
     private record Entry(String title, int level, Target target, String destination) {}
 
@@ -235,6 +240,9 @@ public final class PdfOutput implements Closeable {
             link.setBorderStyle(noBorder());
             link.setDestination(dest);
             link.setPrinted(true);
+            if (l.title() != null && !l.title().isEmpty()) {
+                link.setContents(l.title());
+            }
             CanvasLinks.addAnnotation(l.page(), link);
         }
         forms.write(document);
@@ -285,6 +293,10 @@ public final class PdfOutput implements Closeable {
 
     void link(PDPage page, PDRectangle rect, String destination) {
         links.add(new Link(page, rect, null, destination));
+    }
+
+    void link(PDPage page, PDRectangle rect, String destination, String title) {
+        links.add(new Link(page, rect, null, destination, title));
     }
 
     void field(AcroForms.Widget widget) {

@@ -101,6 +101,7 @@ final class Flow {
     private Paragraph.ListRef pendingMarker;
     private boolean lastSpace = true;
     private String link;
+    private String linkTitle;
     private final List<String> pendingAnchors = new ArrayList<>();
     private int anchors;
     private int forceInline;
@@ -861,15 +862,19 @@ final class Flow {
 
     private void anchor(Element e, Look look, Frame frame, int depth) throws IOException {
         String before = link;
+        String beforeTitle = linkTitle;
         String href = e.attr("href").strip();
         String safe = href.isEmpty() ? null
                 : href.startsWith("#") && href.length() > 1
                         ? "#" + anchorName(HtmlRefs.percentDecoded(href.substring(1))) : Links.safeUrl(href);
         if (safe != null) {
             link = safe;
+            String tip = e.hasAttr("title") ? e.attr("title") : null;
+            linkTitle = tip == null || tip.isEmpty() ? null : tip;
         }
         walkChildren(e, look, frame, depth);
         link = before;
+        linkTitle = beforeTitle;
     }
 
     private void block(Element e, String tag, Map<String, String> d, Look look, Frame frame, int depth)
@@ -1551,7 +1556,8 @@ final class Flow {
             float space = i == 0 ? 0 : plan.gap() + sideSpace(plan.items().get(i - 1), look, "right")
                     + sideSpace(plan.items().get(i), look, "left");
             // Items that touch stay touching (a word split into letters); spaced ones keep a gap
-            pendingGap = space >= 1 ? new Inline.Text(space >= 6 ? "\u2002" : " ", look.run(), link, -1) : null;
+            pendingGap = space >= 1
+                    ? new Inline.Text(space >= 6 ? "\u2002" : " ", look.run(), link, -1, linkTitle) : null;
             forceInline++;
             try {
                 element(plan.items().get(i), look, frame, depth + 1);
@@ -1631,7 +1637,7 @@ final class Flow {
         if (rowNested == 0) {
             para.inlines.add(new Inline.Break());
         } else if (!lastSpace) {
-            para.inlines.add(new Inline.Text(" ", look.run(), link, -1));
+            para.inlines.add(new Inline.Text(" ", look.run(), link, -1, linkTitle));
         }
         lastSpace = true;
     }
@@ -1866,7 +1872,7 @@ final class Flow {
             boolean tab = c == '\t' && keepSpaces;
             if (i == text.length() || lineEnd || tab) {
                 if (i > from) {
-                    inline(new Inline.Text(text.substring(from, i), style, link, -1), look);
+                    inline(new Inline.Text(text.substring(from, i), style, link, -1, linkTitle), look);
                 }
                 if (lineEnd) {
                     inline(new Inline.Break(), look);
@@ -1913,7 +1919,8 @@ final class Flow {
                     : fixed ? Glyphs.lineHeight(rs.size(), rs.font(), rs.bold(), rs.italic()) : 0;
             float own = fixed ? para.lineHeight : 0;
             if (line > own + 0.01f) {
-                in = new Inline.Text(t.text(), t.style().withLineHeight(line), t.link(), t.anchorPage());
+                in = new Inline.Text(t.text(), t.style().withLineHeight(line), t.link(), t.anchorPage(),
+                        t.linkTitle());
             }
         }
         para.inlines.add(in);
@@ -2114,7 +2121,7 @@ final class Flow {
         float inset = edge ? 2 : 0;
         float lines = (float) Math.floor((h - 2 * inset) / (r.size() * 1.2f));
         if (!alt.isEmpty() && lines >= 1 && w - 2 * inset >= r.size()) {
-            shown.inlines.add(new Inline.Text(alt, r, link, -1));
+            shown.inlines.add(new Inline.Text(alt, r, link, -1, linkTitle));
         }
         return new Inline.FormControl(null, shown, w, h, inset, inset, inset, inset, -1, edge ? MISSING_EDGE : -1,
                 edge ? 0.75f : 0, 0, false, 0, false, true);
@@ -2126,6 +2133,8 @@ final class Flow {
     }
 
     private void place(Picture pic, Map<String, String> d, Look look, Frame frame) throws IOException {
+        pic.link = link;
+        pic.linkTitle = linkTitle;
         String f = d.getOrDefault("float", floatOf).strip().toLowerCase(Locale.ROOT);
         if ((f.equals("left") || f.equals("right")) && forceInline == 0 && !inCell && pic.width < frame.width() * 0.7f) {
             // A floated picture sits at the side of the text, which wraps around it as in a browser
@@ -2200,6 +2209,8 @@ final class Flow {
             default -> 0f;
         };
         float left = p.indentLeft + Math.max(0, blockFrame.width() - pic.width) * share;
+        pic.link = link;
+        pic.linkTitle = linkTitle;
         p.inlines.add(new Inline.Image(pic));
         for (Svg.Label label : drawn.labels()) {
             p.inlines.add(FlowImages.textBox(label, left, look));

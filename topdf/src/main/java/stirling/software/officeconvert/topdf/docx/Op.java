@@ -31,7 +31,12 @@ sealed interface Op {
     record Image(DecodedPicture picture, float x, float y, float w, float h, Crop crop, float rotation, boolean flipH,
             boolean flipV, float alpha) implements Op {}
 
-    record Link(float x, float y, float w, float h, String url, String anchor) implements Op {}
+    record Link(float x, float y, float w, float h, String url, String anchor, String title) implements Op {
+
+        Link(float x, float y, float w, float h, String url, String anchor) {
+            this(x, y, w, h, url, anchor, null);
+        }
+    }
 
     record Field(float x, float y, float w, float h, FormField field, float size, Color color, List<Op> look)
             implements Op {}

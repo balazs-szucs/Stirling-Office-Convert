@@ -380,8 +380,12 @@ public final class PdfCanvas implements Closeable {
     }
 
     public boolean link(float x, float y, float w, float h, String url) throws IOException {
+        return link(x, y, w, h, url, null);
+    }
+
+    public boolean link(float x, float y, float w, float h, String url, String title) throws IOException {
         open();
-        return links.link(x, y, w, h, url);
+        return links.link(x, y, w, h, url, title);
     }
 
     public void field(float x, float y, float w, float h, FormField field, float size, Color color,
@@ -392,9 +396,13 @@ public final class PdfCanvas implements Closeable {
     }
 
     public void linkTo(float x, float y, float w, float h, String destination) {
+        linkTo(x, y, w, h, destination, null);
+    }
+
+    public void linkTo(float x, float y, float w, float h, String destination, String title) {
         Objects.requireNonNull(destination, "destination");
         open();
-        links.linkTo(x, y, w, h, destination);
+        links.linkTo(x, y, w, h, destination, title);
     }
 
     public void linkToPage(float x, float y, float w, float h, int pageIndex, float yTop) {

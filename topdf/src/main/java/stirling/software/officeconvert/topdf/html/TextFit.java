@@ -146,7 +146,7 @@ final class TextFit {
             }
             int at = t.text().lastIndexOf(' ', left);
             String kept = t.text().substring(0, Math.max(0, at > 0 ? at : left)).stripTrailing();
-            p.inlines.set(i, new Inline.Text(kept + "\u2026", t.style(), t.link(), t.anchorPage()));
+            p.inlines.set(i, new Inline.Text(kept + "\u2026", t.style(), t.link(), t.anchorPage(), t.linkTitle()));
             p.inlines.subList(i + 1, p.inlines.size()).clear();
             return;
         }
@@ -157,7 +157,7 @@ final class TextFit {
             inlines.removeFirst();
         }
         if (!inlines.isEmpty() && inlines.getFirst() instanceof Inline.Text t && t.text().startsWith(" ")) {
-            inlines.set(0, new Inline.Text(t.text().stripLeading(), t.style(), t.link(), t.anchorPage()));
+            inlines.set(0, new Inline.Text(t.text().stripLeading(), t.style(), t.link(), t.anchorPage(), t.linkTitle()));
         }
     }
 
@@ -182,7 +182,7 @@ final class TextFit {
                 if (s.length() != t.text().length() && !t.text().endsWith("\u00a0")) {
                     inlines.removeLast();
                     if (!s.isEmpty()) {
-                        inlines.add(new Inline.Text(s, t.style(), t.link(), t.anchorPage()));
+                        inlines.add(new Inline.Text(s, t.style(), t.link(), t.anchorPage(), t.linkTitle()));
                         return;
                     }
                     continue;

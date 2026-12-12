@@ -4,7 +4,12 @@ import java.util.List;
 
 public sealed interface Inline {
 
-    record Text(String text, RunStyle style, String link, int anchorPage) implements Inline {}
+    record Text(String text, RunStyle style, String link, int anchorPage, String linkTitle) implements Inline {
+
+        public Text(String text, RunStyle style, String link, int anchorPage) {
+            this(text, style, link, anchorPage, null);
+        }
+    }
 
     record Tab(RunStyle style) implements Inline {}
 

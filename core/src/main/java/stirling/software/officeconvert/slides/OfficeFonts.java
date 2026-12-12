@@ -96,7 +96,7 @@ final class OfficeFonts {
             if (runs.inlines.get(i) instanceof Inline.Text t && t.style().font() != null) {
                 String family = byLook.get(look(t.style().font(), t.style().bold(), t.style().italic()));
                 if (family != null && !family.isEmpty()) {
-                    runs.inlines.set(i, new Inline.Text(t.text(), restyle(t.style(), family), t.link(), t.anchorPage()));
+                    runs.inlines.set(i, new Inline.Text(t.text(), restyle(t.style(), family), t.link(), t.anchorPage(), t.linkTitle()));
                 }
             }
         }

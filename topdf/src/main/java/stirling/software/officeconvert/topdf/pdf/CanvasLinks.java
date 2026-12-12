@@ -37,6 +37,10 @@ final class CanvasLinks {
     }
 
     boolean link(float x, float y, float w, float h, String url) throws IOException {
+        return link(x, y, w, h, url, null);
+    }
+
+    boolean link(float x, float y, float w, float h, String url, String title) throws IOException {
         String safe = SafeLinks.safeUrl(url);
         if (safe == null || !(w > 0 && h > 0) || page == null) {
             return false;
@@ -45,6 +49,9 @@ final class CanvasLinks {
         link.setRectangle(pdfRect(x, y, w, h));
         link.setBorderStyle(PdfOutput.noBorder());
         link.setPrinted(true);
+        if (title != null && !title.isEmpty()) {
+            link.setContents(title);
+        }
         PDActionURI action = new PDActionURI();
         action.setURI(safe);
         link.setAction(action);
@@ -60,8 +67,12 @@ final class CanvasLinks {
     }
 
     void linkTo(float x, float y, float w, float h, String destination) {
+        linkTo(x, y, w, h, destination, null);
+    }
+
+    void linkTo(float x, float y, float w, float h, String destination, String title) {
         if (w > 0 && h > 0 && page != null) {
-            output.link(page, pdfRect(x, y, w, h), destination);
+            output.link(page, pdfRect(x, y, w, h), destination, title);
         }
     }
 

@@ -2,7 +2,12 @@ package stirling.software.officeconvert.topdf.docx;
 
 sealed interface Inline {
 
-    record Link(String url, String anchor) {}
+    record Link(String url, String anchor, String title) {
+
+        Link(String url, String anchor) {
+            this(url, anchor, null);
+        }
+    }
 
     record Text(String text, RunProps rp, Link link) implements Inline {}
 

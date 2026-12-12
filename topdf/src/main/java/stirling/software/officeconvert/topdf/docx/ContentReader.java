@@ -482,7 +482,8 @@ final class ContentReader {
         if (url == null && anchor == null) {
             return null;
         }
-        return new Inline.Link(url, anchor);
+        String tip = k.attr("tooltip");
+        return new Inline.Link(url, anchor, tip == null || tip.isEmpty() ? null : tip);
     }
 
     private void simpleField(XEl k, List<Inline> out, RunProps paraRun, Inline.Link link) {

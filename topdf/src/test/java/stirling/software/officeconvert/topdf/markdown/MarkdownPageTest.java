@@ -281,4 +281,62 @@ class MarkdownPageTest {
     void runsOfDollarsStayText() {
         assertTrue(body("Costs $$$ and $x$\n").contains("$$$"));
     }
+
+    @Test
+    void inlineLinkTitlesInEveryQuoteForm() {
+        String html = body("[a](https://a.example/ \"dq\") [b](https://b.example/ 'sq') "
+                + "[c](https://c.example/ (paren)) [d](https://d.example/ \"\")\n");
+        assertTrue(html.contains("href=\"https://a.example/\" title=\"dq\""), html);
+        assertTrue(html.contains("href=\"https://b.example/\" title=\"sq\""), html);
+        assertTrue(html.contains("href=\"https://c.example/\" title=\"paren\""), html);
+        assertTrue(html.contains("href=\"https://d.example/\" title=\"\""), html);
+    }
+
+    @Test
+    void inlineLinkDestinationForms() {
+        String html = body("[a](<https://a.example/my uri>) [b](https://b.example/foo_(bar_(baz))) "
+                + "[c](https://c.example/foo\\(bar\\)) [d](<> \"t\") [e]()\n");
+        assertTrue(html.contains("href=\"https://a.example/my%20uri\""), html);
+        assertTrue(html.contains("href=\"https://b.example/foo_(bar_(baz))\""), html);
+        assertTrue(html.contains("href=\"https://c.example/foo(bar)\""), html);
+        assertTrue(html.contains("href=\"\" title=\"t\""), html);
+        assertTrue(html.contains("<a rel=\"nofollow\" href=\"\">e</a>"), html);
+    }
+
+    @Test
+    void parenTitleCannotHoldAnUnescapedCloseParen() {
+        String html = body("[a](https://a.example (t)itle))\n");
+        assertFalse(html.contains("title="), html);
+        assertTrue(html.contains("[a]("), html);
+        String escaped = body("[a](https://a.example (t\\)itle))\n");
+        assertTrue(escaped.contains("title=\"t)itle\""), escaped);
+    }
+
+    @Test
+    void destinationAndTitleNeedWhitespaceBetweenThem() {
+        String joined = body("[a](<https://a.example/>\"t\")\n");
+        assertFalse(joined.contains("title="), joined);
+        String split = body("[a](https://a.example/\n\"t\")\n");
+        assertTrue(split.contains("title=\"t\""), split);
+        String tabbed = body("[a](https://a.example/\t\"t\")\n");
+        assertTrue(tabbed.contains("title=\"t\""), tabbed);
+    }
+
+    @Test
+    void nestedLinksKeepTheInnerLinkAndImagesMayHoldLinks() {
+        String html = body("[foo [bar](https://inner.example/)](/outer) "
+                + "![foo [bar](https://inner.example/)](pic.png)\n");
+        assertTrue(html.contains("<a rel=\"nofollow\" href=\"https://inner.example/\">bar</a>"), html);
+        assertTrue(html.contains("alt=\"foo bar\""), html);
+    }
+
+    @Test
+    void linkTextMayHoldFormattingCodeAndImages() {
+        String html = body("[*a* **b** `c` ![alt](pic.png)](https://a.example/ \"t\")\n");
+        assertTrue(html.contains("<em>a</em>"), html);
+        assertTrue(html.contains("<strong>b</strong>"), html);
+        assertTrue(html.contains("<code>c</code>"), html);
+        assertTrue(html.contains("<img src=\"pic.png\" alt=\"alt\" />"), html);
+        assertTrue(html.contains("title=\"t\""), html);
+    }
 }

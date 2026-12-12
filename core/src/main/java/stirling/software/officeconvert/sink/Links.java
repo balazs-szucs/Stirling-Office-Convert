@@ -20,6 +20,13 @@ public final class Links {
 
     private Links() {}
 
+    public static String target(String link) {
+        if (link != null && INTERNAL.matcher(link).matches()) {
+            return link;
+        }
+        return link == null ? null : safeUrl(link);
+    }
+
     public static String target(Inline.Text t) {
         if (t.link() != null && INTERNAL.matcher(t.link()).matches()) {
             return t.link();

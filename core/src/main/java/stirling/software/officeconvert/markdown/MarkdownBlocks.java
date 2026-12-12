@@ -211,11 +211,11 @@ final class MarkdownBlocks {
                     StringBuilder text = new StringBuilder(clean(SymbolCodes.plain(t.text(), t.style() == null ? null : t.style().font())));
                     while (i + 1 < list.size() && list.get(i + 1) instanceof Inline.Text n
                             && sameMarkup(n.style(), t.style()) && Objects.equals(n.link(), t.link())
-                            && n.anchorPage() == t.anchorPage()) {
+                            && Objects.equals(n.linkTitle(), t.linkTitle()) && n.anchorPage() == t.anchorPage()) {
                         text.append(clean(SymbolCodes.plain(n.text(), n.style() == null ? null : n.style().font())));
                         i++;
                     }
-                    run(sb, text.toString(), t.style(), Links.target(t), inTable, plainWeight);
+                    run(sb, text.toString(), t.style(), Links.target(t), inTable, plainWeight, t.linkTitle());
                 }
                 case Inline.Tab tab -> sb.append(' ');
                 case Inline.Break br -> sb.append(join ? (!sb.isEmpty() && sb.charAt(sb.length() - 1) == '-' ? "" : " ")
@@ -240,6 +240,11 @@ final class MarkdownBlocks {
 
     private static void run(StringBuilder sb, String text, RunStyle s, String href, boolean inTable,
             boolean plainWeight) {
+        run(sb, text, s, href, inTable, plainWeight, null);
+    }
+
+    private static void run(StringBuilder sb, String text, RunStyle s, String href, boolean inTable,
+            boolean plainWeight, String title) {
         if (text.isBlank()) {
             sb.append(text.isEmpty() ? "" : " ");
             return;
@@ -280,7 +285,9 @@ final class MarkdownBlocks {
             }
         }
         if (href != null && !href.startsWith("#")) {
-            body = "[" + body + "](" + href.replace("(", "%28").replace(")", "%29").replace(" ", "%20") + ")";
+            String tip = title == null || title.isEmpty() ? ""
+                    : " \"" + title.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ") + "\"";
+            body = "[" + body + "](" + href.replace("(", "%28").replace(")", "%29").replace(" ", "%20") + tip + ")";
         }
         sb.append(lead > 0 ? " " : "").append(body).append(trail < text.length() ? " " : "");
     }

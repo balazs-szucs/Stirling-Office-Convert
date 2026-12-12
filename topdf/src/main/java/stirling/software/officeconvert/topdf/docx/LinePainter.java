@@ -279,7 +279,7 @@ final class LinePainter {
             Inline.Link link = s.w > 0 ? s.item.link : open;
             if (link != open) {
                 if (open != null && linkX1 > linkX0) {
-                    ops.add(new Op.Link(linkX0, 0, linkX1 - linkX0, line.height, open.url(), open.anchor()));
+                    ops.add(new Op.Link(linkX0, 0, linkX1 - linkX0, line.height, open.url(), open.anchor(), open.title()));
                 }
                 open = link;
                 linkX0 = s.x;
@@ -292,7 +292,7 @@ final class LinePainter {
             }
         }
         if (open != null && linkX1 > linkX0) {
-            ops.add(new Op.Link(linkX0, 0, linkX1 - linkX0, line.height, open.url(), open.anchor()));
+            ops.add(new Op.Link(linkX0, 0, linkX1 - linkX0, line.height, open.url(), open.anchor(), open.title()));
         }
         for (Item z : line.zero) {
             if (z.kind == Item.Kind.BOOKMARK) {

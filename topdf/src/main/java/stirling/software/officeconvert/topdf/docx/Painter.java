@@ -290,9 +290,9 @@ final class Painter {
                     i.flipV(), i.alpha());
             case Op.Link l -> {
                 if (l.url() != null) {
-                    c.link(l.x(), l.y(), l.w(), l.h(), l.url());
+                    c.link(l.x(), l.y(), l.w(), l.h(), l.url(), l.title());
                 } else if (l.anchor() != null) {
-                    c.linkTo(l.x(), l.y(), l.w(), l.h(), "bm:" + l.anchor());
+                    c.linkTo(l.x(), l.y(), l.w(), l.h(), "bm:" + l.anchor(), l.title());
                 }
             }
             case Op.Dest d -> c.destination("bm:" + d.name(), d.x(), d.y());

@@ -236,11 +236,11 @@ final class HtmlBlocks {
                     StringBuilder text = new StringBuilder(SymbolCodes.plain(t.text(), t.style() == null ? null : t.style().font()));
                     while (i + 1 < list.size() && list.get(i + 1) instanceof Inline.Text n
                             && Objects.equals(n.style(), t.style()) && Objects.equals(n.link(), t.link())
-                            && n.anchorPage() == t.anchorPage()) {
+                            && Objects.equals(n.linkTitle(), t.linkTitle()) && n.anchorPage() == t.anchorPage()) {
                         text.append(SymbolCodes.plain(n.text(), n.style() == null ? null : n.style().font()));
                         i++;
                     }
-                    run(sb, text.toString(), t.style(), base, Links.target(t));
+                    run(sb, text.toString(), t.style(), base, Links.target(t), t.linkTitle());
                 }
                 case Inline.Tab tab -> {
                     lastTab = gaps ? -1 : sb.length();
@@ -377,6 +377,10 @@ final class HtmlBlocks {
     }
 
     private void run(StringBuilder sb, String text, RunStyle s, RunStyle base, String href) {
+        run(sb, text, s, base, href, null);
+    }
+
+    private void run(StringBuilder sb, String text, RunStyle s, RunStyle base, String href, String title) {
         if (text.isEmpty()) {
             return;
         }
@@ -384,7 +388,13 @@ final class HtmlBlocks {
         if (href != null) {
             sb.append("<a href=\"");
             HtmlText.escape(sb, href);
-            sb.append("\">");
+            sb.append("\"");
+            if (title != null && !title.isEmpty()) {
+                sb.append(" title=\"");
+                HtmlText.escape(sb, title);
+                sb.append("\"");
+            }
+            sb.append(">");
             close.add("</a>");
         }
         if (s != null) {
