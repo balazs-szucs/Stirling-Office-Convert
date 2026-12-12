@@ -31,10 +31,22 @@ final class MobiBook {
     private static final Pattern LINK = Pattern.compile("(<a\\b[^<>]*?)\\bfilepos\\s*=\\s*['\"]?0*(\\d{1,10})['\"]?",
             Pattern.CASE_INSENSITIVE);
 
+    private static final Pattern IMG_TAG = Pattern.compile("<img\\b[^<>]*>", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern HI_RECINDEX = Pattern.compile("(?<![A-Za-z])hirecindex\\s*=\\s*['\"]?0*(\\d{1,6})['\"]?",
+            Pattern.CASE_INSENSITIVE);
+
     private static final Pattern RECINDEX = Pattern.compile("(?<![A-Za-z])recindex\\s*=\\s*['\"]?0*(\\d{1,6})['\"]?",
             Pattern.CASE_INSENSITIVE);
 
-    private static final Pattern OTHER_RECINDEX = Pattern.compile("\\b(?:hi|lo)recindex\\s*=\\s*['\"]?\\d*['\"]?",
+    private static final Pattern LOW_RECINDEX = Pattern.compile(
+            "(?<![A-Za-z])(?:lowrecindex|lorecindex)\\s*=\\s*['\"]?0*(\\d{1,6})['\"]?", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern VARIANT_ATTR = Pattern.compile(
+            "\\s*(?<![A-Za-z])(?:hirecindex|lowrecindex|lorecindex|recindex)\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)",
+            Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern SRC_ATTR = Pattern.compile("\\s*(?<![A-Za-z])src\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)",
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern GUIDE_START = Pattern.compile("<guide\\b", Pattern.CASE_INSENSITIVE);
@@ -272,9 +284,39 @@ final class MobiBook {
         s = MBP.matcher(s).replaceAll("");
         s = BREAK_END.matcher(s).replaceAll("");
         s = LINK.matcher(s).replaceAll("$1href=\"#filepos$2\"");
-        s = OTHER_RECINDEX.matcher(s).replaceAll("");
-        s = RECINDEX.matcher(s).replaceAll("src=\"images/$1\"");
+        s = images(s);
         return BASE_STYLE + paragraphSizes(fontSizes(s));
+    }
+
+    // The resolution variants of one picture: the high one wins, then the plain record
+    // index, then the low one, as in Calibre's MOBI reader (IMAGE_ATTRS order)
+    private static String images(String s) {
+        Matcher m = IMG_TAG.matcher(s);
+        StringBuilder out = new StringBuilder(s.length());
+        while (m.find()) {
+            String tag = m.group();
+            String chosen = variant(HI_RECINDEX, tag);
+            if (chosen == null) {
+                chosen = variant(RECINDEX, tag);
+            }
+            if (chosen == null) {
+                chosen = variant(LOW_RECINDEX, tag);
+            }
+            tag = VARIANT_ATTR.matcher(tag).replaceAll("");
+            if (chosen != null) {
+                tag = SRC_ATTR.matcher(tag).replaceAll("");
+                int at = tag.endsWith("/>") ? tag.length() - 2 : tag.length() - 1;
+                tag = tag.substring(0, at) + " src=\"images/" + chosen + "\"" + tag.substring(at);
+            }
+            m.appendReplacement(out, Matcher.quoteReplacement(tag));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+
+    private static String variant(Pattern p, String tag) {
+        Matcher m = p.matcher(tag);
+        return m.find() ? m.group(1) : null;
     }
 
     private static String fontSizes(String s) {

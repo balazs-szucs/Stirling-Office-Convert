@@ -112,6 +112,7 @@ class EbookToPdfTest {
         w.add(new byte[] {0, 0});
         int firstImage = w.add(png(Color.RED));
         w.add(png(Color.BLUE));
+        w.add(png(Color.GREEN));
         w.add(utf8("FLIS"));
         byte[] exth = MobiWriter.exth(MobiHeader.EXTH_AUTHOR, "A. Writer", MobiHeader.EXTH_TITLE, "The Mobi Book",
                 MobiHeader.EXTH_COVER, 0);
@@ -153,6 +154,56 @@ class EbookToPdfTest {
         String id = html.substring(anchor + 4, html.indexOf('"', anchor + 4));
         assertTrue(html.contains("href=\"#" + id + "\""), html);
         assertTrue(html.contains("text-indent:20pt"), html);
+    }
+
+    private static byte[] mobi6HiLo() throws IOException {
+        String text = "<html><body><h1>Resolution variants</h1><p>Body text.</p>"
+                + "<p><img lowrecindex=\"00001\" recindex=\"00002\" hirecindex=\"00003\"></p>"
+                + "<p><img lowrecindex=\"00001\"></p>"
+                + "</body></html>";
+        byte[] bytes = utf8(text);
+        List<byte[]> chunks = MobiWriter.chunks(bytes);
+        MobiWriter w = MobiWriter.create();
+        for (byte[] c : chunks) {
+            w.add(MobiWriter.withTrailing(c));
+        }
+        w.add(new byte[] {0, 0});
+        int firstImage = w.add(png(Color.RED));
+        w.add(png(Color.BLUE));
+        w.add(png(Color.GREEN));
+        w.add(utf8("FLIS"));
+        byte[] exth = MobiWriter.exth(MobiHeader.EXTH_AUTHOR, "A. Writer", MobiHeader.EXTH_TITLE, "HiLo Book",
+                MobiHeader.EXTH_COVER, 0);
+        w.records.set(0, MobiWriter.header(MobiHeader.NONE, bytes.length, chunks.size(), 0, 6, firstImage, -1, 0,
+                3, -1, 0, -1, -1, exth));
+        return w.build("BOOKMOBI");
+    }
+
+    @Test
+    void mobiImageVariantsPreferHiThenLow() throws IOException {
+        Path in = write("hilo.mobi", mobi6HiLo());
+        String html = MobiBook.read(in).book().html();
+        assertTrue(html.contains("/images/3"), html);
+        assertFalse(html.contains("/images/2"), html);
+        Path out = dir.resolve("hilo.mobi.pdf");
+        OfficeToPdf.convert(in, out, OPTIONS);
+        java.util.Set<Integer> centres = new java.util.HashSet<>();
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            for (PDPage page : doc.getPages()) {
+                for (var name : page.getResources().getXObjectNames()) {
+                    if (page.getResources().getXObject(name) instanceof PDImageXObject img) {
+                        java.awt.image.BufferedImage bi = img.getImage();
+                        centres.add(bi.getRGB(bi.getWidth() / 2, bi.getHeight() / 2) & 0xFFFFFF);
+                    }
+                }
+            }
+        }
+        assertTrue(centres.stream().anyMatch(rgb -> (rgb >> 16 & 0xFF) < 60 && (rgb >> 8 & 0xFF) > 200
+                && (rgb & 0xFF) < 60), "hi-res GREEN variant expected, got " + centres);
+        assertFalse(centres.stream().anyMatch(rgb -> (rgb >> 16 & 0xFF) < 60 && (rgb >> 8 & 0xFF) < 60
+                && (rgb & 0xFF) > 200), "mid recindex BLUE must not win over hirecindex: " + centres);
+        assertTrue(centres.stream().anyMatch(rgb -> (rgb >> 16 & 0xFF) > 200 && (rgb >> 8 & 0xFF) < 60
+                && (rgb & 0xFF) < 60), "low-only RED image (and cover) expected, got " + centres);
     }
 
     @Test
