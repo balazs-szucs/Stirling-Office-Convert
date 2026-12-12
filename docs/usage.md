@@ -694,7 +694,12 @@ none. Links keep only `http`, `https`,
 EPUB (`.epub`, EPUB 2 and 3) is read in its reading order (the package document's spine) into one HTML page: each
 document starts a new page, its own `<style>` rules apply only to it, links between documents become links inside
 the PDF, and the cover picture (an SVG-wrapped cover page included) comes first. Pictures and style sheets come from
-the book. A style sheet that only some documents link applies only to those. A book converts by default when it is
+the book. A style sheet that only some documents link applies only to those. A fixed-layout book (`rendition:layout`
+`pre-paginated`, in the package metadata or on a spine `itemref`) keeps each document on one page of its viewport
+size (its `viewport` meta, else a root SVG `viewBox`), with no added margins; `page-spread-left`, `page-spread-right`
+and `page-spread-center` placement is kept with blank pages where a side needs one, unless the book or item sets
+`rendition:spread` `none`; and in such a book a `linear="no"` document after the first linear one follows the spine
+as an appendix instead of interrupting it. A book converts by default when it is
 named `.epub` or streamed as `Format.EPUB`; a book inside any other `.zip`, or streamed as `Format.HTML`, is a package
 and needs `allowPackages`. DRM-protected books cannot be read.
 

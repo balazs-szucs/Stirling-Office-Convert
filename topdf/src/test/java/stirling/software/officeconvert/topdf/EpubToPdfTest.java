@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.topdf;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -824,6 +825,305 @@ class EpubToPdfTest {
         try (PDDocument doc = Loader.loadPDF(linedBook("long", full + 3, "Yours sincerely,").toFile())) {
             assertTrue(pageText(doc, 3).contains("Yours sincerely,"));
             assertTrue(pageText(doc, 4).contains("Chapter Two"));
+        }
+    }
+
+    private static String fxlChapter(int w, int h, String marker) {
+        return chapter("<meta name=\"viewport\" content=\"width=" + w + ", height=" + h + ", user-scalable=no\"/>",
+                "<div style=\"height:" + (h - 100) + "px;margin:0\">"
+                        + "<h1 style=\"margin:0\">" + marker + "</h1>"
+                        + "<p style=\"margin:0;text-align:right;width:100%\">Edge</p>"
+                        + "<p><a href=\"aux.xhtml\">See appendix</a></p></div>");
+    }
+
+    private Map<String, byte[]> fixedLayoutBook() {
+        Map<String, byte[]> e = new LinkedHashMap<>();
+        e.put("META-INF/container.xml", utf8("<?xml version=\"1.0\"?><container version=\"1.0\" "
+                + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
+                + "<rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>"
+                + "</rootfiles></container>"));
+        e.put("OEBPS/content.opf", utf8("<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" "
+                + "version=\"3.0\" unique-identifier=\"uid\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">"
+                + "<dc:identifier id=\"uid\">fxl</dc:identifier><dc:title>Fixed Book</dc:title>"
+                + "<dc:language>en</dc:language><meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta>"
+                + "<meta property=\"rendition:layout\">pre-paginated</meta>"
+                + "<meta property=\"rendition:spread\">both</meta></metadata><manifest>"
+                + "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>"
+                + "<item id=\"c1\" href=\"c1.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"c2\" href=\"c2.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"aux\" href=\"aux.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "</manifest><spine page-progression-direction=\"ltr\">"
+                + "<itemref idref=\"c1\" properties=\"page-spread-left\"/>"
+                + "<itemref idref=\"aux\" linear=\"no\"/>"
+                + "<itemref idref=\"c2\" properties=\"page-spread-right\"/>"
+                + "</spine></package>"));
+        e.put("OEBPS/c1.xhtml", utf8(fxlChapter(600, 800, "Left Page")));
+        e.put("OEBPS/c2.xhtml", utf8(fxlChapter(800, 600, "Right Page")));
+        e.put("OEBPS/aux.xhtml", utf8(fxlChapter(600, 800, "Appendix Note")));
+        e.put("OEBPS/nav.xhtml", utf8("<?xml version='1.0' encoding='utf-8'?>\n<!DOCTYPE html>\n"
+                + "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">"
+                + "<head><title>Contents</title></head><body><nav epub:type=\"toc\">"
+                + "<ol><li><a href=\"c1.xhtml\">Left Page</a></li></ol></nav></body></html>"));
+        return e;
+    }
+
+    private static float rightX(PDDocument doc, int page) throws IOException {
+        float[] right = {0};
+        PDFTextStripper stripper = new PDFTextStripper() {
+            @Override
+            protected void writeString(String text, List<org.apache.pdfbox.text.TextPosition> positions) {
+                for (org.apache.pdfbox.text.TextPosition t : positions) {
+                    if (!t.getUnicode().isBlank()) {
+                        right[0] = Math.max(right[0], t.getXDirAdj() + t.getWidthDirAdj());
+                    }
+                }
+            }
+        };
+        stripper.setStartPage(page);
+        stripper.setEndPage(page);
+        stripper.getText(doc);
+        return right[0];
+    }
+
+    @Test
+    void fixedLayoutKeepsViewportSpreadParityAndAppendixOrder() throws IOException {
+        Path out = dir.resolve("fxl.pdf");
+        OfficeToPdf.convert(epub("fxl.epub", fixedLayoutBook()), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(4, doc.getNumberOfPages());
+            float[][] sizes = {{450, 600}, {450, 600}, {600, 450}, {450, 600}};
+            for (int i = 0; i < sizes.length; i++) {
+                assertEquals(sizes[i][0], doc.getPage(i).getMediaBox().getWidth(), 1, "page " + (i + 1));
+                assertEquals(sizes[i][1], doc.getPage(i).getMediaBox().getHeight(), 1, "page " + (i + 1));
+            }
+            assertTrue(pageText(doc, 1).replace("\u00a0", "").isBlank(), pageText(doc, 1));
+            assertTrue(pageText(doc, 2).contains("Left Page"), pageText(doc, 2));
+            assertTrue(pageText(doc, 3).contains("Right Page"), pageText(doc, 3));
+            assertTrue(pageText(doc, 4).contains("Appendix Note"), pageText(doc, 4));
+            assertTrue(firstX(doc, 1) < 20, "left page text at " + firstX(doc, 1));
+            assertTrue(rightX(doc, 2) > 430, "left page edge at " + rightX(doc, 2));
+            assertTrue(rightX(doc, 3) > 580, "right page edge at " + rightX(doc, 3));
+        }
+    }
+
+    @Test
+    void reflowableBooksKeepNonLinearChaptersInPlace() throws IOException {
+        Map<String, byte[]> book = book();
+        book.put("OEBPS/content.opf", utf8(new String(book.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("<item id=\"c2\"", "<item id=\"aux\" href=\"text/aux.xhtml\" "
+                        + "media-type=\"application/xhtml+xml\"/><item id=\"c2\"")
+                .replace("<itemref idref=\"c2\"/>", "<itemref idref=\"aux\" linear=\"no\"/>"
+                        + "<itemref idref=\"c2\"/>")));
+        book.put("OEBPS/text/aux.xhtml", utf8(chapter("", "<h1>Auxiliary Note</h1><p>Read in place.</p>")));
+        Path out = dir.resolve("reflow-aux.pdf");
+        OfficeToPdf.convert(epub("reflow-aux.epub", book), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.indexOf("Chapter One") < text.indexOf("Auxiliary Note")
+                    && text.indexOf("Auxiliary Note") < text.indexOf("Chapter Two"), text);
+            for (int i = 0; i < doc.getNumberOfPages(); i++) {
+                assertEquals(595.3f, doc.getPage(i).getMediaBox().getWidth(), 1, "page " + (i + 1));
+            }
+        }
+    }
+
+    @Test
+    void fixedLayoutViewportsPagesAndSpreadsAreComputed() {
+        assertArrayEquals(new double[] {600, 800}, EpubBook.viewport(org.jsoup.Jsoup.parse(
+                "<html><head><meta name=\"viewport\" content=\"width=600, height=800, user-scalable=no\">"
+                        + "</head><body>x</body></html>")), 0.001);
+        assertArrayEquals(new double[] {451, 800}, EpubBook.viewport(org.jsoup.Jsoup.parse(
+                "<html><head><meta name=\"viewport\" content=\"width=451px, height=800px\">"
+                        + "</head><body>x</body></html>")), 0.001);
+        assertEquals(null, EpubBook.viewport(org.jsoup.Jsoup.parse(
+                "<html><head><meta name=\"viewport\" content=\"width=device-width, height=device-height\">"
+                        + "</head><body>x</body></html>")));
+        assertArrayEquals(new double[] {640, 480}, EpubBook.viewport(org.jsoup.Jsoup.parse(
+                "<html><body><svg viewBox=\"0 0 640 480\"></svg></body></html>")), 0.001);
+        assertEquals("fxl-45000x60000", EpubBook.fixedSize(600, 800).name());
+        assertEquals("450pt 600pt", EpubBook.fixedSize(600, 800).size());
+        assertEquals("338.25pt 600pt", EpubBook.fixedSize(451, 800).size());
+        assertEquals("72pt 72pt", EpubBook.fixedSize(10, 10).size());
+        assertArrayEquals(new int[] {1, 2}, EpubBook.spreadAdvance(1, "left", false));
+        assertArrayEquals(new int[] {0, 1}, EpubBook.spreadAdvance(2, "left", false));
+        assertArrayEquals(new int[] {0, 1}, EpubBook.spreadAdvance(1, "right", false));
+        assertArrayEquals(new int[] {1, 2}, EpubBook.spreadAdvance(2, "right", false));
+        assertArrayEquals(new int[] {0, 2}, EpubBook.spreadAdvance(1, "center", false));
+        assertArrayEquals(new int[] {1, 3}, EpubBook.spreadAdvance(2, "center", false));
+        assertArrayEquals(new int[] {0, 1}, EpubBook.spreadAdvance(1, "left", true));
+        assertArrayEquals(new int[] {1, 2}, EpubBook.spreadAdvance(1, "right", true));
+        assertArrayEquals(new int[] {0, 1}, EpubBook.spreadAdvance(3, "", false));
+    }
+
+    @Test
+    void nonLinearChaptersLeaveTheLinearFlowOnlyInFixedBooks() {
+        EpubBook.Chapter c1 = new EpubBook.Chapter("c1", true, true, "", "auto");
+        EpubBook.Chapter aux = new EpubBook.Chapter("aux", true, false, "", "auto");
+        EpubBook.Chapter c2 = new EpubBook.Chapter("c2", true, true, "", "auto");
+        assertEquals(List.of(c1, c2, aux), EpubBook.readingOrder(List.of(c1, aux, c2)));
+        EpubBook.Chapter cover = new EpubBook.Chapter("cover", true, false, "", "auto");
+        assertEquals(List.of(cover, c1), EpubBook.readingOrder(List.of(cover, c1)));
+        EpubBook.Chapter r1 = new EpubBook.Chapter("c1", false, true, "", "auto");
+        EpubBook.Chapter rAux = new EpubBook.Chapter("aux", false, false, "", "auto");
+        EpubBook.Chapter r2 = new EpubBook.Chapter("c2", false, true, "", "auto");
+        assertEquals(List.of(r1, rAux, r2), EpubBook.readingOrder(List.of(r1, rAux, r2)));
+    }
+
+    private static String fxlPage(String marker) {
+        return chapter("<meta name=\"viewport\" content=\"width=600, height=800\"/>",
+                "<h1>" + marker + "</h1><p>Fixed page.</p>");
+    }
+
+    private Map<String, byte[]> fxlBook(String direction, boolean cover, String[][] rows) throws IOException {
+        // rows: id, itemref properties ("" for none), chapter xhtml
+        Map<String, byte[]> e = new LinkedHashMap<>();
+        e.put("META-INF/container.xml", utf8("<?xml version=\"1.0\"?><container version=\"1.0\" "
+                + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
+                + "<rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>"
+                + "</rootfiles></container>"));
+        StringBuilder manifest = new StringBuilder("<item id=\"nav\" href=\"nav.xhtml\" "
+                + "media-type=\"application/xhtml+xml\" properties=\"nav\"/>");
+        if (cover) {
+            manifest.append("<item id=\"covimg\" href=\"images/cover.png\" media-type=\"image/png\" "
+                    + "properties=\"cover-image\"/>");
+            e.put("OEBPS/images/cover.png", png(Color.RED));
+        }
+        StringBuilder spine = new StringBuilder();
+        for (String[] row : rows) {
+            manifest.append("<item id=\"").append(row[0]).append("\" href=\"").append(row[0])
+                    .append(".xhtml\" media-type=\"application/xhtml+xml\"/>");
+            spine.append("<itemref idref=\"").append(row[0]).append('"');
+            if (!row[1].isBlank()) {
+                spine.append(" properties=\"").append(row[1]).append('"');
+            }
+            spine.append("/>");
+            e.put("OEBPS/" + row[0] + ".xhtml", utf8(row[2]));
+        }
+        e.put("OEBPS/content.opf", utf8("<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" "
+                + "version=\"3.0\" unique-identifier=\"uid\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">"
+                + "<dc:identifier id=\"uid\">fxl</dc:identifier><dc:title>Fixed Book</dc:title>"
+                + "<dc:language>en</dc:language><meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta>"
+                + "<meta property=\"rendition:layout\">pre-paginated</meta>"
+                + "<meta property=\"rendition:spread\">both</meta></metadata><manifest>"
+                + manifest + "</manifest><spine page-progression-direction=\"" + direction + "\">"
+                + spine + "</spine></package>"));
+        e.put("OEBPS/nav.xhtml", utf8(chapter("", "<nav><ol><li>x</li></ol></nav>")));
+        return e;
+    }
+
+    @Test
+    void rtlCenterStartsAFreshSpreadAtThePairStart() throws IOException {
+        Path out = dir.resolve("fxl-rtl-center.pdf");
+        OfficeToPdf.convert(epub("fxl-rtl-center.epub", fxlBook("rtl", false, new String[][] {
+            {"l", "page-spread-left", fxlPage("RtlLeftPage")},
+            {"c", "page-spread-center", fxlPage("RtlCenterPage")},
+            {"r", "page-spread-right", fxlPage("RtlRightPage")}})), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(5, doc.getNumberOfPages());
+            assertTrue(pageText(doc, 1).contains("RtlLeftPage"), pageText(doc, 1));
+            assertTrue(pageText(doc, 2).replace("\u00a0", "").isBlank(), pageText(doc, 2));
+            assertTrue(pageText(doc, 3).contains("RtlCenterPage"), pageText(doc, 3));
+            assertTrue(pageText(doc, 4).replace("\u00a0", "").isBlank(), pageText(doc, 4));
+            assertTrue(pageText(doc, 5).contains("RtlRightPage"), pageText(doc, 5));
+        }
+        Path out2 = dir.resolve("fxl-rtl-center-first.pdf");
+        OfficeToPdf.convert(epub("fxl-rtl-center-first.epub", fxlBook("rtl", false, new String[][] {
+            {"c", "page-spread-center", fxlPage("RtlCenterFirst")},
+            {"l", "page-spread-left", fxlPage("RtlLeftAfter")}})), out2,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out2.toFile())) {
+            assertEquals(2, doc.getNumberOfPages());
+            assertTrue(pageText(doc, 1).contains("RtlCenterFirst"), pageText(doc, 1));
+            assertTrue(pageText(doc, 2).contains("RtlLeftAfter"), pageText(doc, 2));
+        }
+    }
+
+    @Test
+    void manifestCoverAddsNoBlankPageInAFixedBook() throws IOException {
+        Path out = dir.resolve("fxl-cover.pdf");
+        OfficeToPdf.convert(epub("fxl-cover.epub", fxlBook("ltr", true, new String[][] {
+            {"c1", "", fxlPage("FirstAfterCover")}, {"c2", "", fxlPage("SecondAfterCover")}})), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(3, doc.getNumberOfPages());
+            for (int i = 0; i < 3; i++) {
+                assertEquals(450, doc.getPage(i).getMediaBox().getWidth(), 1, "page " + (i + 1));
+                assertEquals(600, doc.getPage(i).getMediaBox().getHeight(), 1, "page " + (i + 1));
+            }
+            assertTrue(images(doc.getPage(0)) >= 1);
+            assertTrue(pageText(doc, 2).contains("FirstAfterCover"), pageText(doc, 2));
+            assertTrue(pageText(doc, 3).contains("SecondAfterCover"), pageText(doc, 3));
+        }
+    }
+
+    @Test
+    void decorativeSvgIconDoesNotSizeThePage() throws IOException {
+        String iconTrap = chapter("", "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">"
+                + "<rect width=\"24\" height=\"24\" fill=\"red\"/></svg>"
+                + "<svg width=\"640\" height=\"480\" viewBox=\"0 0 640 480\">"
+                + "<rect width=\"640\" height=\"480\" fill=\"blue\"/>"
+                + "<text x=\"10\" y=\"40\" font-size=\"24\">MainSvgText</text></svg>"
+                + "<h1>IconTrapPage</h1>");
+        Path out = dir.resolve("fxl-icon.pdf");
+        OfficeToPdf.convert(epub("fxl-icon.epub", fxlBook("ltr", false, new String[][] {
+            {"c1", "", fxlPage("SizedPage")}, {"c2", "", iconTrap}})), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(2, doc.getNumberOfPages());
+            assertEquals(450, doc.getPage(1).getMediaBox().getWidth(), 1, "page 2");
+            assertEquals(600, doc.getPage(1).getMediaBox().getHeight(), 1, "page 2");
+            assertTrue(pageText(doc, 2).contains("IconTrapPage"), pageText(doc, 2));
+        }
+    }
+
+    @Test
+    void reflowChapterAfterAFixedChapterReturnsToTheBookPage() throws IOException {
+        String reflowFirst = chapter("", "<h1>ReflowFirst</h1><p>Reflowable opening prose.</p>");
+        String reflowAfter = chapter("", "<h1>ReflowAfterFixed</h1><p>Reflowable closing prose.</p>");
+        Path out = dir.resolve("fxl-mixed.pdf");
+        OfficeToPdf.convert(epub("fxl-mixed.epub", fxlBook("ltr", false, new String[][] {
+            {"r1", "rendition:layout-reflowable", reflowFirst},
+            {"f1", "page-spread-left", fxlPage("FixedLeftPage")},
+            {"r2", "rendition:layout-reflowable", reflowAfter}})), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(4, doc.getNumberOfPages());
+            assertEquals(450, doc.getPage(2).getMediaBox().getWidth(), 1, "page 3");
+            assertTrue(pageText(doc, 3).contains("FixedLeftPage"), pageText(doc, 3));
+            assertEquals(595.3f, doc.getPage(3).getMediaBox().getWidth(), 1, "page 4");
+            assertTrue(pageText(doc, 4).contains("ReflowAfterFixed"), pageText(doc, 4));
+        }
+    }
+
+    @Test
+    void fxlViewportSeparatorsSvgFallbackAndRtlCenterUnits() {
+        assertArrayEquals(new double[] {520, 720}, EpubBook.viewport(org.jsoup.Jsoup.parse(
+                "<html><head><meta name=\"viewport\" content=\"width=520; height=720\">"
+                        + "</head><body>x</body></html>")), 0.001);
+        assertEquals(null, EpubBook.viewport(org.jsoup.Jsoup.parse(
+                "<html><body><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\"></svg>"
+                        + "<svg viewBox=\"0 0 640 480\"></svg><p>Icon trap</p></body></html>")));
+        assertArrayEquals(new int[] {0, 2}, EpubBook.spreadAdvance(1, "center", true));
+        assertArrayEquals(new int[] {1, 3}, EpubBook.spreadAdvance(2, "center", true));
+        assertArrayEquals(new int[] {0, 2}, EpubBook.spreadAdvance(3, "center", true));
+    }
+
+    @Test
+    void spreadNoneBooksGetNoBlankPages() throws IOException {
+        Map<String, byte[]> book = fixedLayoutBook();
+        book.put("OEBPS/content.opf", utf8(new String(book.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("rendition:spread\">both", "rendition:spread\">none")));
+        Path out = dir.resolve("fxl-none.pdf");
+        OfficeToPdf.convert(epub("fxl-none.epub", book), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(3, doc.getNumberOfPages());
+            assertTrue(pageText(doc, 1).contains("Left Page"), pageText(doc, 1));
+            assertTrue(pageText(doc, 2).contains("Right Page"), pageText(doc, 2));
+            assertTrue(pageText(doc, 3).contains("Appendix Note"), pageText(doc, 3));
         }
     }
 }
