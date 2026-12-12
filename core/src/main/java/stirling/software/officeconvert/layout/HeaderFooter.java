@@ -127,7 +127,7 @@ public final class HeaderFooter {
         }
         float body = medianSize();
         for (RunningLine r : candidates.values()) {
-            if (titleSized(r, body, landscapePages * 2 > sampled)) {
+            if (titleSized(r, body, landscapePages * 2 > sampled) || soleLine(r)) {
                 continue;
             }
             long even = r.occurrences.keySet().stream().filter(p -> p % 2 == 0).count();
@@ -161,6 +161,11 @@ public final class HeaderFooter {
         }
     }
 
+    private boolean soleLine(RunningLine r) {
+        return !r.occurrences.isEmpty()
+                && r.occurrences.keySet().stream().allMatch(p -> seen.getOrDefault(p, List.of()).size() == 1);
+    }
+
     // On slides a repeated line at the top above body size is the slide title, not a running head.
     private static boolean titleSized(RunningLine r, float body, boolean slides) {
         return slides && r.top && body > 0 && r.occurrences.values().stream().allMatch(l -> l.size > SLIDE_TITLE_SIZE * body);
@@ -190,7 +195,8 @@ public final class HeaderFooter {
         List<Seen> page = seen.getOrDefault(0, List.of());
         for (RunningLine r : candidates.values()) {
             Line line = r.occurrences.get(0);
-            if (line == null || r.buried > 0 || !FIRST_PAGE_NUMBER.matcher(line.text().strip()).matches()
+            if (line == null || r.buried > 0 || soleLine(r)
+                    || !FIRST_PAGE_NUMBER.matcher(line.text().strip()).matches()
                     || !standsApart(line, r.top, page)) {
                 continue;
             }
@@ -239,6 +245,9 @@ public final class HeaderFooter {
     }
 
     public List<Line> furniture(PageData page, List<Line> segments) {
+        if (segments.size() <= 1) {
+            return List.of();
+        }
         float h = page.height();
         List<Line> out = new ArrayList<>();
         List<Float> numberRows = new ArrayList<>();
