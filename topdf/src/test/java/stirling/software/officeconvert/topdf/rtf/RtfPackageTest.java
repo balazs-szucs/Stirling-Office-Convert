@@ -217,6 +217,37 @@ class RtfPackageTest {
     }
 
     @Test
+    void paperSizeWrittenAfterSectdSizesTheCurrentSection() throws IOException {
+        String b = convert("{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0\\froman\\fcharset0 Times New Roman;}}"
+                + "\\landscape\\paperw15840\\paperh12240\\pard one\\par\\sect"
+                + "\\sectd\\paperw12240\\paperh15840\\pard two\\par}").body();
+        int first = b.indexOf("<w:pgSz w:w=\"15840\" w:h=\"12240\"");
+        int second = b.indexOf("<w:pgSz w:w=\"12240\" w:h=\"15840\"");
+        assertTrue(first >= 0 && second > first, b);
+    }
+
+    @Test
+    void documentCodePageDecodesUntilAFontIsSelected() throws IOException {
+        String utf8 = "{\\rtf1\\ansi\\ansicpg65001\\deff0{\\fonttbl{\\f0\\froman\\fcharset0 Times New Roman;}}"
+                + "\\pard caf\\'c3\\'a9 \\'e2\\'82\\'ac100\\par\\pard\\f0 caf\\'c3\\'a9 {\\plain caf\\'c3\\'a9}\\par}";
+        String b = convert(utf8).body();
+        assertTrue(b.contains("caf\u00e9") && b.contains("\u20ac100"), b);
+        assertTrue(b.contains("caf\u00c3\u00a9"), b);
+        String cyr = convert("{\\rtf1\\ansi\\ansicpg1251\\deff0{\\fonttbl{\\f0\\froman\\fcharset0 Times New Roman;}}"
+                + "\\pard \\'cf\\'e8\\par\\pard\\f0 \\'cf\\'e8\\par}").body();
+        assertTrue(cyr.contains("\u041f\u0438") && cyr.contains("\u00cf\u00e8"), cyr);
+    }
+
+    @Test
+    void outOfRangeAndLoneSurrogateUnicodeEscapesAreReplaced() throws IOException {
+        String b = convert(HEAD + "\\pard A\\u128512?B \\u-40000?C \\u-10179?D \\u56832?E \\u-10179?\\u-8704?F\\par}")
+                .body();
+        assertTrue(b.contains("A?B ?C ?D ?E"), b);
+        assertTrue(b.contains("&#x1f600;") || b.contains("\uD83D\uDE00"), b);
+        assertFalse(b.contains("\uF600"), b);
+    }
+
+    @Test
     void footnotesAndEndnotes() throws IOException {
         Pkg p = convert(HEAD + "\\pard Text{\\super\\chftn}{\\footnote\\pard{\\super\\chftn} Note one.}"
                 + " more{\\super\\chftn}{\\footnote\\ftnalt\\pard{\\super\\chftn} End one.}\\par}");

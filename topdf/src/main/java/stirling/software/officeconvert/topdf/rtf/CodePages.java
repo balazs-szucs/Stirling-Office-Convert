@@ -110,7 +110,33 @@ final class CodePages {
     }
 
     static int wholeLength(Charset cs, byte[] bytes, int length) {
-        if (cs == null || !doubleByte(cs)) {
+        if (cs == null) {
+            return length;
+        }
+        if (cs.name().equals("UTF-8")) {
+            int i = 0;
+            while (i < length) {
+                int b = bytes[i] & 0xFF;
+                int need = b < 0x80 ? 1 : b >= 0xC2 && b <= 0xDF ? 2
+                        : b >= 0xE0 && b <= 0xEF ? 3 : b >= 0xF0 && b <= 0xF4 ? 4 : 1;
+                if (need > 1) {
+                    boolean valid = i + need <= length;
+                    for (int k = 1; valid && k < need; k++) {
+                        valid = (bytes[i + k] & 0xC0) == 0x80;
+                    }
+                    if (!valid) {
+                        if (i + need > length && allContinuation(bytes, i + 1, length)) {
+                            return i;
+                        }
+                        i++;
+                        continue;
+                    }
+                }
+                i += need;
+            }
+            return length;
+        }
+        if (!doubleByte(cs)) {
             return length;
         }
         String n = cs.name();
@@ -124,6 +150,15 @@ final class CodePages {
             i += width;
         }
         return length;
+    }
+
+    private static boolean allContinuation(byte[] bytes, int from, int length) {
+        for (int i = from; i < length; i++) {
+            if ((bytes[i] & 0xC0) != 0x80) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static int unit(String cs, byte[] bytes, int i, int length) {

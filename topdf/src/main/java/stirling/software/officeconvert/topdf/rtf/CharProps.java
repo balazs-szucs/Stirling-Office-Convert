@@ -81,6 +81,8 @@ final class CharProps implements Cloneable {
     int csLang;
 
     int mode;
+    // Set by an explicit \f or \af selection and kept by \plain: until then text is decoded with the document codepage.
+    boolean fontSwitched;
     int style = -1;
 
     boolean has(int prop) {

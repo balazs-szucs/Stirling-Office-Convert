@@ -10,6 +10,7 @@ final class CharWords {
             case "plain" -> c.plain();
             case "cs" -> c.style = p;
             case "f" -> {
+                c.fontSwitched = true;
                 if (c.mode == CharProps.MODE_DBCH) {
                     c.eaFont = p;
                     c.mark(CharProps.EA_FONT);
@@ -23,14 +24,17 @@ final class CharWords {
             case "af" -> {
                 switch (c.mode) {
                     case CharProps.MODE_LOCH -> {
+                        c.fontSwitched = true;
                         c.font = p;
                         c.mark(CharProps.FONT);
                     }
                     case CharProps.MODE_HICH -> {
+                        c.fontSwitched = true;
                         c.hFont = p;
                         c.mark(CharProps.H_FONT);
                     }
                     case CharProps.MODE_DBCH -> {
+                        c.fontSwitched = true;
                         c.eaFont = p;
                         c.mark(CharProps.EA_FONT);
                     }

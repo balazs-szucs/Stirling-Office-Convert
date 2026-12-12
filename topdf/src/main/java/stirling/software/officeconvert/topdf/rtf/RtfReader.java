@@ -57,6 +57,8 @@ final class RtfReader {
 
     private int pendingLength;
 
+    private int pendingHigh = -1;
+
     private long ticks;
 
     private boolean stopped;
@@ -641,16 +643,46 @@ final class RtfReader {
     }
 
     private void unicode(int p) throws IOException {
-        int c = p < 0 ? p + 65536 : p;
-        if (c < 0 || c > 0xFFFF) {
-            c = 0xFFFD;
-        }
         if (g.dest == Dest.LEVELTEXT) {
+            int c = p < 0 ? p + 65536 : p;
+            if (c < 0 || c > 0xFFFF) {
+                c = 0xFFFD;
+            }
             defs.levelText(g, 0x10000 | c);
+        } else if (p < -32768 || p > 0xFFFF) {
+            flushBytes();
+            chr('?');
         } else {
-            chr((char) c);
+            int c = p < 0 ? p + 65536 : p;
+            flushBytes();
+            if (c >= 0xD800 && c <= 0xDBFF) {
+                flushHigh();
+                if (g.dest != Dest.PICT && g.dest != Dest.SKIP) {
+                    pendingHigh = c;
+                }
+            } else if (c >= 0xDC00 && c <= 0xDFFF) {
+                if (pendingHigh >= 0) {
+                    int high = pendingHigh;
+                    pendingHigh = -1;
+                    chr((char) high);
+                    chr((char) c);
+                } else {
+                    chr('?');
+                }
+            } else {
+                flushHigh();
+                chr((char) c);
+            }
         }
         ucSkip = g.uc;
+    }
+
+    // A lone high surrogate becomes '?' (as in LibreOffice's DOCX output).
+    private void flushHigh() {
+        if (pendingHigh >= 0) {
+            pendingHigh = -1;
+            deliverRaw("?");
+        }
     }
 
     void chr(char c) throws IOException {
@@ -730,6 +762,11 @@ final class RtfReader {
     }
 
     private void flush() throws IOException {
+        flushBytes();
+        flushHigh();
+    }
+
+    private void flushBytes() throws IOException {
         if (pendingLength == 0) {
             return;
         }
@@ -747,7 +784,7 @@ final class RtfReader {
         } else {
             int font = doc.effectiveFont(g.chp, g.pap);
             symbol = doc.fonts.symbol(font);
-            cs = doc.charset(font);
+            cs = doc.charsetFor(g.chp, g.pap);
             if (!symbol && high()) {
                 cs = doubleByte(cs);
             }
@@ -780,7 +817,7 @@ final class RtfReader {
         if (doc.fonts.symbol(font)) {
             return null;
         }
-        Charset cs = doc.charset(font);
+        Charset cs = doc.charsetFor(g.chp, g.pap);
         if (g.chp.mode == CharProps.MODE_DBCH && g.chp.has(CharProps.EA_FONT)) {
             Charset ea = doc.charset(g.chp.eaFont);
             if (CodePages.doubleByte(ea)) {
@@ -802,6 +839,11 @@ final class RtfReader {
     }
 
     private void deliver(String s) {
+        flushHigh();
+        deliverRaw(s);
+    }
+
+    private void deliverRaw(String s) {
         switch (g.dest) {
             case NORMAL -> content.text(g, s);
             case MATH -> RtfMath.text(g.mathNode, s, content.rPr(g));
