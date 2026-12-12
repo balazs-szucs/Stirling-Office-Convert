@@ -238,6 +238,13 @@ public final class PdfOutput implements Closeable {
             CanvasLinks.addAnnotation(l.page(), link);
         }
         forms.write(document);
+        // PDF/UA 7.18.3: tab order on a page with annotations follows the structure (Tabs /S)
+        COSName tabs = COSName.getPDFName("Tabs");
+        for (PDPage page : document.getPages()) {
+            if (!page.getAnnotations().isEmpty()) {
+                page.getCOSObject().setItem(tabs, COSName.S);
+            }
+        }
         writeOutline();
         writeInfo();
         finished = true;
