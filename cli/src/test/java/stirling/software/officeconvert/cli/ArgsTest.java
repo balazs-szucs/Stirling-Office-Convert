@@ -30,10 +30,21 @@ class ArgsTest {
 
     @Test
     void badPageRanges() {
-        for (String bad : List.of("", " ", "abc", "1-2-3", "1234567890", "1,2")) {
+        for (String bad : List.of("", " ", "abc", "1-2-3", "1234567890", "1,2", "0", "0-2", "2-0", "0-0", "-")) {
             Usage e = assertThrows(Usage.class, () -> Args.pages(bad));
             assertEquals("--pages needs a range like 2-5, 3, 2- or -5, not '" + bad + "'", e.getMessage());
         }
+    }
+
+    @Test
+    void dpiNamesItselfInTheRangeError() throws Usage {
+        assertEquals(150f, Args.parse(new String[] {"in.pdf", "--dpi", "150"}).dpi());
+        for (String bad : List.of("5", "0", "-5", "601", "NaN", "Infinity")) {
+            assertEquals("--dpi is a resolution from 36 to 600, not '" + bad + "'", assertThrows(Usage.class,
+                    () -> Args.parse(new String[] {"in.pdf", "--dpi", bad})).getMessage(), bad);
+        }
+        assertEquals("--dpi needs a number, not 'abc'", assertThrows(Usage.class,
+                () -> Args.parse(new String[] {"in.pdf", "--dpi", "abc"})).getMessage());
     }
 
     @Test
