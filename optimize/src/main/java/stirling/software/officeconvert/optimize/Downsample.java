@@ -87,6 +87,20 @@ final class Downsample {
 
     private static final long MAX_JPX_SAMPLES = 1L << 22;
 
+    private static final long MAX_PREFERRED_JPX_SAMPLES = 1L << 24;
+
+    // Equivalent-quality JPX trial (SPEC 3.2): the JPX candidate is encoded to roughly the JPEG candidate's fidelity, not
+    private static final double JPX_PSNR_TOLERANCE_DB = 1.0;
+
+    private static final double JPX_SSIM_TOLERANCE = 0.15;
+
+    // Fallback for already-lossy sources: JPEG generation loss inflates the reference PSNR past anything JPX can reach inside
+    private static final double JPX_RATE_FRACTION = 0.75;
+
+    private static final double JPX_RATE_MAX_PSNR_DROP_DB = 9.0;
+
+    private static final double JPX_RATE_MAX_MEAN_ABS_BONUS = 1.0;
+
     private static final float GRAY_QUALITY = 0.9f;
 
     private static final float LOWEST_GRAY_QUALITY = 0.5f;
@@ -123,16 +137,20 @@ final class Downsample {
 
     private int colourKeyed;
 
-    private Downsample(PdfOptimizer.Images settings, boolean gray, Fresh fresh, BrotliBudget budget) {
+    private final boolean preferJpx;
+
+    private Downsample(PdfOptimizer.Images settings, boolean gray, Fresh fresh, BrotliBudget budget,
+            boolean preferJpx) {
         this.settings = settings;
         this.gray = gray;
         this.fresh = fresh;
         this.budget = budget;
+        this.preferJpx = preferJpx;
     }
 
     static Applied apply(PDDocument doc, PdfOptimizer.Images settings, boolean gray, Set<COSStream> more,
-            Fresh fresh) throws IOException {
-        Downsample run = new Downsample(settings, gray, fresh, BrotliBudget.of(doc));
+            Fresh fresh, boolean preferJpx) throws IOException {
+        Downsample run = new Downsample(settings, gray, fresh, BrotliBudget.of(doc), preferJpx);
         Map<COSObjectKey, Double> needed = new LinkedHashMap<>();
         Map<COSObjectKey, COSStream> streams = new HashMap<>();
         if (settings != null) {
@@ -358,11 +376,16 @@ final class Downsample {
             if (toGray) {
                 jpeg = noLargerThan(resized.image, quality, jpeg, stream.getLength());
             }
+            // Repack Huffman-optimizes DCT streams (Recoder/Jpeg.optimize), so the trial must compare JPX against the optimized JPEG
+            byte[] optimized = Jpeg.optimize(jpeg);
+            if (optimized != null) {
+                jpeg = optimized;
+            }
             Encoded dct = new Encoded(jpeg, COSName.DCT_DECODE, null, 8, width, height,
                     grayOut ? Output.GRAY : Output.RGB, null);
             options.add(dct);
             boolean jpegReplaces = toGray || cost(dct) < stream.getLength() * MIN_SAVING;
-            byte[] jpx = onlyJpx(stream) && jpegReplaces ? jpx(resized.image, jpeg, grayOut) : null;
+            byte[] jpx = (onlyJpx(stream) || preferJpx) && jpegReplaces ? jpx(resized.image, jpeg, grayOut) : null;
             if (jpx != null) {
                 options.add(new Encoded(jpx, COSName.JPX_DECODE, null, 8, width, height,
                         grayOut ? Output.GRAY : Output.RGB, null));
@@ -863,16 +886,112 @@ final class Downsample {
         return first;
     }
 
-    private static byte[] jpx(BufferedImage image, byte[] jpeg, boolean gray) throws IOException {
-        if ((long) image.getWidth() * image.getHeight() * (gray ? 1 : 3) > MAX_JPX_SAMPLES) {
+    private byte[] jpx(BufferedImage image, byte[] jpeg, boolean gray) throws IOException {
+        long cap = preferJpx ? MAX_PREFERRED_JPX_SAMPLES : MAX_JPX_SAMPLES;
+        if ((long) image.getWidth() * image.getHeight() * (gray ? 1 : 3) > cap) {
             return null;
         }
         JpxEncoder.Planes planes = JpxEncoder.planes(image);
-        JpxEncoder.Target target = target(planes, jpeg, gray);
-        return target == null ? null : JpxEncoder.encodeAsClose(planes, target, jpeg.length);
+        JpxEncoder.Planes reference = jpegReference(planes, jpeg, gray);
+        if (reference == null) {
+            return null;
+        }
+        JpxEncoder.Target jpegTarget = JpxEncoder.target(planes, reference);
+        double ssimGoal = Double.isNaN(jpegTarget.ssim()) ? 0.0
+                : Math.max(0.0, jpegTarget.ssim() - JPX_SSIM_TOLERANCE);
+        JpxEncoder.Target goal = new JpxEncoder.Target(
+                Math.max(1.0, jpegTarget.psnr() - JPX_PSNR_TOLERANCE_DB), ssimGoal);
+        byte[] data = JpxEncoder.encodeAsClose(planes, goal, jpeg.length);
+        if (data != null) {
+            return data;
+        }
+        return jpxRate(planes, reference, jpegTarget, jpeg.length);
     }
 
-    private static JpxEncoder.Target target(JpxEncoder.Planes planes, byte[] jpeg, boolean gray) throws IOException {
+    // Rate trial under a fidelity guard: the decoded JPX must stay within a bounded PSNR drop and mean-absolute error of the
+    private static byte[] jpxRate(JpxEncoder.Planes planes, JpxEncoder.Planes reference,
+            JpxEncoder.Target jpegTarget, long jpegLength) {
+        try {
+            double bpp = (double) jpegLength * 8.0 / ((double) planes.width() * planes.height())
+                    * JPX_RATE_FRACTION;
+            if (!(bpp > 0) || Double.isInfinite(bpp)) {
+                return null;
+            }
+            byte[] data = JpxEncoder.encode(planes, JpxEncoder.Options.rate(bpp));
+            if (data.length >= jpegLength) {
+                return null;
+            }
+            int[][] decoded = decodedSamples(data, planes);
+            if (decoded == null) {
+                return null;
+            }
+            int[][] source = planes.samples();
+            double meanAbsJpx = meanAbsPct(source, decoded);
+            double meanAbsJpeg = meanAbsPct(source, reference.samples());
+            double psnrJpx = psnr(source, decoded, planes.depths()[0]);
+            if (psnrJpx < jpegTarget.psnr() - JPX_RATE_MAX_PSNR_DROP_DB
+                    || meanAbsJpx > 2.0 * meanAbsJpeg + JPX_RATE_MAX_MEAN_ABS_BONUS) {
+                return null;
+            }
+            return data;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static int[][] decodedSamples(byte[] data, JpxEncoder.Planes like) throws IOException {
+        var raster = JpxDecoder.decode(data).raster();
+        if (raster.components() != like.depths().length) {
+            return null;
+        }
+        int[][] out = new int[raster.components()][];
+        for (int c = 0; c < raster.components(); c++) {
+            if (raster.width(c) != like.width(c) || raster.height(c) != like.height(c)) {
+                return null;
+            }
+            int[] plane = new int[raster.width(c) * raster.height(c)];
+            int shift = raster.signed(c) ? 1 << (raster.depth(c) - 1) : 0;
+            for (int y = 0; y < raster.height(c); y++) {
+                for (int x = 0; x < raster.width(c); x++) {
+                    plane[y * raster.width(c) + x] = raster.sample(c, x, y) + shift;
+                }
+            }
+            out[c] = plane;
+        }
+        return out;
+    }
+
+    private static double meanAbsPct(int[][] a, int[][] b) {
+        double total = 0;
+        long count = 0;
+        for (int c = 0; c < a.length; c++) {
+            for (int i = 0; i < a[c].length; i++) {
+                total += Math.abs(a[c][i] - b[c][i]);
+                count++;
+            }
+        }
+        return count == 0 ? 0.0 : 100.0 * total / (255.0 * count);
+    }
+
+    private static double psnr(int[][] a, int[][] b, int depth) {
+        double se = 0;
+        long count = 0;
+        for (int c = 0; c < a.length; c++) {
+            for (int i = 0; i < a[c].length; i++) {
+                double d = a[c][i] - b[c][i];
+                se += d * d;
+                count++;
+            }
+        }
+        if (se == 0) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double peak = (1 << depth) - 1;
+        return 10 * Math.log10(peak * peak * count / se);
+    }
+
+    private static JpxEncoder.Planes jpegReference(JpxEncoder.Planes planes, byte[] jpeg, boolean gray)
+            throws IOException {
         BufferedImage decoded = decodeJpeg(jpeg);
         if (decoded == null || planes.depths().length != (gray ? 1 : 3)) {
             return null;
@@ -882,7 +1001,7 @@ final class Downsample {
                 || reference.depths().length != planes.depths().length) {
             return null;
         }
-        return JpxEncoder.target(planes, reference);
+        return reference;
     }
 
     private static byte[] jpeg(BufferedImage image, float quality) throws IOException {

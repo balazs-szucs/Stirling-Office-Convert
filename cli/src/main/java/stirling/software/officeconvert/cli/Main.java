@@ -58,6 +58,9 @@ public final class Main {
         if (argv.length > 0 && SplitPhotos.COMMAND.equals(argv[0])) {
             return SplitPhotos.run(Arrays.copyOfRange(argv, 1, argv.length));
         }
+        if (HyperCli.applies(argv)) {
+            return HyperCli.run(argv);
+        }
         try {
             RuntimeModules.check();
         } catch (IllegalStateException e) {

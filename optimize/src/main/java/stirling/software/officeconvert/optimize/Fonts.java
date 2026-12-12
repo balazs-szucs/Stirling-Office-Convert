@@ -444,6 +444,103 @@ final class Fonts {
         if (rebuilt.cff()) {
             rename(rebuilt.users());
         }
+        tagSubset(rebuilt.stream(), rebuilt.users(), rebuilt.cff());
+    }
+
+    /** Stamps the (re)generated subset tag onto every font dict whose program was just subsetted (BaseFont and the */
+    private void tagSubset(COSStream stream, List<User> users, boolean cff) throws IOException {
+        byte[] raw;
+        try (java.io.InputStream in = stream.createRawInputStream()) {
+            raw = in.readAllBytes();
+        }
+        String tag = subsetTag(raw);
+        Map<Integer, List<User>> byFont = new LinkedHashMap<>();
+        for (User u : users) {
+            byFont.computeIfAbsent(u.font, k -> new ArrayList<>()).add(u);
+        }
+        for (Map.Entry<Integer, List<User>> e : byFont.entrySet()) {
+            COSBase fresh = source.load(index.key(e.getKey()));
+            if (fresh instanceof COSDictionary font) {
+                String base = font.getNameAsString(COSName.BASE_FONT, "");
+                if (!base.isEmpty()) {
+                    font.setItem(COSName.BASE_FONT, COSName.getPDFName(tag + stripTag(base)));
+                }
+                recorder.record(e.getKey(), fresh, null);
+            }
+        }
+        Map<Integer, List<Object[]>> byHolder = new LinkedHashMap<>();
+        Map<Integer, String> names = new HashMap<>();
+        for (User u : users) {
+            COSBase fontFresh = source.load(index.key(u.font));
+            if (fontFresh instanceof COSDictionary font) {
+                String base = font.getNameAsString(COSName.BASE_FONT, "");
+                if (!base.isEmpty()) {
+                    names.put(u.descriptor.holder(), stripTag(base));
+                }
+            }
+            List<Object[]> paths = byHolder.computeIfAbsent(u.descriptor.holder(), k -> new ArrayList<>());
+            if (paths.stream().noneMatch(path -> Arrays.equals(path, u.descriptor.path()))) {
+                paths.add(u.descriptor.path());
+            }
+        }
+        for (Map.Entry<Integer, List<Object[]>> e : byHolder.entrySet()) {
+            String base = names.get(e.getKey());
+            if (base == null) {
+                continue;
+            }
+            int holder = e.getKey();
+            COSBase fresh = source.load(index.key(holder));
+            for (Object[] path : e.getValue()) {
+                COSBase v = fresh;
+                for (Object step : path) {
+                    v = step instanceof COSName k && v instanceof COSDictionary d ? d.getItem(k)
+                            : step instanceof Integer i && v instanceof COSArray a && i < a.size() ? a.get(i) : null;
+                }
+                if (v instanceof COSDictionary fd) {
+                    // Re-apply the Type1->CFF rename so this fresh copy does not clobber the conversion recorded by rename().
+                    if (cff) {
+                        COSBase program = fd.getItem(COSName.FONT_FILE);
+                        if (program != null) {
+                            fd.removeItem(COSName.FONT_FILE);
+                            fd.setItem(COSName.FONT_FILE3, program);
+                        }
+                    }
+                    fd.setItem(COSName.FONT_NAME, COSName.getPDFName(tag + base));
+                }
+            }
+            List<Cleanup.Removal> drop = removals.get(holder);
+            if (drop != null) {
+                Cleanup.apply(fresh, drop);
+            }
+            recorder.record(holder, fresh, null);
+        }
+    }
+
+    private static String subsetTag(byte[] program) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(program);
+            StringBuilder tag = new StringBuilder(7);
+            for (int i = 0; i < 6; i++) {
+                tag.append((char) ('A' + ((digest[i] & 0xFF) % 26)));
+            }
+            tag.append('+');
+            return tag.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            return "ABCDEF+";
+        }
+    }
+
+    private static String stripTag(String name) {
+        if (name.length() > 7 && name.charAt(6) == '+') {
+            boolean upper = true;
+            for (int i = 0; i < 6; i++) {
+                upper &= name.charAt(i) >= 'A' && name.charAt(i) <= 'Z';
+            }
+            if (upper) {
+                return name.substring(7);
+            }
+        }
+        return name;
     }
 
     private Work work(Program p, COSStream stream, PdfOptimizer.Effort effort) throws IOException {
