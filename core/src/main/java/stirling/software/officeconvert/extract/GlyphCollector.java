@@ -150,6 +150,12 @@ final class GlyphCollector extends PDFStreamEngine {
     private int annotationSeq;
     private int pageIndex;
 
+    /** A Tr 7 (clip-only) glyph awaiting a later paint through its clip; see clipPainting. */
+    private record ClipPending(RawGlyph glyph, int depth) {}
+
+    private final List<ClipPending> clipPending = new ArrayList<>();
+    private int clipDepth;
+
     private int rotation;
     private float cropX;
     private float cropY;
@@ -265,6 +271,7 @@ final class GlyphCollector extends PDFStreamEngine {
         if (!budget.run(operator)) {
             return;
         }
+        clipPainting(operator.getName());
         try {
             Operator implied = textObjects.before(this, operator);
             if (implied != null) {
@@ -276,6 +283,36 @@ final class GlyphCollector extends PDFStreamEngine {
         } catch (IOException | RuntimeException e) {
             BrokenOperators.skip(operator, e);
         }
+    }
+
+    /** Tr 7 glyphs paint nothing themselves; they become visible only when a later painting operator fills through the clip */
+    private void clipPainting(String name) {
+        switch (name) {
+            case "q" -> clipDepth++;
+            case "Q" -> {
+                if (clipDepth > 0) {
+                    clipDepth--;
+                }
+                clipPending.removeIf(p -> p.depth() > clipDepth);
+            }
+            case "f", "F", "f*", "S", "s", "B", "B*", "b", "b*", "sh", "Do" -> promoteClipPending();
+            default -> {}
+        }
+    }
+
+    private void promoteClipPending() {
+        for (ClipPending pending : clipPending) {
+            for (int i = 0; i < current.size(); i++) {
+                RawGlyph r = current.get(i);
+                if (r == pending.glyph()) {
+                    current.set(
+                            i,
+                            new RawGlyph(r.glyph(), r.direction(), false, r.originX(), r.originY()));
+                    break;
+                }
+            }
+        }
+        clipPending.clear();
     }
 
     @Override
@@ -391,6 +428,8 @@ final class GlyphCollector extends PDFStreamEngine {
         clips.reset();
         textObjects.reset();
         hiddenContent.reset();
+        clipPending.clear();
+        clipDepth = 0;
         spans.clear();
         outerActual = null;
         actualDepth = 0;
@@ -462,7 +501,8 @@ final class GlyphCollector extends PDFStreamEngine {
         PDGraphicsState gs = getGraphicsState();
         List<Path2D> clips = gs.getCurrentClippingPaths();
         RenderingMode mode = gs.getTextState().getRenderingMode();
-        if (clips.isEmpty() || mode == RenderingMode.NEITHER || mode == RenderingMode.NEITHER_CLIP) {
+        // NEITHER_CLIP is checked too: a clip-only glyph outside the active clip can never be painted through.
+        if (clips.isEmpty() || mode == RenderingMode.NEITHER) {
             return false;
         }
         Point2D.Float centre = trm.transformPoint(displacement.getX() / 2f, GLYPH_MIDDLE);
@@ -926,13 +966,18 @@ final class GlyphCollector extends PDFStreamEngine {
         if (current.size() >= MAX_PAGE_GLYPHS) {
             throw new PageTooComplexException("More than " + MAX_PAGE_GLYPHS + " characters on one page");
         }
-        current.add(
+        RawGlyph glyph =
                 new RawGlyph(
                         g,
                         Math.floorMod(Math.round(tp.getDir()), 360),
                         invisible,
                         tm.getTranslateX(),
-                        tm.getTranslateY()));
+                        tm.getTranslateY());
+        current.add(glyph);
+        if (mode == RenderingMode.NEITHER_CLIP) {
+            // Provisionally hidden; promoted if a paint follows in this scope.
+            clipPending.add(new ClipPending(glyph, clipDepth));
+        }
     }
 
     private static boolean notdef(TextPosition tp) {
