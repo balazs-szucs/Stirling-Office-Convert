@@ -44,14 +44,19 @@ final class EpubBook {
 
     private EpubBook() {}
 
-    record Book(String html, String title, String author, Map<String, String> fonts, String identifier) {
+    record Book(String html, String title, String author, Map<String, String> fonts, String identifier,
+            String language, String subject) {
 
         Book(String html, String title, String author) {
-            this(html, title, author, Map.of(), null);
+            this(html, title, author, Map.of(), null, null, null);
         }
 
         Book(String html, String title, String author, Map<String, String> fonts) {
-            this(html, title, author, fonts, null);
+            this(html, title, author, fonts, null, null, null);
+        }
+
+        Book(String html, String title, String author, Map<String, String> fonts, String identifier) {
+            this(html, title, author, fonts, identifier, null, null);
         }
     }
 
@@ -125,19 +130,25 @@ final class EpubBook {
             throw new IOException("The EPUB's reading order (spine) lists no documents");
         }
         refuseDrm(pkg, opfPath, manifest.values(), chapters);
-        String title = text(opf, "dc|title, title");
-        String author = text(opf, "dc|creator, creator");
+        Map<String, Map<String, String>> refinements = refinements(opf);
+        String title = title(opf, refinements);
+        String author = author(opf, refinements);
         String cover = cover(opf, manifest, opfPath);
-        return assemble(pkg, chapters, title, author, cover, identifier(opf));
+        return assemble(pkg, chapters, title, author, cover, identifier(opf), language(opf), subjects(opf));
     }
 
     static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover)
             throws IOException {
-        return assemble(files, chapters, title, author, cover, null);
+        return assemble(files, chapters, title, author, cover, null, null, null);
     }
 
     static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover,
             String identifier) throws IOException {
+        return assemble(files, chapters, title, author, cover, identifier, null, null);
+    }
+
+    static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover,
+            String identifier, String language, String subject) throws IOException {
         if (chapters.size() > MAX_CHAPTERS) {
             throw new IOException("The eBook has more than " + MAX_CHAPTERS + " chapters");
         }
@@ -244,6 +255,12 @@ final class EpubBook {
         if (identifier != null && !identifier.isBlank()) {
             html.append("<meta name=\"identifier\" content=\"").append(escape(identifier.strip())).append("\">");
         }
+        if (language != null && !language.isBlank()) {
+            html.append("<meta name=\"language\" content=\"").append(escape(language.strip())).append("\">");
+        }
+        if (subject != null && !subject.isBlank()) {
+            html.append("<meta name=\"subject\" content=\"").append(escape(subject.strip())).append("\">");
+        }
         html.append("<style>body{margin:0}</style>");
         for (String sheet : sheets) {
             html.append("<link rel=\"stylesheet\" href=\"/").append(escape(sheet)).append("\">");
@@ -263,7 +280,9 @@ final class EpubBook {
             throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
         }
         return new Book(html.toString(), title, author, fonts,
-                identifier == null || identifier.isBlank() ? null : identifier.strip());
+                identifier == null || identifier.isBlank() ? null : identifier.strip(),
+                language == null || language.isBlank() ? null : language.strip(),
+                subject == null || subject.isBlank() ? null : subject.strip());
     }
 
     private static final int BRIEF_TEXT = 600;
@@ -525,6 +544,136 @@ final class EpubBook {
         }
         String t = e.text().strip();
         return t.isEmpty() ? null : t;
+    }
+
+    // EPUB 3 refinements: <meta refines="#id" property="role" scheme="marc:relators">aut</meta>
+    private static Map<String, Map<String, String>> refinements(Document opf) {
+        Map<String, Map<String, String>> out = new HashMap<>();
+        for (Element e : opf.getAllElements()) {
+            String name = e.normalName();
+            if (!(name.equals("meta") || name.endsWith(":meta")) || !e.hasAttr("refines")) {
+                continue;
+            }
+            String target = e.attr("refines").strip();
+            String property = e.attr("property").strip().toLowerCase(Locale.ROOT);
+            String value = e.text().strip();
+            if (target.startsWith("#")) {
+                target = target.substring(1);
+            }
+            if (!target.isEmpty() && !property.isEmpty() && !value.isEmpty()) {
+                out.computeIfAbsent(target, k -> new HashMap<>()).putIfAbsent(property, value);
+            }
+        }
+        return out;
+    }
+
+    private static String refined(Map<String, Map<String, String>> refinements, Element e, String property) {
+        if (e.id().isEmpty()) {
+            return null;
+        }
+        Map<String, String> byProperty = refinements.get(e.id());
+        return byProperty == null ? null : byProperty.get(property);
+    }
+
+    private static String roleOf(Element e, Map<String, Map<String, String>> refinements) {
+        String role = refined(refinements, e, "role");
+        if (role != null) {
+            return role.strip().toLowerCase(Locale.ROOT);
+        }
+        for (var attribute : e.attributes()) {
+            String key = attribute.getKey();
+            if (key.equals("role") || key.endsWith(":role")) {
+                String value = attribute.getValue().strip();
+                return value.isEmpty() ? null : value.toLowerCase(Locale.ROOT);
+            }
+        }
+        return null;
+    }
+
+    private record Person(String name, String role) {}
+
+    private static List<Person> people(Document opf, String query,
+            Map<String, Map<String, String>> refinements) {
+        List<Person> out = new ArrayList<>();
+        for (Element e : opf.select(query)) {
+            String name = e.text().strip();
+            if (!name.isEmpty()) {
+                out.add(new Person(name, roleOf(e, refinements)));
+            }
+        }
+        return out;
+    }
+
+    private static String joined(List<Person> selected) {
+        if (selected.isEmpty()) {
+            return null;
+        }
+        List<String> names = new ArrayList<>();
+        for (Person p : selected) {
+            names.add(p.name());
+        }
+        return String.join("; ", names);
+    }
+
+    // marc:relators aut creators win; then unroled creators; then editors. Illustrators etc. are not authors.
+    private static String author(Document opf, Map<String, Map<String, String>> refinements) {
+        List<Person> creators = people(opf, "dc|creator, creator", refinements);
+        List<Person> authors = creators.stream().filter(p -> "aut".equals(p.role())).toList();
+        if (!authors.isEmpty()) {
+            return joined(authors);
+        }
+        authors = creators.stream().filter(p -> p.role() == null).toList();
+        if (!authors.isEmpty()) {
+            return joined(authors);
+        }
+        authors = creators.stream().filter(p -> "edt".equals(p.role())).toList();
+        if (!authors.isEmpty()) {
+            return joined(authors);
+        }
+        return joined(people(opf, "dc|contributor, contributor", refinements).stream()
+                .filter(p -> "edt".equals(p.role())).toList());
+    }
+
+    private static String title(Document opf, Map<String, Map<String, String>> refinements) {
+        String main = null;
+        String first = null;
+        String subtitle = null;
+        for (Element e : opf.select("dc|title, title")) {
+            String t = e.text().strip();
+            if (t.isEmpty()) {
+                continue;
+            }
+            if (first == null) {
+                first = t;
+            }
+            String type = refined(refinements, e, "title-type");
+            if (main == null && type != null && type.strip().equalsIgnoreCase("main")) {
+                main = t;
+            }
+            if (subtitle == null && type != null && type.strip().equalsIgnoreCase("subtitle")) {
+                subtitle = t;
+            }
+        }
+        String base = main != null ? main : first;
+        if (base == null) {
+            return null;
+        }
+        return subtitle == null || subtitle.equals(base) ? base : base + ": " + subtitle;
+    }
+
+    private static String language(Document opf) {
+        return text(opf, "dc|language, language");
+    }
+
+    private static String subjects(Document opf) {
+        Set<String> out = new LinkedHashSet<>();
+        for (Element e : opf.select("dc|subject, subject")) {
+            String t = e.text().strip();
+            if (!t.isEmpty()) {
+                out.add(t);
+            }
+        }
+        return out.isEmpty() ? null : String.join("; ", out);
     }
 
     private static final Pattern CSS_URL = Pattern.compile(

@@ -177,6 +177,10 @@ final class PackageParts {
     }
 
     static String core(String title, String author, String identifier) {
+        return core(title, author, identifier, null, null);
+    }
+
+    static String core(String title, String author, String identifier, String language, String subject) {
         String now = Timestamps.now().toString();
         return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                 + "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\""
@@ -186,6 +190,10 @@ final class PackageParts {
                 + (author == null || author.isBlank() ? "" : "<dc:creator>" + Xml.esc(author) + "</dc:creator>")
                 + (identifier == null || identifier.isBlank() ? ""
                         : "<dc:identifier>" + Xml.esc(identifier.strip()) + "</dc:identifier>")
+                + (subject == null || subject.isBlank() ? ""
+                        : "<dc:subject>" + Xml.esc(subject.strip()) + "</dc:subject>")
+                + (language == null || language.isBlank() ? ""
+                        : "<dc:language>" + Xml.esc(language.strip()) + "</dc:language>")
                 + "<dcterms:created xsi:type=\"dcterms:W3CDTF\">" + now + "</dcterms:created>"
                 + "<dcterms:modified xsi:type=\"dcterms:W3CDTF\">" + now + "</dcterms:modified>"
                 + "</cp:coreProperties>";

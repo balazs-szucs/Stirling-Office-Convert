@@ -402,18 +402,51 @@ public final class PdfOutput implements Closeable {
         if (info.language() != null) {
             document.getDocumentCatalog().setLanguage(info.language());
         }
-        if (info.identifier() != null) {
-            writeIdentifierXmp(info.identifier());
+        if (info.identifier() != null || info.language() != null || info.subject() != null) {
+            writeXmp(info);
         }
     }
 
-    private void writeIdentifierXmp(String identifier) throws IOException {
+    private void writeXmp(DocumentInfo info) throws IOException {
+        StringBuilder dc = new StringBuilder();
+        if (info.title() != null) {
+            dc.append("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">")
+                    .append(escapeXml(info.title())).append("</rdf:li></rdf:Alt></dc:title>\n");
+        }
+        if (info.author() != null) {
+            dc.append("<dc:creator><rdf:Seq>");
+            for (String name : split(info.author())) {
+                dc.append("<rdf:li>").append(escapeXml(name)).append("</rdf:li>");
+            }
+            dc.append("</rdf:Seq></dc:creator>\n");
+        }
+        if (info.subject() != null) {
+            dc.append("<dc:subject><rdf:Bag>");
+            for (String subject : split(info.subject())) {
+                dc.append("<rdf:li>").append(escapeXml(subject)).append("</rdf:li>");
+            }
+            dc.append("</rdf:Bag></dc:subject>\n");
+        }
+        if (info.language() != null) {
+            dc.append("<dc:language><rdf:Bag><rdf:li>").append(escapeXml(info.language()))
+                    .append("</rdf:li></rdf:Bag></dc:language>\n");
+        }
+        if (info.identifier() != null) {
+            dc.append("<dc:identifier>").append(escapeXml(info.identifier())).append("</dc:identifier>\n");
+        }
+        String pdf = "";
+        if (info.keywords() != null) {
+            pdf = "<rdf:Description rdf:about=\"\" xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\">\n"
+                    + "<pdf:Keywords>" + escapeXml(info.keywords()) + "</pdf:Keywords>\n</rdf:Description>\n";
+        }
         String xmp = "<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n"
                 + "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n"
                 + "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n"
                 + "<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n"
-                + "<dc:identifier>" + escapeXml(identifier) + "</dc:identifier>\n"
-                + "</rdf:Description>\n</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end=\"w\"?>";
+                + dc
+                + "</rdf:Description>\n"
+                + pdf
+                + "</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end=\"w\"?>";
         var stream = document.getDocument().createCOSStream();
         stream.setItem(COSName.TYPE, COSName.METADATA);
         stream.setItem(COSName.SUBTYPE, COSName.getPDFName("XML"));
@@ -421,6 +454,17 @@ public final class PdfOutput implements Closeable {
             out.write(xmp.getBytes(StandardCharsets.UTF_8));
         }
         document.getDocumentCatalog().getCOSObject().setItem(COSName.METADATA, stream);
+    }
+
+    private static List<String> split(String value) {
+        List<String> out = new ArrayList<>();
+        for (String part : value.split("; ")) {
+            String t = part.strip();
+            if (!t.isEmpty()) {
+                out.add(t);
+            }
+        }
+        return out.isEmpty() ? List.of(value) : out;
     }
 
     private static String escapeXml(String value) {
