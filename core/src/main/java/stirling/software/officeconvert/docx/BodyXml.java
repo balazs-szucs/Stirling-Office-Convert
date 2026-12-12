@@ -7,6 +7,7 @@ import java.util.Objects;
 import stirling.software.officeconvert.model.Block;
 import stirling.software.officeconvert.model.FormField;
 import stirling.software.officeconvert.model.Inline;
+import stirling.software.officeconvert.model.Picture;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.RunStyle;
 import stirling.software.officeconvert.model.Section;
@@ -230,8 +231,16 @@ final class BodyXml {
         String text = last.text();
         String tail = text.substring(text.stripTrailing().length());
         if (!tail.isEmpty()) {
-            runs.textRun(sb, tail, last.style().withMath(null), base);
+            runs.textRun(sb, tail, last.style().withMath(null), base, Links.target(last) != null);
         }
+    }
+
+    private static String pictureLink(Picture picture) {
+        String link = picture.link;
+        if (link == null || link.isBlank()) {
+            return null;
+        }
+        return link.startsWith("#") ? link : Links.safeUrl(link);
     }
 
     private static boolean hasMath(Paragraph p) {
@@ -272,7 +281,8 @@ final class BodyXml {
                 continue;
             }
             openMath = null;
-            String link = in instanceof Inline.Text t ? Links.target(t) : null;
+            String link = in instanceof Inline.Text t ? Links.target(t)
+                    : in instanceof Inline.Image im ? pictureLink(im.picture()) : null;
             if (!Objects.equals(link, openLink)) {
                 if (openLink != null) {
                     sb.append("</w:hyperlink>");
@@ -288,7 +298,7 @@ final class BodyXml {
             }
             switch (in) {
                 case Inline.Text t -> {
-                    runs.textRun(sb, t.text(), t.style(), base);
+                    runs.textRun(sb, t.text(), t.style(), base, openLink != null);
                     lineStyle = t.style();
                 }
                 case Inline.Tab tab -> {
@@ -360,7 +370,11 @@ final class BodyXml {
         for (float w : t.columnWidths) {
             total += w;
         }
-        sb.append("<w:tbl><w:tblPr>");
+        boolean headerRow = false;
+        for (Table.Row row : t.rows) {
+            headerRow |= row.header;
+        }
+        sb.append("<w:tbl><w:tblPr><w:tblStyle w:val=\"TableNormal\"/>");
         if (t.floating()) {
             sb.append("<w:tblpPr w:leftFromText=\"0\" w:rightFromText=\"").append(Xml.twips(t.floatRoom))
                     .append("\" w:topFromText=\"0\" w:bottomFromText=\"0\"")
@@ -376,7 +390,9 @@ final class BodyXml {
                 .append("<w:tblCellMar><w:top w:w=\"0\" w:type=\"dxa\"/><w:left w:w=\"")
                 .append(Xml.twips(t.cellMarginLeft)).append("\" w:type=\"dxa\"/><w:bottom w:w=\"0\" w:type=\"dxa\"/><w:right w:w=\"")
                 .append(Xml.twips(t.cellMarginRight)).append("\" w:type=\"dxa\"/></w:tblCellMar>")
-                .append("<w:tblLook w:val=\"0000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:noHBand=\"1\" w:noVBand=\"1\"/>")
+                .append("<w:tblLook w:val=\"").append(headerRow ? "0620" : "0600")
+                .append("\" w:firstRow=\"").append(headerRow ? "1" : "0")
+                .append("\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:noHBand=\"1\" w:noVBand=\"1\"/>")
                 .append("</w:tblPr><w:tblGrid>");
         for (float w : t.columnWidths) {
             sb.append("<w:gridCol w:w=\"").append(Xml.twips(w)).append("\"/>");

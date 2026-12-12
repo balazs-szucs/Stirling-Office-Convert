@@ -2126,6 +2126,9 @@ final class Flow {
     }
 
     private void place(Picture pic, Map<String, String> d, Look look, Frame frame) throws IOException {
+        if (link != null) {
+            pic.link = link;
+        }
         String f = d.getOrDefault("float", floatOf).strip().toLowerCase(Locale.ROOT);
         if ((f.equals("left") || f.equals("right")) && forceInline == 0 && !inCell && pic.width < frame.width() * 0.7f) {
             // A floated picture sits at the side of the text, which wraps around it as in a browser
@@ -2181,6 +2184,9 @@ final class Flow {
 
     private void labelled(HtmlImages.Labelled drawn, Map<String, String> d, Look look, Frame frame) throws IOException {
         Picture pic = drawn.picture();
+        if (link != null) {
+            pic.link = link;
+        }
         if (drawn.labels().isEmpty()) {
             place(pic, d, look, frame);
             return;

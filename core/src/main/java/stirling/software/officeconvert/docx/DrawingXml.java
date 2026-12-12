@@ -56,7 +56,9 @@ final class DrawingXml {
                 .append("<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr>")
                 .append("<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">")
                 .append("<pic:pic><pic:nvPicPr><pic:cNvPr id=\"").append(id).append("\" name=\"")
-                .append(pic.media.name()).append("\"/><pic:cNvPicPr/></pic:nvPicPr>")
+                .append(pic.media.name()).append("\" descr=\"")
+                .append(String.join("&#10;", pic.description.lines().map(Xml::esc).toList()))
+                .append("\"/><pic:cNvPicPr/></pic:nvPicPr>")
                 .append("<pic:blipFill><a:blip r:embed=\"").append(rel).append("\"/>");
         if (pic.cropLeft > 0 || pic.cropTop > 0 || pic.cropRight > 0 || pic.cropBottom > 0) {
             sb.append("<a:srcRect l=\"").append(Math.round(pic.cropLeft * 100000)).append("\" t=\"")

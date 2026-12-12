@@ -12,7 +12,11 @@ final class NumberingPart {
         StringBuilder sb = new StringBuilder(4096);
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
                 .append("<w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">");
+        java.util.Set<Numbering.AbstractList> written = new java.util.LinkedHashSet<>();
         for (Numbering.Instance inst : numbering.instances) {
+            if (!written.add(inst.definition)) {
+                continue;
+            }
             Numbering.AbstractList def = inst.definition;
             sb.append("<w:abstractNum w:abstractNumId=\"").append(def.id).append("\">")
                     .append("<w:multiLevelType w:val=\"hybridMultilevel\"/>");
@@ -54,7 +58,14 @@ final class NumberingPart {
         }
         for (Numbering.Instance inst : numbering.instances) {
             sb.append("<w:num w:numId=\"").append(inst.numId).append("\"><w:abstractNumId w:val=\"")
-                    .append(inst.definition.id).append("\"/></w:num>");
+                    .append(inst.definition.id).append("\"/>");
+            for (int lvl = 0; lvl < 9; lvl++) {
+                if (inst.starts[lvl] != 1) {
+                    sb.append("<w:lvlOverride w:ilvl=\"").append(lvl).append("\"><w:startOverride w:val=\"")
+                            .append(Math.max(0, inst.starts[lvl])).append("\"/></w:lvlOverride>");
+                }
+            }
+            sb.append("</w:num>");
         }
         sb.append("</w:numbering>");
         return sb.toString();

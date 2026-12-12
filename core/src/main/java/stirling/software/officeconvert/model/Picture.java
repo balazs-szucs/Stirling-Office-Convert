@@ -28,6 +28,7 @@ public final class Picture {
     public int rotation;
     public boolean flipH;
     public String description = "";
+    public String link;
     public float baselineShift;
 
     public Picture(MediaRef media, float width, float height) {

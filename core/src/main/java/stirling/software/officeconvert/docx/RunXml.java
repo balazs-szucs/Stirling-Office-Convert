@@ -16,6 +16,10 @@ final class RunXml {
     }
 
     void textRun(StringBuilder sb, String text, RunStyle style, RunStyle base) {
+        textRun(sb, text, style, base, false);
+    }
+
+    void textRun(StringBuilder sb, String text, RunStyle style, RunStyle base, boolean hyperlink) {
         if (text.isEmpty()) {
             return;
         }
@@ -26,7 +30,7 @@ final class RunXml {
         if (hasRtlChars(text)) {
             for (String[] seg : directionSegments(text)) {
                 sb.append("<w:r>");
-                rPr(sb, style, base, seg[0], seg[1] != null);
+                rPr(sb, style, base, seg[0], seg[1] != null, hyperlink);
                 sb.append("<w:t xml:space=\"preserve\">");
                 Xml.runText(sb, seg[0]);
                 sb.append("</w:t></w:r>");
@@ -34,7 +38,7 @@ final class RunXml {
             return;
         }
         sb.append("<w:r>");
-        rPr(sb, style, base, text, false);
+        rPr(sb, style, base, text, false, hyperlink);
         sb.append("<w:t xml:space=\"preserve\">");
         Xml.runText(sb, text);
         sb.append("</w:t></w:r>");
@@ -111,11 +115,19 @@ final class RunXml {
     }
 
     private void rPr(StringBuilder sb, RunStyle style, RunStyle base, String text, boolean rtl) {
+        rPr(sb, style, base, text, rtl, false);
+    }
+
+    private void rPr(StringBuilder sb, RunStyle style, RunStyle base, String text, boolean rtl, boolean hyperlink) {
         if (style == null) {
+            if (!hyperlink) {
+                return;
+            }
+            sb.append("<w:rPr><w:rStyle w:val=\"Hyperlink\"/><w:u w:val=\"none\"/></w:rPr>");
             return;
         }
         StringBuilder r = new StringBuilder();
-        runProps(r, style, base, text);
+        runProps(r, style, base, text, hyperlink);
         if (rtl) {
             r.append("<w:rtl/>");
         }
@@ -153,6 +165,13 @@ final class RunXml {
     }
 
     private void runProps(StringBuilder sb, RunStyle s, RunStyle base, String text) {
+        runProps(sb, s, base, text, false);
+    }
+
+    private void runProps(StringBuilder sb, RunStyle s, RunStyle base, String text, boolean hyperlink) {
+        if (hyperlink) {
+            sb.append("<w:rStyle w:val=\"Hyperlink\"/>");
+        }
         String family = s.font() != null ? s.font() : base.font();
         Scripts.Fonts f = Scripts.fonts(family, text, ctx.scripts);
         boolean own = s.font() != null && !s.font().equals(base.font());
@@ -195,6 +214,8 @@ final class RunXml {
         }
         if (s.underline()) {
             sb.append("<w:u w:val=\"single\"/>");
+        } else if (hyperlink) {
+            sb.append("<w:u w:val=\"none\"/>");
         }
         if (s.border() >= 0) {
             sb.append("<w:bdr w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"").append(Xml.hex(s.border())).append("\"/>");
