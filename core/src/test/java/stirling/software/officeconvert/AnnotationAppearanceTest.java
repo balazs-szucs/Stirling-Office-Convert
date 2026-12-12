@@ -232,6 +232,28 @@ class AnnotationAppearanceTest {
     }
 
     @Test
+    void textWidgetWithEmptyAppearanceIsReadFromItsValue() throws IOException {
+        // Producers also emit a present-but-empty appearance (here a bare marked-content pair.
+        try (PDDocument d = document(null, List.of())) {
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 260, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "salad pi");
+            field.getCOSObject().setString(COSName.DA, "1 0.5 0 rg /F1 12 Tf");
+            PDAppearanceStream appearance = new PDAppearanceStream(stream(d, "/Tx BMC EMC").getCOSObject());
+            appearance.setBBox(new PDRectangle(260, 30));
+            appearance.setResources(d.getPage(0).getResources());
+            PDAppearanceDictionary ap = new PDAppearanceDictionary();
+            ap.setNormalAppearance(appearance);
+            field.setAppearance(ap);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("salad pi"), text);
+            assertEquals(1, count(text, "salad pi"), text);
+        }
+    }
+
+    @Test
     void inheritedFieldValueWithoutAppearanceIsRead() throws IOException {
         try (PDDocument d = document(null, List.of())) {
             COSDictionary parent = new COSDictionary();
