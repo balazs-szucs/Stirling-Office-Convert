@@ -42,13 +42,15 @@ public final class ParagraphBuilder {
             return out;
         }
         LineRoom room = new LineRoom(lines, colLeft, colRight, obstacles);
+        boolean spaced = spaced(lines);
         ParaDraft para = null;
         for (Line line : lines) {
             line.narrowed = room.narrowed(line);
-            if (para == null || breaksBefore(room, para, line, pitch)) {
+            boolean hard = para != null && isHardBreak(room, para, line, pitch, spaced);
+            if (para == null || !hard && breaksBefore(room, para, line, pitch)) {
                 para = new ParaDraft(colLeft, colRight);
                 out.add(para);
-            } else if (isHardBreak(room, para.last(), line)) {
+            } else if (hard) {
                 para.hardBreaks.set(para.lines.size());
             }
             para.lines.add(line);
@@ -149,12 +151,50 @@ public final class ParagraphBuilder {
         return prev.x - spaceWidth(prev) - cur.words.getLast().width() > room.left(prev) + EDGE;
     }
 
-    private static boolean isHardBreak(LineRoom room, Line prev, Line cur) {
-        if (room.narrowed(prev) || !room.centred(prev) || !room.centred(cur)) {
+    private boolean isHardBreak(LineRoom room, ParaDraft para, Line cur, float ownPitch, boolean spaced) {
+        Line prev = para.last();
+        float size = Math.max(prev.size, cur.size);
+        float pitch = cur.baseline - prev.baseline;
+        float expected = para.lines.size() >= 2 ? para.medianPitch() : ownPitch > 0 ? ownPitch : stats.pitchFor(prev.size);
+        if (pitch < prev.size * 0.5f || pitch > expected * 1.28f + 0.8f || room.narrowed(prev)
+                || changesLook(prev, cur, size) || startsListItem(cur) || isFillLine(prev) || isFillLine(cur)
+                || continuesNumbering(para.lines.getFirst(), cur) || continuesLineNumbers(prev, cur)
+                || endsWithHyphen(prev) || LineTraits.ideographic(cur) || LineTraits.unspaced(prev)
+                || LineTraits.unspaced(cur)) {
             return false;
         }
-        float width = room.colRight - room.colLeft;
-        return prev.width() + spaceWidth(prev) + cur.words.getFirst().width() < width - 2 * EDGE;
+        boolean centred = room.centred(prev) && room.centred(cur);
+        boolean rtl = rtl(prev) && rtl(cur);
+        float prevRel = startRel(room, prev, rtl);
+        float curRel = startRel(room, cur, rtl);
+        boolean aligned = Math.abs(curRel - prevRel) <= EDGE
+                || para.lines.size() >= 2 && Math.abs(curRel - startRel(room, para.lines.get(1), rtl)) <= EDGE
+                || startsListItem(prev) && curRel > prevRel;
+        if (!centred && (!aligned || !spaced)) {
+            return false;
+        }
+        Word firstWord = cur.words.getFirst();
+        float unit = LineTraits.ideographic(cur) ? leadingUnit(firstWord) : firstWord.width();
+        float right = room.narrowed(prev) ? room.wrap(prev) : Math.max(room.right(prev), Math.max(prev.right, cur.right));
+        boolean shortPrev = prev.right + spaceWidth(prev) + unit < right - EDGE;
+        return centred ? shortPrev : shortPrev && prev.right < room.wrap(prev) - EDGE;
+    }
+
+    // Paragraphs in this passage are parted by a pitch wider than the line pitch, so a
+    // short line at the ordinary pitch is a forced break inside one paragraph, not the
+    // end of one: gapless passages keep the old reading, where it ends a paragraph.
+    private boolean spaced(List<Line> lines) {
+        for (int i = 1; i < lines.size(); i++) {
+            Line a = lines.get(i - 1);
+            Line b = lines.get(i);
+            float size = Math.max(a.size, b.size);
+            float pitch = b.baseline - a.baseline;
+            if (Math.abs(b.size - a.size) <= 0.12f * size && pitch > stats.pitchFor(a.size) * 1.28f + 0.8f
+                    && pitch < a.size * 3.2f) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean block(ParaDraft p) {

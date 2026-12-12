@@ -1917,6 +1917,10 @@ final class Flow {
             }
         }
         para.inlines.add(in);
+        if (in instanceof Inline.Break) {
+            // spaces at the start of the next line are collapsed away
+            lastSpace = true;
+        }
     }
 
     private void start() {
