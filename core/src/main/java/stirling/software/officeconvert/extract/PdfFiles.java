@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.apache.pdfbox.cos.COSDocument;
 import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessRead;
@@ -27,6 +29,8 @@ import stirling.software.officeconvert.jpx.JpxImageIO;
 import stirling.software.officeconvert.memory.Admission;
 
 public final class PdfFiles {
+
+    private static final Log LOG = LogFactory.getLog(PdfFiles.class);
 
     public static final long MAX_INPUT_BYTES = 1L << 30;
 
@@ -73,6 +77,7 @@ public final class PdfFiles {
             return false;
         }
         REPAIRS.merge(doc.getDocument(), new Repairs(null, true), (a, b) -> new Repairs(a.salvaged(), true));
+        Warnings.note(LOG, "The PDF page tree was damaged and has been rebuilt");
         return true;
     }
 
@@ -221,6 +226,7 @@ public final class PdfFiles {
             }
             opened = true;
             REPAIRS.put(doc.getDocument(), new Repairs(found, false));
+            Warnings.note(LOG, "The PDF was damaged and has been rebuilt from the objects found in it");
             return doc;
         } finally {
             if (!opened) {

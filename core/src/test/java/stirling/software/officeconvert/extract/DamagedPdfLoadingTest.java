@@ -237,6 +237,45 @@ class DamagedPdfLoadingTest {
     }
 
     @Test
+    void aSalvagedOpenWarnsThatThePdfWasRebuilt() throws IOException {
+        Path in = write(DamagedPdf.hello().without(5));
+        try (Warnings.Sink sink = Warnings.open()) {
+            try (PDDocument doc = PdfFiles.open(in, null)) {
+                assertNotNull(PdfFiles.repairs(doc).salvaged());
+            }
+            assertTrue(sink.messages().stream().anyMatch(m -> m.contains("rebuilt from the objects found in it")),
+                    sink.messages().toString());
+            assertFalse(sink.partial());
+        }
+    }
+
+    @Test
+    void aRebuiltPageTreeWarns() throws IOException {
+        Path in = write(DamagedPdf.hello().object(1, "<< /Kids [1 0 R] /Type /Pages /Count 1 >>"));
+        try (Warnings.Sink sink = Warnings.open()) {
+            try (PDDocument doc = PdfFiles.open(in, null)) {
+                assertTrue(PdfFiles.repairs(doc).pageTree());
+            }
+            assertTrue(sink.messages().stream().anyMatch(m -> m.contains("page tree was damaged")),
+                    sink.messages().toString());
+            assertFalse(sink.partial());
+        }
+    }
+
+    @Test
+    void aSoundOpenDoesNotWarnAboutRepairs() throws IOException {
+        Path in = write(DamagedPdf.hello());
+        try (Warnings.Sink sink = Warnings.open()) {
+            try (PDDocument doc = PdfFiles.open(in, null)) {
+                assertEquals(1, doc.getNumberOfPages());
+                assertNull(PdfFiles.repairs(doc).salvaged());
+                assertFalse(PdfFiles.repairs(doc).pageTree());
+            }
+            assertTrue(sink.messages().stream().noneMatch(m -> m.contains("rebuilt")), sink.messages().toString());
+        }
+    }
+
+    @Test
     void theOptimizerOpenLeavesThePageTreeAsStored() throws IOException {
         Path in = write(DamagedPdf.hello().object(1, "<< /Kids [2 0 R] /Type /Pages /Count 9 >>"));
         try (PDDocument doc = PdfFiles.openAsStored(in, null)) {
