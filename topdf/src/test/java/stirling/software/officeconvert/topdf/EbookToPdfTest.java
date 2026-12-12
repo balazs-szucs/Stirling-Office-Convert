@@ -509,6 +509,11 @@ class EbookToPdfTest {
     }
 
     private static byte[] kf8(boolean joint, boolean overlapping, String padding, String heading) throws IOException {
+        return kf8(joint, overlapping, padding, heading, false);
+    }
+
+    private static byte[] kf8(boolean joint, boolean overlapping, String padding, String heading, boolean splitInsert)
+            throws IOException {
         String skel0 = "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
                 + "<link rel=\"stylesheet\" type=\"text/css\" href=\"kindle:flow:0001?mime=text/css\"/></head>"
                 + "<body aid=\"0\"></body></html>";
@@ -522,7 +527,7 @@ class EbookToPdfTest {
         String flow0 = skel0 + frag0 + skel1 + frag1;
         String css = ".secret { display: none }";
         byte[] text = utf8(flow0 + css);
-        int skel0Insert = skel0.indexOf("</body>");
+        int skel0Insert = splitInsert ? skel0.indexOf("<body") + 2 : skel0.indexOf("</body>");
         int start1 = skel0.length() + frag0.length();
         int skel1Insert = start1 + skel1.indexOf("</body>");
 
@@ -598,6 +603,16 @@ class EbookToPdfTest {
         Path in = write("brackets.azw3", kf8(false, false, "<".repeat(200_000)));
         String html = assertTimeoutPreemptively(Duration.ofSeconds(20), () -> MobiBook.read(in).book().html());
         assertTrue(html.contains("Chapter Two"));
+    }
+
+    @Test
+    void kf8FragmentInsertSplittingTheBodyTagStillLandsInsideTheBody() throws IOException {
+        Path in = write("split-insert.azw3", kf8(false, false, "", "id=\"one\" aid=\"1\"", true));
+        String html = MobiBook.read(in).book().html();
+        assertFalse(html.contains("<bo<"), html);
+        assertTrue(html.contains("href=\"#epub-c0-one\""), html);
+        org.jsoup.nodes.Element heading = org.jsoup.Jsoup.parse(html).selectFirst("h1#epub-c0-one");
+        assertTrue(heading != null && heading.text().equals("Chapter One"), html);
     }
 
     @Test
