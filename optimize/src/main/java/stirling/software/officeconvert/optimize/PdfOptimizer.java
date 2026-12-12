@@ -13,8 +13,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNull;
 import org.apache.pdfbox.cos.COSObject;
+import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 
 import stirling.software.officeconvert.extract.PdfFiles;
@@ -203,6 +208,41 @@ public final class PdfOptimizer {
             if (salvaged == null) {
                 shown[0] = PageTree.census(open.getDocument(), false);
             }
+            int incomplete = 0;
+            if (salvaged == null && !open.isEncrypted() && open.getNumberOfPages() > 0) {
+                incomplete = incompletePages(open);
+                if (incomplete > 0) {
+                    Path incompleteRepair = Files.createTempFile(folder, ".salvage-", ".part");
+                    try {
+                        Salvage.Rebuilt recovered = null;
+                        try {
+                            recovered = Salvage.rebuild(source, incompleteRepair);
+                        } catch (InterruptedIOException e) {
+                            throw e;
+                        } catch (IOException e) {
+                            recovered = null;
+                        }
+                        if (recovered != null) {
+                            try (PDDocument recoveredDoc = PdfFiles.openAsStored(incompleteRepair,
+                                    options.password());
+                                    OutputStream os = new BufferedOutputStream(
+                                            Files.newOutputStream(part), 1 << 16)) {
+                                if (incompletePages(recoveredDoc) < incomplete
+                                        && recoveredDoc.getNumberOfPages() < open.getNumberOfPages()) {
+                                    Rewrite.Run r = Rewrite.run(recoveredDoc, os, options, size);
+                                    return repaired(r, recovered, notes);
+                                }
+                            } catch (InterruptedIOException e) {
+                                throw e;
+                            } catch (IOException e) {
+                                // The rebuild could not be read back; fall through and warn below.
+                            }
+                        }
+                    } finally {
+                        Files.deleteIfExists(incompleteRepair);
+                    }
+                }
+            }
             if (salvaged == null && !open.isEncrypted() && open.getNumberOfPages() == 0) {
                 Path emptyRepair = Files.createTempFile(folder, ".salvage-", ".part");
                 try {
@@ -224,6 +264,16 @@ public final class PdfOptimizer {
             }
             try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
                 Rewrite.Run r = Rewrite.run(open, os, options, size);
+                if (salvaged == null && incomplete > 0) {
+                    List<String> warnings = new ArrayList<>(notes);
+                    warnings.addAll(r.result().warnings());
+                    warnings.add(incomplete + " page(s) reference missing objects (contents or "
+                            + "fonts); those pages may be blank in the output");
+                    PdfOptimizer.Result result = new PdfOptimizer.Result(r.result().inputBytes(),
+                            r.result().outputBytes(), r.result().rewritten(), r.result().objects(),
+                            r.result().mergedObjects(), r.result().recodedStreams(), warnings);
+                    return new Rewrite.Run(result, r.repaired());
+                }
                 return repaired(r, salvaged, notes);
             }
         }
@@ -238,6 +288,125 @@ public final class PdfOptimizer {
             return found;
         } catch (RuntimeException e) {
             throw new IOException(e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Pages a tolerant reader opens but cannot render faithfully: placeholder
+     * page-tree entries (missing kid), dangling /Contents or font references.
+     * A genuinely blank page (no /Contents key) is not counted, and neither is
+     * an explicit null object or a present-but-wrong-typed node: the page-tree
+     * repair in the rewrite already replaces those with a sized blank page and
+     * says so, whereas a dangling reference ships silently.
+     */
+    private static int incompletePages(PDDocument doc) {
+        long budget = Math.min(1_000_000L, Math.max(8192L, 4L * doc.getNumberOfPages()));
+        try {
+            COSBase pages = doc.getDocumentCatalog().getCOSObject().getItem(COSName.PAGES);
+            return incompleteInTree(doc, pages, 0, new java.util.HashSet<>(), new long[] {budget});
+        } catch (ProbeLimit e) {
+            return 0;
+        } catch (RuntimeException e) {
+            return 1;
+        }
+    }
+
+    private static final class ProbeLimit extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+    }
+
+    private static COSBase resolveBase(PDDocument doc, COSBase base) {
+        if (base instanceof COSObject ref) {
+            try {
+                COSBase obj = ref.getObject();
+                if (obj == null || obj instanceof COSNull) {
+                    return doc.getDocument().getXrefTable().get(ref.getKey()) == null ? null : obj;
+                }
+                return obj;
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+        return base instanceof COSNull ? null : base;
+    }
+
+    private static int incompleteInTree(PDDocument doc, COSBase node, int depth,
+            java.util.Set<Object> path, long[] budget) {
+        if (budget[0]-- <= 0) {
+            throw new ProbeLimit();
+        }
+        if (depth > 32) {
+            return 0;
+        }
+        COSBase resolved = resolveBase(doc, node);
+        if (resolved == null) {
+            return 1;
+        }
+        if (resolved instanceof COSNull) {
+            return 0;
+        }
+        if (!(resolved instanceof COSDictionary dict)) {
+            return 0;
+        }
+        Object marker = node instanceof COSObject ref ? ref.getKey() : dict;
+        if (marker == null || !path.add(marker)) {
+            return 0;
+        }
+        try {
+            COSBase kids = dict.getItem(COSName.KIDS);
+            if (kids != null) {
+                int incomplete = 0;
+                COSBase resolvedKids = resolveBase(doc, kids);
+                if (resolvedKids instanceof COSArray array) {
+                    for (COSBase kid : array) {
+                        incomplete += incompleteInTree(doc, kid, depth + 1, path, budget);
+                    }
+                    return incomplete;
+                }
+                return 1;
+            }
+            // Leaf page: placeholder pages created by the reader for missing kids
+            // never reach here (their kid ref failed to resolve above), so a leaf
+            // with no /Contents key is a genuinely blank page and is not counted.
+            try {
+                COSBase contents = dict.getItem(COSName.CONTENTS);
+                if (contents != null) {
+                    COSBase resolvedContents = resolveBase(doc, contents);
+                    if (resolvedContents == null) {
+                        return 1;
+                    }
+                    if (resolvedContents instanceof COSStream stream
+                            && stream.getItem(COSName.LENGTH) instanceof COSObject lenRef
+                            && resolveBase(doc, lenRef) == null) {
+                        return 1;
+                    }
+                    if (resolvedContents instanceof COSArray refs) {
+                        for (COSBase ref : refs) {
+                            if (resolveBase(doc, ref) == null) {
+                                return 1;
+                            }
+                        }
+                    }
+                }
+                COSBase resourcesBase = resolveBase(doc, dict.getItem(COSName.RESOURCES));
+                if (resourcesBase instanceof COSDictionary resources) {
+                    COSBase fonts = resolveBase(doc, resources.getItem(COSName.FONT));
+                    if (fonts instanceof COSDictionary fontDict) {
+                        for (COSName name : fontDict.keySet()) {
+                            if (resolveBase(doc, fontDict.getItem(name)) == null) {
+                                return 1;
+                            }
+                        }
+                    }
+                }
+            } catch (ProbeLimit e) {
+                throw e;
+            } catch (RuntimeException e) {
+                return 1;
+            }
+            return 0;
+        } finally {
+            path.remove(marker);
         }
     }
 
