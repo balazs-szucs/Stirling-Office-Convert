@@ -1,11 +1,16 @@
 package stirling.software.officeconvert.extract;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.Arrays;
 
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSDictionary;
@@ -19,6 +24,9 @@ import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceGray;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.junit.jupiter.api.Test;
+
+import stirling.software.officeconvert.jpx.JpxDecoder;
+import stirling.software.officeconvert.jpx.JpxEncoder;
 
 class ImageBudgetFittedTest {
 
@@ -115,6 +123,58 @@ class ImageBudgetFittedTest {
             long charged = PdfFootprint.decoded(image);
             assertTrue(charged >= 16_000L * 16_000, "the decoded stream is held whole, got " + charged);
             assertTrue(charged <= ImageBudget.MAX_DECODED_BYTES);
+        }
+    }
+
+    private static PDImageXObject jpx(PDDocument doc, byte[] data, int width, int height) throws IOException {
+        COSStream s = doc.getDocument().createCOSStream();
+        s.setItem(COSName.SUBTYPE, COSName.IMAGE);
+        s.setInt(COSName.WIDTH, width);
+        s.setInt(COSName.HEIGHT, height);
+        s.setInt(COSName.BITS_PER_COMPONENT, 8);
+        s.setItem(COSName.COLORSPACE, COSName.DEVICERGB);
+        s.setItem(COSName.FILTER, COSName.JPX_DECODE);
+        try (OutputStream out = s.createRawOutputStream()) {
+            out.write(data);
+        }
+        return new PDImageXObject(new PDStream(s), null);
+    }
+
+    private static byte[] constantPlanes(int[] dx, int[] dy) throws IOException {
+        int[][] samples = new int[3][];
+        int[] values = {200, 100, 50};
+        for (int c = 0; c < 3; c++) {
+            samples[c] = new int[(64 / dx[c]) * (64 / dy[c])];
+            Arrays.fill(samples[c], values[c]);
+        }
+        JpxEncoder.Planes planes = new JpxEncoder.Planes(64, 64, samples, new int[] {8, 8, 8}, null,
+                JpxEncoder.Colour.SRGB, -1, dx, dy);
+        return JpxEncoder.encode(planes, JpxEncoder.Options.exact().withCodestream(true));
+    }
+
+    @Test
+    void aSubsampledJpxImageInAnRgbDictionaryIsNotRenderedAsSycc() throws IOException {
+        byte[] data = constantPlanes(new int[] {1, 2, 2}, new int[] {1, 2, 2});
+        assertTrue(JpxDecoder.inferredSycc(data));
+        try (PDDocument doc = new PDDocument()) {
+            PDImageXObject image = jpx(doc, data, 64, 64);
+            org.apache.pdfbox.pdmodel.graphics.image.PDImage fitted = ImageBudget.fitted(image);
+            assertNotSame(image, fitted);
+            BufferedImage decoded = fitted.getImage();
+            int rgb = decoded.getRGB(10, 10);
+            assertEquals(200, rgb >> 16 & 0xFF);
+            assertEquals(100, rgb >> 8 & 0xFF);
+            assertEquals(50, rgb & 0xFF);
+        }
+    }
+
+    @Test
+    void anUnsubsampledJpxImageKeepsThePlainPath() throws IOException {
+        byte[] data = constantPlanes(new int[] {1, 1, 1}, new int[] {1, 1, 1});
+        assertFalse(JpxDecoder.inferredSycc(data));
+        try (PDDocument doc = new PDDocument()) {
+            PDImageXObject image = jpx(doc, data, 64, 64);
+            assertSame(image, ImageBudget.fitted(image));
         }
     }
 
