@@ -4,6 +4,10 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.w3c.dom.Element;
+
+import stirling.software.officeconvert.topdf.io.Dom;
+
 final class SheetStyles {
 
     static final int MAX_FORMATS = 60_000;
@@ -72,7 +76,8 @@ final class SheetStyles {
         Props cell = styles.props("table-cell", name, Styles.Scope.CONTENT, "table-cell-properties", true);
         Props para = styles.props("table-cell", name, Styles.Scope.CONTENT, "paragraph-properties", true);
         Props text = text(name);
-        String dataStyle = styles.inherited("table-cell", name, Styles.Scope.CONTENT, Ns.STYLE, "data-style-name");
+        java.util.List<Element> chain = styles.chain("table-cell", name, Styles.Scope.CONTENT);
+        String dataStyle = chain.isEmpty() ? null : Dom.attr(chain.get(0), Ns.STYLE, "data-style-name");
         String code = numbers.code(dataStyle);
         int numFmt = 0;
         if (code != null && !code.equalsIgnoreCase("General")) {

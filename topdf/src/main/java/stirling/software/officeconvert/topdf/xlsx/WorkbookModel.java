@@ -42,6 +42,8 @@ final class WorkbookModel {
 
     final boolean openDocument;
 
+    final boolean suppressBlankPages;
+
     final StylesTable styles;
 
     final ThemesTable theme;
@@ -66,6 +68,8 @@ final class WorkbookModel {
         savedByExcel = version != null && "xl".equals(Dml.attr(version, "appName"));
         savedByCalc = version != null && "Calc".equals(Dml.attr(version, "appName"));
         openDocument = version != null && "OpenDocument".equals(Dml.attr(version, "appName"));
+        suppressBlankPages = version != null && ("OpenDocument".equals(Dml.attr(version, "appName"))
+                || "OpenDocumentComplex".equals(Dml.attr(version, "appName")));
         savedOnMac = savedByExcel && MacExcel.saved(zip);
         int index = 0;
         for (Element s : Dom.kids(Dom.kid(root, "sheets"), "sheet")) {

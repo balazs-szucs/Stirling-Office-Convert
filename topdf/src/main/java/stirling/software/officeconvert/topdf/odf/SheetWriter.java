@@ -287,15 +287,10 @@ final class SheetWriter {
             return;
         }
         repeat = Math.min(repeat, MAX_ROWS - start);
-        at[0] = start + repeat;
         Props rp = w.styles.props("table-row", Dom.attr(r, Ns.TABLE, "style-name"), Styles.Scope.CONTENT,
                 "table-row-properties", false);
         double height = rp.pt("style:row-height", Double.NaN);
         boolean optimal = !"false".equals(rp.get("style:use-optimal-row-height"));
-        rowRuns.add(new double[] {start, repeat, Double.isNaN(height) ? 12.8 : height});
-        if ("page".equals(rp.get("fo:break-before")) && start > 0) {
-            rowBreaks.add(start);
-        }
         String vis = Dom.attr(r, Ns.TABLE, "visibility", "visible");
         boolean rowHidden = vis.equals("collapse") || vis.equals("filter");
         StringBuilder cellsXml = new StringBuilder();
@@ -305,13 +300,23 @@ final class SheetWriter {
         boolean wraps = rowWraps;
         boolean custom = !optimal && !Double.isNaN(height);
         boolean stored = !w.complexScript && optimal && !Double.isNaN(height);
-        if (!content && !custom && !rowHidden && !(stored && Math.abs(height - calcRowPoints()) > 0.005)) {
+        boolean drawn = content || custom || rowHidden
+                || stored && Math.abs(height - calcRowPoints()) > 0.005;
+        if (!drawn) {
+            at[0] = start + repeat;
+            rowRuns.add(new double[] {start, repeat, Double.isNaN(height) ? 12.8 : height});
+            if ("page".equals(rp.get("fo:break-before")) && start > 0) {
+                rowBreaks.add(start);
+            }
             return;
         }
-        if (!hasValue && repeat > STYLED_RUN) {
-            return;
+        int copies = Math.min(repeat, 10_000);
+        int advance = rowHidden ? copies : repeat;
+        at[0] = start + advance;
+        rowRuns.add(new double[] {start, advance, Double.isNaN(height) ? 12.8 : height});
+        if ("page".equals(rp.get("fo:break-before")) && start > 0) {
+            rowBreaks.add(start);
         }
-        int copies = content ? Math.min(repeat, 10_000) : repeat;
         for (int i = 0; i < copies; i++) {
             if (w.doc.work.spent() || !limits.row() || i > 0 && !limits.cells(rowCells)) {
                 return;
