@@ -227,6 +227,40 @@ class ZipRepairTest {
         }
     }
 
+    @Test
+    void junkBeforeAndBetweenEntriesAndADamagedFirstSignatureAreSkipped() throws Exception {
+        Map<String, byte[]> parts = parts(Fixtures.docx("Body survives junk"));
+        byte[] zip = storedZip(parts);
+        byte[] junk = "JUNKJUNKJUNK".getBytes(StandardCharsets.UTF_8);
+        byte[] prefixed = new byte[junk.length * 16 + zip.length];
+        for (int i = 0; i < 16; i++) {
+            System.arraycopy(junk, 0, prefixed, i * junk.length, junk.length);
+        }
+        System.arraycopy(zip, 0, prefixed, junk.length * 16, zip.length);
+        try (OfficeZip opened = OfficeZip.open(Fixtures.write(dir, "prefixed.docx", prefixed))) {
+            assertTrue(opened.repaired());
+            assertTrue(new String(opened.read("/word/document.xml"), StandardCharsets.UTF_8)
+                    .contains("Body survives junk"));
+        }
+        int firstName = ByteBuffer.wrap(zip).order(ByteOrder.LITTLE_ENDIAN).getShort(26) & 0xFFFF;
+        int firstSize = ByteBuffer.wrap(zip).order(ByteOrder.LITTLE_ENDIAN).getInt(18);
+        int at = 30 + firstName + firstSize;
+        byte[] between = new byte[zip.length + junk.length];
+        System.arraycopy(zip, 0, between, 0, at);
+        System.arraycopy(junk, 0, between, at, junk.length);
+        System.arraycopy(zip, at, between, at + junk.length, zip.length - at);
+        try (OfficeZip opened = OfficeZip.open(Fixtures.write(dir, "between.docx", between))) {
+            assertTrue(new String(opened.read("/word/document.xml"), StandardCharsets.UTF_8)
+                    .contains("Body survives junk"));
+        }
+        byte[] damaged = zip.clone();
+        damaged[1] = 'X';
+        try (OfficeZip opened = OfficeZip.open(Fixtures.write(dir, "first.docx", damaged))) {
+            assertTrue(new String(opened.read("/word/document.xml"), StandardCharsets.UTF_8)
+                    .contains("Body survives junk"));
+        }
+    }
+
     static int directoryOffset(byte[] zip) {
         for (int i = zip.length - 22; i >= 0; i--) {
             if (zip[i] == 'P' && zip[i + 1] == 'K' && zip[i + 2] == 5 && zip[i + 3] == 6) {
