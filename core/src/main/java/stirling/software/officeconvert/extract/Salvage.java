@@ -350,6 +350,12 @@ public final class Salvage {
                 break;
             }
         }
+        if (!plausible(members, count, offset)) {
+            List<int[]> resynced = resync(content, count, offset);
+            if (resynced != null) {
+                members = resynced;
+            }
+        }
         for (int i = 0; i < members.size(); i++) {
             int at = members.get(i)[1];
             boolean last = i + 1 == members.size();
@@ -365,6 +371,76 @@ public final class Salvage {
                 order.put(members.get(i)[0], ((long) start << 20) + 1 + i);
             }
         }
+    }
+
+    private static boolean plausible(List<int[]> members, int count, int offset) {
+        if (members.size() != count || members.isEmpty() || members.get(0)[1] != offset) {
+            return false;
+        }
+        for (int i = 1; i < members.size(); i++) {
+            if (members.get(i)[1] <= members.get(i - 1)[1]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Lexes the member index from the start of the stream when a too-small
+     * /First truncated it. Only a candidate first-object position past
+     * /First is accepted, and only within the first object region implied
+     * by the first two pairs.
+     */
+    private static List<int[]> resync(String content, int count, int declared) {
+        int length = content.length();
+        int at = 0;
+        int limit = length;
+        List<int[]> pairs = new ArrayList<>();
+        while (pairs.size() < count) {
+            int[] pair = new int[2];
+            for (int k = 0; k < 2; k++) {
+                while (at < length && whitespace(content.charAt(at))) {
+                    at++;
+                }
+                int from = at;
+                while (at < length && content.charAt(at) >= '0' && content.charAt(at) <= '9') {
+                    at++;
+                }
+                if (from == at || at > limit || at - from > 10) {
+                    return null;
+                }
+                try {
+                    pair[k] = Integer.parseInt(content.substring(from, at));
+                } catch (NumberFormatException e) {
+                    return null;
+                }
+            }
+            if (pair[0] <= 0 || pair[0] >= 8_000_000 || pair[1] >= length
+                    || (pairs.isEmpty() ? pair[1] != 0 : pair[1] <= pairs.get(pairs.size() - 1)[1])) {
+                return null;
+            }
+            pairs.add(pair);
+            if (pairs.size() == 2) {
+                limit = Math.min(limit, declared + (pairs.get(1)[1] - pairs.get(0)[1]));
+                if (at > limit) {
+                    return null;
+                }
+            }
+        }
+        while (at < length && whitespace(content.charAt(at))) {
+            at++;
+        }
+        if (at <= declared || at > limit) {
+            return null;
+        }
+        List<int[]> members = new ArrayList<>();
+        for (int[] pair : pairs) {
+            if ((long) at + pair[1] >= length) {
+                return null;
+            }
+            members.add(new int[] {pair[0], at + pair[1]});
+        }
+        return members;
     }
 
     private static int indexOf(byte[] data, String word, int from, int end) {

@@ -253,6 +253,54 @@ class DamagedPdfLoadingTest {
     }
 
     @Test
+    void anObjectStreamWithACorrectFirstStillReads() throws IOException {
+        assertReadsOnePage(packedCatalog(0), true);
+    }
+
+    @Test
+    void anObjectStreamWithTooSmallAFirstIsResynchronised() throws IOException {
+        assertReadsOnePage(packedCatalog(-12), true);
+    }
+
+    @Test
+    void anObjectStreamWithTooLargeAFirstStillFailsCleanly() throws IOException {
+        Path in = write(packedCatalog(12));
+        IOException e = assertThrows(IOException.class, () -> PdfFiles.open(in, null));
+        assertTrue(e.getMessage().startsWith("The PDF could not be opened"), e.getMessage());
+    }
+
+    private DamagedPdf packedCatalog(int firstDelta) throws IOException {
+        int[] numbers = {1, 2, 5};
+        String[] bodies = {
+            "<< /Kids [2 0 R] /Type /Pages /Count 1 >>",
+            "<< /Type /Page /Parent 1 0 R /MediaBox [0 0 612 792] /Resources 3 0 R /Contents [4 0 R] >>",
+            "<< /Pages 1 0 R /Type /Catalog >>"
+        };
+        StringBuilder head = new StringBuilder();
+        int at = 0;
+        for (int i = 0; i < bodies.length; i++) {
+            head.append(numbers[i]).append(' ').append(at).append(' ');
+            at += bodies[i].length() + 1;
+        }
+        String content = head + String.join("\n", bodies);
+        byte[] raw = content.getBytes(StandardCharsets.ISO_8859_1);
+        java.util.zip.Deflater deflater = new java.util.zip.Deflater();
+        deflater.setInput(raw);
+        deflater.finish();
+        byte[] buffer = new byte[raw.length + 64];
+        int compressedLength = deflater.deflate(buffer);
+        deflater.end();
+        String stream = new String(buffer, 0, compressedLength, StandardCharsets.ISO_8859_1);
+        String objStm = "<< /Type /ObjStm /N 3 /First " + (head.length() + firstDelta) + " /Length "
+                + compressedLength + " /Filter /FlateDecode >>\nstream\n" + stream + "\nendstream";
+        return new DamagedPdf()
+                .object(3, "<< /Font << /F0 << /BaseFont /Times-Italic /Subtype /Type1 /Type /Font >> >> >>")
+                .content(DamagedPdf.HELLO)
+                .object(6, objStm)
+                .noXref();
+    }
+
+    @Test
     void aFileWithNoObjectsStillFails() throws IOException {
         Path in = dir.resolve("empty.pdf");
         Files.writeString(in, "%PDF-1.4\n%%EOF\n");
