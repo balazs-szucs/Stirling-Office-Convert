@@ -13,9 +13,12 @@ import java.util.ArrayList;
 import java.util.ArrayDeque;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -27,6 +30,8 @@ import org.apache.pdfbox.io.MemoryUsageSetting;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDDocumentCatalog;
 import org.apache.pdfbox.pdmodel.PDDocumentInformation;
+import org.apache.pdfbox.pdmodel.common.PDPageLabelRange;
+import org.apache.pdfbox.pdmodel.common.PDPageLabels;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PageMode;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
@@ -60,6 +65,10 @@ public final class PdfOutput implements Closeable {
 
     private record Entry(String title, int level, Target target, String destination) {}
 
+    private record Label(String text, String destination) {}
+
+    private record Numbered(int page, String text, String style, int value) {}
+
     private final PDDocument document;
 
     private final PdfFonts fonts;
@@ -71,6 +80,8 @@ public final class PdfOutput implements Closeable {
     private final List<Link> links = new ArrayList<>();
 
     private final List<Entry> outline = new ArrayList<>();
+
+    private final List<Label> pageLabels = new ArrayList<>();
 
     private final Map<Long, PDExtendedGraphicsState> alphas = new HashMap<>();
 
@@ -207,6 +218,15 @@ public final class PdfOutput implements Closeable {
         outline.clear();
     }
 
+    /** Names the printed page a destination falls on, for the catalog's page labels. The labels are
+     * written when the document finishes, once every destination's page is known. */
+    public void pageLabel(String text, String destination) {
+        Objects.requireNonNull(text, "text");
+        Objects.requireNonNull(destination, "destination");
+        checkWritable();
+        pageLabels.add(new Label(text, destination));
+    }
+
     public void info(DocumentInfo value) {
         info = Objects.requireNonNull(value, "info");
     }
@@ -246,6 +266,7 @@ public final class PdfOutput implements Closeable {
         }
         forms.write(document);
         writeOutline();
+        writePageLabels();
         writeInfo();
         finished = true;
     }
@@ -369,6 +390,143 @@ public final class PdfOutput implements Closeable {
             catalog.setDocumentOutline(root);
             catalog.setPageMode(PageMode.USE_OUTLINES);
         }
+    }
+
+    // Page labels name printed pages, which a reflowed book places on PDF pages of its own: a printed
+    // page may overflow onto several PDF pages, and PDF pages before the first printed one (a cover)
+    // have no printed name. A numbered range is therefore written only where consecutive printed
+    // pages land on consecutive PDF pages in sequence, so no label is ever invented for a page in
+    // between; every other named page carries its label literally, and the PDF pages it overflows
+    // onto repeat it. Pages before the first named page are numbered decimally from 1, as printed
+    // books number their covers. Several names on one PDF page keep the first.
+    private void writePageLabels() {
+        if (pageLabels.isEmpty()) {
+            return;
+        }
+        int pages = document.getNumberOfPages();
+        Map<Integer, String> byPage = new LinkedHashMap<>();
+        for (Label label : pageLabels) {
+            Target target = destinations.get(label.destination());
+            if (target != null && target.page() >= 0 && target.page() < pages) {
+                byPage.putIfAbsent(target.page(), label.text());
+            }
+        }
+        if (byPage.isEmpty()) {
+            return;
+        }
+        List<Numbered> numbered = new ArrayList<>();
+        for (Map.Entry<Integer, String> e : byPage.entrySet()) {
+            numbered.add(parseLabel(e.getKey(), e.getValue()));
+        }
+        numbered.sort(Comparator.comparingInt(Numbered::page));
+        PDPageLabels labels = new PDPageLabels(document);
+        if (numbered.get(0).page() > 0) {
+            labels.setLabelItem(0, range(PDPageLabelRange.STYLE_DECIMAL, 1, null));
+        }
+        int at = 0;
+        while (at < numbered.size()) {
+            Numbered first = numbered.get(at);
+            int end = at;
+            if (first.style() != null) {
+                while (end + 1 < numbered.size() && continues(numbered.get(end), numbered.get(end + 1))) {
+                    end++;
+                }
+            }
+            if (end > at) {
+                labels.setLabelItem(first.page(), range(first.style(), first.value(), null));
+                int after = numbered.get(end).page() + 1;
+                int next = end + 1 < numbered.size() ? numbered.get(end + 1).page() : pages;
+                if (after < next) {
+                    labels.setLabelItem(after, range(null, 0, numbered.get(end).text()));
+                }
+            } else {
+                labels.setLabelItem(first.page(), range(null, 0, first.text()));
+            }
+            at = end + 1;
+        }
+        document.getDocumentCatalog().setPageLabels(labels);
+    }
+
+    private static PDPageLabelRange range(String style, int start, String prefix) {
+        PDPageLabelRange range = new PDPageLabelRange();
+        if (style != null) {
+            range.setStyle(style);
+            range.setStart(start);
+        }
+        if (prefix != null) {
+            range.setPrefix(prefix);
+        }
+        return range;
+    }
+
+    private static boolean continues(Numbered prev, Numbered next) {
+        return next.style() != null && next.style().equals(prev.style()) && next.page() == prev.page() + 1
+                && next.value() == prev.value() + 1;
+    }
+
+    /** The numbering a label reads as, or a null style when it is kept literally: plain decimal
+     * without leading zeros, canonical roman, or one letter repeated ("A", "AA"). A label that is
+     * both roman and letters ("c") reads as roman, the front-matter convention. */
+    private static Numbered parseLabel(int page, String text) {
+        String decimal = PDPageLabelRange.STYLE_DECIMAL;
+        if (text.matches("[1-9][0-9]*")) {
+            try {
+                return new Numbered(page, text, decimal, Integer.parseInt(text));
+            } catch (NumberFormatException overflow) {
+                return new Numbered(page, text, null, 0);
+            }
+        }
+        boolean lower = text.matches("[ivxlcdm]+");
+        boolean upper = text.matches("[IVXLCDM]+");
+        if (lower || upper) {
+            int value = romanValue(text);
+            if (value > 0 && romanText(value, lower).equals(text)) {
+                return new Numbered(page, text, lower ? PDPageLabelRange.STYLE_ROMAN_LOWER
+                        : PDPageLabelRange.STYLE_ROMAN_UPPER, value);
+            }
+            return new Numbered(page, text, null, 0);
+        }
+        if (text.matches("([A-Za-z])\\1*")) {
+            boolean up = Character.isUpperCase(text.charAt(0));
+            return new Numbered(page, text, up ? PDPageLabelRange.STYLE_LETTERS_UPPER
+                    : PDPageLabelRange.STYLE_LETTERS_LOWER, text.length());
+        }
+        return new Numbered(page, text, null, 0);
+    }
+
+    private static int romanValue(String text) {
+        String upper = text.toUpperCase(Locale.ROOT);
+        int value = 0;
+        int prev = 0;
+        for (int i = upper.length() - 1; i >= 0; i--) {
+            int digit = switch (upper.charAt(i)) {
+                case 'I' -> 1;
+                case 'V' -> 5;
+                case 'X' -> 10;
+                case 'L' -> 50;
+                case 'C' -> 100;
+                case 'D' -> 500;
+                case 'M' -> 1_000;
+                default -> 0;
+            };
+            value += digit < prev ? -digit : digit;
+            prev = Math.max(prev, digit);
+        }
+        return value;
+    }
+
+    private static String romanText(int value, boolean lower) {
+        int[] amounts = {1_000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1};
+        String[] glyphs = {"M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"};
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < amounts.length; i++) {
+            while (value >= amounts[i]) {
+                out.append(glyphs[i]);
+                value -= amounts[i];
+            }
+        }
+        String text = out.toString();
+        return lower ? text.toLowerCase(Locale.ROOT) : text;
     }
 
     // PDFBox seeds a missing /ID from the wall clock, so a pinned clock pins the ID too

@@ -48,14 +48,18 @@ final class EpubBook {
      * at in the assembled book, or null when it has no link (an unlinked grouping heading). */
     record NavEntry(String title, int level, String destination) {}
 
-    record Book(String html, String title, String author, Map<String, String> fonts, List<NavEntry> outline) {
+    /** One page-list entry: the printed page's label and the name of the destination it points at. */
+    record PageLabel(String label, String destination) {}
+
+    record Book(String html, String title, String author, Map<String, String> fonts, List<NavEntry> outline,
+            List<PageLabel> pageLabels) {
 
         Book(String html, String title, String author) {
-            this(html, title, author, Map.of(), List.of());
+            this(html, title, author, Map.of(), List.of(), List.of());
         }
 
         Book(String html, String title, String author, Map<String, String> fonts) {
-            this(html, title, author, fonts, List.of());
+            this(html, title, author, fonts, List.of(), List.of());
         }
     }
 
@@ -132,16 +136,22 @@ final class EpubBook {
         String title = text(opf, "dc|title, title");
         String author = text(opf, "dc|creator, creator");
         String cover = cover(opf, manifest, opfPath);
-        return assemble(pkg, chapters, title, author, cover, navOutline(pkg, opfPath, manifest, chapters));
+        Navigation navigation = navigation(pkg, opfPath, manifest, chapters);
+        return assemble(pkg, chapters, title, author, cover, navigation.outline(), navigation.pageLabels());
     }
 
     static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover)
             throws IOException {
-        return assemble(files, chapters, title, author, cover, List.of());
+        return assemble(files, chapters, title, author, cover, List.of(), List.of());
     }
 
     static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover,
             List<NavEntry> outline) throws IOException {
+        return assemble(files, chapters, title, author, cover, outline, List.of());
+    }
+
+    static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover,
+            List<NavEntry> outline, List<PageLabel> pageLabels) throws IOException {
         if (chapters.size() > MAX_CHAPTERS) {
             throw new IOException("The eBook has more than " + MAX_CHAPTERS + " chapters");
         }
@@ -263,7 +273,7 @@ final class EpubBook {
         if (html.length() > MAX_BOOK_CHARS) {
             throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
         }
-        return new Book(html.toString(), title, author, fonts, outline);
+        return new Book(html.toString(), title, author, fonts, outline, pageLabels);
     }
 
     private static final int BRIEF_TEXT = 600;
@@ -485,16 +495,21 @@ final class EpubBook {
 
     // The EPUB 3 navigation document's table of contents is the publication's primary hierarchy: its
     // labels, nesting and link targets, not the headings the chapters happen to carry, say what the
-    // printed book is about. Landmarks and the page list are left to their own entries.
+    // printed book is about. Its page list names the printed pages those targets fall on. Landmarks
+    // stay unused: they are a short guide list, not a hierarchy or a numbering.
     private static final int MAX_NAV_ENTRIES = 5_000;
 
     private static final int MAX_NAV_DEPTH = 16;
 
     private static final int MAX_NAV_LABEL = 1_000;
 
+    private static final int MAX_PAGE_LABEL = 100;
+
     private static final Pattern NOT_ANCHOR = Pattern.compile("[^A-Za-z0-9_.:-]");
 
-    private static List<NavEntry> navOutline(HtmlPackage pkg, String opfPath, Map<String, Element> manifest,
+    private record Navigation(List<NavEntry> outline, List<PageLabel> pageLabels) {}
+
+    private static Navigation navigation(HtmlPackage pkg, String opfPath, Map<String, Element> manifest,
             List<String> chapters) throws IOException {
         String navPath = null;
         for (Element item : manifest.values()) {
@@ -509,30 +524,37 @@ final class EpubBook {
             navPath = null;
         }
         if (navPath == null) {
-            return List.of();
+            return new Navigation(List.of(), List.of());
         }
         byte[] bytes = pkg.read(navPath);
         if (bytes == null) {
-            return List.of();
+            return new Navigation(List.of(), List.of());
         }
         Document navDoc = Jsoup.parse(xhtmlAsHtml(markup(bytes)), "");
         Element toc = null;
+        Element pageList = null;
         for (Element nav : navDoc.select("nav")) {
             for (String token : nav.attr("epub:type").strip().toLowerCase(Locale.ROOT).split("\\s+")) {
-                if (token.equals("toc")) {
+                if (token.equals("toc") && toc == null) {
                     toc = nav;
+                } else if (token.equals("page-list") && pageList == null) {
+                    pageList = nav;
                 }
             }
-            if (toc != null) {
-                break;
-            }
-        }
-        if (toc == null) {
-            return List.of();
         }
         Map<String, Integer> chapterOf = new HashMap<>();
         for (int i = 0; i < chapters.size(); i++) {
             chapterOf.put(chapters.get(i), i);
+        }
+        List<PageLabel> labels = new ArrayList<>();
+        if (pageList != null) {
+            Element list = pageList.selectFirst("> ol");
+            if (list != null) {
+                walkPageList(list, navPath, chapterOf, labels);
+            }
+        }
+        if (toc == null) {
+            return new Navigation(List.of(), List.copyOf(labels));
         }
         List<NavEntry> out = new ArrayList<>();
         Element list = toc.selectFirst("> ol");
@@ -552,7 +574,36 @@ final class EpubBook {
                 }
             }
         }
-        return List.copyOf(out);
+        return new Navigation(List.copyOf(out), List.copyOf(labels));
+    }
+
+    // The page list is a flat list in document order; a nested list, though the spec allows none, is
+    // read through in order rather than dropped.
+    private static void walkPageList(Element ol, String navPath, Map<String, Integer> chapterOf,
+            List<PageLabel> out) throws IOException {
+        for (Element li : ol.children()) {
+            if (out.size() >= MAX_NAV_ENTRIES) {
+                return;
+            }
+            OfficeToPdf.stopIfInterrupted();
+            if (!li.normalName().equals("li")) {
+                continue;
+            }
+            for (Element child : li.children()) {
+                if (child.normalName().equals("a")) {
+                    String label = child.text().replaceAll("\\s+", " ").strip();
+                    if (label.length() > MAX_PAGE_LABEL) {
+                        label = label.substring(0, MAX_PAGE_LABEL);
+                    }
+                    String destination = navDestination(child, navPath, chapterOf);
+                    if (!label.isEmpty() && destination != null) {
+                        out.add(new PageLabel(label, destination));
+                    }
+                } else if (child.normalName().equals("ol")) {
+                    walkPageList(child, navPath, chapterOf, out);
+                }
+            }
+        }
     }
 
     private static void walkNav(Element ol, int level, String navPath, Map<String, Integer> chapterOf,

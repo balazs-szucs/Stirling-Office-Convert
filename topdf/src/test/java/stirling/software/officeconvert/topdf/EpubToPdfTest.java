@@ -164,7 +164,7 @@ class EpubToPdfTest {
 
     // The EPUB 3 navigation document is the book's primary hierarchy: when it is present its labels,
     // nesting and targets become the PDF outline, and headings the navigation does not name (front
-    // matter, an index) or names at another level do not. The page list still sets no page labels.
+    // matter, an index) or names at another level do not. Its page list becomes the PDF page labels.
     @Test
     void navigationDocumentBecomesThePdfOutline() throws IOException {
         Path in = epub("nav.epub", navBook());
@@ -197,8 +197,15 @@ class EpubToPdfTest {
             assertTrue(text.contains("Visible Chapter Heading One"), text);
             assertTrue(text.contains("Front Matter Heading"), text);
             assertTrue(text.contains("Index Heading"), text);
-            assertTrue(doc.getDocumentCatalog().getCOSObject().getDictionaryObject(COSName.PAGE_LABELS) == null,
-                    "page list must not invent page labels yet");
+            String[] labels = doc.getDocumentCatalog().getPageLabels().getLabelsByPageIndices();
+            assertEquals("1", labels[0], String.join(",", labels));
+            assertEquals("i", labels[pages.get(1) - 2], String.join(",", labels));
+            assertEquals("ii", labels[pages.get(1) - 1], String.join(",", labels));
+            assertEquals("1", labels[pages.get(1)], String.join(",", labels));
+            assertEquals("1", labels[pages.get(1) + 1],
+                    "a page the first printed page overflows onto repeats its label, got " + String.join(",", labels));
+            assertEquals("2", labels[pages.get(3)], String.join(",", labels));
+            assertEquals("3", labels[pages.get(4)], String.join(",", labels));
         }
     }
 
@@ -270,6 +277,122 @@ class EpubToPdfTest {
                         + "<h2 id=\"beta\">Visible Beta Heading</h2><p>Beta body.</p>")));
         e.put("OEBPS/text/back.xhtml", utf8(chapter("",
                 "<h1 id=\"idx\">Index Heading</h1><p>Back matter body.</p>")));
+        return e;
+    }
+
+    // The page list names printed pages; the PDF's labels say those names where the layout put each
+    // printed page. A numbered range is used only where printed pages land on consecutive PDF pages
+    // in sequence (the roman front matter, the 2-3 run), an overflowing printed page repeats its
+    // literal label instead of inventing the next number, and a label that is no plain number
+    // ("A-1") is carried literally. Pages before the first named page (the cover) are decimal.
+    @Test
+    void pageListBecomesThePdfPageLabels() throws IOException {
+        Path in = epub("labels.epub", labelledBook());
+        Path out = dir.resolve("labels.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            int cover = pageOf(doc, "LblCover");
+            int frontOne = pageOf(doc, "LblFrontOne");
+            int frontTwo = pageOf(doc, "LblFrontTwo");
+            int bodyOne = pageOf(doc, "LblBodyOne");
+            int bodyTwo = pageOf(doc, "LblBodyTwo");
+            int bodyThree = pageOf(doc, "LblBodyThree");
+            int odd = pageOf(doc, "LblOdd");
+            assertEquals(0, cover);
+            assertEquals(frontOne + 1, frontTwo, "front matter pages are consecutive");
+            assertTrue(bodyTwo > bodyOne + 1, "the first body page overflows onto another PDF page");
+            assertEquals(bodyTwo + 1, bodyThree, "printed pages 2 and 3 are consecutive");
+            assertEquals(bodyThree + 1, odd, "the odd-labelled page follows page 3");
+            String[] labels = doc.getDocumentCatalog().getPageLabels().getLabelsByPageIndices();
+            assertEquals("1", labels[cover], String.join(",", labels));
+            assertEquals("i", labels[frontOne], String.join(",", labels));
+            assertEquals("ii", labels[frontTwo], String.join(",", labels));
+            assertEquals("1", labels[bodyOne], String.join(",", labels));
+            assertEquals("1", labels[bodyOne + 1],
+                    "overflow repeats the printed page, it does not invent page 2 early: " + String.join(",", labels));
+            assertEquals("2", labels[bodyTwo], String.join(",", labels));
+            assertEquals("3", labels[bodyThree], String.join(",", labels));
+            assertEquals("A-1", labels[odd], String.join(",", labels));
+            assertEquals(List.of(
+                    "0:/D/1",
+                    frontOne + ":/r/1",
+                    bodyOne + ":P=1",
+                    bodyTwo + ":/D/2",
+                    odd + ":P=A-1"), labelNums(doc), String.join(",", labels));
+        }
+    }
+
+    private static int pageOf(PDDocument doc, String marker) throws IOException {
+        for (int p = 1; p <= doc.getNumberOfPages(); p++) {
+            if (pageText(doc, p).contains(marker)) {
+                return p - 1;
+            }
+        }
+        throw new AssertionError("no page carries " + marker);
+    }
+
+    private static List<String> labelNums(PDDocument doc) throws IOException {
+        org.apache.pdfbox.pdmodel.common.PDPageLabels labels = doc.getDocumentCatalog().getPageLabels();
+        List<String> out = new ArrayList<>();
+        for (int index : labels.getPageIndices()) {
+            org.apache.pdfbox.pdmodel.common.PDPageLabelRange range = labels.getPageLabelRange(index);
+            String style = range.getStyle();
+            out.add(index + ":" + (style == null ? "P=" + range.getPrefix()
+                    : "/" + style + "/" + range.getStart()));
+        }
+        return out;
+    }
+
+    private Map<String, byte[]> labelledBook() throws IOException {
+        Map<String, byte[]> e = new LinkedHashMap<>();
+        e.put("META-INF/container.xml", utf8("<?xml version=\"1.0\"?><container version=\"1.0\" "
+                + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
+                + "<rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>"
+                + "</rootfiles></container>"));
+        e.put("OEBPS/content.opf", utf8("<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" "
+                + "unique-identifier=\"bookid\" version=\"3.0\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">"
+                + "<dc:identifier id=\"bookid\">urn:uuid:550e8400-eb08-4000-8000-0000000000c3</dc:identifier>"
+                + "<dc:title>The Labelled Book</dc:title><dc:creator>A. Writer</dc:creator><dc:language>en</dc:language>"
+                + "<meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta></metadata><manifest>"
+                + "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>"
+                + "<item id=\"cover\" href=\"text/cover.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"front\" href=\"text/front.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"c1\" href=\"text/ch1.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"c2\" href=\"text/ch2.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "</manifest><spine><itemref idref=\"cover\"/><itemref idref=\"front\"/><itemref idref=\"c1\"/>"
+                + "<itemref idref=\"c2\"/></spine></package>"));
+        String filler = "<p>" + "Filler sentence for the labelled book. ".repeat(40) + "</p>";
+        e.put("OEBPS/nav.xhtml", utf8(chapter("",
+                "<nav epub:type=\"toc\" id=\"toc\"><h1>Table of Contents</h1><ol>"
+                        + "<li><a href=\"text/ch1.xhtml#c1s\">Part One</a></li></ol></nav>"
+                        + "<nav epub:type=\"page-list\" hidden=\"hidden\"><h2>Page List</h2><ol>"
+                        + "<li><a href=\"text/front.xhtml#pg-i\">i</a></li>"
+                        + "<li><a href=\"text/front.xhtml#pg-ii\">ii</a></li>"
+                        + "<li><a href=\"text/ch1.xhtml#pg1\">1</a></li>"
+                        + "<li><a href=\"text/ch1.xhtml#pg2\">2</a></li>"
+                        + "<li><a href=\"text/ch2.xhtml#pg3\">3</a></li>"
+                        + "<li><a href=\"text/ch2.xhtml#pgA1\">A-1</a></li></ol></nav>"
+                        + "<nav epub:type=\"landmarks\"><h2>Guide</h2><ol>"
+                        + "<li><a epub:type=\"bodymatter\" href=\"text/ch1.xhtml#c1s\">Start of Content</a></li>"
+                        + "</ol></nav>")));
+        e.put("OEBPS/text/cover.xhtml", utf8(chapter("", "<h1>LblCover Printed Cover</h1><p>Cover body.</p>")));
+        e.put("OEBPS/text/front.xhtml", utf8(chapter("",
+                "<h1 id=\"fm\">Front Heading</h1>"
+                        + "<p><span epub:type=\"pagebreak\" id=\"pg-i\">i</span> LblFrontOne " + filler + "</p>"
+                        + "<p style=\"page-break-before:always\">"
+                        + "<span epub:type=\"pagebreak\" id=\"pg-ii\">ii</span> LblFrontTwo " + filler + "</p>")));
+        e.put("OEBPS/text/ch1.xhtml", utf8(chapter("",
+                "<h2 id=\"c1s\">Body Heading One</h2>"
+                        + "<p><span epub:type=\"pagebreak\" id=\"pg1\">1</span> LblBodyOne " + filler + "</p>"
+                        + filler.repeat(6)
+                        + "<p id=\"deep\" style=\"page-break-before:always\">"
+                        + "<span epub:type=\"pagebreak\" id=\"pg2\">2</span> LblBodyTwo "
+                        + filler + "</p>")));
+        e.put("OEBPS/text/ch2.xhtml", utf8(chapter("",
+                "<h1 id=\"c2s\">Body Heading Two</h1>"
+                        + "<p><span epub:type=\"pagebreak\" id=\"pg3\">3</span> LblBodyThree " + filler + "</p>"
+                        + "<p style=\"page-break-before:always\">"
+                        + "<span epub:type=\"pagebreak\" id=\"pgA1\">A-1</span> LblOdd " + filler + "</p>")));
         return e;
     }
 
