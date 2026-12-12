@@ -18,6 +18,11 @@ public final class Paragraph implements Block {
         AUTO
     }
 
+    public enum TextWrap {
+        BALANCE,
+        PRETTY
+    }
+
     public record TabStop(float pos, Kind kind, char leader) {
 
         public enum Kind {
@@ -51,6 +56,7 @@ public final class Paragraph implements Block {
     public boolean autoSpaceLetters;
     public boolean autoSpaceDigits;
     public boolean hyphenate;
+    public TextWrap textWrap;
     public int widows = 2;
     public int orphans = 2;
     public int shading = -1;

@@ -56,6 +56,7 @@ final class Look {
     boolean monoOnly;
     float opacity = 1;
     boolean hyphens;
+    Paragraph.TextWrap textWrap;
     boolean autoSpaceLetters;
     boolean autoSpaceDigits;
     String lang = "";
@@ -79,6 +80,7 @@ final class Look {
         l.alignFixed = alignFixed;
         l.lineMultiple = lineMultiple;
         l.hyphens = hyphens;
+        l.textWrap = textWrap;
         l.autoSpaceLetters = autoSpaceLetters;
         l.autoSpaceDigits = autoSpaceDigits;
         l.lang = lang;
@@ -116,6 +118,15 @@ final class Look {
         }
         if ((v = d.get("text-autospace")) != null) {
             autoSpace(l, v.strip().toLowerCase(Locale.ROOT));
+        }
+        if ((v = d.get("text-wrap-style")) != null) {
+            l.textWrap = textWrap(v);
+        }
+        if ((v = d.get("text-wrap")) != null) {
+            String t = v.strip().toLowerCase(Locale.ROOT);
+            if (!t.equals("inherit")) {
+                l.textWrap = textWrap(t);
+            }
         }
         l.widows = lines(d.get("widows"), widows);
         l.orphans = lines(d.get("orphans"), orphans);
@@ -245,6 +256,19 @@ final class Look {
             case "normal", "lighter" -> false;
             default -> WEIGHT.matcher(t).matches() ? Integer.parseInt(t) >= 600 : parent;
         };
+    }
+
+    // CSS Text 4: balance/pretty are text-wrap-style values carried by the text-wrap shorthand too; wrap/stable/nowrap set none here
+    private static Paragraph.TextWrap textWrap(String v) {
+        for (String token : v.strip().toLowerCase(Locale.ROOT).split("\\s+")) {
+            if (token.equals("balance")) {
+                return Paragraph.TextWrap.BALANCE;
+            }
+            if (token.equals("pretty")) {
+                return Paragraph.TextWrap.PRETTY;
+            }
+        }
+        return null;
     }
 
     private static Paragraph.Align align(String v, Paragraph.Align parent) {

@@ -1,0 +1,21 @@
+# Measured from the current build (word x..x+width)
+# Block 1: plain (greedy)
+line1: 72.0..252.0
+line2: 72.0..267.3
+line3: 72.0..238.4
+line4: 72.0..138.5
+# Block 2: text-wrap:balance
+line5: 72.0..239.2
+line6: 72.0..229.6
+line7: 72.0..233.8
+line8: 72.0..193.7
+# Block 3: plain (orphan)
+line9: 72.0..249.7
+line10: 72.0..261.4
+line11: 72.0..257.1
+line12: 72.0..116.3
+# Block 4: text-wrap:pretty
+line13: 72.0..249.7
+line14: 72.0..261.4
+line15: 72.0..214.7
+line16: 72.0..158.7
