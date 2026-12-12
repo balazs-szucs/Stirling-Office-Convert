@@ -516,6 +516,38 @@ class EpubToPdfTest {
     }
 
     @Test
+    void epubTypeSelectorsMatchTheTypedElements() throws IOException {
+        Map<String, byte[]> e = book();
+        String head = "<style>@namespace epub \"http://www.idpf.org/2007/ops\";"
+                + "[epub|type~=chapter]{display:none}"
+                + "[epub\\:type=\"footnote\"]{display:none}"
+                + "a[epub|type~=noteref]{display:none}</style>";
+        e.put("OEBPS/text/one.xhtml", utf8("<?xml version='1.0' encoding='utf-8'?>"
+                + "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">"
+                + "<head><title>t</title>" + head + "</head><body>"
+                + "<section epub:type=\"chapter\"><p>Hidden chapter words</p></section>"
+                + "<p epub:type=\"footnote\">Hidden footnote words</p>"
+                + "<p epub:type=\"chapterx\">Shown chapterx words</p>"
+                + "<p><a epub:type=\"noteref\" href=\"#x\">Hidden noteref words</a></p>"
+                + "<p>Shown plain words</p></body></html>"));
+        e.put("OEBPS/text/two.xhtml", utf8("<?xml version='1.0' encoding='utf-8'?>"
+                + "<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">"
+                + "<head><title>t</title><style>body[epub|type~=chapter]{display:none}</style></head>"
+                + "<body epub:type=\"chapter\"><p>Hidden body chapter words</p></body></html>"));
+        Path out = dir.resolve("types.pdf");
+        OfficeToPdf.convert(epub("types.epub", e), out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertFalse(text.contains("Hidden chapter words"), text);
+            assertFalse(text.contains("Hidden footnote words"), text);
+            assertFalse(text.contains("Hidden noteref words"), text);
+            assertFalse(text.contains("Hidden body chapter words"), text);
+            assertTrue(text.contains("Shown chapterx words"), text);
+            assertTrue(text.contains("Shown plain words"), text);
+        }
+    }
+
+    @Test
     void classSelectorsAlsoMatchTheChapterBody() throws IOException {
         assertEquals("#epub-c1 .calibre, #epub-c1.calibre{a:b}\n", EpubBook.scoped(".calibre{a:b}", 1, 0));
         assertEquals("#epub-c2 .x #epub-c2-y, #epub-c2.x #epub-c2-y{a:b}\n", EpubBook.scoped(".x #y{a:b}", 2, 0));

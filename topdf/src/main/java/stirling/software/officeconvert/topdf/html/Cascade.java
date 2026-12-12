@@ -778,18 +778,111 @@ final class Cascade {
             return selector;
         }
         // nothing on a printed page is hovered, focused or visited, so :not() of those always holds
-        String s = wordAttributes(NOT_STATE.matcher(selector.replace(":link", "")).replaceAll(""));
+        String s = wordAttributes(NOT_STATE.matcher(epubType(selector).replace(":link", "")).replaceAll(""));
         if (s == null || s.contains("::")) {
             return null;
         }
         // :has of one child compound costs a pass over the children, so layouts chosen by child count still match
-        Matcher m = PSEUDO.matcher(CHILD_HAS.matcher(QUOTED.matcher(s).replaceAll("")).replaceAll(" $1"));
+        Matcher m = PSEUDO.matcher(bracketFree(CHILD_HAS.matcher(QUOTED.matcher(s).replaceAll(""))
+                .replaceAll(" $1")));
         while (m.find()) {
             if (!STRUCTURAL.contains(m.group(1).toLowerCase(Locale.ROOT))) {
                 return null;
             }
         }
         return s;
+    }
+
+    // Rewrite [epub|type...] as [epub:type...]
+    private static String epubType(String selector) {
+        if (selector.indexOf("epub|type") < 0 && selector.indexOf("epub\\:type") < 0) {
+            return selector;
+        }
+        StringBuilder out = new StringBuilder(selector.length());
+        char quote = 0;
+        boolean bracket = false;
+        for (int i = 0; i < selector.length(); ) {
+            char c = selector.charAt(i);
+            if (quote != 0) {
+                out.append(c);
+                i++;
+                if (c == '\\' && i < selector.length()) {
+                    out.append(selector.charAt(i++));
+                } else if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '[') {
+                bracket = true;
+            } else if (c == ']') {
+                bracket = false;
+            } else if (bracket && (c == '"' || c == '\'')) {
+                quote = c;
+            }
+            if (bracket && i > 0 && (selector.charAt(i - 1) == '[' || space(selector.charAt(i - 1)))) {
+                if (selector.startsWith("epub|type", i) && typeEnd(selector, i + 9)) {
+                    out.append("epub:type");
+                    i += 9;
+                    continue;
+                }
+                if (selector.startsWith("epub\\:type", i) && typeEnd(selector, i + 10)) {
+                    out.append("epub:type");
+                    i += 10;
+                    continue;
+                }
+            }
+            out.append(c);
+            i++;
+        }
+        return out.toString();
+    }
+
+    private static boolean typeEnd(String selector, int at) {
+        if (at >= selector.length()) {
+            return true;
+        }
+        char c = selector.charAt(at);
+        return space(c) || c == ']' || c == '~' || c == '|' || c == '^' || c == '$' || c == '*' || c == '=';
+    }
+
+    // Drop attribute selectors before the pseudo-class scan
+    private static String bracketFree(String selector) {
+        if (selector.indexOf('[') < 0) {
+            return selector;
+        }
+        StringBuilder out = new StringBuilder(selector.length());
+        int depth = 0;
+        char quote = 0;
+        for (int i = 0; i < selector.length(); i++) {
+            char c = selector.charAt(i);
+            if (depth > 0 && c == '\\' && i + 1 < selector.length()) {
+                i++;
+                continue;
+            }
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (depth > 0) {
+                if (c == '"' || c == '\'') {
+                    quote = c;
+                } else if (c == '[') {
+                    depth++;
+                } else if (c == ']' && --depth == 0) {
+                    out.append("[]");
+                }
+                continue;
+            }
+            if (c == '[') {
+                depth = 1;
+                continue;
+            }
+            out.append(c);
+        }
+        return out.toString();
     }
 
     // a colon escaped in a class name (.md\\:flex) or quoted in an attribute value is not a pseudo-class
