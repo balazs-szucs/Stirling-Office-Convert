@@ -55,10 +55,11 @@ final class SlideLinks {
     private void repair() throws IOException {
         String main = zip.mainPart();
         String type = String.valueOf(zip.contentType(main)).toLowerCase(Locale.ROOT);
-        if (!type.contains("presentationml") && !type.startsWith("application/vnd.ms-powerpoint.")) {
+        if (!type.contains("presentationml") && !type.startsWith("application/vnd.ms-powerpoint.")
+                && !"/ppt/presentation.xml".equalsIgnoreCase(main)) {
             return;
         }
-        Relationships presentation = zip.relationships(main);
+        Relationships presentation = presentationRels(main);
         List<String> masters = new ArrayList<>();
         String ns = null;
         for (Relationship r : presentation.ofType("slideMaster")) {
@@ -100,6 +101,146 @@ final class SlideLinks {
             if (layout != null) {
                 link(r.part(), rels, ns + "slideLayout", layout, "slide layout");
             }
+        }
+    }
+
+    private Relationships presentationRels(String main) throws IOException {
+        Relationships rels = null;
+        try {
+            rels = zip.relationships(main);
+        } catch (InterruptedIOException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            rels = null;
+        }
+        List<String> slides = numbered("/ppt/slides/slide", ".xml");
+        List<String> masters = numbered("/ppt/slideMasters/slideMaster", ".xml");
+        boolean hasSlides = rels != null && rels.ofType("slide").stream().anyMatch(ActiveContent::mayFollow);
+        boolean hasMaster = rels != null && rels.ofType("slideMaster").stream().anyMatch(ActiveContent::mayFollow);
+        if (rels != null && (slides.isEmpty() || hasSlides) && (masters.isEmpty() || hasMaster)) {
+            return rels;
+        }
+        if (slides.isEmpty() && masters.isEmpty()) {
+            return rels == null ? Relationships.NONE : rels;
+        }
+        List<Relationship> all = new ArrayList<>(rels == null ? List.<Relationship>of() : rels.all());
+        Set<String> ids = new HashSet<>();
+        Set<String> linked = new HashSet<>();
+        String base = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+        for (Relationship r : all) {
+            ids.add(r.id());
+            if (r.part() != null) {
+                linked.add(r.part().toLowerCase(Locale.ROOT));
+            }
+            if (r.is("slideMaster")) {
+                base = r.type().substring(0, r.type().length() - "slideMaster".length());
+            }
+        }
+        String dir = main.substring(0, main.lastIndexOf('/') + 1);
+        java.util.Deque<String> freeMasters = freeIds(relIdsOf(main, "sldMasterId"), ids);
+        java.util.Deque<String> freeSlides = freeIds(relIdsOf(main, "sldId"), ids);
+        List<String> synthMasters = masters.isEmpty() && !slides.isEmpty()
+                ? List.of("/ppt/slideMasters/slideMaster1.xml") : masters;
+        for (String master : synthMasters) {
+            addSynth(all, ids, linked, master, base + "slideMaster", dir, freeMasters.poll());
+        }
+        for (String slide : slides) {
+            addSynth(all, ids, linked, slide, base + "slide", dir, freeSlides.poll());
+        }
+        StringBuilder xml = relationships(all).append("</Relationships>");
+        out.put(OfficeZip.relsPartFor(main).toLowerCase(Locale.ROOT), xml.toString().getBytes(StandardCharsets.UTF_8));
+        zip.relationshipsRepaired(main);
+        zip.note("The presentation relationships were lost or damaged; they were made again from the parts"
+                + " in the package");
+        return new Relationships(all);
+    }
+
+    private static java.util.Deque<String> freeIds(List<String> wanted, Set<String> taken) {
+        java.util.Deque<String> free = new java.util.ArrayDeque<>();
+        for (String id : wanted) {
+            if (!taken.contains(id) && !free.contains(id)) {
+                free.addLast(id);
+            }
+        }
+        return free;
+    }
+
+    private List<String> relIdsOf(String main, String localName) {
+        List<String> ids = new ArrayList<>();
+        try {
+            collectIds(zip.xml(main).getDocumentElement(), localName, ids);
+        } catch (IOException | RuntimeException e) {
+            return List.of();
+        }
+        return ids;
+    }
+
+    private static void collectIds(org.w3c.dom.Element element, String localName, List<String> ids) {
+        if (element == null) {
+            return;
+        }
+        if (localName.equals(element.getLocalName())) {
+            String id = element.getAttributeNS(
+                    "http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+            if (id.isEmpty()) {
+                id = element.getAttribute("r:id");
+            }
+            if (!id.isEmpty()) {
+                ids.add(id);
+            }
+        }
+        for (org.w3c.dom.Node n = element.getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (n instanceof org.w3c.dom.Element child) {
+                collectIds(child, localName, ids);
+            }
+        }
+    }
+
+    private static void addSynth(List<Relationship> all, Set<String> ids, Set<String> linked, String part,
+            String type, String dir, String preferredId) {
+        if (linked.contains(part.toLowerCase(Locale.ROOT))) {
+            return;
+        }
+        String id = preferredId != null && !ids.contains(preferredId) ? preferredId : "rIdSynth1";
+        if (preferredId == null) {
+            for (int n = 1; ids.contains(id); n++) {
+                id = "rIdSynth" + (n + 1);
+            }
+        }
+        ids.add(id);
+        String target = part.regionMatches(true, 0, dir, 0, dir.length()) ? part.substring(dir.length())
+                : part.substring(1);
+        all.add(new Relationship(id, type, target, false, part));
+        linked.add(part.toLowerCase(Locale.ROOT));
+    }
+
+    private List<String> numbered(String prefix, String suffix) {
+        String pfx = prefix.toLowerCase(Locale.ROOT);
+        String sfx = suffix.toLowerCase(Locale.ROOT);
+        List<String> found = new ArrayList<>();
+        for (String part : zip.partNames()) {
+            String lower = part.toLowerCase(Locale.ROOT);
+            if (lower.startsWith(pfx) && lower.endsWith(sfx)) {
+                String middle = lower.substring(pfx.length(), lower.length() - sfx.length());
+                if (!middle.isEmpty() && middle.chars().allMatch(Character::isDigit)) {
+                    found.add(part);
+                }
+            }
+        }
+        found.sort((a, b) -> {
+            int na = number(a, pfx, sfx);
+            int nb = number(b, pfx, sfx);
+            return na != nb ? Integer.compare(na, nb) : a.compareToIgnoreCase(b);
+        });
+        return found;
+    }
+
+    private static int number(String part, String prefix, String suffix) {
+        String lower = part.toLowerCase(Locale.ROOT);
+        try {
+            return Integer.parseInt(lower.substring(prefix.length(), lower.length() - suffix.length()));
+        } catch (NumberFormatException e) {
+            return Integer.MAX_VALUE;
         }
     }
 

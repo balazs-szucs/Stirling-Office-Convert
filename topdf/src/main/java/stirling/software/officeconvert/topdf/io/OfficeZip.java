@@ -521,6 +521,10 @@ public final class OfficeZip implements Closeable {
         return raced == null ? parsed : raced;
     }
 
+    void relationshipsRepaired(String sourcePart) {
+        unreadableRelationships.remove(relsPartFor(sourcePart));
+    }
+
     Relationships peekRelationships(String sourcePart) throws IOException {
         String source = canonical(sourcePart);
         Relationships known = relationships.get(source);

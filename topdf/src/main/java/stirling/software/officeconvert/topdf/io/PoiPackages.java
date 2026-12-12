@@ -69,7 +69,7 @@ public final class PoiPackages {
         String t = type == null ? "" : type.toLowerCase(Locale.ROOT);
         String ms = kind.equals("spreadsheetml") ? "application/vnd.ms-excel."
                 : kind.equals("presentationml") ? "application/vnd.ms-powerpoint." : "application/vnd.ms-word.";
-        if (!t.contains(kind) && !t.startsWith(ms)) {
+        if (!t.contains(kind) && !t.startsWith(ms) && !mainIs(zip, kind)) {
             throw new UnsupportedFormatException("The package is not a " + what + " (its main part is " + type + ")");
         }
         OPCPackage pkg = open(zip);
@@ -81,6 +81,20 @@ public final class PoiPackages {
                 throw new InterruptedIOException("Conversion interrupted");
             }
             throw damagedOr(zip, e);
+        }
+    }
+
+    private static boolean mainIs(OfficeZip zip, String kind) {
+        String expected = switch (kind) {
+            case "wordprocessingml" -> "document";
+            case "spreadsheetml" -> "workbook";
+            default -> "presentation";
+        };
+        try {
+            org.w3c.dom.Element root = zip.xml(zip.mainPart()).getDocumentElement();
+            return root != null && expected.equals(root.getLocalName());
+        } catch (IOException | RuntimeException e) {
+            return false;
         }
     }
 
