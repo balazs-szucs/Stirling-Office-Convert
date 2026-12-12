@@ -41,7 +41,8 @@ final class ParagraphMeasure {
         }
         int rtl = 0;
         for (Line l : lines) {
-            rtl += LineTraits.rtl(l) ? 1 : 0;
+            boolean leftStart = room.rel(l) <= EDGE && room.right(l) - l.right > EDGE;
+            rtl += LineTraits.rtl(l) && !leftStart ? 1 : 0;
         }
         if (rtl * 2 > lines.size() || startsRight(room, p)) {
             p.rtl = true;
