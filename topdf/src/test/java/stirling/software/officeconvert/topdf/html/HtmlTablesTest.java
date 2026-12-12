@@ -299,6 +299,66 @@ class HtmlTablesTest {
     }
 
     @Test
+    void aCellBorderRadiusPaintsARoundedShape() throws IOException {
+        Table t = table("<table style='border-collapse:separate;border-spacing:0'>"
+                + "<tr><td style='border-radius:12px;background:#dddddd;border:1px solid #000000'>a</td>"
+                + "<td style='border:1px solid #000000'>b</td></tr></table>");
+        assertNotNull(t);
+        Table.Cell cell = t.rows.get(0).cells.get(0);
+        assertEquals(-1, cell.shading);
+        Inline.Shape shape = (Inline.Shape) cell.paragraphs.get(0).inlines.get(0);
+        assertTrue(shape.rounded());
+        assertTrue(shape.radius() > 0, String.valueOf(shape.radius()));
+        assertEquals(0, cell.top.width(), 0.01);
+    }
+
+    @Test
+    void aTableBorderRadiusRoundsOnlyTheCornerCells() throws IOException {
+        String cell = "<td style='border:1px solid #000000;background:#dddddd'>x</td>";
+        Table t = table("<table style='border-collapse:separate;border-spacing:0;border-radius:12px'>"
+                + "<tr>" + cell + cell + cell + "</tr><tr>" + cell + cell + cell + "</tr><tr>" + cell + cell + cell
+                + "</tr></table>");
+        assertNotNull(t);
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++) {
+                Table.Cell cornered = t.rows.get(r).cells.get(c);
+                boolean corner = (r == 0 || r == 2) && (c == 0 || c == 2);
+                boolean shape = cornered.paragraphs.get(0).inlines.get(0) instanceof Inline.Shape;
+                assertEquals(corner, shape, "cell " + r + "," + c);
+            }
+        }
+    }
+
+    @Test
+    void aTableBorderRadiusIsIgnoredWhenBordersCollapse() throws IOException {
+        Table t = table("<table style='border-collapse:collapse;border-radius:12px'>"
+                + "<tr><td style='border:1px solid #000000;background:#dddddd'>a</td>"
+                + "<td style='border:1px solid #000000;background:#dddddd'>b</td></tr></table>");
+        assertNotNull(t);
+        for (Table.Cell cell : t.rows.get(0).cells) {
+            assertEquals(0xdddddd, cell.shading);
+            assertTrue(cell.paragraphs.get(0).inlines.get(0) instanceof Inline.Text);
+        }
+    }
+
+    @Test
+    void aTableBorderRadiusClipsTheFillWhenTheTableBorderIsWider() throws IOException {
+        Table t = table("<table style='border-collapse:separate;border-spacing:0;border-radius:12px;"
+                + "border:3px solid #000000'><tr><td style='border:1px solid #ff0000;background:#dddddd'>a</td>"
+                + "<td style='border:1px solid #ff0000;background:#dddddd'>b</td></tr>"
+                + "<tr><td style='border:1px solid #ff0000;background:#dddddd'>c</td>"
+                + "<td style='border:1px solid #ff0000;background:#dddddd'>d</td></tr></table>");
+        assertNotNull(t);
+        Table.Cell cell = t.rows.get(0).cells.get(0);
+        Inline.Shape shape = (Inline.Shape) cell.paragraphs.get(0).inlines.get(0);
+        assertTrue(shape.rounded() && shape.lineWidth() == 0, shape.toString());
+        assertEquals(-1, cell.shading);
+        assertEquals(0, cell.top.width(), 0.01);
+        assertEquals(0, cell.left.width(), 0.01);
+        assertEquals(0.75, cell.bottom.width(), 0.01);
+    }
+
+    @Test
     void aHyphenBeforeANoBreakSpaceIsNotABreak() {
         assertTrue(HtmlTables.hyphenBreak("abc-def", 3));
         assertFalse(HtmlTables.hyphenBreak("abc-\u00a0def", 3));

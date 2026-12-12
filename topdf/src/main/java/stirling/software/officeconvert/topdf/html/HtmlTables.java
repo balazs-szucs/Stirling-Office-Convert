@@ -3,6 +3,7 @@ package stirling.software.officeconvert.topdf.html;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -19,6 +20,7 @@ import org.jsoup.select.Evaluator;
 import org.jsoup.select.QueryParser;
 
 import stirling.software.officeconvert.model.Block;
+import stirling.software.officeconvert.model.Inline;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.Picture;
 import stirling.software.officeconvert.model.Table;
@@ -182,6 +184,7 @@ final class HtmlTables {
             }
         }
         outerBorders(t, d);
+        radii(t, grid, d, frame);
         indent(t, table, d, look, frame, width, legacy);
         return t;
     }
@@ -316,6 +319,113 @@ final class HtmlTables {
 
     private static Table.Border stronger(Table.Border a, Table.Border b) {
         return b.width() > a.width() ? b : a;
+    }
+
+    private void radii(Table t, List<TreeMap<Integer, Slot>> grid, Map<String, String> d, Flow.Frame frame)
+            throws IOException {
+        boolean tableRadius = !"collapse".equalsIgnoreCase(d.getOrDefault("border-collapse", "").strip())
+                && d.containsKey("border-radius");
+        int lastRow = t.rows.size() - 1;
+        for (int r = 0; r < t.rows.size(); r++) {
+            Table.Row row = t.rows.get(r);
+            float tallest = row.height;
+            for (Map.Entry<Integer, Slot> e : grid.get(r).entrySet()) {
+                Table.Cell cell = row.cellAt(e.getKey());
+                if (cell == null || e.getValue().cell().gridSpan != 1) {
+                    continue;
+                }
+                float w = t.columnWidths.get(e.getKey()) - t.cellMarginLeft - t.cellMarginRight;
+                tallest = Math.max(tallest, Measure.height(cell.blocks(), w) + spaceAfter(cell.blocks())
+                        + cell.top.width() + cell.bottom.width());
+            }
+            for (Map.Entry<Integer, Slot> e : grid.get(r).entrySet()) {
+                Slot s = e.getValue();
+                Table.Cell cell = row.cellAt(e.getKey());
+                if (s.element() == null || cell == null || cell.vMerge != 0 || cell.gridSpan != 1) {
+                    continue;
+                }
+                boolean corner = (r == 0 || r == lastRow)
+                        && (e.getKey() == 0 || e.getKey() == t.columnWidths.size() - 1);
+                Map<String, String> eff = s.declared().containsKey("border-radius") ? s.declared()
+                        : tableRadius && corner ? new HashMap<>(s.declared()) : null;
+                if (eff == null) {
+                    continue;
+                }
+                if (!eff.containsKey("border-radius")) {
+                    eff.put("border-radius", d.get("border-radius"));
+                }
+                float w = t.columnWidths.get(e.getKey()) - t.cellMarginLeft - t.cellMarginRight;
+                float cornerPt = BoxPaint.corner(eff, s.look().size, w, tallest);
+                if (cornerPt <= 0.5f) {
+                    continue;
+                }
+                boolean own = s.declared().containsKey("border-radius");
+                boolean done;
+                if (BoxPaint.bordered(cell) && BoxPaint.even(cell) == null) {
+                    done = own || corner;
+                    if (done) {
+                        done = clipFill(cell, eff, s.look(), w, tallest, cornerPt, own ? 0
+                                : (r == 0 ? 1 : 0) | (r == lastRow ? 2 : 0)
+                                        | (e.getKey() == 0 ? 4 : 0)
+                                        | (e.getKey() == t.columnWidths.size() - 1 ? 8 : 0));
+                    }
+                } else {
+                    done = CellBoxes.decorate(ctx, s.look(), cell, eff, s.look(), 0, w, tallest, frame.shading());
+                }
+                if (done) {
+                    row.splits = false;
+                    row.height = Math.max(row.height, tallest);
+                }
+            }
+        }
+    }
+
+    private static boolean clipFill(Table.Cell cell, Map<String, String> d, Look look, float w, float h,
+            float corner, int outerSides) {
+        if (cell.empty() || !(h >= 1)) {
+            return false;
+        }
+        Integer own = Css.color(d.get("background-color"));
+        int fill = cell.shading >= 0 ? cell.shading : own != null && own >= 0 ? own : -1;
+        if (fill < 0) {
+            return false;
+        }
+        Inline.Shape shape = new Inline.Shape(0, 0, w, h, fill, -1, 0, true, false, true, 0, corner);
+        if (cell.blocks().getFirst() instanceof Paragraph first) {
+            first.inlines.addAll(0, List.of(shape));
+        } else {
+            cell.tables.replaceAll(n -> new Table.Nested(n.before() + 1, n.table()));
+            cell.paragraphs.addFirst(Flow.anchorParagraph(List.of(shape), 0, look.run()));
+        }
+        cell.shading = -1;
+        for (Paragraph p : cell.paragraphs) {
+            if (p.shading == fill) {
+                p.shading = -1;
+            }
+        }
+        if ((outerSides & 1) != 0) {
+            cell.top = Table.Border.NONE;
+        }
+        if ((outerSides & 2) != 0) {
+            cell.bottom = Table.Border.NONE;
+        }
+        if ((outerSides & 4) != 0) {
+            cell.left = Table.Border.NONE;
+        }
+        if ((outerSides & 8) != 0) {
+            cell.right = Table.Border.NONE;
+        }
+        return true;
+    }
+
+    private static float spaceAfter(List<Block> blocks) {
+        float total = 0;
+        for (Block b : blocks) {
+            if (b instanceof Paragraph p) {
+                total += Math.max(0, p.spaceAfter);
+            }
+        }
+        return total;
     }
 
     private float widths(Table t, Element table, Map<String, String> d, Look look, Flow.Frame frame,
