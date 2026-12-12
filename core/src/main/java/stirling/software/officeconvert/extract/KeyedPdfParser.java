@@ -29,6 +29,8 @@ final class KeyedPdfParser extends PDFParser {
 
     private int indexedEntries = -1;
 
+    private final Map<Long, COSObjectKey> byNumber = new HashMap<>();
+
     private final boolean allStreams;
 
     private final boolean tolerant;
@@ -123,6 +125,7 @@ final class KeyedPdfParser extends PDFParser {
     @Override
     protected synchronized COSBase parseObjectDynamically(COSObjectKey objKey, boolean requireExistingNotCompressedObj)
             throws IOException {
+        objKey = key(document, objKey.getNumber(), objKey.getGeneration());
         COSBase object = super.parseObjectDynamically(objKey, requireExistingNotCompressedObj);
         if (object instanceof COSStream stream && BrotliStreams.uses(stream)
                 && (allStreams || BrotliStreams.structural(stream))) {
@@ -148,12 +151,21 @@ final class KeyedPdfParser extends PDFParser {
     private COSObjectKey key(COSDocument doc, long num, int gen) {
         Map<COSObjectKey, Long> xref = doc == null ? Map.of() : doc.getXrefTable();
         if (xref.size() != indexedEntries) {
+            byNumber.clear();
             for (COSObjectKey k : xref.keySet()) {
                 addKey(k);
+                COSObjectKey held = byNumber.get(k.getNumber());
+                if (held == null || k.getGeneration() > held.getGeneration()) {
+                    byNumber.put(k.getNumber(), k);
+                }
             }
             indexedEntries = xref.size();
         }
         COSObjectKey found = findKey(COSObjectKey.computeInternalHash(num, gen));
+        if (found != null) {
+            return found;
+        }
+        found = byNumber.get(num);
         return found != null ? found : new COSObjectKey(num, gen);
     }
 
