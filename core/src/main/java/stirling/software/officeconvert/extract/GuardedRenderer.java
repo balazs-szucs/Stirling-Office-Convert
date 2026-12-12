@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.extract;
 
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.Shape;
@@ -128,7 +129,6 @@ public class GuardedRenderer extends PDFRenderer {
             }
         }
 
-        // True for the stand-in operator that replays the page's recorded content in place
         public boolean replays(Operator operator) {
             return replay != null && PageTokens.REPLAY.equals(operator.getName());
         }
@@ -158,11 +158,25 @@ public class GuardedRenderer extends PDFRenderer {
         @Override
         protected Paint getPaint(PDColor color) throws IOException {
             if (!(color.getColorSpace() instanceof PDPattern)) {
-                return super.getPaint(color);
+                try {
+                    return super.getPaint(color);
+                } catch (IOException | RuntimeException e) {
+                    if (e instanceof InterruptedIOException stop) {
+                        throw stop;
+                    }
+                    left = true;
+                    return Color.BLACK;
+                }
             }
             patterns++;
             try {
                 return super.getPaint(color);
+            } catch (IOException | RuntimeException e) {
+                if (e instanceof InterruptedIOException stop) {
+                    throw stop;
+                }
+                left = true;
+                return Color.BLACK;
             } finally {
                 patterns--;
             }
@@ -179,12 +193,23 @@ public class GuardedRenderer extends PDFRenderer {
                 return;
             }
             if (!PAINTS.contains(operator.getName())) {
-                super.processOperator(operator, operands);
+                try {
+                    super.processOperator(operator, operands);
+                } catch (IOException | RuntimeException e) {
+                    BrokenOperators.skip(operator, e);
+                    left = true;
+                }
                 return;
             }
             try {
                 super.processOperator(operator, operands);
             } catch (RuntimeException e) {
+                getLinePath().reset();
+                left = true;
+            } catch (IOException e) {
+                if (e instanceof InterruptedIOException stop) {
+                    throw stop;
+                }
                 getLinePath().reset();
                 left = true;
             }
@@ -210,13 +235,20 @@ public class GuardedRenderer extends PDFRenderer {
 
         @Override
         public void drawImage(PDImage pdImage) throws IOException {
-            if (pdImage instanceof PDImageXObject x && !StrictFilters.decodable(x.getCOSObject())) {
-                return;
-            }
-            PDImage fitted = ImageBudget.fitted(pdImage);
-            if (fitted != null) {
-                super.drawImage(fitted);
-            } else {
+            try {
+                if (pdImage instanceof PDImageXObject x && !StrictFilters.decodable(x.getCOSObject())) {
+                    return;
+                }
+                PDImage fitted = ImageBudget.fitted(pdImage);
+                if (fitted != null) {
+                    super.drawImage(fitted);
+                } else {
+                    left = true;
+                }
+            } catch (IOException | RuntimeException e) {
+                if (e instanceof InterruptedIOException stop) {
+                    throw stop;
+                }
                 left = true;
             }
         }

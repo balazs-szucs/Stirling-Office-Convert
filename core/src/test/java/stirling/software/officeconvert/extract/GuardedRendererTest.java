@@ -16,6 +16,7 @@ import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSFloat;
 import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -72,6 +73,37 @@ public class GuardedRendererTest {
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     void aRecursiveType3FontDrawsWithoutOverflowing() throws IOException {
         try (PDDocument doc = recursiveType3()) {
+            Watched r = new Watched(doc);
+            r.draw(0, 0.25f, ImageType.RGB);
+            assertTrue(r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aFillWithAnUnsupportedIccComponentCountIsLeftOut() throws IOException {
+        try (PDDocument doc = unsupportedIccPage(2, "/CS1 cs 1 0 scn 0 0 100 100 re f 0 0 1 rg 300 300 100 100 re f")) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertTrue(r.drawer.leftOut());
+            assertEquals(0x0000FF, image.getRGB(350, 792 - 350) & 0xFFFFFF);
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aFillWithAMissingIccComponentCountIsLeftOut() throws IOException {
+        try (PDDocument doc = unsupportedIccPage(null, "/CS1 cs 1 0 0 scn 0 0 100 100 re f")) {
+            Watched r = new Watched(doc);
+            r.draw(0, 0.25f, ImageType.RGB);
+            assertTrue(r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void anImageWithAnUnsupportedIccComponentCountIsLeftOut() throws IOException {
+        try (PDDocument doc = unsupportedIccImage()) {
             Watched r = new Watched(doc);
             r.draw(0, 0.25f, ImageType.RGB);
             assertTrue(r.drawer.leftOut());
@@ -179,6 +211,47 @@ public class GuardedRendererTest {
         font.setItem(COSName.RESOURCES, own);
         PDPage page = page(doc, "BT /T 12 Tf 72 700 Td (" + "a".repeat(200) + ") Tj ET");
         page.getResources().getCOSObject().setItem(COSName.FONT, fonts);
+        return doc;
+    }
+
+    private static COSArray iccWithComponents(PDDocument doc, Integer components) throws IOException {
+        PDStream icc = new PDStream(doc);
+        if (components != null) {
+            icc.getCOSObject().setInt(COSName.getPDFName("N"), components);
+        }
+        try (OutputStream out = icc.createOutputStream()) {
+            out.write(new byte[16]);
+        }
+        COSArray space = new COSArray();
+        space.add(COSName.getPDFName("ICCBased"));
+        space.add(new COSObject(icc.getCOSObject()));
+        return space;
+    }
+
+    public static PDDocument unsupportedIccPage(Integer components, String content) throws IOException {
+        PDDocument doc = new PDDocument();
+        PDPage page = page(doc, content);
+        COSDictionary spaces = new COSDictionary();
+        spaces.setItem(COSName.getPDFName("CS1"), iccWithComponents(doc, components));
+        page.getResources().getCOSObject().setItem(COSName.COLORSPACE, spaces);
+        return doc;
+    }
+
+    public static PDDocument unsupportedIccImage() throws IOException {
+        PDDocument doc = new PDDocument();
+        COSStream data = doc.getDocument().createCOSStream();
+        try (OutputStream out = data.createOutputStream()) {
+            out.write(new byte[] {0, 64, -64, 0});
+        }
+        data.setItem(COSName.TYPE, COSName.XOBJECT);
+        data.setItem(COSName.SUBTYPE, COSName.IMAGE);
+        data.setInt(COSName.WIDTH, 2);
+        data.setInt(COSName.HEIGHT, 2);
+        data.setItem(COSName.COLORSPACE, iccWithComponents(doc, 2));
+        data.setInt(COSName.BITS_PER_COMPONENT, 8);
+        PDImageXObject image = new PDImageXObject(new PDStream(data), null);
+        PDPage page = page(doc, "q 100 0 0 100 72 600 cm /Im Do Q");
+        page.getResources().put(COSName.getPDFName("Im"), image);
         return doc;
     }
 
