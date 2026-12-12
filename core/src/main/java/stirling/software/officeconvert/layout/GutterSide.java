@@ -121,7 +121,7 @@ final class GutterSide {
     }
 
     boolean isTextColumn(float textWidth) {
-        if (rows.size() < MIN_ROWS) {
+        if (rows.size() < 2) {
             return false;
         }
         float[] starts = new float[rows.size()];
@@ -140,7 +140,7 @@ final class GutterSide {
                 own.add(it);
             }
         }
-        if (own.size() < MIN_ROWS) {
+        if (own.size() < 2) {
             return false;
         }
         float width = Math.abs(edge - outerEdge(own, leftOfGutter));
@@ -157,6 +157,11 @@ final class GutterSide {
             if (it.chars() >= 20) {
                 prose++;
             }
+        }
+        if (own.size() == 2) {
+            // Two aligned rows qualify only when both are full prose rows. (Rows
+            // beyond the aligned pair, e.g. a title above the columns, pass by.)
+            return kept.size() == 2 && full == 2 && prose == 2;
         }
         return full >= Math.max(2, Math.round(0.4f * kept.size())) && prose * 2 >= kept.size();
     }

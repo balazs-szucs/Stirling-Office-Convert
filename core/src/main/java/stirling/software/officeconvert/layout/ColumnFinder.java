@@ -298,9 +298,9 @@ public final class ColumnFinder {
                 }
             }
         }
-        if (right - left < minGutter
-                || leftRows.size() < GutterSide.MIN_ROWS
-                || rightRows.size() < GutterSide.MIN_ROWS) {
+        // Two rows a side can still be columns; GutterSide.isTextColumn (and the
+        // asymmetric accepts rules) demand full prose rows at that size.
+        if (right - left < minGutter || leftRows.size() < 2 || rightRows.size() < 2) {
             return null;
         }
         GutterSide leftText = new GutterSide(leftSide, leftRows, pictures, mid, left, true);
