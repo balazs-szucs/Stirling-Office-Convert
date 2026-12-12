@@ -1,0 +1,1 @@
+An overflow:auto box of height 54px must clip its content at the box in print, like overflow:hidden: only WideContentLineOne and WideContentLineTwo show, and AfterClip follows right below. Before the fix scrollable overflow values were not treated as clipping, so all four lines spilled past the box. Regenerate output.pdf with the CLI converter (Java headless).

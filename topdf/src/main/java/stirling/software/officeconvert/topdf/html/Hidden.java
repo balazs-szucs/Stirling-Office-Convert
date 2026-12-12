@@ -31,11 +31,9 @@ final class Hidden {
     }
 
     private static boolean collapsed(Map<String, String> d, float em) {
-        String overflow = d.getOrDefault("overflow", d.getOrDefault("overflow-y", "")).strip().toLowerCase(Locale.ROOT);
-        boolean clips = overflow.equals("hidden") || overflow.equals("clip");
         String h = d.get("height");
         String max = d.get("max-height");
-        return clips && (zero(h, em) || zero(max, em));
+        return BoxCss.clipsY(d) && (zero(h, em) || zero(max, em));
     }
 
     // A percentage is of a box this flow does not know, so it never says the element is empty or tiny
