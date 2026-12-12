@@ -38,13 +38,17 @@ final class TextMaps {
     static void seed(PDDocument doc) {
         Set<COSDictionary> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (PDPage page : doc.getPages()) {
-            try {
-                PDResources resources = page.getResources();
-                visit(doc, resources == null ? null : resources.getCOSObject(), seen, 0);
-                appearances(doc, page, seen);
-            } catch (RuntimeException e) {
-                LOG.debug("Page resources left as they are", e);
-            }
+            seedPage(doc, page, seen);
+        }
+    }
+
+    static void seedPage(PDDocument doc, PDPage page, Set<COSDictionary> seen) {
+        try {
+            PDResources resources = page.getResources();
+            visit(doc, resources == null ? null : resources.getCOSObject(), seen, 0);
+            appearances(doc, page, seen);
+        } catch (RuntimeException e) {
+            LOG.debug("Page resources left as they are", e);
         }
     }
 
