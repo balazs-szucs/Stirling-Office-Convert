@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+body { font-family: Arial, sans-serif; margin: 24px; }
+table { border-collapse: collapse; table-layout: fixed; width: 400px; margin-bottom: 24px; }
+td { border: 1px solid #999; padding: 6px; vertical-align: top; }
+.nowrap { white-space: nowrap; }
+</style></head><body>
+<p>Fixed layout, equal columns. Long later content must not widen column one:</p>
+<table>
+<tr><td>a</td><td>b</td></tr>
+<tr><td><span class="nowrap">AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</span></td><td>short</td></tr>
+</table>
+<p>Fixed layout, first cell 100px. The rest goes to column two:</p>
+<table>
+<tr><td style="width:100px">a</td><td>b</td></tr>
+<tr><td>short</td><td><span class="nowrap">BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB</span></td></tr>
+</table>
+</body></html>
