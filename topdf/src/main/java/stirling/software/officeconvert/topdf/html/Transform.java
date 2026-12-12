@@ -2,6 +2,7 @@ package stirling.software.officeconvert.topdf.html;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 record Transform(float rotation, float scaleX, float scaleY, float dx, float dy) {
 
@@ -25,12 +26,29 @@ record Transform(float rotation, float scaleX, float scaleY, float dx, float dy)
         if (v.isEmpty() || v.equals("none")) {
             return NONE;
         }
-        double a = 1;
-        double b = 0;
-        double c = 0;
-        double d = 1;
-        double e = 0;
-        double f = 0;
+        double[] m = applyList(new double[] {1, 0, 0, 1, 0, 0}, v, em, width, height);
+        return m == null ? NONE : finish(m);
+    }
+
+    // Individual properties compose before transform.
+    static Transform of(Map<String, String> d, float em, float width, float height) {
+        if (d == null) {
+            return NONE;
+        }
+        double[] m = new double[] {1, 0, 0, 1, 0, 0};
+        m = times(m, indivTranslate(d.get("translate"), em, width, height));
+        m = times(m, indivRotate(d.get("rotate")));
+        m = times(m, indivScale(d.get("scale")));
+        String v = d.get("transform");
+        if (v == null || v.strip().isEmpty() || v.strip().equalsIgnoreCase("none")) {
+            return finish(m);
+        }
+        double[] listed = applyList(m, v.strip().toLowerCase(Locale.ROOT), em, width, height);
+        return listed == null ? NONE : finish(listed);
+    }
+
+    private static double[] applyList(double[] start, String v, float em, float width, float height) {
+        double[] cur = start;
         int count = 0;
         for (String fn : Css.tokens(v)) {
             if (++count > MAX_FUNCTIONS) {
@@ -38,7 +56,7 @@ record Transform(float rotation, float scaleX, float scaleY, float dx, float dy)
             }
             int open = fn.indexOf('(');
             if (open <= 0 || !fn.endsWith(")")) {
-                return NONE;
+                return null;
             }
             String name = fn.substring(0, open);
             List<String> args = Css.splitTopLevel(fn.substring(open + 1, fn.length() - 1).replace(',', ' ').strip()
@@ -47,19 +65,25 @@ record Transform(float rotation, float scaleX, float scaleY, float dx, float dy)
             if (m == null) {
                 continue;
             }
-            double na = a * m[0] + c * m[1];
-            double nb = b * m[0] + d * m[1];
-            double nc = a * m[2] + c * m[3];
-            double nd = b * m[2] + d * m[3];
-            double ne = a * m[4] + c * m[5] + e;
-            double nf = b * m[4] + d * m[5] + f;
-            a = na;
-            b = nb;
-            c = nc;
-            d = nd;
-            e = ne;
-            f = nf;
+            cur = times(cur, m);
         }
+        return cur;
+    }
+
+    private static double[] times(double[] cur, double[] m) {
+        double a = cur[0];
+        double b = cur[1];
+        double c = cur[2];
+        double d = cur[3];
+        return new double[] {a * m[0] + c * m[1], b * m[0] + d * m[1], a * m[2] + c * m[3], b * m[2] + d * m[3],
+                a * m[4] + c * m[5] + cur[4], b * m[4] + d * m[5] + cur[5]};
+    }
+
+    private static Transform finish(double[] m) {
+        double a = m[0];
+        double b = m[1];
+        double c = m[2];
+        double d = m[3];
         double sx = Math.hypot(a, b);
         if (!(sx > 1e-4) || !Double.isFinite(sx)) {
             return NONE;
@@ -73,7 +97,66 @@ record Transform(float rotation, float scaleX, float scaleY, float dx, float dy)
         if (!Double.isFinite(sy)) {
             return NONE;
         }
-        return new Transform(round(rot), clamp((float) sx), clamp((float) sy), shift(e), shift(f));
+        return new Transform(round(rot), clamp((float) sx), clamp((float) sy), shift(m[4]), shift(m[5]));
+    }
+
+    private static double[] indivTranslate(String value, float em, float width, float height) {
+        if (value == null || value.strip().isEmpty() || value.strip().equalsIgnoreCase("none")) {
+            return new double[] {1, 0, 0, 1, 0, 0};
+        }
+        List<String> args = Css.tokens(value.strip().toLowerCase(Locale.ROOT));
+        return new double[] {1, 0, 0, 1, len(args, 0, em, width), len(args, 1, em, height)};
+    }
+
+    private static double[] indivScale(String value) {
+        if (value == null || value.strip().isEmpty() || value.strip().equalsIgnoreCase("none")) {
+            return new double[] {1, 0, 0, 1, 0, 0};
+        }
+        List<String> args = Css.tokens(value.strip().toLowerCase(Locale.ROOT));
+        double x = number(args, 0, 1);
+        return new double[] {x, 0, 0, number(args, 1, x), 0, 0};
+    }
+
+    private static double[] indivRotate(String value) {
+        if (value == null || value.strip().isEmpty() || value.strip().equalsIgnoreCase("none")) {
+            return new double[] {1, 0, 0, 1, 0, 0};
+        }
+        List<String> args = Css.tokens(value.strip().toLowerCase(Locale.ROOT));
+        double x = 0;
+        double y = 0;
+        double z = 1;
+        String angleToken;
+        if (args.size() == 2 && args.get(0).length() == 1) {
+            z = 0;
+            switch (args.get(0)) {
+                case "x" -> x = 1;
+                case "y" -> y = 1;
+                default -> z = 1;
+            }
+            angleToken = args.get(1);
+        } else if (args.size() == 4) {
+            x = number(args, 0, 0);
+            y = number(args, 1, 0);
+            z = number(args, 2, 0);
+            angleToken = args.get(3);
+        } else if (args.size() == 1) {
+            angleToken = args.get(0);
+        } else {
+            return new double[] {1, 0, 0, 1, 0, 0};
+        }
+        double len = Math.hypot(x, Math.hypot(y, z));
+        if (!(len > 1e-9) || !Double.isFinite(len)) {
+            return new double[] {1, 0, 0, 1, 0, 0};
+        }
+        x /= len;
+        y /= len;
+        z /= len;
+        double r = Math.toRadians(angle(angleToken));
+        double cos = Math.cos(r);
+        double sin = Math.sin(r);
+        double t = 1 - cos;
+        // Flat projection drops z.
+        return new double[] {t * x * x + cos, t * x * y + sin * z, t * x * y - sin * z, t * y * y + cos, 0, 0};
     }
 
     private static double[] function(String name, List<String> args, float em, float width, float height) {

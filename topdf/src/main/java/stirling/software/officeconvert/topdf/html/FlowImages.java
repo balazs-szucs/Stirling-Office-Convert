@@ -19,7 +19,7 @@ final class FlowImages {
     private FlowImages() {}
 
     static void turn(Picture pic, Map<String, String> d, Look look) {
-        Transform t = Transform.of(d.get("transform"), look.size, pic.width, pic.height);
+        Transform t = Transform.of(d, look.size, pic.width, pic.height);
         if (t.shiftOnly()) {
             return;
         }
