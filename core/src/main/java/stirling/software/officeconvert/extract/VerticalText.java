@@ -25,15 +25,36 @@ final class VerticalText {
             }
         }
         columns.add(run);
-        List<Glyph> lifted = new ArrayList<>();
+        boolean[] kept = new boolean[columns.size()];
         List<Glyph> previous = null;
-        for (List<Glyph> column : columns) {
-            boolean kept = column.size() >= MIN_COLUMN || !column.isEmpty() && previous != null && nextColumn(previous, column);
-            if (kept) {
-                lifted.addAll(column);
+        for (int i = 0; i < columns.size(); i++) {
+            List<Glyph> column = columns.get(i);
+            kept[i] = column.size() >= MIN_COLUMN || !column.isEmpty() && previous != null && nextColumn(previous, column);
+            if (kept[i]) {
                 previous = column;
             } else if (!column.isEmpty()) {
                 previous = null;
+            }
+        }
+        // A short stack that is the previous column of a kept column (same tops, one pitch away) is a column too.
+        for (int i = columns.size() - 2; i >= 0; i--) {
+            if (kept[i] || columns.get(i).size() < 2) {
+                continue;
+            }
+            for (int j = i + 1; j < columns.size(); j++) {
+                if (columns.get(j).isEmpty()) {
+                    continue;
+                }
+                if (kept[j] && nextColumn(columns.get(i), columns.get(j))) {
+                    kept[i] = true;
+                }
+                break;
+            }
+        }
+        List<Glyph> lifted = new ArrayList<>();
+        for (int i = 0; i < columns.size(); i++) {
+            if (kept[i]) {
+                lifted.addAll(columns.get(i));
             }
         }
         if (lifted.isEmpty()) {

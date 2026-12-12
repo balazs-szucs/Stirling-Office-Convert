@@ -226,6 +226,12 @@ public final class PageReader {
                 bestCount = e.getValue();
             }
         }
+        // A sideways plurality on a mixed page must not turn the page: upright text stays upright
+        // and the sideways runs become rotated boxes. Only a sideways majority turns the page.
+        int total = counts.values().stream().mapToInt(Integer::intValue).sum();
+        if (best != 0 && counts.getOrDefault(0, 0) > 0 && bestCount * 2 <= total) {
+            return 0;
+        }
         return best;
     }
 

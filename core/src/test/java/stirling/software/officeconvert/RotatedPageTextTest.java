@@ -41,6 +41,42 @@ class RotatedPageTextTest {
         assertTrue(text.contains(STAMP), text);
     }
 
+    @Test
+    void uprightHeadingStaysUprightWhenSidewaysRunsAreOnlyAPlurality() throws Exception {
+        // Clockwise glyphs (17) lead counter-clockwise (16) and upright (14) by count, but hold no majority:
+        // the page stays upright, the sideways runs become rotated boxes, the heading stays a plain paragraph.
+        String content = "BT /F1 12 Tf 72 700 Td (UprightHeading) Tj ET "
+                + "BT /F1 12 Tf 0 -1 1 0 500 700 Tm (SidewaysClockwise) Tj ET "
+                + "BT /F1 12 Tf 0 1 -1 0 200 560 Tm (bottomupsideways) Tj ET";
+        String body;
+        try (PDDocument document = document(content)) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            OfficeConvert.convert(document, out, OfficeConvert.Format.DOCX, OfficeConvert.Settings.defaults());
+            body = part(out.toByteArray(), "word/document.xml");
+        }
+        java.util.List<String> boxes = new java.util.ArrayList<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?s)<w:txbxContent>(.*?)</w:txbxContent>").matcher(body);
+        while (m.find()) {
+            boxes.add(m.group(1));
+        }
+        assertTrue(body.contains("UprightHeading"), body);
+        assertTrue(boxes.stream().noneMatch(b -> b.contains("UprightHeading")), "heading turned into a rotated box: " + boxes);
+        assertTrue(boxes.stream().anyMatch(b -> b.contains("SidewaysClockwise")), body);
+        assertTrue(boxes.stream().anyMatch(b -> b.contains("bottomupsideways")), body);
+    }
+
+    private static String part(byte[] zip, String want) throws IOException {
+        try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
+            java.util.zip.ZipEntry e;
+            while ((e = in.getNextEntry()) != null) {
+                if (want.equals(e.getName())) {
+                    return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                }
+            }
+        }
+        throw new IOException("missing " + want);
+    }
+
     private static String text(String content) throws IOException {
         try (PDDocument document = document(content)) {
             return PdfToText.text(document, PdfToDocx.Options.defaults());

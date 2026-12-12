@@ -489,6 +489,17 @@ class WorldScriptsTest {
     }
 
     @Test
+    void shortFirstVerticalColumnStaysWithTheColumnsAfterIt() throws Exception {
+        // The first (rightmost) column has only two glyphs; it stacks with the long column after it.
+        List<Text> texts = new java.util.ArrayList<>(List.of(Text.line("\u7B2C\u4E00\u6761\u3000\u4EBA\u4EBA\u751F\u800C\u81EA\u7531\u3002", false, 100)));
+        texts.add(Text.column("\u6771\u4EAC", 400, 200, 12));
+        texts.add(Text.column("\u65E5\u672C\u306E\u9996\u90FD\u3067\u3059", 376, 200, 12));
+        String body = parts(convert(WorldPdfs.mapped(texts), OfficeConvert.Format.DOCX)).get("word/document.xml");
+        assertTrue(body.contains("vert=\"eaVert\""), "short first column stays vertical text");
+        assertTrue(body.contains("\u6771\u4EAC\u65E5\u672C\u306E\u9996\u90FD\u3067\u3059"), "short first column reads into the next: " + body);
+    }
+
+    @Test
     void verticalBoxesSitInTheTextWhereTheyAppearOnThePage() throws Exception {
         String above = "\u7B2C\u4E00\u6761\u4EBA\u4EBA\u751F\u800C\u81EA\u7531\u3002";
         String[] cells = {"\u7B2C\u4E00\u6761", "\u4EBA\u4EBA\u751F\u800C", "\u7B2C\u4E8C\u6761", "\u4EBA\u4EBA\u6709\u8CC7"};
