@@ -253,8 +253,7 @@ final class SlideBuilder {
     }
 
     private void textBox(PageLayout.TextBoxItem tb, Stack stack, List<SlideShape> icons) throws IOException {
-        TextFrames.Framed shape = frames.boxed(tb, icons, stack.paint);
-        if (shape != null) {
+        for (TextFrames.Framed shape : frames.boxed(tb, icons, stack.paint)) {
             stack.text(shape);
         }
     }
