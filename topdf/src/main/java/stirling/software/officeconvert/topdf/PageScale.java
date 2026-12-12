@@ -13,7 +13,6 @@ import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSString;
-import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -29,6 +28,8 @@ import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocume
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode;
 import org.apache.pdfbox.util.Matrix;
 
+import stirling.software.officeconvert.memory.StreamCaches;
+
 /** Shrinks every page of a PDF we drew, content, paper, link areas and jump targets alike, as a browser shrinks a
  * page whose content is wider than the paper. */
 final class PageScale {
@@ -38,7 +39,7 @@ final class PageScale {
     private PageScale() {}
 
     static void shrink(Path pdf, float zoom, OutputStream out) throws IOException {
-        try (PDDocument doc = Loader.loadPDF(pdf.toFile(), IOUtils.createTempFileOnlyStreamCache())) {
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile(), StreamCaches.create())) {
             Set<COSDictionary> fonted = Collections.newSetFromMap(new IdentityHashMap<>());
             for (PDPage page : doc.getPages()) {
                 OfficeToPdf.stopIfInterrupted();
