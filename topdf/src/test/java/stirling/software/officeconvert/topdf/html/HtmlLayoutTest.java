@@ -1451,6 +1451,136 @@ class HtmlLayoutTest {
         }
     }
 
+    private static float colorHeight(Laid l, int rgb) {
+        float best = 0;
+        for (int x = 0; x < l.first().getWidth(); x++) {
+            int top = -1;
+            int bottom = -1;
+            for (int y = 0; y < l.first().getHeight(); y++) {
+                if ((l.first().getRGB(x, y) & 0xFFFFFF) == rgb) {
+                    if (top < 0) {
+                        top = y;
+                    }
+                    bottom = y;
+                }
+            }
+            if (top >= 0) {
+                best = Math.max(best, bottom - top + 1);
+            }
+        }
+        return best;
+    }
+
+    private static float colorWidth(Laid l, int rgb) {
+        for (int y = 0; y < l.first().getHeight(); y++) {
+            int left = -1;
+            for (int x = 0; x < l.first().getWidth(); x++) {
+                if ((l.first().getRGB(x, y) & 0xFFFFFF) == rgb) {
+                    left = x;
+                    break;
+                }
+            }
+            if (left >= 0) {
+                int right = left;
+                while (right + 1 < l.first().getWidth()
+                        && (l.first().getRGB(right + 1, y) & 0xFFFFFF) == rgb) {
+                    right++;
+                }
+                return right - left + 1;
+            }
+        }
+        return 0;
+    }
+
+    @Test
+    void aspectRatioSizesAnEmptyPaintedBox() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="width:200px;aspect-ratio:2;background:#ff0000"></div>
+                <div>After</div></body></html>""");
+        assertEquals(75, colorHeight(l, 0xFF0000), 3f, l.words().toString());
+        assertEquals(150, colorWidth(l, 0xFF0000), 3f, l.words().toString());
+    }
+
+    @Test
+    void aspectRatioSizesAPaintedBoxHoldingText() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="width:200px;aspect-ratio:2;background:#ff0000">Inside</div>
+                <div>After</div></body></html>""");
+        assertEquals(75, colorHeight(l, 0xFF0000), 3f, l.words().toString());
+        assertEquals(75, l.word("After").top() - l.word("Inside").top(), 4f, l.words().toString());
+    }
+
+    @Test
+    void aspectRatioSizesATransparentBoxHoldingText() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="width:200px;aspect-ratio:2">Inside</div>
+                <div>After</div></body></html>""");
+        assertEquals(75, l.word("After").top() - l.word("Inside").top(), 4f, l.words().toString());
+    }
+
+    @Test
+    void aspectRatioSizesATransparentEmptyBox() throws IOException {
+        String page = "<html><body style=\"margin:0\"><div>Top</div>%s<div>Bottom</div></body></html>";
+        Laid plain = lay(page.formatted(""));
+        Laid l = lay(page.formatted("<div style=\"width:200px;aspect-ratio:2\"></div>"));
+        float extra = (l.word("Bottom").top() - l.word("Top").top())
+                - (plain.word("Bottom").top() - plain.word("Top").top());
+        assertEquals(75, extra, 4f, l.words().toString());
+    }
+
+    @Test
+    void aspectRatioSizesAParagraphHoldingText() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><p style="margin:0;width:200px;aspect-ratio:2">Inside</p>
+                <p style="margin:0">After</p></body></html>""");
+        assertEquals(75, l.word("After").top() - l.word("Inside").top(), 4f, l.words().toString());
+    }
+
+    @Test
+    void aspectRatioHonoursBoxSizing() throws IOException {
+        Laid content = lay("""
+                <html><body style="margin:0"><div style="width:200px;aspect-ratio:2;background:#ff0000;
+                padding:20px">Inside</div><div>After</div></body></html>""");
+        assertEquals(105, colorHeight(content, 0xFF0000), 3f, content.words().toString());
+        Laid border = lay("""
+                <html><body style="margin:0"><div style="width:200px;aspect-ratio:2;background:#ff0000;
+                padding:20px;box-sizing:border-box">Inside</div><div>After</div></body></html>""");
+        assertEquals(75, colorHeight(border, 0xFF0000), 3f, border.words().toString());
+    }
+
+    @Test
+    void aspectRatioDerivesWidthFromADefiniteHeight() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="height:100px;aspect-ratio:2;background:#ff0000"></div>
+                <div>After</div></body></html>""");
+        assertEquals(150, colorWidth(l, 0xFF0000), 3f, l.words().toString());
+        assertEquals(75, colorHeight(l, 0xFF0000), 3f, l.words().toString());
+    }
+
+    @Test
+    void aspectRatioAcceptsASlashPairAndLeavesAutoAndDefiniteSizesAlone() throws IOException {
+        Laid pair = lay("""
+                <html><body style="margin:0"><div style="width:160px;aspect-ratio:16/9;background:#ff0000"></div>
+                <div>After</div></body></html>""");
+        assertEquals(67.5f, colorHeight(pair, 0xFF0000), 3f, pair.words().toString());
+        Laid auto = lay("""
+                <html><body style="margin:0"><div style="width:200px;aspect-ratio:auto;background:#ff0000">Inside
+                </div><div>After</div></body></html>""");
+        assertTrue(colorHeight(auto, 0xFF0000) < 30, auto.words().toString());
+        Laid definite = lay("""
+                <html><body style="margin:0"><div style="width:200px;height:50px;aspect-ratio:2;
+                background:#ff0000"></div><div>After</div></body></html>""");
+        assertEquals(37.5f, colorHeight(definite, 0xFF0000), 3f, definite.words().toString());
+    }
+
+    @Test
+    void aspectRatioBoxObeysAMinimumHeight() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="width:200px;aspect-ratio:2;min-height:200px;
+                background:#ff0000"></div><div>After</div></body></html>""");
+        assertEquals(150, colorHeight(l, 0xFF0000), 3f, l.words().toString());
+    }
+
     @Test
     void fontSizesBetweenHalfPointsKeepTheirSize() throws IOException {
         Laid l = lay("<p style=\"font-family:TestSans;font-size:9.35pt\">exactsizeexactsize</p>"

@@ -29,8 +29,7 @@ import stirling.software.officeconvert.model.Table;
 import stirling.software.officeconvert.sink.Links;
 import stirling.software.officeconvert.topdf.docx.BlockFlow;
 
-/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space
- * before the next paragraph, and padding and nesting add up to its indents. */
+/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space */
 final class Flow {
 
     // Compiled once: String.matches compiles its pattern again on every call, once per element here
@@ -945,8 +944,10 @@ final class Flow {
             // a cell nested too deep cannot hold a table of columns, but a row of short items still fits on one line
             plan = null;
         }
-        boolean tall = !absolutes.isEmpty() && BoxCss.height(d, look) > 0 && e.selectFirst("table") == null;
-        if (plan == null && (tall || boxed(e, tag, d, fill, paddedCell)) && !ctx.holdsRow(e, look, inner.width())) {
+        boolean tall = !absolutes.isEmpty() && (BoxCss.height(d, look) > 0
+                || BoxCss.aspectHeight(d, look, frame.width()) > 0) && e.selectFirst("table") == null;
+        if (plan == null && (tall || boxed(e, tag, d, fill, paddedCell, look, frame.width()))
+                && !ctx.holdsRow(e, look, inner.width())) {
             box(e, d, look, frame, depth, fill, top, bottom, absolutes);
             return;
         }
@@ -988,6 +989,7 @@ final class Flow {
         }
         Block before = lastBlock();
         int emittedBefore = emitted;
+        int heldBefore = held.size();
         Look outerLook = blockLook;
         Frame outerFrame = blockFrame;
         String outerHeading = headingStyle;
@@ -1020,11 +1022,22 @@ final class Flow {
             clipLeft = Math.min(clipLeft, clip);
         }
         float inside = clipLeft;
-        boolean spacer = plan == null && absolutes.isEmpty() && BoxCss.height(d, look) > 0
-                && BoxCss.height(d, look) <= MAX_SPACER
-                && "none".equalsIgnoreCase(d.getOrDefault("float", "none").strip()) && blankSpacer(e);
+        float aspectContent = BoxCss.aspectContentHeight(d, look, frame.width());
+        float aspectWanted = aspectContent;
+        if (aspectContent > 0) {
+            float least = BoxCss.minHeight(d, look);
+            if ("border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip())) {
+                least -= BoxCss.padding(d.get("padding-top"), em, frame.width())
+                        + BoxCss.padding(d.get("padding-bottom"), em, frame.width())
+                        + BoxCss.border(d, "top") + BoxCss.border(d, "bottom");
+            }
+            aspectWanted = Math.max(aspectWanted, least);
+        }
+        boolean spacer = plan == null && absolutes.isEmpty() && blankSpacer(e)
+                && "none".equalsIgnoreCase(d.getOrDefault("float", "none").strip())
+                && (aspectContent > 0 || BoxCss.height(d, look) > 0 && BoxCss.height(d, look) <= MAX_SPACER);
         if (spacer) {
-            pad(Math.max(BoxCss.height(d, look), Controls.linePitch(look)));
+            pad(aspectContent > 0 ? aspectWanted : Math.max(BoxCss.height(d, look), Controls.linePitch(look)));
         } else if (plan == null) {
             walkChildren(e, look, inner, depth);
         } else if (plan.inline()) {
@@ -1041,8 +1054,25 @@ final class Flow {
                 h -= BoxCss.padding(d.get("padding-top"), em, frame.width())
                         + BoxCss.padding(d.get("padding-bottom"), em, frame.width());
             }
-            if (h <= MAX_SPACER) {
+            h = Math.max(h, aspectWanted);
+            if (h <= MAX_SPACER || aspectContent > 0) {
                 pad(h);
+            }
+        }
+        if (!spacer && plan == null && aspectWanted > 0 && clip < 0 && emitted > emittedBefore) {
+            // a block measured as flow, not as a box: pad it out to the ratio when its lines fall short, which the last block still
+            List<Block> made = null;
+            if (avoiding > 0 && held.size() - heldBefore == emitted - emittedBefore) {
+                made = new ArrayList<>(held.subList(heldBefore, held.size()));
+            } else if (avoiding == 0 && emitted - emittedBefore == 1 && waiting != null) {
+                made = List.of(waiting);
+            }
+            if (made != null && !made.isEmpty()) {
+                float content = Measure.height(made, inner.left() + inner.width() + inner.right());
+                if (made.getFirst() instanceof Paragraph first) {
+                    content -= first.spaceBefore;
+                }
+                pad(Math.max(0, aspectWanted - content));
             }
         }
         if (hung != null && !hung.bottom().isEmpty()) {
@@ -1301,7 +1331,8 @@ final class Flow {
     }
 
     // A container drawn as a box (a coloured panel, a bordered card) keeps its background and edges in one piece
-    private boolean boxed(Element e, String tag, Map<String, String> d, int fill, boolean paddedCell) {
+    private boolean boxed(Element e, String tag, Map<String, String> d, int fill, boolean paddedCell, Look look,
+            float room) {
         if (inCell || forceInline > 0 || NOT_BOXES.contains(tag) && !paddedCell) {
             return false;
         }
@@ -1314,7 +1345,10 @@ final class Flow {
                 || Backgrounds.url(d) != null && Backgrounds.drawable(d, ctx.images());
         boolean bar = BoxCss.border(d, "left") > 0 || BoxCss.border(d, "right") > 0;
         boolean shadow = !BoxPaint.shadows(d.get("box-shadow"), Look.ROOT_SIZE, 0).isEmpty();
-        return (painted || edges >= 3 || bar || shadow) && Layout.text(e, BOX_TEXT).length() < BOX_TEXT;
+        // a ratio box holding content is measured as a box, so taller content still grows it past the ratio
+        boolean aspect = !blankSpacer(e) && (BoxCss.aspectHeight(d, look, room) > 0
+                || BoxCss.aspectWidth(d, look, room) > 0);
+        return (painted || edges >= 3 || bar || shadow || aspect) && Layout.text(e, BOX_TEXT).length() < BOX_TEXT;
     }
 
     private float[] narrowed(Element e, Map<String, String> d, Look look, float room) {
@@ -1332,6 +1366,10 @@ final class Flow {
         }
         Float width = BoxCss.boxLength(d.get("width"), look, room);
         Float max = BoxCss.boxLength(d.get("max-width"), look, room);
+        if (width == null) {
+            float aspectW = BoxCss.aspectWidth(d, look, room);
+            width = aspectW > 0 ? aspectW : null;
+        }
         if (width == null && max == null) {
             return none;
         }
@@ -1395,14 +1433,24 @@ final class Flow {
         }
         float padBottom = Math.max(0, BoxCss.padding(d.get("padding-bottom"), em, frame.width()));
         float padTop = Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width()));
+        float aspect = BoxCss.aspectHeight(d, look, frame.width());
         Float tall = BoxCss.boxLength(d.get("height"), look, 0);
-        float fixed = BoxCss.height(d, look);
+        if (tall == null && aspect > 0) {
+            tall = aspect;
+        }
+        float fixed = Math.max(Math.max(BoxCss.height(d, look), aspect), BoxCss.minHeight(d, look));
         boolean sized = fixed > 0 && !"border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip());
         float boxHeight = fixed <= 0 ? -1 : sized ? fixed + padTop + padBottom + cell.top.width() + cell.bottom.width()
                 : fixed;
         float innerWidth = Math.max(24, width - padLeft - padRight);
         float drawnHeight = boxHeight > 0 ? boxHeight
                 : Measure.height(cell.blocks(), innerWidth) + padBottom + cell.top.width() + cell.bottom.width();
+        if (boxHeight > 0 && aspect > 0) {
+            // the ratio is preferred, not fixed: content taller than it still grows the box
+            drawnHeight = Math.max(boxHeight, Measure.height(cell.blocks(), innerWidth) + padBottom
+                    + cell.top.width() + cell.bottom.width());
+            boxHeight = drawnHeight;
+        }
         List<Inline> behind = Backgrounds.url(d) == null ? List.of()
                 : Backgrounds.paint(d, look, ctx.images(), -padLeft, 0, width, drawnHeight, true);
         Positioned.Hung hung = Positioned.hang(ctx, absolutes, -padLeft, 0, width, boxHeight > 0 ? boxHeight : Float.NaN,

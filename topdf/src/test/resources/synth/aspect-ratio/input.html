@@ -1,0 +1,22 @@
+<!doctype html>
+<html><head><style>
+@page { margin: 0; }
+body { margin: 0; font-family: sans-serif; }
+.box { width: 200px; aspect-ratio: 2; background: #ff0000; }
+.padded { width: 200px; aspect-ratio: 2; background: #0066ff; padding: 20px; }
+.borderbox { width: 200px; aspect-ratio: 2; background: #00aa00; padding: 20px; box-sizing: border-box; }
+.fromheight { height: 100px; aspect-ratio: 2; background: #ffaa00; }
+.pair { width: 160px; aspect-ratio: 16 / 9; background: #9900cc; }
+.label { margin: 0 0 4px; }
+</style></head><body>
+<p class="label">content-box, bare: 200px by ratio 2 (expect 150 x 75pt)</p>
+<div class="box"></div>
+<p class="label">content-box with 20px padding (expect 180 x 105pt painted)</p>
+<div class="padded">Inside</div>
+<p class="label">border-box with 20px padding (expect 150 x 75pt painted)</p>
+<div class="borderbox">Inside</div>
+<p class="label">height only 100px, ratio 2 (expect 150 x 75pt)</p>
+<div class="fromheight"></div>
+<p class="label">slash pair 16/9 at 160px (expect 120 x 67.5pt)</p>
+<div class="pair"></div>
+</body></html>
