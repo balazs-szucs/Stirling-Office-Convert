@@ -61,7 +61,7 @@ public final class Main {
         try {
             RuntimeModules.check();
         } catch (IllegalStateException e) {
-            System.err.println("office-convert: " + e.getMessage());
+            System.err.println("office-convert: " + oneLine(String.valueOf(e.getMessage())));
             return 1;
         }
         Batch batch;
@@ -77,7 +77,7 @@ public final class Main {
             }
             batch = validate(args);
         } catch (Usage | IllegalArgumentException e) {
-            System.err.println("office-convert: " + e.getMessage());
+            System.err.println("office-convert: " + oneLine(String.valueOf(e.getMessage())));
             System.err.println("Run office-convert --help for the options.");
             return 2;
         }
@@ -212,7 +212,7 @@ public final class Main {
             String refusal = guard.refusal(in, target);
             if (refusal != null) {
                 failures++;
-                System.err.println("SKIP " + in + ": " + oneLine(refusal));
+                System.err.println("SKIP " + oneLine(in.toString()) + ": " + oneLine(refusal));
                 continue;
             }
             if (!convertOne(in, target, conversion, guard, a.quiet())) {
@@ -244,12 +244,13 @@ public final class Main {
                                 && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith("." + mode.suffix()))))
                         .sorted().forEach(files::add);
             } catch (IOException e) {
-                System.err.println("office-convert: cannot list " + in + ": " + e.getMessage());
+                System.err.println("office-convert: cannot list " + oneLine(in.toString()) + ": "
+                        + oneLine(e.getMessage() == null ? e.toString() : e.getMessage()));
                 return -1;
             }
             if (files.size() == before) {
                 failures++;
-                System.err.println("office-convert: nothing to convert in " + in);
+                System.err.println("office-convert: nothing to convert in " + oneLine(in.toString()));
             }
         }
         return failures;
@@ -342,19 +343,20 @@ public final class Main {
             if (!quiet) {
                 Runtime rt = Runtime.getRuntime();
                 long usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
-                System.out.printf("OK %s -> %s (%d ms, heap %d MB, peak %d MB)%n", in, target, ms, usedMb, peakMb());
+                System.out.printf("OK %s -> %s (%d ms, heap %d MB, peak %d MB)%n", oneLine(in.toString()),
+                        oneLine(target.toString()), ms, usedMb, peakMb());
                 for (String w : outcome.warnings()) {
-                    System.err.println("warning: " + in.getFileName() + ": " + oneLine(w));
+                    System.err.println("warning: " + oneLine(String.valueOf(in.getFileName())) + ": " + oneLine(w));
                 }
                 for (String w : outcome.notes()) {
-                    System.err.println("note: " + in.getFileName() + ": " + oneLine(w));
+                    System.err.println("note: " + oneLine(String.valueOf(in.getFileName())) + ": " + oneLine(w));
                 }
             }
             return true;
         } catch (IOException e) {
-            System.err.println("FAIL " + in + ": " + oneLine(describe(e)));
+            System.err.println("FAIL " + oneLine(in.toString()) + ": " + oneLine(describe(e)));
         } catch (RuntimeException | OutOfMemoryError e) {
-            System.err.println("FAIL " + in + ": unexpected " + e);
+            System.err.println("FAIL " + oneLine(in.toString()) + ": unexpected " + oneLine(e.toString()));
             e.printStackTrace();
         }
         return false;
@@ -420,7 +422,8 @@ public final class Main {
     private static int url(String url, Path target, OfficeToPdf.Options office, WebAssets.Access web, boolean overwrite,
             boolean quiet) {
         if (Files.exists(target) && !overwrite) {
-            System.err.println("SKIP " + url + ": " + target + " exists; --overwrite replaces it");
+            System.err.println("SKIP " + oneLine(url) + ": " + oneLine(target.toString())
+                    + " exists; --overwrite replaces it");
             return 1;
         }
         long start = System.nanoTime();
@@ -431,14 +434,15 @@ public final class Main {
             PoiXml.raiseProcessLimits();
             OfficeToPdf.Result result = OfficeToPdf.convertUrl(url, target, office, web);
             if (!quiet) {
-                System.out.printf("OK %s -> %s (%d ms)%n", url, target, (System.nanoTime() - start) / 1_000_000);
+                System.out.printf("OK %s -> %s (%d ms)%n", oneLine(url), oneLine(target.toString()),
+                        (System.nanoTime() - start) / 1_000_000);
                 for (String w : result.warnings()) {
                     System.err.println("warning: " + oneLine(w));
                 }
             }
             return 0;
         } catch (IOException e) {
-            System.err.println("FAIL " + url + ": " + oneLine(describe(e)));
+            System.err.println("FAIL " + oneLine(url) + ": " + oneLine(describe(e)));
             return 1;
         }
     }
