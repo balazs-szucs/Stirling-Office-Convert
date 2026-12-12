@@ -1,0 +1,8 @@
+<!doctype html>
+<html><head><style>@page{size:360pt 280pt;margin:18pt}body{margin:0;font-family:Arial,sans-serif}</style></head><body>
+<p>Unsized svg on its own line: fills the text width, keeping its 2:1 aspect.</p>
+<svg viewBox="0 0 200 100" style="display:block"><rect width="200" height="100" fill="#ff0000"/></svg>
+<p>Sized svg keeps its size (200x100).</p>
+<svg width="200" height="100" viewBox="0 0 200 100" style="display:block"><rect width="200" height="100" fill="#0000ff"/></svg>
+<p>Inline icon with a size stays inline: Before <svg width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" fill="#00a000"/></svg> After</p>
+</body></html>

@@ -1451,6 +1451,46 @@ class HtmlLayoutTest {
         }
     }
 
+    private static int[] nonWhiteBox(java.awt.image.BufferedImage page, float below) {
+        int minX = Integer.MAX_VALUE;
+        int minY = Integer.MAX_VALUE;
+        int maxX = -1;
+        int maxY = -1;
+        for (int y = 0; y < page.getHeight() && y < below; y++) {
+            for (int x = 0; x < page.getWidth(); x++) {
+                int rgb = page.getRGB(x, y);
+                if ((rgb >> 16 & 0xFF) > 150 && (rgb >> 8 & 0xFF) < 120 && (rgb & 0xFF) < 120) {
+                    minX = Math.min(minX, x);
+                    maxX = Math.max(maxX, x);
+                    minY = Math.min(minY, y);
+                    maxY = Math.max(maxY, y);
+                }
+            }
+        }
+        return new int[] {minX, minY, maxX, maxY};
+    }
+
+    @Test
+    void anSvgWithoutASizeOnItsOwnLineFillsTheTextWidthKeepingItsAspect() throws IOException {
+        Laid l = lay("<!doctype html><html><head><style>@page{size:400pt 400pt;margin:20pt}</style></head>"
+                + "<body style=\"margin:0\">"
+                + "<svg viewBox=\"0 0 200 100\" style=\"display:block\">"
+                + "<rect width=\"200\" height=\"100\" fill=\"#ff0000\"/></svg>"
+                + "<p style=\"margin:0\">After</p></body></html>");
+        float room = l.pageWidth() - 2 * l.word("After").left();
+        int[] box = nonWhiteBox(l.first(), l.word("After").top() - 2);
+        assertEquals(room, box[2] - box[0] + 1, 4, java.util.Arrays.toString(box) + " room=" + room);
+        assertEquals(room / 2, box[3] - box[1] + 1, 4, java.util.Arrays.toString(box));
+        Laid sized = lay("<!doctype html><html><head><style>@page{size:400pt 400pt;margin:20pt}</style></head>"
+                + "<body style=\"margin:0\">"
+                + "<svg width=\"200\" height=\"100\" viewBox=\"0 0 200 100\" style=\"display:block\">"
+                + "<rect width=\"200\" height=\"100\" fill=\"#ff0000\"/></svg>"
+                + "<p style=\"margin:0\">After</p></body></html>");
+        int[] sizedBox = nonWhiteBox(sized.first(), sized.word("After").top() - 2);
+        assertEquals(150, sizedBox[2] - sizedBox[0] + 1, 3, java.util.Arrays.toString(sizedBox));
+        assertEquals(75, sizedBox[3] - sizedBox[1] + 1, 3, java.util.Arrays.toString(sizedBox));
+    }
+
     @Test
     void fontSizesBetweenHalfPointsKeepTheirSize() throws IOException {
         Laid l = lay("<p style=\"font-family:TestSans;font-size:9.35pt\">exactsizeexactsize</p>"
