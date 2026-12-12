@@ -584,6 +584,13 @@ final class Flow {
             bookmark(bookmark);
         }
         anchorAt(e, tag, opensBlock && bookmark == null);
+        boolean breaksInFlow = inline && !inCell && !inColumns && forceInline == 0 && rowItemStart < 0
+                && avoiding == 0 && !display.equals("contents");
+        boolean forcedBreakAfter = breaksInFlow && BoxCss.isPageBreak(d.get("break-after"));
+        if (breaksInFlow && BoxCss.isPageBreak(d.get("break-before"))) {
+            flush();
+            pendingBreak = true;
+        }
         if (depth > MAX_DEPTH) {
             text(e.text(), look);
             return;
@@ -606,6 +613,10 @@ final class Flow {
             String own = e.normalName().equals("a") ? Links.safeUrl(e.attr("href").strip()) : null;
             inline(Controls.button(e, d, look, frame.width(), e.text().strip(), own != null ? own : link), look);
             lastSpace = false;
+            if (forcedBreakAfter) {
+                flush();
+                pendingBreak = true;
+            }
             rowNested -= nests ? 1 : 0;
             if (stacks) {
                 breakInRow(look);
@@ -674,6 +685,10 @@ final class Flow {
                     }
                 }
             }
+        }
+        if (forcedBreakAfter) {
+            flush();
+            pendingBreak = true;
         }
         rowNested -= nests ? 1 : 0;
         if (stacks) {

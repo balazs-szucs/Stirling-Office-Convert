@@ -79,6 +79,31 @@ class HtmlToPdfTest {
     }
 
     @Test
+    void aForcedBreakInsideAnInlineStartsANewPage() throws IOException {
+        Pdf before = convert("inline-break-before.html",
+                "<p>Before<span style='break-before:page'>AfterBreak</span>Tail</p>");
+        assertEquals(2, before.pages(), before.text());
+        assertTrue(before.text().indexOf("AfterBreak") > before.text().indexOf("Before"), before.text());
+
+        Pdf after = convert("inline-break-after.html",
+                "<p>Before<span style='break-after:page'>MidBreak</span>Tail</p>");
+        assertEquals(2, after.pages(), after.text());
+        assertTrue(after.text().contains("MidBreak") && after.text().contains("Tail"), after.text());
+
+        Pdf alias = convert("inline-break-alias.html",
+                "<p>Before<span style='page-break-before:always'>AliasBreak</span></p>");
+        assertEquals(2, alias.pages(), alias.text());
+
+        Pdf first = convert("inline-break-first.html",
+                "<p><span style='break-before:page'>FirstSpan</span>rest</p>");
+        assertEquals(1, first.pages(), first.text());
+
+        Pdf kept = convert("inline-break-avoid.html",
+                "<div style='break-inside:avoid'><p>KeepOne<span style='break-before:page'>KeepTwo</span></p></div>");
+        assertEquals(1, kept.pages(), kept.text());
+    }
+
+    @Test
     void aCellSpanningIntoARowSpanAboveStillConverts() throws IOException {
         Pdf p = convert("overlap.html", "<table><tr><td>a1</td><td rowspan=2>b1</td><td>c1</td></tr>"
                 + "<tr><td colspan=2>d2</td><td>e2</td></tr></table>");
