@@ -21,13 +21,23 @@ final class Signatures {
 
     private static final COSName SIG_FLAGS = COSName.getPDFName("SigFlags");
 
+    private static final COSName DSS = COSName.getPDFName("DSS");
+
     private Signatures() {}
 
     static void run(PDDocument doc, Census census, Report report) throws IOException {
         List<COSDictionary> owners = new ArrayList<>();
+        boolean corruptValue = false;
         for (COSDictionary d : census.valued) {
             if (signature(d.getDictionaryObject(COSName.V))) {
                 owners.add(d);
+            } else if (corruptSignatureValue(d)) {
+                // SG08: /FT /Sig whose /V is not a signature dictionary at all
+                // (a string, an array, null, a dangling reference). Leaving it
+                // produced a PDF/A file still claiming signatures via
+                // /SigFlags, with no word in the report.
+                owners.add(d);
+                corruptValue = true;
             }
         }
         COSDictionary cat = doc.getDocumentCatalog().getCOSObject();
@@ -38,7 +48,8 @@ final class Signatures {
                 signedPerms |= signature(v);
             }
         }
-        if (owners.isEmpty() && !signedPerms) {
+        boolean hasDss = cat.containsKey(DSS);
+        if (owners.isEmpty() && !signedPerms && !hasDss) {
             return;
         }
         boolean drawn = flatten(doc, owners);
@@ -46,12 +57,38 @@ final class Signatures {
             d.removeItem(COSName.V);
         }
         cat.removeItem(COSName.PERMS);
+        // SG08: /DSS (LTV validation data) only ever validated the signatures
+        // just removed, whatever damaged shape it arrived in; keeping it left
+        // dangling cert/OCSP/VRI entries in the PDF/A output.
+        cat.removeItem(DSS);
         COSDictionary acro = ContentGraph.dict(cat.getDictionaryObject(COSName.ACRO_FORM));
         if (acro != null) {
             acro.removeItem(SIG_FLAGS);
         }
-        report.warn("Removed digital signatures, which no longer match the file once it is rewritten as PDF/A, and "
-                + (drawn ? "drew their appearances into the pages" : "could not draw their appearances into the pages"));
+        if (owners.isEmpty() && !signedPerms) {
+            report.warn("Removed the document's /DSS dictionary, which has no signature left to "
+                    + "validate in the PDF/A output");
+        } else {
+            report.warn("Removed digital signatures, which no longer match the file once it is rewritten as PDF/A, and "
+                    + (drawn ? "drew their appearances into the pages" : "could not draw their appearances into the pages")
+                    + (corruptValue ? ", including malformed signature values" : "")
+                    + (hasDss ? ", together with the /DSS dictionary that validated them" : ""));
+        }
+    }
+
+    private static boolean corruptSignatureValue(COSDictionary d) {
+        // Depth-capped: a damaged /Parent chain must not loop forever.
+        COSDictionary f = d;
+        for (int left = 8; f != null && left-- > 0;
+                f = ContentGraph.dict(f.getDictionaryObject(COSName.PARENT))) {
+            if (COSName.SIG.equals(f.getCOSName(COSName.FT))) {
+                return true;
+            }
+            if (f.containsKey(COSName.FT) || f.getDictionaryObject(COSName.PARENT) == null) {
+                return false;
+            }
+        }
+        return false;
     }
 
     private static boolean flatten(PDDocument doc, List<COSDictionary> owners) throws IOException {

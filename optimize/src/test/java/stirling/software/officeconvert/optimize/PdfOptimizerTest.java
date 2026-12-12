@@ -624,6 +624,28 @@ class PdfOptimizerTest {
     }
 
     @Test
+    void damagedDocumentTimestampsAreCopiedUnchanged() throws Exception {
+        // SG08: a /Type/DocTimeStamp dictionary is a signature dictionary even
+        // when its /ByteRange or /Contents is damaged away; the old pair test
+        // rewrote these silently and dropped the timestamp.
+        for (String sig : new String[] {
+                "<</Type/DocTimeStamp/Filter/Adobe.PPKLite/SubFilter/ETSI.RFC3161>>",
+                "<</Type/DocTimeStamp/Filter/Adobe.PPKLite/ByteRange[0 10 20 10]>>" }) {
+            RawPdf r = RawPdf.page("", "0    0 1 rg 10 10 50 50 re f");
+            r.set(1, "<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[5 0 R]/SigFlags 3>>>>");
+            r.add("<</FT/Sig/T(Timestamp1)/V 6 0 R/Rect[0 0 0 0]/Subtype/Widget/Type/Annot>>");
+            r.add(sig);
+            Path in = r.write(dir, "damaged-ts");
+            Path out = dir.resolve("out.pdf");
+            PdfOptimizer.Result result = PdfOptimizer.optimize(in, out, PdfOptimizer.Options.defaults());
+            assertTrue(result.warnings().stream().anyMatch(w -> w.contains("signed")),
+                    sig + " -> " + result.warnings());
+            assertFalse(result.rewritten(), sig);
+            assertArrayEquals(Files.readAllBytes(in), Files.readAllBytes(out), sig);
+        }
+    }
+
+    @Test
     void theDocumentApiDoesNotRewriteSignedDocuments() throws Exception {
         Path in = signed();
         ByteArrayOutputStream out = new ByteArrayOutputStream();

@@ -60,6 +60,8 @@ final class Roles {
 
     private static final COSName BYTE_RANGE = COSName.getPDFName("ByteRange");
 
+    private static final COSName DSS = COSName.getPDFName("DSS");
+
     private static final COSName PG = COSName.getPDFName("Pg");
 
     private static final COSName FT = COSName.getPDFName("FT");
@@ -127,6 +129,12 @@ final class Roles {
         }
         COSName type = top.getCOSName(COSName.TYPE);
         COSName subtype = top.getCOSName(COSName.SUBTYPE);
+        if (COSName.CATALOG.equals(type) && top.containsKey(DSS)) {
+            // SG08: a /DSS dictionary only validates a signature that was
+            // here; rewriting it away without a word loses the LTV record
+            // silently, so treat its presence like a signature.
+            signed = true;
+        }
         index.group(id, (type == null ? "~" : type.getName()) + "/" + (subtype == null ? "" : subtype.getName()));
         if (top instanceof COSStream s) {
             if (COSName.METADATA.equals(type)) {
@@ -228,7 +236,11 @@ final class Roles {
         if (res != null) {
             resourceDicts.add(res);
         }
-        if (COSName.SIG.equals(d.getCOSName(COSName.TYPE)) || d.containsKey(BYTE_RANGE)
+        // SG08: a DocTimeStamp dictionary is a signature dictionary even when
+        // its /ByteRange or /Contents was damaged away; requiring the pair
+        // silently rewrote such documents and dropped the timestamp.
+        if (COSName.SIG.equals(d.getCOSName(COSName.TYPE))
+                || COSName.DOC_TIME_STAMP.equals(d.getCOSName(COSName.TYPE)) || d.containsKey(BYTE_RANGE)
                 && d.containsKey(COSName.CONTENTS)) {
             signed = true;
         }
