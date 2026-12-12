@@ -1,10 +1,14 @@
 package stirling.software.officeconvert.topdf.html;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 import org.jsoup.nodes.Element;
+import org.jsoup.nodes.Node;
+import org.jsoup.nodes.TextNode;
 
 /** A browser's default look for each tag, then the old presentational attributes; style sheets override both. */
 final class Presentation {
@@ -119,6 +123,11 @@ final class Presentation {
         String dir = e.attr("dir").strip().toLowerCase(Locale.ROOT);
         if (dir.equals("rtl") || dir.equals("ltr")) {
             out.put("direction", dir);
+        } else if (dir.equals("auto")) {
+            String auto = autoDirection(e);
+            if (auto != null) {
+                out.put("direction", auto);
+            }
         }
         String valign = e.attr("valign").toLowerCase(Locale.ROOT);
         if (!valign.isEmpty()) {
@@ -153,6 +162,56 @@ final class Presentation {
         if ("body".equals(e.normalName()) && e.hasAttr("text")) {
             putColor(out, "color", e.attr("text"));
         }
+    }
+
+    // dir=auto takes the direction of the first strong character, skipping text inside descendants that set their own direction
+    private static String autoDirection(Element e) {
+        Deque<Node> stack = new ArrayDeque<>();
+        pushChildren(stack, e);
+        while (!stack.isEmpty()) {
+            Node node = stack.pop();
+            if (node instanceof TextNode text) {
+                String found = strong(text.getWholeText());
+                if (found != null) {
+                    return found;
+                }
+            } else if (node instanceof Element child && !skipsAuto(child)) {
+                pushChildren(stack, child);
+            }
+        }
+        return null;
+    }
+
+    private static void pushChildren(Deque<Node> stack, Element e) {
+        var children = e.childNodes();
+        for (int i = children.size() - 1; i >= 0; i--) {
+            stack.push(children.get(i));
+        }
+    }
+
+    private static boolean skipsAuto(Element e) {
+        String tag = e.normalName();
+        if (tag.equals("script") || tag.equals("style") || tag.equals("textarea")) {
+            return true;
+        }
+        String dir = e.attr("dir").strip().toLowerCase(Locale.ROOT);
+        return dir.equals("ltr") || dir.equals("rtl");
+    }
+
+    private static String strong(String text) {
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            byte direction = Character.getDirectionality(cp);
+            if (direction == Character.DIRECTIONALITY_LEFT_TO_RIGHT) {
+                return "ltr";
+            }
+            if (direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT
+                    || direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) {
+                return "rtl";
+            }
+            i += Character.charCount(cp);
+        }
+        return null;
     }
 
     static String dimension(String value) {

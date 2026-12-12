@@ -433,6 +433,46 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void dirAutoTakesDirectionFromFirstStrongCharacter() throws IOException {
+        String hebrew = "\u05D0\u05D1\u05D2";
+        // Hebrew first, and digits before Hebrew (digits are not strong): both right-to-left, flush right
+        String[][] rtlCases = {
+                {hebrew + " \u05D3\u05D4\u05D5 endword", "\u05D0"},
+                {"123 " + hebrew + " endword", "123"},
+        };
+        for (String[] c : rtlCases) {
+            Laid l = lay("<p dir=\"auto\">" + c[0] + "</p><p style='text-align:left'>Leftward</p>");
+            float margin = l.word("Leftward").left();
+            assertEquals(l.pageWidth() - margin, l.word(c[1]).right(), 4f, c[0]);
+            assertTrue(l.word("endword").left() < l.word("\u05D0").left(), c[0]);
+        }
+        // Latin first: left-to-right, flush left
+        Laid ltr = lay("<p dir=\"auto\">abc " + hebrew + " def</p><p style='text-align:left'>Leftward</p>");
+        float margin = ltr.word("Leftward").left();
+        assertEquals(margin, ltr.word("abc").left(), 4f, ltr.words().toString());
+        assertTrue(ltr.word("def").right() < ltr.pageWidth() - margin - 40, ltr.words().toString());
+        // an author direction still overrides dir=auto
+        Laid forced = lay("<p dir=\"auto\" style=\"direction:ltr\">" + hebrew + " endword</p>"
+                + "<p style='text-align:left'>Leftward</p>");
+        assertEquals(margin, forced.word("\u05D2").left(), 4f, forced.words().toString());
+        // text inside a nested element with its own direction does not decide the auto direction
+        Laid nested = lay("<p dir=\"auto\"><span dir=\"rtl\">" + hebrew + "</span> abc def</p>"
+                + "<p style='text-align:left'>Leftward</p>");
+        assertEquals(nested.word("Leftward").left(), nested.word("\u05D2").left(), 4f, nested.words().toString());
+        assertTrue(nested.word("def").right() < nested.pageWidth() - nested.word("Leftward").left() - 40,
+                nested.words().toString());
+    }
+
+    @Test
+    void dirAutoOnTheHtmlElementSetsThePageDirection() throws IOException {
+        String hebrew = "\u05D0\u05D1\u05D2";
+        Laid l = lay("<html dir=\"auto\"><body><p>" + hebrew + " endword</p>"
+                + "<p style='text-align:left'>Leftward</p></body></html>");
+        float margin = l.word("Leftward").left();
+        assertEquals(l.pageWidth() - margin, l.word("\u05D0").right(), 4f, l.words().toString());
+    }
+
+    @Test
     void blocksNarrowerThanThePageSitWhereTheirAutoMarginsPutThem() throws IOException {
         Laid l = lay("""
                 <html><head><style>

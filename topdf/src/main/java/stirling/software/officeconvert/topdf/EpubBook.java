@@ -127,6 +127,11 @@ final class EpubBook {
         return assemble(pkg, chapters, title, author, cover);
     }
 
+    private static String validDir(String dir) {
+        String value = dir == null ? "" : dir.strip().toLowerCase(Locale.ROOT);
+        return value.equals("rtl") || value.equals("ltr") || value.equals("auto") ? value : null;
+    }
+
     static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover)
             throws IOException {
         if (chapters.size() > MAX_CHAPTERS) {
@@ -194,6 +199,15 @@ final class EpubBook {
                     + (coverPage ? "page:" + HtmlDocument.BOOK_COVER + ";" : covered ? "page:auto;" : "") + b.attr("style");
             afterCover = coverPage;
             body.append("<section id=\"epub-c").append(i).append("\"");
+            String dir = validDir(b.attr("dir"));
+            if (dir == null) {
+                Element html = doc.getElementsByTag("html").first();
+                dir = html == null ? null : validDir(html.attr("dir"));
+            }
+            // the spine's page-progression-direction is not a text direction: it never applies
+            if (dir != null) {
+                body.append(" dir=\"").append(dir).append('"');
+            }
             if (!b.attr("class").isBlank()) {
                 body.append(" class=\"").append(escape(b.attr("class"))).append('"');
             }

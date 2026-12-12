@@ -38,6 +38,7 @@ import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDDe
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDNamedDestination;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -139,6 +140,65 @@ class EpubToPdfTest {
             assertEquals(1, images(doc.getPage(0)));
             assertEquals(1, images(doc.getPage(1)));
             assertEquals("The Test Book", doc.getDocumentInformation().getTitle());
+        }
+    }
+
+    // the x span of a one-chapter book's text: {left, right, page width}
+    private float[] hebrewSpan(String name, String spineDir, String htmlDir, String bodyDir) throws IOException {
+        String chapter = "<?xml version='1.0' encoding='utf-8'?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\""
+                + (htmlDir == null ? "" : " dir=\"" + htmlDir + "\"")
+                + "><head><title>t</title></head><body" + (bodyDir == null ? "" : " dir=\"" + bodyDir + "\"")
+                + "><p>\u05D0\u05D1\u05D2 \u05D3\u05D4\u05D5 endword</p></body></html>";
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", utf8("<?xml version=\"1.0\"?><container version=\"1.0\" "
+                + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
+                + "<rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>"
+                + "</rootfiles></container>"));
+        entries.put("OEBPS/content.opf", utf8("<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" "
+                + "version=\"3.0\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>T</dc:title>"
+                + "</metadata><manifest><item id=\"c1\" href=\"ch1.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "</manifest><spine" + (spineDir == null ? "" : " page-progression-direction=\"" + spineDir + "\"")
+                + "><itemref idref=\"c1\"/></spine></package>"));
+        entries.put("OEBPS/ch1.xhtml", utf8(chapter));
+        Path out = dir.resolve(name + ".pdf");
+        OfficeToPdf.convert(epub(name + ".epub", entries), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        float[] span = {Float.MAX_VALUE, -Float.MAX_VALUE, 0};
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            span[2] = doc.getPage(0).getMediaBox().getWidth();
+            new PDFTextStripper() {
+                @Override
+                protected void processTextPosition(TextPosition position) {
+                    if (!position.getUnicode().isBlank()) {
+                        span[0] = Math.min(span[0], position.getXDirAdj());
+                        span[1] = Math.max(span[1], position.getXDirAdj() + position.getWidthDirAdj());
+                    }
+                }
+            }.getText(doc);
+        }
+        return span;
+    }
+
+    @Test
+    void chaptersKeepTheDirectionTheirMarkupDeclares() throws IOException {
+        // {spine direction, html dir, body dir, right-to-left}: only markup counts; the
+        // spine's page-progression-direction alone never sets the text direction
+        String[][] cases = {
+                {"rtl", null, null, "ltr"},
+                {"ltr", "rtl", null, "rtl"},
+                {"rtl", "ltr", null, "ltr"},
+                {null, null, "rtl", "rtl"},
+                {null, "auto", null, "rtl"},
+                {null, null, null, "ltr"},
+        };
+        int i = 0;
+        for (String[] c : cases) {
+            float[] span = hebrewSpan("dir" + i++, c[0], c[1], c[2]);
+            if (c[3].equals("rtl")) {
+                assertTrue(span[1] > span[2] - 80, java.util.Arrays.toString(span));
+            } else {
+                assertTrue(span[0] < 80 && span[1] < span[2] - 80, java.util.Arrays.toString(span));
+            }
         }
     }
 
