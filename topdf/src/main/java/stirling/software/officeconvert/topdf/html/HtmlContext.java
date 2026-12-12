@@ -98,7 +98,8 @@ final class HtmlContext {
         this.cascade = cascade;
         this.styles = styles;
         this.warnings = warnings;
-        this.images = new HtmlImages(sink, warnings, linked);
+        this.images = new HtmlImages(sink, warnings, linked,
+                (page.pageWidth - page.marginLeft - page.marginRight) / 0.75f);
         this.tables = new HtmlTables(this);
         this.page = page;
         this.pageRoom = page.pageHeight - page.marginTop - page.marginBottom;
