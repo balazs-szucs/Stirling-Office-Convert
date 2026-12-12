@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 import org.apache.pdfbox.cos.COSDocument;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessRead;
 import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
@@ -181,6 +182,26 @@ public final class PdfFiles {
                 throw unopened(pdf, e.getCause());
             }
         }
+        if (!doc.getDocument().isEncrypted() && !doc.isAllSecurityToBeRemoved()
+                && (doc.getDocument().getTrailer() != null
+                        && doc.getDocument().getTrailer().getItem(COSName.ENCRYPT) != null
+                        || encryptionDictNearTail(pdf))) {
+            // PDFBox rebuilt a missing cross-reference table without decrypting: the trailer still names an /Encrypt dictionary, but
+            doc.close();
+            PDDocument rebuilt;
+            try {
+                rebuilt = salvage(pdf, password, allStreams, tolerant, null);
+            } catch (InvalidPasswordException e) {
+                // The password may be right and the /ID lost with the trailer: say the file is damaged, not that the password is wrong.
+                throw new IOException("The PDF could not be opened: it is encrypted and damaged, "
+                        + "and its trailer cannot be recovered", e);
+            }
+            if (rebuilt == null) {
+                throw new IOException("The PDF could not be opened: it is encrypted and damaged, "
+                        + "and its trailer cannot be recovered");
+            }
+            doc = rebuilt;
+        }
         if (tolerant) {
             try {
                 repairPageTree(doc);
@@ -192,10 +213,29 @@ public final class PdfFiles {
         return doc;
     }
 
+    // Writers emit the encryption dictionary among the last objects, so a bounded tail scan finds it even when the trailer
+    private static boolean encryptionDictNearTail(Path pdf) throws InterruptedIOException {
+        try (var channel = Files.newByteChannel(pdf)) {
+            long from = Math.max(0, channel.size() - (1L << 20));
+            channel.position(from);
+            var bytes = java.nio.ByteBuffer.allocate((int) (channel.size() - from));
+            while (bytes.hasRemaining() && channel.read(bytes) >= 0) {
+                stopIfInterrupted();
+            }
+            String tail = new String(bytes.array(), 0, bytes.position(), StandardCharsets.ISO_8859_1);
+            return java.util.regex.Pattern.compile("/Filter\\s*/Standard(?![A-Za-z0-9])").matcher(tail).find();
+        } catch (InterruptedIOException e) {
+            throw e;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     private static PDDocument salvage(Path pdf, String password, boolean allStreams, boolean tolerant,
             Exception failure)
             throws IOException {
-        if (failure instanceof BrotliBudget.Spent || failure.getCause() instanceof BrotliBudget.Spent) {
+        if (failure instanceof BrotliBudget.Spent
+                || failure != null && failure.getCause() instanceof BrotliBudget.Spent) {
             return null;
         }
         Path rebuilt = Files.createTempFile("pdf-salvage-", ".pdf");

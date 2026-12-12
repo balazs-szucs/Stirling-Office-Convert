@@ -46,6 +46,15 @@ public final class Salvage {
 
     private static final Pattern FIRST = Pattern.compile("/First\\s+(\\d+)");
 
+    private static final Pattern TRAILER_REF = Pattern.compile("/(Encrypt|Info)\\s+(\\d+)\\s+(\\d+)\\s+R");
+
+    private static final Pattern TRAILER_ID =
+            Pattern.compile("/ID\\s*\\[\\s*<([0-9A-Fa-f\\s]+)>\\s*<([0-9A-Fa-f\\s]+)>\\s*\\]");
+
+    private static final Pattern STANDARD_FILTER = Pattern.compile("/Filter\\s*/Standard(?![A-Za-z0-9])");
+
+    private record TrailerItems(int[] info, int[] encrypt, String idFirst, String idSecond) {}
+
     private static final int MAX_UNPACKED = 64 << 20;
 
     public record Rebuilt(int pages, int unpacked) {}
@@ -83,9 +92,6 @@ public final class Salvage {
         }
         byte[] data = Files.readAllBytes(in);
         String text = new String(data, StandardCharsets.ISO_8859_1);
-        if (text.contains("/Encrypt")) {
-            return null;
-        }
         Map<Integer, Integer> generations = new java.util.HashMap<>();
         TreeMap<Integer, Integer> offsets = objects(data, generations);
         if (offsets.isEmpty()) {
@@ -163,9 +169,16 @@ public final class Salvage {
         all.putAll(extra);
         int size = Math.max(all.lastKey(), next - 1) + 1;
         long xref = position;
+        TrailerItems kept = trailerItems(text, bodies, offsets, packed);
         StringBuilder table = xrefTable(size, all, extra, generations, pagesNumber, pagesGeneration);
         table.append("trailer\n<</Size ").append(size).append("/Root ").append(catalogNumber)
-                .append(' ').append(catalogGeneration).append(" R>>\nstartxref\n").append(xref).append("\n%%EOF\n");
+                .append(' ').append(catalogGeneration).append(" R");
+        appendRef(table, "Info", kept.info());
+        appendRef(table, "Encrypt", kept.encrypt());
+        if (kept.idFirst() != null) {
+            table.append("/ID [<").append(kept.idFirst()).append("><").append(kept.idSecond()).append(">]");
+        }
+        table.append(">>\nstartxref\n").append(xref).append("\n%%EOF\n");
         try (OutputStream os = Files.newOutputStream(out)) {
             os.write(data);
             os.write('\n');
@@ -173,6 +186,65 @@ public final class Salvage {
             os.write(table.toString().getBytes(StandardCharsets.ISO_8859_1));
         }
         return new Rebuilt(pages.size(), packed.size());
+    }
+
+    // The last trailer (or xref-stream dictionary) in the file is the newest revision's: carry its /Info, /Encrypt and /ID
+    private static TrailerItems trailerItems(String text, Map<Integer, String> bodies,
+            TreeMap<Integer, Integer> offsets, TreeMap<Integer, String> packed) {
+        int[] info = null;
+        int[] encrypt = null;
+        Matcher refs = TRAILER_REF.matcher(text);
+        while (refs.find()) {
+            int number = parseRef(refs.group(2));
+            int generation = parseRef(refs.group(3));
+            if (number <= 0 || generation < 0 || !offsets.containsKey(number) && !packed.containsKey(number)) {
+                continue;
+            }
+            if (refs.group(1).equals("Info")) {
+                info = new int[] {number, generation};
+            } else {
+                encrypt = new int[] {number, generation};
+            }
+        }
+        if (encrypt == null) {
+            int found = -1;
+            for (Map.Entry<Integer, String> e : bodies.entrySet()) {
+                if (STANDARD_FILTER.matcher(e.getValue()).find()) {
+                    found = e.getKey();
+                }
+            }
+            if (found > 0) {
+                // No trailer survived to name the generation; encryption dictionaries are generation 0 in practice, and packed objects
+                encrypt = new int[] {found, 0};
+            }
+        }
+        String idFirst = null;
+        String idSecond = null;
+        Matcher ids = TRAILER_ID.matcher(text);
+        while (ids.find()) {
+            idFirst = ids.group(1).replaceAll("\\s", "");
+            idSecond = ids.group(2).replaceAll("\\s", "");
+        }
+        if (idFirst != null && (idFirst.isEmpty() || idSecond.isEmpty() || idFirst.length() % 2 != 0
+                || idSecond.length() % 2 != 0)) {
+            idFirst = null;
+            idSecond = null;
+        }
+        return new TrailerItems(info, encrypt, idFirst, idSecond);
+    }
+
+    private static int parseRef(String digits) {
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static void appendRef(StringBuilder trailer, String name, int[] ref) {
+        if (ref != null) {
+            trailer.append('/').append(name).append(' ').append(ref[0]).append(' ').append(ref[1]).append(" R");
+        }
     }
 
     private static void scan(byte[] data, String text, TreeMap<Integer, Integer> offsets, Map<Integer, String> bodies,
