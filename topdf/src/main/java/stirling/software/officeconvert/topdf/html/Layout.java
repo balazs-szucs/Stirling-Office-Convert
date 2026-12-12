@@ -61,7 +61,7 @@ final class Layout {
             return null;
         }
         float gap = gap(d, look);
-        if (flex && allShort(items) && (inCell || !framed(items, look, ctx) || !placed(items, look, ctx))) {
+        if (flex && allShort(items) && (inCell || !framed(items, look, ctx))) {
             return new Plan(items, true, items.size(), null, gap);
         }
         int columns = grid ? gridColumns(d.get("grid-template-columns"), look, room) : items.size();
@@ -72,6 +72,12 @@ final class Layout {
             return null;
         }
         boolean wraps = d.getOrDefault("flex-wrap", "nowrap").strip().toLowerCase(Locale.ROOT).startsWith("wrap");
+        if (flex && !wraps && framed(items, look, ctx)) {
+            float[] shrink = contentWidths(items, look, room, ctx, gap);
+            if (shrink != null) {
+                return new Plan(items, false, items.size(), shrink, gap);
+            }
+        }
         columns = Math.min(Math.min(columns, items.size()), flex && !wraps ? MAX_COLUMNS * 2 : MAX_COLUMNS);
         if (flex) {
             // a row too wide for the page, like a carousel, wraps on paper instead of overflowing
@@ -344,14 +350,78 @@ final class Layout {
                 || !shadow.isEmpty() && !shadow.equals("none") && !shadow.startsWith("inset");
     }
 
-    private static boolean placed(List<Element> items, Look look, HtmlContext ctx) {
-        for (Element c : items) {
-            Map<String, String> cd = ctx.declared(c, look);
-            if (grows(cd) || size(cd.getOrDefault("flex-basis", cd.get("width")), look, 1000) != null) {
-                return true;
+    // Shrink-to-fit column widths for a nowrap flex row of framed items with no basis or grow
+    // sizing (badges, pills, tags): each column is the item's longest line, measured in its own
+    // glyphs so a wide-character label (WWWW, CJK) is not squeezed into wrapping inside its box
+    // (the 0.6em-per-character estimate below is only a floor for when no font measures), its
+    // padding, border and margins, plus its share of the gap, so the painted box wraps the
+    // content as a browser's blockified flex item does instead of stretching across an equal
+    // share of the row. A row wider than the room, a wrapping row, or any sized/growing item
+    // falls through to the room-sharing widths below. TODO: wrapping framed rows still stretch;
+    // justify-content is still ignored for column plans.
+    private static float[] contentWidths(List<Element> items, Look look, float room, HtmlContext ctx, float gap) {
+        float[] widths = new float[items.size()];
+        float total = 0;
+        for (int i = 0; i < items.size(); i++) {
+            Map<String, String> cd = ctx.declared(items.get(i), look);
+            if (grows(cd) || size(cd.getOrDefault("flex-basis", cd.get("width")), look, room) != null) {
+                return null;
+            }
+            Look il = look.child(cd, room, false);
+            int chars = widestLine(items.get(i), il, ctx);
+            float text = Math.max(widestLineWidth(items.get(i), il, ctx),
+                    chars * (il.size * 0.6f + Math.max(0, il.spacing)));
+            widths[i] = text + side(cd, il, "left") + side(cd, il, "right")
+                    + BoxCss.border(cd, "left") + BoxCss.border(cd, "right") + gap;
+            total += widths[i];
+        }
+        return total - gap <= room ? widths : null;
+    }
+
+    // The widest line of an item's text in points: each text run measured in its own font when a
+    // face is available, else the per-glyph advance estimate (wide codepoints count a full em in
+    // Glyphs.estimate, W/M count 0.9em in Glyphs.word), plus letter-spacing and the spaces
+    // between runs on the line. The old flat 0.6em-per-character estimate squeezes any label
+    // whose glyphs run wider than that (capitals, W/M, CJK) into wrapping inside its own box.
+    private static float widestLineWidth(Element item, Look look, HtmlContext ctx) {
+        float widest = 0;
+        float line = 0;
+        boolean onLine = false;
+        java.util.ArrayDeque<Node> stack = new java.util.ArrayDeque<>();
+        for (int i = item.childNodeSize() - 1; i >= 0; i--) {
+            stack.push(item.childNode(i));
+        }
+        int seen = 0;
+        while (!stack.isEmpty() && seen++ < 2_000) {
+            Node n = stack.pop();
+            if (n instanceof TextNode t) {
+                String s = t.text().strip();
+                if (!s.isEmpty()) {
+                    float w = Glyphs.measured(s, look.size, look.font, look.bold, look.italic);
+                    if (w <= 0) {
+                        w = Math.max(Glyphs.word(s, look.size, look.bold, look.font),
+                                Glyphs.estimate(s, look.size));
+                    }
+                    if (onLine) {
+                        float space = Glyphs.measured(" ", look.size, look.font, look.bold, look.italic);
+                        line += space > 0 ? space : Glyphs.word(" ", look.size, look.bold, look.font);
+                    }
+                    line += w + Math.max(0, look.spacing) * s.length();
+                    onLine = true;
+                }
+            } else if (n instanceof Element c) {
+                String tag = c.normalName();
+                if (tag.equals("br") || stacks(c, tag, ctx.declared(c, look), look, ctx)) {
+                    widest = Math.max(widest, line);
+                    line = 0;
+                    onLine = false;
+                }
+                for (int i = c.childNodeSize() - 1; i >= 0; i--) {
+                    stack.push(c.childNode(i));
+                }
             }
         }
-        return false;
+        return Math.max(widest, line);
     }
 
     private static boolean allShort(List<Element> items) {
