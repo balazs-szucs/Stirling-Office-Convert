@@ -60,6 +60,12 @@ final class EpubBook {
 
     private static final Pattern LEADING_NUMBER = Pattern.compile("^\\s*([0-9]*\\.?[0-9]+)");
 
+    private static final Pattern VIEWPORT_PAIR = Pattern
+            .compile("(?:^|[\\s,;])(width|height)\\s*=\\s*([^\\s,;]+)", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern ORIGINAL_RESOLUTION =
+            Pattern.compile("([0-9]+(?:\\.[0-9]+)?)[x×]([0-9]+(?:\\.[0-9]+)?)");
+
     static final int MAX_FONT_FACES = 64;
 
     private static final Pattern FONT_FACE = Pattern.compile("@font-face\\s*\\{([^}]{0,4000})}", Pattern.CASE_INSENSITIVE);
@@ -138,7 +144,8 @@ final class EpubBook {
         String title = text(opf, "dc|title, title");
         String author = text(opf, "dc|creator, creator");
         String cover = cover(opf, manifest, opfPath);
-        return assembleBook(pkg, readingOrder(chapters), title, author, cover, rightToLeft(opf));
+        return assembleBook(pkg, readingOrder(chapters), title, author, cover, rightToLeft(opf),
+                originalResolution(opf));
     }
 
     static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover)
@@ -147,11 +154,11 @@ final class EpubBook {
         for (String chapter : chapters) {
             pages.add(new Chapter(chapter, false, true, "", "auto"));
         }
-        return assembleBook(files, pages, title, author, cover, false);
+        return assembleBook(files, pages, title, author, cover, false, null);
     }
 
     private static Book assembleBook(HtmlAssets files, List<Chapter> chapters, String title, String author,
-            String cover, boolean rtl) throws IOException {
+            String cover, boolean rtl, double[] bookViewport) throws IOException {
         if (chapters.size() > MAX_CHAPTERS) {
             throw new IOException("The eBook has more than " + MAX_CHAPTERS + " chapters");
         }
@@ -183,7 +190,7 @@ final class EpubBook {
             Document doc = Jsoup.parse(xhtmlAsHtml(markup(bytes)), "");
             double[] viewport = chapter.fixed() ? viewport(doc) : null;
             if (viewport == null && chapter.fixed()) {
-                viewport = lastViewport;
+                viewport = lastViewport != null ? lastViewport : bookViewport;
             }
             String fixedName = null;
             if (viewport != null) {
@@ -338,7 +345,26 @@ final class EpubBook {
     }
 
     private static boolean fixedLayout(Document opf) {
-        return "pre-paginated".equalsIgnoreCase(renditionMeta(opf, "rendition:layout"));
+        // Kindle's fixed-layout guides accept the EPUB 2 style name="fixed-layout" content="true"
+        // as the alternative to rendition:layout=pre-paginated.
+        return "pre-paginated".equalsIgnoreCase(renditionMeta(opf, "rendition:layout"))
+                || "true".equalsIgnoreCase(renditionMeta(opf, "fixed-layout"));
+    }
+
+    // Kindle fixed-layout books declare their design resolution book-wide; it is the page size
+    // for chapters whose viewport meta is missing or only names device-width/device-height.
+    static double[] originalResolution(Document opf) {
+        String value = renditionMeta(opf, "original-resolution");
+        if (value == null) {
+            return null;
+        }
+        Matcher m = ORIGINAL_RESOLUTION.matcher(value.strip());
+        if (!m.matches()) {
+            return null;
+        }
+        double w = Double.parseDouble(m.group(1));
+        double h = Double.parseDouble(m.group(2));
+        return w > 0 && h > 0 ? new double[] {w, h} : null;
     }
 
     private static String renditionSpread(Document opf) {
@@ -384,7 +410,8 @@ final class EpubBook {
             return "right";
         }
         if (tokens.contains("page-spread-center") || tokens.contains("rendition:page-spread-center")
-                || tokens.contains("page-spread-centre") || tokens.contains("rendition:page-spread-centre")) {
+                || tokens.contains("page-spread-centre") || tokens.contains("rendition:page-spread-centre")
+                || tokens.contains("spread-none")) {
             return "center";
         }
         return "";
@@ -428,28 +455,27 @@ final class EpubBook {
     }
 
     static double[] viewport(Document doc) {
+        // EPUB: only the first viewport meta counts, and its properties may be separated by
+        // commas, semicolons or spaces — device-width/device-height leave the value unknown.
         for (Element meta : doc.select("meta")) {
             if (!meta.attr("name").equalsIgnoreCase("viewport")) {
                 continue;
             }
             Double width = null;
             Double height = null;
-            for (String part : meta.attr("content").split(",")) {
-                int eq = part.indexOf('=');
-                if (eq < 0) {
-                    continue;
-                }
-                String key = part.substring(0, eq).strip().toLowerCase(Locale.ROOT);
-                Double value = leadingNumber(part.substring(eq + 1));
-                if ("width".equals(key)) {
-                    width = value;
-                } else if ("height".equals(key)) {
-                    height = value;
+            Matcher pairs = VIEWPORT_PAIR.matcher(meta.attr("content"));
+            while (pairs.find()) {
+                Double value = leadingNumber(pairs.group(2));
+                if ("width".equalsIgnoreCase(pairs.group(1))) {
+                    width = value == null ? width : value;
+                } else {
+                    height = value == null ? height : value;
                 }
             }
             if (width != null && height != null && width > 0 && height > 0) {
                 return new double[] {width, height};
             }
+            break;
         }
         Element svg = doc.selectFirst("svg");
         if (svg != null) {

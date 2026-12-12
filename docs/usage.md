@@ -695,8 +695,11 @@ EPUB (`.epub`, EPUB 2 and 3) is read in its reading order (the package document'
 document starts a new page, its own `<style>` rules apply only to it, links between documents become links inside
 the PDF, and the cover picture (an SVG-wrapped cover page included) comes first. Pictures and style sheets come from
 the book. A style sheet that only some documents link applies only to those. A fixed-layout book (`rendition:layout`
-`pre-paginated`, in the package metadata or on a spine `itemref`) keeps each document on one page of its viewport
-size (its `viewport` meta, else a root SVG `viewBox`), with no added margins; `page-spread-left`, `page-spread-right`
+`pre-paginated`, in the package metadata or on a spine `itemref`; Kindle's EPUB 2 style `fixed-layout` `true`
+counts too) keeps each document on one page of its viewport
+size (the first `viewport` meta only, its properties separated by commas, semicolons or spaces and named in
+pixels, else a root SVG `viewBox`, else Kindle's book-wide `original-resolution`, else the previous fixed page),
+with no added margins; `page-spread-left`, `page-spread-right`
 and `page-spread-center` placement is kept with blank pages where a side needs one, unless the book or item sets
 `rendition:spread` `none`; and in such a book a `linear="no"` document after the first linear one follows the spine
 as an appendix instead of interrupting it. A book converts by default when it is
@@ -706,7 +709,8 @@ and needs `allowPackages`. DRM-protected books cannot be read.
 Kindle and Mobipocket books (`.mobi .azw .prc`, `.pdb` PalmDOC text, and KF8 `.azw3`) are read without DRM only:
 uncompressed, PalmDOC and HUFF/CDIC text; a KF8 book (or the KF8 half of a combined `.mobi`) is rebuilt from its
 skeleton and fragment tables with its style sheet flows, `kindle:embed` pictures and `kindle:pos` links; an older
-Mobipocket book keeps its `filepos` links, page breaks and pictures. The title, author and cover come from the EXTH
+Mobipocket book keeps its `filepos` links, page breaks and pictures. Kindle KFX books (`.kfx`, `.azw8`, `.kpf`)
+are not read: the KFX container is a proprietary Ion format, so convert such a book to EPUB or AZW3 first. The title, author and cover come from the EXTH
 metadata. FictionBook 2 (`.fb2`, or a `.fbz`/`.fb2.zip` holding one; any other `.zip` holding one only with
 `--allow-packages`) is read with sections as chapters, its titles,
 epigraphs, poems, citations, tables, embedded pictures, cover and notes; a DOCTYPE is refused. eBooks are limited to

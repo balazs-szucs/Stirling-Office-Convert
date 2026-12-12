@@ -942,6 +942,23 @@ class EpubToPdfTest {
                         + "</head><body>x</body></html>")));
         assertArrayEquals(new double[] {640, 480}, EpubBook.viewport(org.jsoup.Jsoup.parse(
                 "<html><body><svg viewBox=\"0 0 640 480\"></svg></body></html>")), 0.001);
+        assertArrayEquals(new double[] {600, 800}, EpubBook.viewport(org.jsoup.Jsoup.parse(
+                "<html><head><meta name=\"viewport\" content=\"width=600; height=800\">"
+                        + "</head><body>x</body></html>")), 0.001);
+        assertArrayEquals(new double[] {600, 800}, EpubBook.viewport(org.jsoup.Jsoup.parse(
+                "<html><head><meta name=\"viewport\" content=\"width = 600 height = 800\">"
+                        + "</head><body>x</body></html>")), 0.001);
+        // Only the first viewport meta counts; a later complete one must not rescue the first.
+        assertEquals(null, EpubBook.viewport(org.jsoup.Jsoup.parse(
+                "<html><head><meta name=\"viewport\" content=\"width=device-width, height=device-height\">"
+                        + "<meta name=\"viewport\" content=\"width=600, height=800\">"
+                        + "</head><body>x</body></html>")));
+        assertArrayEquals(new double[] {1024, 600}, EpubBook.originalResolution(org.jsoup.Jsoup.parse(
+                "<html><head><meta name=\"original-resolution\" content=\"1024x600\">"
+                        + "</head><body>x</body></html>")), 0.001);
+        assertEquals(null, EpubBook.originalResolution(org.jsoup.Jsoup.parse(
+                "<html><head><meta name=\"original-resolution\" content=\"big\">"
+                        + "</head><body>x</body></html>")));
         assertEquals("fxl-45000x60000", EpubBook.fixedSize(600, 800).name());
         assertEquals("450pt 600pt", EpubBook.fixedSize(600, 800).size());
         assertEquals("338.25pt 600pt", EpubBook.fixedSize(451, 800).size());
@@ -969,6 +986,36 @@ class EpubToPdfTest {
         EpubBook.Chapter rAux = new EpubBook.Chapter("aux", false, false, "", "auto");
         EpubBook.Chapter r2 = new EpubBook.Chapter("c2", false, true, "", "auto");
         assertEquals(List.of(r1, rAux, r2), EpubBook.readingOrder(List.of(r1, rAux, r2)));
+    }
+
+    @Test
+    void kindleStyleFixedLayoutUsesOriginalResolutionAndViewportSeparators() throws IOException {
+        Map<String, byte[]> book = fixedLayoutBook();
+        book.put("OEBPS/content.opf", utf8(new String(book.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("<meta property=\"rendition:layout\">pre-paginated</meta>",
+                        "<meta name=\"fixed-layout\" content=\"true\"/>"
+                                + "<meta name=\"original-resolution\" content=\"600x800\"/>")
+                .replace(" properties=\"page-spread-left\"", " properties=\"spread-none\"")
+                .replace(" properties=\"page-spread-right\"", "")));
+        book.put("OEBPS/c1.xhtml", utf8(new String(book.get("OEBPS/c1.xhtml"), StandardCharsets.UTF_8)
+                .replace("width=600, height=800", "width=device-width; height=device-height")));
+        book.put("OEBPS/c2.xhtml", utf8(new String(book.get("OEBPS/c2.xhtml"), StandardCharsets.UTF_8)
+                .replace("width=800, height=600", "width=800; height=600")));
+        Path out = dir.resolve("fxl-kindle.pdf");
+        OfficeToPdf.convert(epub("fxl-kindle.epub", book), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(3, doc.getNumberOfPages());
+            float[][] sizes = {{450, 600}, {600, 450}, {450, 600}};
+            for (int i = 0; i < sizes.length; i++) {
+                assertEquals(sizes[i][0], doc.getPage(i).getMediaBox().getWidth(), 1, "page " + (i + 1));
+                assertEquals(sizes[i][1], doc.getPage(i).getMediaBox().getHeight(), 1, "page " + (i + 1));
+            }
+            assertTrue(pageText(doc, 1).contains("Left Page"), pageText(doc, 1));
+            assertTrue(pageText(doc, 2).contains("Right Page"), pageText(doc, 2));
+            assertTrue(pageText(doc, 3).contains("Appendix Note"), pageText(doc, 3));
+            assertTrue(firstX(doc, 1) < 20, "left page text at " + firstX(doc, 1));
+        }
     }
 
     @Test
