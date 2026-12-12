@@ -492,6 +492,7 @@ public final class OfficeToPdf {
             throw new UnsupportedFormatException(e.getMessage(), e);
         }
         requireContent(in, format);
+        refusePdfPolyglot(in);
         Long xps = XpsInput.estimate(in);
         if (xps != null) {
             return xps;
@@ -668,10 +669,61 @@ public final class OfficeToPdf {
         }
     }
 
+    /** A file whose first 1024 bytes carry both a PDF header ({@code %PDF-<digit>}, the window PDF readers search)
+     * and a ZIP, OLE2 or HTML signature is a polyglot: converting it through the office view alone would hide its
+     * PDF view from the caller, so it is refused here, the one gate every office conversion passes through. A PDF
+     * header at offset 0 under an office name is refused with the same plain wording as before. */
+    private static void refusePdfPolyglot(Path source) throws IOException {
+        byte[] head;
+        try (InputStream in = Files.newInputStream(source)) {
+            head = in.readNBytes(1024);
+        }
+        int pdf = pdfHeaderAt(head);
+        if (pdf < 0) {
+            return;
+        }
+        boolean zip = contains(head, (byte) 'P', (byte) 'K', (byte) 3, (byte) 4);
+        boolean ole2 = head.length >= 4 && (head[0] & 0xff) == 0xd0 && (head[1] & 0xff) == 0xcf
+                && head[2] == 0x11 && (head[3] & 0xff) == 0xe0;
+        boolean html = HtmlInput.sniff(head);
+        if (!zip && !ole2 && !html && pdf != 0) {
+            return;
+        }
+        if (!zip && !ole2 && !html) {
+            throw new UnsupportedFormatException("The file is a PDF, not an Office document");
+        }
+        String other = zip ? "ZIP package" : ole2 ? "legacy Office package" : "HTML document";
+        throw new UnsupportedFormatException("The file is both a PDF and a " + other
+                + " document (a polyglot), so it is not converted as either one alone");
+    }
+
+    private static int pdfHeaderAt(byte[] head) {
+        for (int i = 0; i + 5 < head.length; i++) {
+            if (head[i] == '%' && head[i + 1] == 'P' && head[i + 2] == 'D' && head[i + 3] == 'F' && head[i + 4] == '-'
+                    && head[i + 5] >= '0' && head[i + 5] <= '9') {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean contains(byte[] head, byte... needle) {
+        outer: for (int i = 0; i + needle.length <= head.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (head[i + j] != needle[j]) {
+                    continue outer;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
     static Result render(Path source, Format requested, OutputStream sink, Options options, Renderer renderer)
             throws IOException {
         stopIfInterrupted();
         requireContent(source, requested);
+        refusePdfPolyglot(source);
         if (BookPages.wanted(options)) {
             return BookPages.render(source, requested, sink, options, renderer);
         }

@@ -206,6 +206,18 @@ class ConvertHandlerTest {
     }
 
     @Test
+    void refusesAPdfZipPolyglotAsAOneThingNotAsAnOfficePackage() throws Exception {
+        byte[] polyglot = new byte[4096];
+        System.arraycopy(new byte[] {'P', 'K', 3, 4}, 0, polyglot, 0, 4);
+        byte[] header = "%PDF-1.4\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        System.arraycopy(header, 0, polyglot, 100, header.length);
+        HttpResponse<byte[]> r = post(start(300), polyglot);
+        assertEquals(422, r.statusCode());
+        assertEquals("type", header(r, "X-Error"));
+        assertTrue(new String(r.body()).contains("polyglot"), new String(r.body()));
+    }
+
+    @Test
     void aDocumentTheConverterRefusesIsAPlainError() throws Exception {
         byte[] hostile = Fixtures.zip("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/"
                 + "content-types\"><Override PartName=\"/word/document.xml\" ContentType=\"" + Fixtures.DOCX_MAIN

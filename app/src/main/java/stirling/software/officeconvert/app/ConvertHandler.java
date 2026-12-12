@@ -727,10 +727,13 @@ final class ConvertHandler implements HttpHandler, AutoCloseable {
     }
 
     private static Input kind(byte[] head, String name) throws Refusal {
-        if (starts(head, 0x50, 0x4b, 0x03, 0x04)) {
-            return Input.OFFICE;
-        }
-        if (starts(head, 0xd0, 0xcf, 0x11, 0xe0)) {
+        if (starts(head, 0x50, 0x4b, 0x03, 0x04) || starts(head, 0xd0, 0xcf, 0x11, 0xe0)) {
+            // A package whose first 1024 bytes also carry a PDF header is a polyglot: it must not enter
+            // either conversion route (ours or LibreOffice's) as an innocent office document.
+            if (pdfHeader(head)) {
+                throw new Refusal(422, "type", "The file is both a PDF and a ZIP or legacy Office package"
+                        + " (a polyglot), so it is not converted as either one alone.");
+            }
             return Input.OFFICE;
         }
         if (new String(head, StandardCharsets.ISO_8859_1).contains("%PDF-")) {
@@ -743,6 +746,17 @@ final class ConvertHandler implements HttpHandler, AutoCloseable {
             return Input.OFFICE;
         }
         throw new Refusal(415, "type", OfficeFiles.NOT_OFFICE);
+    }
+
+    /** A {@code %PDF-<digit>} header in the head, the window PDF readers search for the version marker. */
+    private static boolean pdfHeader(byte[] head) {
+        for (int i = 0; i + 5 < head.length; i++) {
+            if (head[i] == '%' && head[i + 1] == 'P' && head[i + 2] == 'D' && head[i + 3] == 'F' && head[i + 4] == '-'
+                    && head[i + 5] >= '0' && head[i + 5] <= '9') {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean starts(byte[] head, int... magic) {
