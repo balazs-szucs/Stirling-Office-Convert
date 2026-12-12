@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First letter</title>
+<style>
+  @page { margin: 48pt; }
+  body { font-family: serif; font-size: 12pt; line-height: 1.4; }
+  p.drop::first-letter {
+    font-size: 36pt;
+    font-weight: bold;
+    color: #cc0000;
+  }
+  p.quote::first-letter {
+    font-size: 36pt;
+    color: #0000cc;
+  }
+  .article p::first-letter {
+    font-size: 24pt;
+    font-style: italic;
+    color: #007700;
+  }
+</style>
+</head>
+<body>
+<h1>First letter</h1>
+<p class="drop">Hello drop cap world, this is a paragraph whose first letter is
+   set much larger, in bold red, than the rest of the line.</p>
+<p class="quote">&ldquo;Hello quoted world begins here: the opening quote travels
+   with the letter into the styled run, as CSS requires.</p>
+<div class="article">
+<p><b>Nested inline text starts here,</b> and the descendant selector above
+   still finds and enlarges its first letter.</p>
+</div>
+</body>
+</html>

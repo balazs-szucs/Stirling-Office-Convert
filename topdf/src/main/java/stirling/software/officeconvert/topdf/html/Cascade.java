@@ -68,6 +68,7 @@ final class Cascade {
     private final Set<String> sheets = new HashSet<>();
     private final List<WebFonts.Face> faces = new ArrayList<>();
     private final List<Generated.Rule> pseudoRules = new ArrayList<>();
+    private final List<Generated.Rule> firstLetterRules = new ArrayList<>();
     private final Map<Element, Map<String, String>> generated = new IdentityHashMap<>();
     private long sheetChars;
 
@@ -75,8 +76,8 @@ final class Cascade {
 
     private static final int MAX_NAMED_PAGES = 64;
 
-    private static final Pattern GENERATED = Pattern.compile("(.*?)::?(before|after)\\s*", Pattern.CASE_INSENSITIVE
-            | Pattern.DOTALL);
+    private static final Pattern GENERATED = Pattern.compile("(.*?)::?(first-letter|before|after)\\s*",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
     /** {@code viewportPx} is the width media queries see, the page's text width in CSS pixels. */
     Cascade(Document doc, float viewportPx) {
@@ -153,12 +154,13 @@ final class Cascade {
             }
             Matcher pseudo = GENERATED.matcher(rule.selector());
             if (pseudo.matches()) {
+                String kind = pseudo.group(2).toLowerCase(Locale.ROOT);
                 String base = pseudo.group(1).isBlank() ? "*" : usable(pseudo.group(1).strip());
-                if (base != null && pseudoRules.size() < Generated.MAX_RULES) {
+                boolean letter = kind.equals("first-letter");
+                if (base != null && (letter ? firstLetterRules.size() : pseudoRules.size()) < Generated.MAX_RULES) {
                     try {
-                        pseudoRules.add(new Generated.Rule(QueryParser.parse(base),
-                                pseudo.group(2).toLowerCase(Locale.ROOT), specificity(base), order,
-                                rule.declarations()));
+                        (letter ? firstLetterRules : pseudoRules).add(new Generated.Rule(QueryParser.parse(base),
+                                kind, specificity(base), order, rule.declarations()));
                     } catch (RuntimeException e) {
                         continue;
                     }
@@ -948,6 +950,10 @@ final class Cascade {
 
     List<Generated.Rule> pseudoRules() {
         return pseudoRules;
+    }
+
+    List<Generated.Rule> firstLetterRules() {
+        return firstLetterRules;
     }
 
     void match(Element e) {
