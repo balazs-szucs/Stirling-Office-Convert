@@ -149,8 +149,7 @@ final class Art {
                 between.add(m);
                 continue;
             }
-            if (shapes && m.shape() != null
-                    && (m.gradient() != null ? gradients.test(m.gradient()) : m.outline() == PaintOrder.Outline.OTHER)) {
+            if (shapes && m.shape() != null && drawable(m, gradients)) {
                 Piece p = shape(m);
                 if (p != null) {
                     drawn.add(p);
@@ -182,6 +181,12 @@ final class Art {
         return new Plan(kept, drawn);
     }
 
+    private static boolean drawable(Mark m, Predicate<Gradient> gradients) {
+        boolean fill = m.gradient() != null ? gradients.test(m.gradient()) : m.outline() == PaintOrder.Outline.OTHER;
+        Stroke stroke = m.stroke();
+        return fill && (stroke == null || stroke.gradient() == null || gradients.test(stroke.gradient()));
+    }
+
     private static Piece shape(Mark m) {
         Rectangle2D tight = m.shape().getBounds2D();
         if (tight.getWidth() * tight.getHeight() < MIN_AREA) {
@@ -189,7 +194,7 @@ final class Art {
         }
         Rectangle2D b = hull(m.shape());
         Frame frame = new Frame((float) b.getX(), (float) b.getY(), (float) b.getWidth(), (float) b.getHeight());
-        return new Piece(new PathShape(frame, m.shape(), m.rgb(), m.alpha(), m.gradient()), m.order());
+        return new Piece(new PathShape(frame, m.shape(), m.rgb(), m.alpha(), m.gradient(), m.stroke()), m.order());
     }
 
     static Rectangle2D hull(Path2D path) {

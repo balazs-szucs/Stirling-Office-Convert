@@ -185,14 +185,27 @@ final class OdpSlideXml {
 
     private void path(StringBuilder sb, PathShape p) {
         StringBuilder g = new StringBuilder("<style:graphic-properties");
+        var stroke = p.stroke();
+        int line = -1;
+        float lineWidth = 0;
+        if (stroke != null && stroke.width() > 0) {
+            line = stroke.gradient() != null ? stroke.gradient().colours()[stroke.gradient().colours().length / 2]
+                    : stroke.rgb();
+            lineWidth = stroke.width();
+        }
         if (p.gradient() != null) {
             g.append(" draw:fill=\"gradient\" draw:fill-gradient-name=\"").append(styles.gradient(p.gradient())).append('"');
             if (p.alpha() < 0.995f) {
                 g.append(" draw:opacity=\"").append(Math.round(p.alpha() * 100)).append("%\"");
             }
-            g.append(" draw:stroke=\"none\"");
+            if (line >= 0 && lineWidth > 0) {
+                g.append(" draw:stroke=\"solid\" svg:stroke-color=\"").append(Odf.colour(line))
+                        .append("\" svg:stroke-width=\"").append(Odf.cm(lineWidth)).append('"');
+            } else {
+                g.append(" draw:stroke=\"none\"");
+            }
         } else {
-            fillAndStroke(g, p.fillRgb(), p.alpha(), -1, 0);
+            fillAndStroke(g, p.fillRgb(), p.alpha(), line, lineWidth);
         }
         g.append(" draw:shadow=\"hidden\"/>");
         Rectangle2D t = p.path().getBounds2D();

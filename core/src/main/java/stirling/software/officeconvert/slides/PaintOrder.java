@@ -24,6 +24,7 @@ import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType3CharProc;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
@@ -66,7 +67,7 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
     }
 
     record Mark(Kind kind, Box box, int order, float alpha, boolean opaque, Outline outline, float radius, int from,
-            boolean blended, int rgb, Path2D shape, LineShape line, Gradient gradient) {}
+            boolean blended, int rgb, Path2D shape, LineShape line, Gradient gradient, Stroke stroke) {}
 
     record Slant(float x, float y, float angle, float advance, int order) {}
 
@@ -393,11 +394,15 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
     }
 
     private void mark(Kind kind, Rectangle2D device, Path2D shape, Gradient gradient) {
+        mark(kind, device, shape, gradient, null);
+    }
+
+    private void mark(Kind kind, Rectangle2D device, Path2D shape, Gradient gradient, Stroke stroke) {
         float alpha = kind == Kind.STROKE ? (float) getGraphicsState().getAlphaConstant()
                 : (float) getGraphicsState().getNonStrokeAlphaConstant();
         boolean path = kind == Kind.FILL || kind == Kind.STROKE;
         mark(kind, device, alpha, alpha >= 0.99f && !masked(),
-                path ? outline(this.path) : Outline.OTHER, path ? radius : 0, shape, gradient);
+                path ? outline(this.path) : Outline.OTHER, path ? radius : 0, shape, gradient, stroke);
     }
 
     boolean drawsShapes() {
@@ -595,11 +600,11 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
     }
 
     private void mark(Kind kind, Rectangle2D device, float alpha, boolean opaque, Outline outline, float radius) {
-        mark(kind, device, alpha, opaque, outline, radius, null, null);
+        mark(kind, device, alpha, opaque, outline, radius, null, null, null);
     }
 
     private void mark(Kind kind, Rectangle2D device, float alpha, boolean opaque, Outline outline, float radius,
-            Path2D shape, Gradient gradient) {
+            Path2D shape, Gradient gradient, Stroke stroke) {
         if (marks.size() >= MAX_MARKS || device == null || device.isEmpty() && kind != Kind.STROKE) {
             order++;
             return;
@@ -620,7 +625,7 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
             Mark last = marks.getLast();
             if (last.kind() == Kind.TEXT && last.order() == order - 1 && sameLine(last.box(), b)) {
                 marks.set(marks.size() - 1, new Mark(Kind.TEXT, last.box().union(b), order++, alpha, opaque, outline,
-                        radius, last.from(), last.blended() || blended, -1, null, null, null));
+                        radius, last.from(), last.blended() || blended, -1, null, null, null, null));
                 return;
             }
         }
@@ -628,7 +633,7 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
         LineShape line = kind == Kind.STROKE && !blended ? straight() : null;
         Gradient fill = rgb < 0 && shape != null ? gradient : null;
         marks.add(new Mark(kind, b, order, alpha, opaque, outline, radius, order, blended, rgb,
-                rgb >= 0 || fill != null ? shape : null, line, fill));
+                rgb >= 0 || fill != null ? shape : null, line, fill, stroke));
         order++;
     }
 
@@ -833,11 +838,7 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
 
     @Override
     public void strokePath() {
-        Rectangle2D b = path.getBounds2D();
-        Matrix ctm = getGraphicsState().getCurrentTransformationMatrix();
-        double scale = Math.sqrt(Math.abs(ctm.getScaleX() * ctm.getScaleY() - ctm.getShearX() * ctm.getShearY()));
-        double w = Math.max(getGraphicsState().getLineWidth() * scale, 1.0) / 2.0;
-        mark(Kind.STROKE, new Rectangle2D.Double(b.getX() - w, b.getY() - w, b.getWidth() + 2 * w, b.getHeight() + 2 * w));
+        stroke();
         path.reset();
     }
 
@@ -849,7 +850,9 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
             return;
         }
         Path2D shape = flat(windingRule);
-        mark(Kind.FILL, path.getBounds2D(), shape, shape == null ? null : patterned(shape));
+        Patterned patterned = shape == null ? null : patterned(shape);
+        mark(Kind.FILL, path.getBounds2D(), patterned == null ? shape : patterned.shape(),
+                patterned == null ? null : patterned.gradient());
         path.reset();
     }
 
@@ -861,23 +864,39 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
         return same ? tight : null;
     }
 
-    private Gradient patterned(Path2D shape) {
+    private record Patterned(Path2D shape, Gradient gradient) {}
+
+    private Patterned patterned(Path2D shape) {
         PDColor colour = getGraphicsState().getNonStrokingColor();
-        Rectangle2D box = framed(shape);
-        if (box == null || colour == null || !(colour.getColorSpace() instanceof PDPattern space)) {
-            return null;
+        if (colour == null || !(colour.getColorSpace() instanceof PDPattern space)) {
+            return new Patterned(shape, null);
         }
         try {
             if (!(space.getPattern(colour) instanceof PDShadingPattern pattern) || pattern.getShading() == null) {
-                return null;
+                return new Patterned(shape, null);
             }
             AffineTransform t = new AffineTransform(toDisplay);
             t.concatenate(getInitialMatrix().createAffineTransform());
             t.concatenate(pattern.getMatrix().createAffineTransform());
-            return Shadings.of(pattern.getShading(), t, box);
+            Path2D clipped = withinBBox(shape, pattern.getShading(), t);
+            if (clipped == null) {
+                return new Patterned(null, null);
+            }
+            Rectangle2D box = framed(clipped);
+            return new Patterned(clipped, box == null ? null : Shadings.of(pattern.getShading(), t, box));
         } catch (IOException | RuntimeException e) {
-            return null;
+            return new Patterned(shape, null);
         }
+    }
+
+    private static Path2D withinBBox(Path2D shape, PDShading shading, AffineTransform toDisplaySpace) throws IOException {
+        PDRectangle bbox = shading.getBBox();
+        if (bbox == null) {
+            return shape;
+        }
+        Area area = new Area(shape);
+        area.intersect(new Area(toDisplaySpace.createTransformedShape(bbox.toGeneralPath())));
+        return area.isEmpty() || segments(area) > MAX_SEGMENTS ? null : new Path2D.Float(area);
     }
 
     @Override
@@ -887,8 +906,70 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
             path.reset();
             return;
         }
-        mark(Kind.FILL, path.getBounds2D());
+        Path2D shape = flat(windingRule);
+        Patterned patterned = shape == null ? null : patterned(shape);
+        Path2D painted = patterned == null ? shape : patterned.shape();
+        Gradient gradient = patterned == null ? null : patterned.gradient();
+        Stroke stroke = painted == null ? null : strokeOf(painted);
+        if (painted != null && stroke == null) {
+            painted = null;
+            gradient = null;
+        }
+        mark(Kind.FILL, path.getBounds2D(), painted, gradient, stroke);
         path.reset();
+    }
+
+    private Stroke strokeOf(Path2D shape) {
+        PDGraphicsState state = getGraphicsState();
+        if (state.getLineDashPattern().getDashArray().length > 0) {
+            return null;
+        }
+        float alpha = (float) state.getAlphaConstant();
+        int cap = state.getLineCap();
+        int join = state.getLineJoin();
+        double det = Math.abs(state.getCurrentTransformationMatrix().createAffineTransform().getDeterminant());
+        float width = (float) Math.max(0.25,
+                state.getLineWidth() * Math.sqrt(det) * Math.sqrt(Math.abs(toDisplay.getDeterminant())));
+        PDColor colour = state.getStrokingColor();
+        if (colour == null) {
+            return null;
+        }
+        if (!(colour.getColorSpace() instanceof PDPattern space)) {
+            int rgb = PdfColours.toRgb(colour, -1);
+            return rgb < 0 ? null : new Stroke(rgb, width, alpha, null, cap, join);
+        }
+        try {
+            if (!(space.getPattern(colour) instanceof PDShadingPattern pattern) || pattern.getShading() == null) {
+                return null;
+            }
+            AffineTransform t = new AffineTransform(toDisplay);
+            t.concatenate(getInitialMatrix().createAffineTransform());
+            t.concatenate(pattern.getMatrix().createAffineTransform());
+            PDShading shading = pattern.getShading();
+            Rectangle2D box = framed(shape);
+            if (box == null) {
+                return null;
+            }
+            PDRectangle bbox = shading.getBBox();
+            if (bbox != null) {
+                Rectangle2D clip = t.createTransformedShape(bbox.toGeneralPath()).getBounds2D();
+                if (!clip.contains(box.getMinX(), box.getMinY()) || !clip.contains(box.getMaxX(), box.getMaxY())) {
+                    return null;
+                }
+            }
+            Gradient gradient = Shadings.of(shading, t, box);
+            return gradient == null ? null : new Stroke(-1, width, alpha, gradient, cap, join);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private void stroke() {
+        Rectangle2D b = path.getBounds2D();
+        Matrix ctm = getGraphicsState().getCurrentTransformationMatrix();
+        double scale = Math.sqrt(Math.abs(ctm.getScaleX() * ctm.getScaleY() - ctm.getShearX() * ctm.getShearY()));
+        double w = Math.max(getGraphicsState().getLineWidth() * scale, 1.0) / 2.0;
+        mark(Kind.STROKE, new Rectangle2D.Double(b.getX() - w, b.getY() - w, b.getWidth() + 2 * w, b.getHeight() + 2 * w));
     }
 
     @Override
@@ -916,8 +997,14 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
                 PDShading shading = getResources().getShading(shadingName);
                 AffineTransform t = new AffineTransform(toDisplay);
                 t.concatenate(getGraphicsState().getCurrentTransformationMatrix().createAffineTransform());
-                Rectangle2D box = framed(shape);
-                gradient = shading == null || box == null ? null : Shadings.of(shading, t, box);
+                Path2D clipped = shading == null ? shape : withinBBox(shape, shading, t);
+                if (clipped == null) {
+                    shape = null;
+                } else {
+                    shape = clipped;
+                    Rectangle2D box = framed(shape);
+                    gradient = shading == null || box == null ? null : Shadings.of(shading, t, box);
+                }
             } catch (IOException | RuntimeException e) {
                 gradient = null;
             }

@@ -29,7 +29,7 @@ final class Shadings {
     private Shadings() {}
 
     static Gradient of(PDShading shading, AffineTransform toDisplay, Rectangle2D box) {
-        if (box.getWidth() < 0.5 || box.getHeight() < 0.5 || shading.getBBox() != null) {
+        if (box.getWidth() < 0.5 || box.getHeight() < 0.5) {
             return null;
         }
         try {

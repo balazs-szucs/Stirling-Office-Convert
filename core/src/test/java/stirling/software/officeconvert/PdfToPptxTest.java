@@ -344,6 +344,50 @@ class PdfToPptxTest {
     }
 
     @Test
+    void aFillAndStrokeGradientStaysVector() throws Exception {
+        Path pdf = dir.resolve("fillstroke.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(SlideFixtures.WIDE);
+            doc.addPage(page);
+            page.setResources(new org.apache.pdfbox.pdmodel.PDResources());
+            org.apache.pdfbox.pdmodel.graphics.pattern.PDShadingPattern pattern =
+                    new org.apache.pdfbox.pdmodel.graphics.pattern.PDShadingPattern();
+            pattern.setShading(SlideFixtures.axial(100, 150, 700, 150, new float[] {1, 0, 0}, new float[] {0, 0, 1}));
+            org.apache.pdfbox.cos.COSName name = page.getResources().add(pattern);
+            org.apache.pdfbox.pdmodel.common.PDStream stream = new org.apache.pdfbox.pdmodel.common.PDStream(doc);
+            try (java.io.OutputStream raw = stream.createOutputStream()) {
+                raw.write(("6 w 0 0 0 RG /Pattern cs /" + name.getName() + " scn 100 150 600 250 re B")
+                        .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            }
+            page.setContents(stream);
+            doc.save(pdf.toFile());
+        }
+        Path out = dir.resolve("fillstroke.pptx");
+        PdfToPptx.convert(pdf, out, PdfToPptx.Options.defaults());
+        String slide = SlideFixtures.text(SlideFixtures.parts(Files.readAllBytes(out)), "ppt/slides/slide1.xml");
+        assertEquals(1, count(slide, "<a:gradFill"), slide);
+        assertTrue(slide.contains("<a:gs pos=\"0\"><a:srgbClr val=\"FF0000\"/>"), slide);
+        assertTrue(slide.contains("<a:srgbClr val=\"0000FF\"/>"), slide);
+        assertTrue(slide.contains("<a:ln w=\"76200\" cap=\"flat\" join=\"miter\"><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill></a:ln>"), slide);
+    }
+
+    @Test
+    void anAxialShadingWithABBoxStaysVector() throws Exception {
+        org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType2 shading =
+                (org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType2) SlideFixtures.axial(100, 150, 700, 150,
+                        new float[] {1, 0, 0}, new float[] {0, 0, 1});
+        shading.setBBox(new PDRectangle(100, 150, 600, 250));
+        Path pdf = SlideFixtures.shaded(dir, "bbox", shading,
+                cs -> cs.addRect(100, 150, 600, 250));
+        Path out = dir.resolve("bbox.pptx");
+        PdfToPptx.convert(pdf, out, PdfToPptx.Options.defaults());
+        String slide = SlideFixtures.text(SlideFixtures.parts(Files.readAllBytes(out)), "ppt/slides/slide1.xml");
+        assertEquals(0, count(slide, "<p:pic>"), slide);
+        assertEquals(1, count(slide, "<a:gradFill"), slide);
+        assertTrue(slide.contains("<a:gs pos=\"0\"><a:srgbClr val=\"FF0000\"/>"), slide);
+    }
+
+    @Test
     void aGradientShapeBoxedByItsCurveNotItsControlPointsStaysAPicture() throws Exception {
         Path drop = SlideFixtures.shaded(dir, "drop", SlideFixtures.axial(0, 300, 0, 420, new float[] {1, 0, 0}, new float[] {0, 0, 1}),
                 cs -> {

@@ -171,7 +171,21 @@ final class SlideXml {
         } else {
             Ooxml.solidFill(sb, p.fillRgb(), p.alpha());
         }
-        sb.append("<a:ln><a:noFill/></a:ln></p:spPr></p:sp>");
+        var stroke = p.stroke();
+        if (stroke != null && stroke.width() > 0) {
+            sb.append("<a:ln w=\"").append(Ooxml.emu(stroke.width())).append("\" cap=\"")
+                    .append(stroke.cap() == 1 ? "rnd" : stroke.cap() == 2 ? "sq" : "flat").append("\" join=\"")
+                    .append(stroke.join() == 1 ? "round" : stroke.join() == 2 ? "bevel" : "miter").append("\">");
+            if (stroke.gradient() != null) {
+                Ooxml.gradFill(sb, stroke.gradient(), stroke.alpha());
+            } else {
+                Ooxml.solidFill(sb, Math.max(0, stroke.rgb()), stroke.alpha());
+            }
+            sb.append("</a:ln>");
+        } else {
+            sb.append("<a:ln><a:noFill/></a:ln>");
+        }
+        sb.append("</p:spPr></p:sp>");
     }
 
     private static StringBuilder points(StringBuilder sb, Frame f, double[] c, int n, long w, long h) {
