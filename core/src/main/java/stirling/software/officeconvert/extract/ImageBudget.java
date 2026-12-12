@@ -10,6 +10,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.SequenceInputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -52,14 +53,43 @@ public final class ImageBudget {
 
     public static PDImage fitted(PDImage image) {
         int step = step(image);
+        if (step < 1) {
+            return null;
+        }
+        PDImage png = sniffedPng(image, step);
+        if (png != null) {
+            return png;
+        }
         if (step == 1) {
             PDColorSpace space = componentsOverridden(image);
             return space == null ? image : new JpxSamplesImage((PDImageXObject) image, space);
         }
-        if (step < 1 || !(image instanceof PDImageXObject x) || x.getCOSObject().containsKey(COSName.OC)) {
+        if (!(image instanceof PDImageXObject x) || x.getCOSObject().containsKey(COSName.OC)) {
             return null;
         }
         return new Subsampled(x, step);
+    }
+
+    /**
+     * Why {@link #fitted} refused an image, for the warning left when a picture is dropped: an
+     * unreadable coded size means the stream could not even be sized, not that it was measured
+     * and found too large.
+     */
+    public static String refusal(PDImage image) {
+        return codedBytes(image) == Long.MAX_VALUE
+                ? "Image left out: it could not be decoded"
+                : "Image left out: too large to decode";
+    }
+
+    private static PDImage sniffedPng(PDImage image, int step) {
+        if (!"jpg".equals(image.getSuffix()) || hasOptionalContent(image)) {
+            return null;
+        }
+        return pngHead(image) == null ? null : new SniffedPngImage(image, step);
+    }
+
+    private static boolean hasOptionalContent(PDImage image) {
+        return image instanceof PDImageXObject x && x.getCOSObject().containsKey(COSName.OC);
     }
 
     static int step(PDImage image) {
@@ -78,7 +108,7 @@ public final class ImageBudget {
                     fit = s;
                 }
             }
-            known = fit > 0 && codedBytes(image) <= limit && inflatesWithin(image) ? fit : 0;
+            known = fit > 0 && codedBytes(image, fit) <= limit && inflatesWithin(image) ? fit : 0;
             STEPS.put(x.getCOSObject(), known);
         }
         return known;
@@ -481,7 +511,7 @@ public final class ImageBudget {
         }
     }
 
-    private static long shrunk(long length, int step) {
+    static long shrunk(long length, int step) {
         return length <= 0 ? length : (length + step - 1) / step;
     }
 
@@ -521,15 +551,18 @@ public final class ImageBudget {
     }
 
     static long codedBytes(PDImage image) {
+        return codedBytes(image, 1);
+    }
+
+    /**
+     * Coded samples {@code step} would decode. Only the JPEG-labelled case scales with the step:
+     * its decoder subsamples as it reads. The other codings are charged at full size, as their
+     * fitted step is 1 or their decode expands the whole raster before any subsampling.
+     */
+    static long codedBytes(PDImage image, int step) {
         try {
             return switch (image.getSuffix() == null ? "" : image.getSuffix()) {
-                case "jpg" -> {
-                    try (InputStream in = image.createInputStream(List.of(COSName.DCT_DECODE.getName(),
-                            COSName.DCT_DECODE_ABBREVIATION.getName()))) {
-                        Jpeg.Frame f = Jpeg.frame(in);
-                        yield f == null ? Long.MAX_VALUE : (long) f.width() * f.height() * Math.max(1, f.components());
-                    }
-                }
+                case "jpg" -> jpegBytes(image, Math.max(1, step));
                 case "jpx" -> {
                     if (image.getCOSObject() instanceof COSStream stream) {
                         yield jpxBytes(jpxHeader(stream));
@@ -545,6 +578,77 @@ public final class ImageBudget {
         } catch (IOException | RuntimeException e) {
             return Long.MAX_VALUE;
         }
+    }
+
+    private static long jpegBytes(PDImage image, int step) throws IOException {
+        List<String> stop = List.of(COSName.DCT_DECODE.getName(), COSName.DCT_DECODE_ABBREVIATION.getName());
+        try (InputStream in = image.createInputStream(stop)) {
+            byte[] head = in.readNBytes(PNG_HEAD_BYTES);
+            long[] png = pngHead(head);
+            if (png != null) {
+                // PNG data under a DCTDecode label: sized from its IHDR, not refused as unreadable.
+                return samples(shrunk(png[0], step), shrunk(png[1], step), (int) (png[2] * png[3]));
+            }
+            Jpeg.Frame f = Jpeg.frame(new SequenceInputStream(new ByteArrayInputStream(head), in));
+            return f == null ? Long.MAX_VALUE
+                    : samples(shrunk(f.width(), step), shrunk(f.height(), step), Math.max(1, f.components()));
+        }
+    }
+
+    private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+
+    /** Signature plus the whole IHDR chunk: length, type, 13 data bytes and CRC. */
+    private static final int PNG_HEAD_BYTES = 8 + 4 + 4 + 13 + 4;
+
+    static long[] pngHead(PDImage image) {
+        List<String> stop = List.of(COSName.DCT_DECODE.getName(), COSName.DCT_DECODE_ABBREVIATION.getName());
+        try (InputStream in = image.createInputStream(stop)) {
+            return pngHead(in.readNBytes(PNG_HEAD_BYTES));
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Width, height, channels and bytes per sample from PNG signature and IHDR, or null if not a PNG header. */
+    static long[] pngHead(byte[] b) {
+        if (b == null || b.length < PNG_HEAD_BYTES) {
+            return null;
+        }
+        for (int i = 0; i < PNG_SIGNATURE.length; i++) {
+            if (b[i] != PNG_SIGNATURE[i]) {
+                return null;
+            }
+        }
+        if (uint32(b, 8) != 13 || b[12] != 'I' || b[13] != 'H' || b[14] != 'D' || b[15] != 'R') {
+            return null;
+        }
+        long width = uint32(b, 16);
+        long height = uint32(b, 20);
+        int bitDepth = b[24] & 0xFF;
+        int colour = b[25] & 0xFF;
+        int channels = switch (colour) {
+            case 0, 3 -> 1;
+            case 2 -> 3;
+            case 4 -> 2;
+            case 6 -> 4;
+            default -> 0;
+        };
+        boolean depthOk = bitDepth == 1 || bitDepth == 2 || bitDepth == 4 || bitDepth == 8 || bitDepth == 16;
+        if (width <= 0 || height <= 0 || channels == 0 || !depthOk) {
+            return null;
+        }
+        if ((colour == 2 || colour == 4 || colour == 6) && bitDepth < 8) {
+            return null;
+        }
+        if (colour == 3 && bitDepth > 8) {
+            return null;
+        }
+        return new long[] {width, height, channels, bitDepth >= 8 ? bitDepth / 8 : 1};
+    }
+
+    private static long uint32(byte[] b, int at) {
+        return ((b[at] & 0xFFL) << 24) | ((b[at + 1] & 0xFFL) << 16) | ((b[at + 2] & 0xFFL) << 8)
+                | (b[at + 3] & 0xFFL);
     }
 
     private static long jbig2Bytes(PDImage image) throws IOException {

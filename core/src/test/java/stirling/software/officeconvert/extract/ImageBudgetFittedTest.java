@@ -2,10 +2,14 @@ package stirling.software.officeconvert.extract;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import javax.imageio.ImageIO;
 
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSDictionary;
@@ -57,6 +61,78 @@ class ImageBudgetFittedTest {
             PDImageXObject scan = jpeg(doc, 7016, 9921);
             assertTrue(ImageBudget.step(scan) > 1);
             assertNotNull(ImageBudget.fitted(scan));
+        }
+    }
+
+    private static byte[] pngBytes(int width, int height, int rgb) throws IOException {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                image.setRGB(x, y, rgb);
+            }
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, "png", out));
+        return out.toByteArray();
+    }
+
+    private static PDImageXObject pngLabelledJpeg(PDDocument doc, int width, int height) throws IOException {
+        COSStream s = doc.getDocument().createCOSStream();
+        s.setItem(COSName.SUBTYPE, COSName.IMAGE);
+        s.setInt(COSName.WIDTH, width);
+        s.setInt(COSName.HEIGHT, height);
+        s.setInt(COSName.BITS_PER_COMPONENT, 8);
+        s.setItem(COSName.COLORSPACE, COSName.DEVICERGB);
+        s.setItem(COSName.FILTER, COSName.DCT_DECODE);
+        try (OutputStream out = s.createRawOutputStream()) {
+            out.write(pngBytes(width, height, 0x336699));
+        }
+        return new PDImageXObject(new PDStream(s), null);
+    }
+
+    @Test
+    void aPngLabelledAsJpegIsSizedFromItsPngHeader() throws IOException {
+        try (PDDocument doc = new PDDocument()) {
+            PDImageXObject image = pngLabelledJpeg(doc, 120, 80);
+            assertEquals(120L * 80 * 3, ImageBudget.codedBytes(image));
+            assertNotNull(ImageBudget.fitted(image));
+            BufferedImage shown = ImageBudget.fitted(image).getImage();
+            assertEquals(120, shown.getWidth());
+            assertEquals(80, shown.getHeight());
+            assertEquals(0x336699, shown.getRGB(10, 10) & 0xFFFFFF);
+            BufferedImage half = ImageBudget.fitted(image).getImage(null, 2);
+            assertEquals(60, half.getWidth());
+            assertEquals(40, half.getHeight());
+        }
+    }
+
+    @Test
+    void aLargeJpegWhoseCodedSizeExceedsTheBudgetFitsAtACoarserStep() throws IOException {
+        try (PDDocument doc = new PDDocument()) {
+            PDImageXObject scan = jpeg(doc, 12_000, 12_000);
+            assertTrue(ImageBudget.codedBytes(scan) > ImageBudget.MAX_DECODED_BYTES,
+                    "the full coded size is over budget, so only a subsampled decode is affordable");
+            assertTrue(ImageBudget.step(scan) > 1);
+            assertNotNull(ImageBudget.fitted(scan));
+        }
+    }
+
+    @Test
+    void aStreamThatIsNeitherJpegNorPngStaysUnfittable() throws IOException {
+        try (PDDocument doc = new PDDocument()) {
+            COSStream s = doc.getDocument().createCOSStream();
+            s.setItem(COSName.SUBTYPE, COSName.IMAGE);
+            s.setInt(COSName.WIDTH, 10);
+            s.setInt(COSName.HEIGHT, 10);
+            s.setInt(COSName.BITS_PER_COMPONENT, 8);
+            s.setItem(COSName.COLORSPACE, COSName.DEVICEGRAY);
+            s.setItem(COSName.FILTER, COSName.DCT_DECODE);
+            try (OutputStream out = s.createRawOutputStream()) {
+                out.write("not a jpeg or a png".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+            }
+            PDImageXObject image = new PDImageXObject(new PDStream(s), null);
+            assertEquals(Long.MAX_VALUE, ImageBudget.codedBytes(image));
+            assertNull(ImageBudget.fitted(image));
         }
     }
 

@@ -119,7 +119,7 @@ final class MediaEncoder {
             }
             PDImage fitted = ImageBudget.fitted(image);
             if (fitted == null) {
-                Warnings.leftOut(LOG, "Image left out: too large to decode");
+                Warnings.leftOut(LOG, ImageBudget.refusal(image));
                 return null;
             }
             if (draw.stencilRgb() >= 0) {
