@@ -36,6 +36,7 @@ import org.apache.pdfbox.pdmodel.interactive.annotation.PDBorderStyleDictionary;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
+import org.apache.pdfbox.pdmodel.interactive.viewerpreferences.PDViewerPreferences;
 import org.apache.pdfbox.util.DateConverter;
 
 import stirling.software.officeconvert.topdf.font.ColorEmoji;
@@ -401,6 +402,15 @@ public final class PdfOutput implements Closeable {
         }
         if (info.language() != null) {
             document.getDocumentCatalog().setLanguage(info.language());
+        }
+        if (info.title() != null) {
+            PDDocumentCatalog catalog = document.getDocumentCatalog();
+            PDViewerPreferences prefs = catalog.getViewerPreferences();
+            if (prefs == null) {
+                prefs = new PDViewerPreferences();
+                catalog.setViewerPreferences(prefs);
+            }
+            prefs.setDisplayDocTitle(true);
         }
     }
 }
