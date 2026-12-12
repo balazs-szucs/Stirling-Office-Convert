@@ -156,10 +156,7 @@ final class SvgDraw {
         return new float[] {w, h};
     }
 
-    /**
-     * Draws {@code doc} on one new page; true if part of the drawing itself was left out by a limit. Linked files
-     * that are not read only add a warning: a drawing that links outside itself is still converted whole.
-     */
+    /** Draws {@code doc} on one new page; true if part of the drawing itself was left out by a limit. */
     static boolean render(SvgDoc doc, PdfOutput output, FontLibrary fonts, List<String> warnings) throws IOException {
         float[] px = pageSize(doc.root);
         float scale = 0.75f;
@@ -354,7 +351,7 @@ final class SvgDraw {
         if (v == null || v.isBlank() || v.equalsIgnoreCase("none")) {
             return null;
         }
-        AffineTransform t = parseTransform(v);
+        AffineTransform t = parseTransform(v, "true".equals(s.own.get("transform-css")));
         if (t == null) {
             return null;
         }
@@ -414,7 +411,7 @@ final class SvgDraw {
         };
     }
 
-    static AffineTransform parseTransform(String v) {
+    static AffineTransform parseTransform(String v, boolean css) {
         AffineTransform t = new AffineTransform();
         String s = v.toLowerCase(Locale.ROOT);
         int i = 0;
@@ -434,8 +431,18 @@ final class SvgDraw {
                     }
                     t.translate(a[0], a.length > 1 ? a[1] : 0);
                 }
-                case "translatex" -> t.translate(a.length > 0 ? a[0] : 0, 0);
-                case "translatey" -> t.translate(0, a.length > 0 ? a[0] : 0);
+                case "translatex" -> {
+                    if (!css) {
+                        return null;
+                    }
+                    t.translate(a.length > 0 ? a[0] : 0, 0);
+                }
+                case "translatey" -> {
+                    if (!css) {
+                        return null;
+                    }
+                    t.translate(0, a.length > 0 ? a[0] : 0);
+                }
                 case "scale" -> {
                     if (a.length < 1 || a.length > 2) {
                         return null;
@@ -621,6 +628,11 @@ final class SvgDraw {
             if (clip != null) {
                 bbox = bbox(e, s, tag, 0);
                 clipShape = clipShape(clip, bbox, 0);
+                if (clipShape != null && tag.equals("use")
+                        && !SvgDoc.lower(SvgDoc.attr(clip, "clipPathUnits")).equals("objectboundingbox")) {
+                    clipShape = AffineTransform.getTranslateInstance(x(e, "x", s, 0), y(e, "y", s, 0))
+                            .createTransformedShape(clipShape);
+                }
                 if (clipShape == null) {
                     clipAsMask = true;
                 } else if (clipShape.getBounds2D().isEmpty()) {
@@ -798,7 +810,7 @@ final class SvgDraw {
             }
         }
         if (clipMask != null) {
-            PDFormXObject clipForm = clipMaskForm(clipMask, bbox, ctm);
+            PDFormXObject clipForm = clipMaskForm(clipMask, bbox, ctm, e, s);
             if (clipForm == null) {
                 return;
             }
@@ -941,6 +953,13 @@ final class SvgDraw {
             if (region.getWidth() <= 0 || region.getHeight() <= 0) {
                 return null;
             }
+            boolean useShadow = SvgDoc.local(target).equals("use");
+            float shadowX = useShadow ? x(target, "x", targetStyle, 0) : 0;
+            float shadowY = useShadow ? y(target, "y", targetStyle, 0) : 0;
+            if (useShadow && userUnits) {
+                region.setRect(region.getX() + shadowX, region.getY() + shadowY, region.getWidth(),
+                        region.getHeight());
+            }
             if (contentBox && (bbox == null || bbox.getWidth() <= 0 || bbox.getHeight() <= 0)) {
                 return null;
             }
@@ -951,6 +970,8 @@ final class SvgDraw {
                 if (contentBox) {
                     canvas.translate((float) bbox.getX(), (float) bbox.getY());
                     canvas.scale((float) bbox.getWidth(), (float) bbox.getHeight());
+                } else if (useShadow) {
+                    canvas.translate(shadowX, shadowY);
                 }
                 if (nested != null && SvgDoc.local(nested).equals("mask")) {
                     composite(() -> group(mask, ms, 0, 0, null), 1, "normal", nested, null, target, targetStyle,
@@ -976,7 +997,8 @@ final class SvgDraw {
         return number(v, fallback);
     }
 
-    private PDFormXObject clipMaskForm(Element clip, Rectangle2D bbox, AffineTransform ctm) throws IOException {
+    private PDFormXObject clipMaskForm(Element clip, Rectangle2D bbox, AffineTransform ctm, Element target,
+            SvgStyle targetStyle) throws IOException {
         if (!active.add(clip)) {
             return null;
         }
@@ -986,7 +1008,13 @@ final class SvgDraw {
                 return null;
             }
             SvgStyle cs = domStyle(clip);
+            boolean useShadow = SvgDoc.local(target).equals("use") && !box;
+            float shadowX = useShadow ? x(target, "x", targetStyle, 0) : 0;
+            float shadowY = useShadow ? y(target, "y", targetStyle, 0) : 0;
             return capture(() -> {
+                if (useShadow) {
+                    canvas.translate(shadowX, shadowY);
+                }
                 AffineTransform own = transform(cs, clip);
                 if (own != null) {
                     canvas.transform(own);
@@ -2001,7 +2029,7 @@ final class SvgDraw {
         Element cur = e;
         for (int i = 0; i < 16 && cur != null; i++) {
             if (SvgDoc.has(cur, attr)) {
-                AffineTransform t = parseTransform(SvgDoc.attr(cur, attr));
+                AffineTransform t = parseTransform(SvgDoc.attr(cur, attr), false);
                 if (t != null) {
                     SvgStyle cs = domStyle(cur);
                     t = withOrigin(t, cs.own("transform-origin", SvgDoc.attr(cur, "transform-origin")), cs.fontSize);

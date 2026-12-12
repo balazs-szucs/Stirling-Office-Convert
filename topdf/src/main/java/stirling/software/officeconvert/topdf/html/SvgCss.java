@@ -255,15 +255,24 @@ final class SvgCss {
             }
         }
         Map<String, String> important = new HashMap<>();
+        boolean cssTransform = false;
         Map<String, String> fromSheet = sheet.get(e);
         if (fromSheet != null) {
+            cssTransform |= fromSheet.containsKey("transform") || fromSheet.containsKey("!transform");
             take(fromSheet, out, important);
         }
         String style = SvgDoc.attr(e, "style");
         if (!style.isEmpty()) {
-            take(declarations(style), out, important);
+            Map<String, String> inline = declarations(style);
+            cssTransform |= inline.containsKey("transform") || inline.containsKey("!transform");
+            take(inline, out, important);
         }
         out.putAll(important);
+        if (cssTransform) {
+            out.put("transform-css", "true");
+        } else {
+            out.remove("transform-css");
+        }
         return out;
     }
 
