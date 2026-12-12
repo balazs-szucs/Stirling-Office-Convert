@@ -39,6 +39,8 @@ final class SectionProps {
     float lineNumberDistance = 18;
     String lineNumberRestart = "newPage";
     String footnoteRestart;
+    String footnoteFormat;
+    Integer footnoteStart;
 
     static final float SMALLEST_PAGE = 7.2f;
 
@@ -123,6 +125,14 @@ final class SectionProps {
                     XEl r = k.child("w:numRestart");
                     if (r != null && r.val() != null) {
                         s.footnoteRestart = r.val();
+                    }
+                    XEl f = k.child("w:numFmt");
+                    if (f != null && f.val() != null) {
+                        s.footnoteFormat = f.val();
+                    }
+                    XEl n = k.child("w:numStart");
+                    if (n != null) {
+                        s.footnoteStart = Ooxml.integer(n.val());
                     }
                 }
                 default -> {

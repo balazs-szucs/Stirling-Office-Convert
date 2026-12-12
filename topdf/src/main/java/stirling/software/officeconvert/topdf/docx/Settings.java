@@ -14,6 +14,7 @@ final class Settings {
     String footnoteRestart = "continuous";
     String endnoteFormat = "lowerRoman";
     int endnoteStart = 1;
+    String endnoteRestart = "continuous";
     XEl colorMapping;
     String eastAsiaLang;
 
@@ -72,6 +73,10 @@ final class Settings {
                     XEl s = k.child("w:numStart");
                     if (s != null) {
                         endnoteStart = Ooxml.integer(s.val(), 1);
+                    }
+                    XEl r = k.child("w:numRestart");
+                    if (r != null && r.val() != null) {
+                        endnoteRestart = r.val();
                     }
                 }
                 case "w:compat" -> compat(k);

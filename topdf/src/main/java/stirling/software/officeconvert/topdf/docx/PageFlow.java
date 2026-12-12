@@ -328,6 +328,8 @@ final class PageFlow extends Region {
         ctx.notePage = pages.size();
         ctx.noteSection = sectionIndex;
         ctx.noteRestart = sect.footnoteRestart;
+        ctx.noteFormat = sect.footnoteFormat;
+        ctx.noteStart = sect.footnoteStart;
         p.firstOfSection = sectionFirstPage;
         if (sectionFirstPage && sect.pageNumberStart != null) {
             p.number = sect.pageNumberStart;

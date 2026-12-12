@@ -84,7 +84,15 @@ final class Ctx {
 
     String noteRestart;
 
+    String noteFormat;
+
+    Integer noteStart;
+
     private int noteScope = -1;
+
+    private int endnoteScope = -1;
+
+    private int noteStartSection = -1;
 
     int headerDepth;
 
@@ -184,19 +192,33 @@ final class Ctx {
 
     String noteNumber(Inline.NoteRef ref) {
         if (ref.endnote()) {
+            int scope = "eachPage".equals(settings.endnoteRestart) ? notePage
+                    : "eachSect".equals(settings.endnoteRestart) ? noteSection : -1;
+            if (scope != endnoteScope && !endnoteNumbers.containsKey(ref.id())) {
+                if (endnoteScope >= 0 || scope >= 0) {
+                    nextEndnote = settings.endnoteStart;
+                }
+                endnoteScope = scope;
+            }
             return endnoteNumbers.computeIfAbsent(ref.id(), k -> NumberFormat.format(nextEndnote++,
                     settings.endnoteFormat));
         }
         String restart = noteRestart != null ? noteRestart : settings.footnoteRestart;
         int scope = "eachPage".equals(restart) ? notePage : "eachSect".equals(restart) ? noteSection : -1;
+        int start = noteStart != null ? noteStart : settings.footnoteStart;
+        if (noteStart != null && noteSection != noteStartSection
+                && !footnoteNumbers.containsKey(ref.id())) {
+            nextFootnote = start;
+            noteStartSection = noteSection;
+        }
         if (scope != noteScope && !footnoteNumbers.containsKey(ref.id())) {
             if (noteScope >= 0 || scope >= 0) {
-                nextFootnote = settings.footnoteStart;
+                nextFootnote = start;
             }
             noteScope = scope;
         }
-        return footnoteNumbers.computeIfAbsent(ref.id(), k -> NumberFormat.format(nextFootnote++,
-                settings.footnoteFormat));
+        String format = noteFormat != null ? noteFormat : settings.footnoteFormat;
+        return footnoteNumbers.computeIfAbsent(ref.id(), k -> NumberFormat.format(nextFootnote++, format));
     }
 
     void resetNotes() {
@@ -205,6 +227,8 @@ final class Ctx {
         nextFootnote = settings.footnoteStart;
         nextEndnote = settings.endnoteStart;
         noteScope = -1;
+        endnoteScope = -1;
+        noteStartSection = -1;
     }
 
     float bodyGrid() {
