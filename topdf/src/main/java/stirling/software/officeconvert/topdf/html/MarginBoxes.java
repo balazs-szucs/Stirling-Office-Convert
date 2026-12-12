@@ -11,6 +11,7 @@ import stirling.software.officeconvert.build.DocSink;
 import stirling.software.officeconvert.model.Inline;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.RunStyle;
+import stirling.software.officeconvert.model.Section;
 
 final class MarginBoxes {
 
@@ -32,6 +33,78 @@ final class MarginBoxes {
     static DocSink.HeaderFooterSet running(Map<String, Map<String, String>> boxes, Look base, float width) {
         return new DocSink.HeaderFooterSet(edge(boxes, "top", base, width), edge(boxes, "bottom", base, width),
                 List.of(), List.of(), false);
+    }
+
+    private record Slot(String name, float x0, float x1, float y0, float y1, Paragraph.Align align, int valign) {}
+
+    // valign: 0 top of the region, 1 its middle, 2 its bottom; the corner and side-edge boxes a header
+    // paragraph cannot reach, placed as page-absolute text boxes (Chrome's defaults in css-page-3 section 6.2:
+    // corners align toward the page centre and middle of their strip, side boxes centre across their strip
+    // and align to the top, middle or bottom of the page area)
+    static List<Inline> sideBoxes(Map<String, Map<String, String>> boxes, Look base, Section page) {
+        float mL = page.marginLeft;
+        float mR = page.pageWidth - page.marginRight;
+        float mT = page.marginTop;
+        float mB = page.pageHeight - page.marginBottom;
+        List<Slot> slots = List.of(
+                new Slot("top-left-corner", 0, mL, 0, mT, Paragraph.Align.RIGHT, 1),
+                new Slot("top-right-corner", mR, page.pageWidth, 0, mT, Paragraph.Align.LEFT, 1),
+                new Slot("bottom-left-corner", 0, mL, mB, page.pageHeight, Paragraph.Align.RIGHT, 1),
+                new Slot("bottom-right-corner", mR, page.pageWidth, mB, page.pageHeight, Paragraph.Align.LEFT, 1),
+                new Slot("left-top", 0, mL, mT, mB, Paragraph.Align.CENTER, 0),
+                new Slot("left-middle", 0, mL, mT, mB, Paragraph.Align.CENTER, 1),
+                new Slot("left-bottom", 0, mL, mT, mB, Paragraph.Align.CENTER, 2),
+                new Slot("right-top", mR, page.pageWidth, mT, mB, Paragraph.Align.CENTER, 0),
+                new Slot("right-middle", mR, page.pageWidth, mT, mB, Paragraph.Align.CENTER, 1),
+                new Slot("right-bottom", mR, page.pageWidth, mT, mB, Paragraph.Align.CENTER, 2));
+        List<Inline> out = new ArrayList<>();
+        for (Slot slot : slots) {
+            Map<String, String> d = boxes.get(slot.name());
+            if (d == null) {
+                continue;
+            }
+            Map<String, String> own = new HashMap<>(d);
+            Css.expandShorthands(own);
+            float regionW = Math.max(1, slot.x1() - slot.x0());
+            RunStyle style = base.child(own, regionW, false).run();
+            List<Inline> inlines = content(own.get("content"), style);
+            if (inlines.isEmpty()) {
+                continue;
+            }
+            Paragraph p = new Paragraph();
+            p.align = slot.align();
+            p.inlines.addAll(inlines);
+            float width = Math.max(regionW, estimated(p, style));
+            float height = Math.max(Measure.height(List.of(p), width), style.size() * 1.2f) * 1.25f + 2;
+            float x = switch (slot.align()) {
+                case CENTER -> (slot.x0() + slot.x1()) / 2 - width / 2;
+                case RIGHT -> slot.x1() - width;
+                default -> slot.x0();
+            };
+            float y = switch (slot.valign()) {
+                case 0 -> slot.y0();
+                case 2 -> slot.y1() - height;
+                default -> (slot.y0() + slot.y1()) / 2 - height / 2;
+            };
+            x = Math.max(0, Math.min(x, Math.max(0, page.pageWidth - width)));
+            y = Math.max(0, Math.min(y, Math.max(0, page.pageHeight - height)));
+            out.add(new Inline.TextBox(x, y, width, height, -1, 0, 0, 0, List.of(p), -1, 0, false, true, 0, -1,
+                    false, 0, false, false));
+        }
+        return out;
+    }
+
+    // Measure counts text runs only; a page field or running string still takes room in the box
+    private static float estimated(Paragraph p, RunStyle style) {
+        float width = Measure.unwrapped(List.of(p));
+        for (Inline in : p.inlines) {
+            if (in instanceof Inline.PageNumber n) {
+                width += Measure.width(n.total() ? "000000" : "000", n.style() == null ? style : n.style());
+            } else if (in instanceof Inline.RunningText r) {
+                width += Measure.width("xxxxxxxx", r.style() == null ? style : r.style());
+            }
+        }
+        return width;
     }
 
     private static List<Paragraph> edge(Map<String, Map<String, String>> boxes, String edge, Look base, float width) {
