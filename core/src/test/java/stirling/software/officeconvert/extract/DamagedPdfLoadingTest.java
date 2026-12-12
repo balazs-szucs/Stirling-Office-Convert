@@ -179,6 +179,40 @@ class DamagedPdfLoadingTest {
     }
 
     @Test
+    void aPageAbsentFromTheCrossReferenceIsRecoveredBySalvage() throws IOException {
+        // The page object is in the file but its xref entry is free, so the parsed
+        // document cannot see it and the repaired tree only holds a blank page.
+        assertReadsOnePage(DamagedPdf.hello()
+                .object(1, "<< /Kids [8 0 R] /Type /Pages /Count 1 >>")
+                .freeObject(2), true);
+    }
+
+    @Test
+    void theWordEncryptInPageTextDoesNotBlockSalvage() throws IOException {
+        String content = "BT\n/F0 36 Tf\n50 700 Td\n(Say /Encrypt aloud) Tj\nET\n";
+        try (PDDocument doc = PdfFiles.open(write(DamagedPdf.hello().without(5).content(content)), null)) {
+            assertEquals(1, doc.getNumberOfPages());
+            assertEquals("Say /Encrypt aloud", text(doc));
+            assertNotNull(PdfFiles.repairs(doc).salvaged());
+        }
+    }
+
+    @Test
+    void aMangledHeaderIsReplacedInTheRebuiltCopy() throws IOException {
+        Path in = write(DamagedPdf.hello().without(5).header("%/LRPDF-1.3\n%QDF-1.0\n"));
+        Path out = Files.createTempFile(dir, "rebuilt-", ".pdf");
+        assertNotNull(Salvage.rebuild(in, out));
+        assertTrue(Files.readString(out, StandardCharsets.ISO_8859_1).startsWith("%PDF-"));
+        try (PDDocument doc = PdfFiles.openUnrepaired(out, null)) {
+            assertEquals("Hello PDF-world!", text(doc));
+        }
+        try (PDDocument doc = PdfFiles.open(in, null)) {
+            assertEquals("Hello PDF-world!", text(doc));
+            assertNotNull(PdfFiles.repairs(doc).salvaged());
+        }
+    }
+
+    @Test
     void aMissingPageBecomesABlankPageAndOtherKidsKeepTheirPlace() throws IOException {
         try (PDDocument doc = PdfFiles.open(write(DamagedPdf.hello()
                 .object(1, "<< /Kids [2 0 R 3 0 R 8 0 R] /Type /Pages /Count 3 >>")), null)) {

@@ -83,7 +83,7 @@ public final class Salvage {
         }
         byte[] data = Files.readAllBytes(in);
         String text = new String(data, StandardCharsets.ISO_8859_1);
-        if (text.contains("/Encrypt")) {
+        if (trailerEncrypt(text)) {
             return null;
         }
         Map<Integer, Integer> generations = new java.util.HashMap<>();
@@ -141,9 +141,12 @@ public final class Salvage {
         if (emptyOnly && !declaresPages(inheritedFrom)) {
             return null;
         }
+        // Prepend a canonical header if mangled, shifting original offsets by its length.
+        byte[] header = headerPrefix(data);
+        int shift = header.length;
         StringBuilder added = new StringBuilder();
         TreeMap<Integer, Long> extra = new TreeMap<>();
-        long position = appendPacked(packed, pagesNumber, added, extra, data.length + 1);
+        long position = appendPacked(packed, pagesNumber, added, extra, (long) shift + data.length + 1);
         StringBuilder kids = kids(pages, packed, generations);
         String pagesObject = pagesNumber + " " + pagesGeneration + " obj\n<</Type/Pages"
                 + inherited(inheritedFrom) + "/Kids[" + kids + "]/Count " + pages.size() + ">>\nendobj\n";
@@ -159,7 +162,7 @@ public final class Salvage {
             position += catalogObject.length();
         }
         TreeMap<Integer, Long> all = new TreeMap<>();
-        offsets.forEach((n, o) -> all.put(n, (long) o));
+        offsets.forEach((n, o) -> all.put(n, (long) o + shift));
         all.putAll(extra);
         int size = Math.max(all.lastKey(), next - 1) + 1;
         long xref = position;
@@ -167,12 +170,40 @@ public final class Salvage {
         table.append("trailer\n<</Size ").append(size).append("/Root ").append(catalogNumber)
                 .append(' ').append(catalogGeneration).append(" R>>\nstartxref\n").append(xref).append("\n%%EOF\n");
         try (OutputStream os = Files.newOutputStream(out)) {
+            os.write(header);
             os.write(data);
             os.write('\n');
             os.write(added.toString().getBytes(StandardCharsets.ISO_8859_1));
             os.write(table.toString().getBytes(StandardCharsets.ISO_8859_1));
         }
         return new Rebuilt(pages.size(), packed.size());
+    }
+
+    /** Only trailer /Encrypt blocks salvage; page text mentioning it must not. */
+    private static boolean trailerEncrypt(String text) {
+        int trailer = text.lastIndexOf("trailer");
+        String region = trailer >= 0 ? text.substring(trailer)
+                : text.substring(Math.max(0, text.length() - (64 << 10)));
+        return region.contains("/Encrypt");
+    }
+
+    /** Empty when the file already starts with %PDF-; otherwise a canonical header line plus binary comment. */
+    private static byte[] headerPrefix(byte[] data) {
+        if (data.length >= 5 && data[0] == '%' && data[1] == 'P' && data[2] == 'D' && data[3] == 'F'
+                && data[4] == '-') {
+            return new byte[0];
+        }
+        String version = "1.7";
+        int limit = Math.min(data.length, 1024);
+        for (int i = 0; i + 4 < limit; i++) {
+            if (data[i] == 'P' && data[i + 1] == 'D' && data[i + 2] == 'F' && data[i + 3] == '-'
+                    && i + 6 < limit && Character.isDigit((char) data[i + 4]) && data[i + 5] == '.'
+                    && Character.isDigit((char) data[i + 6])) {
+                version = "" + (char) data[i + 4] + '.' + (char) data[i + 6];
+                break;
+            }
+        }
+        return ("%PDF-" + version + "\n%\u00e2\u00e3\u00cf\u00d3\n").getBytes(StandardCharsets.ISO_8859_1);
     }
 
     private static void scan(byte[] data, String text, TreeMap<Integer, Integer> offsets, Map<Integer, String> bodies,

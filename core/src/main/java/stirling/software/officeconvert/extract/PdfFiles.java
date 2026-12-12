@@ -44,6 +44,9 @@ public final class PdfFiles {
     private static final Set<COSDocument> TREE_CHECKED = Collections.synchronizedSet(
             Collections.newSetFromMap(new WeakHashMap<>()));
 
+    private static final Map<COSDocument, PageTreeRepair.Outcome> TREE_OUTCOMES = Collections.synchronizedMap(
+            new WeakHashMap<>());
+
     public static PDDocument open(Path pdf, String password) throws IOException {
         JpxImageIO.install();
         return load(pdf, password, true, true);
@@ -69,11 +72,23 @@ public final class PdfFiles {
     }
 
     public static boolean repairPageTree(PDDocument doc) {
-        if (!TREE_CHECKED.add(doc.getDocument()) || !PageTreeRepair.run(doc)) {
-            return false;
+        return repairPageTreeDetailed(doc).repaired();
+    }
+
+    static PageTreeRepair.Outcome repairPageTreeDetailed(PDDocument doc) {
+        PageTreeRepair.Outcome known = TREE_OUTCOMES.get(doc.getDocument());
+        if (known != null) {
+            return known;
         }
-        REPAIRS.merge(doc.getDocument(), new Repairs(null, true), (a, b) -> new Repairs(a.salvaged(), true));
-        return true;
+        if (!TREE_CHECKED.add(doc.getDocument())) {
+            return new PageTreeRepair.Outcome(false, 0, 0);
+        }
+        PageTreeRepair.Outcome outcome = PageTreeRepair.runDetailed(doc);
+        TREE_OUTCOMES.put(doc.getDocument(), outcome);
+        if (outcome.repaired()) {
+            REPAIRS.merge(doc.getDocument(), new Repairs(null, true), (a, b) -> new Repairs(a.salvaged(), true));
+        }
+        return outcome;
     }
 
     public static boolean decodedBrotli(PDDocument doc) {
@@ -183,7 +198,14 @@ public final class PdfFiles {
         }
         if (tolerant) {
             try {
-                repairPageTree(doc);
+                PageTreeRepair.Outcome outcome = repairPageTreeDetailed(doc);
+                if (outcome.repaired() && repairs(doc).salvaged() == null
+                        && (outcome.realPages() < outcome.declared() || doc.getNumberOfPages() == 0)) {
+                    doc = salvageForMissingPages(pdf, password, allStreams, tolerant, doc, outcome);
+                }
+            } catch (IOException e) {
+                doc.close();
+                throw e;
             } catch (RuntimeException e) {
                 doc.close();
                 throw new IOException("The PDF could not be opened: " + e.getMessage(), e);
@@ -192,10 +214,32 @@ public final class PdfFiles {
         return doc;
     }
 
+    /** Adopt raw salvage only when it finds more real pages than the tree walk. */
+    private static PDDocument salvageForMissingPages(Path pdf, String password, boolean allStreams,
+            boolean tolerant, PDDocument doc, PageTreeRepair.Outcome outcome) throws IOException {
+        PDDocument salvaged = salvage(pdf, password, allStreams, tolerant, null);
+        if (salvaged == null) {
+            return doc;
+        }
+        try {
+            if (salvaged.getNumberOfPages() <= outcome.realPages()) {
+                salvaged.close();
+                return doc;
+            }
+        } catch (RuntimeException e) {
+            salvaged.close();
+            return doc;
+        }
+        doc.close();
+        repairPageTreeDetailed(salvaged);
+        return salvaged;
+    }
+
     private static PDDocument salvage(Path pdf, String password, boolean allStreams, boolean tolerant,
             Exception failure)
             throws IOException {
-        if (failure instanceof BrotliBudget.Spent || failure.getCause() instanceof BrotliBudget.Spent) {
+        if (failure instanceof BrotliBudget.Spent
+                || failure != null && failure.getCause() instanceof BrotliBudget.Spent) {
             return null;
         }
         Path rebuilt = Files.createTempFile("pdf-salvage-", ".pdf");

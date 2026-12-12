@@ -30,7 +30,12 @@ public final class PageTreeRepair {
 
     private record Slot(int at, COSDictionary node, COSBase[] above) {}
 
+    /** declared: the root's /Count (0 when the root is missing); realPages: pages that came from the file, not blank slots. */
+    record Outcome(boolean repaired, int declared, int realPages) {}
+
     private final List<COSDictionary> pages = new ArrayList<>();
+
+    private final Set<COSDictionary> placeholders = identitySet();
 
     private final Set<COSDictionary> reached = identitySet();
 
@@ -49,12 +54,17 @@ public final class PageTreeRepair {
     private PageTreeRepair() {}
 
     public static boolean run(PDDocument doc) {
+        return runDetailed(doc).repaired();
+    }
+
+    static Outcome runDetailed(PDDocument doc) {
         COSDictionary catalog = doc.getDocumentCatalog().getCOSObject();
         COSDictionary root = dict(catalog.getDictionaryObject(COSName.PAGES));
         List<COSDictionary> boxless = new ArrayList<>();
-        if (root != null && sound(root, null, null, 0, identitySet(), new int[1], boxless)) {
+        int[] count = new int[1];
+        if (root != null && sound(root, null, null, 0, identitySet(), count, boxless)) {
             boxless.forEach(PageTreeRepair::defaultBox);
-            return false;
+            return new Outcome(false, Math.clamp(root.getInt(COSName.COUNT, 0), 0, MAX_PAGES), count[0]);
         }
         PageTreeRepair tree = new PageTreeRepair();
         tree.damaged = root == null;
@@ -89,7 +99,8 @@ public final class PageTreeRepair {
         }
         link(top, level);
         catalog.setItem(COSName.PAGES, top);
-        return true;
+        int real = (int) tree.pages.stream().filter(p -> !tree.placeholders.contains(p)).count();
+        return new Outcome(true, tree.declared, real);
     }
 
     private static boolean sound(COSDictionary node, COSDictionary parent, COSBase box, int depth,
@@ -239,8 +250,9 @@ public final class PageTreeRepair {
         }
     }
 
-    private static COSDictionary placeholder(COSBase[] above) {
+    private COSDictionary placeholder(COSBase[] above) {
         COSDictionary page = new COSDictionary();
+        placeholders.add(page);
         page.setItem(COSName.TYPE, COSName.PAGE);
         inherit(page, above);
         if (page.getDictionaryObject(COSName.RESOURCES) == null) {

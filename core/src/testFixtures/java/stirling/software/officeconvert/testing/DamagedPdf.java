@@ -20,6 +20,8 @@ public final class DamagedPdf {
 
     private boolean xref = true;
 
+    private final java.util.Set<Integer> free = new java.util.HashSet<>();
+
     public static DamagedPdf hello() {
         return new DamagedPdf()
                 .object(1, "<< /Kids [2 0 R] /Type /Pages /Count 1 >>")
@@ -59,6 +61,12 @@ public final class DamagedPdf {
         return this;
     }
 
+    /** Marks an object's xref entry free, as a broken xref does to a page that is still in the file. */
+    public DamagedPdf freeObject(int number) {
+        free.add(number);
+        return this;
+    }
+
     public byte[] bytes() {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         write(out, header);
@@ -74,7 +82,8 @@ public final class DamagedPdf {
             b.append("xref\n0 ").append(size).append("\n0000000000 65535 f\r\n");
             for (int n = 1; n < size; n++) {
                 Integer at = offsets.get(n);
-                b.append(at == null ? "0000000000 65535 f\r\n" : String.format("%010d 00000 n\r\n", at));
+                b.append(at == null || free.contains(n) ? "0000000000 65535 f\r\n"
+                        : String.format("%010d 00000 n\r\n", at));
             }
         }
         b.append("trailer\n<< ").append(trailer).append(" /Size ").append(size).append(" >>\nstartxref\n")
