@@ -512,6 +512,66 @@ public final class Salvage {
         return found;
     }
 
+    static java.util.Map<Integer, Integer> laterOccurrences(Path pdf) throws IOException {
+        if (Files.size(pdf) > (64L << 20)) {
+            return java.util.Map.of();
+        }
+        byte[] d = Files.readAllBytes(pdf);
+        int from = indexOf(d, "%%EOF", 0, d.length);
+        from = from < 0 ? 0 : from + 5;
+        java.util.Map<Integer, Integer> found = new java.util.HashMap<>();
+        for (int i = from; i + 3 <= d.length; i++) {
+            if (d[i] != 'o' || d[i + 1] != 'b' || d[i + 2] != 'j') {
+                continue;
+            }
+            if (i + 3 < d.length && regular(d[i + 3] & 0xFF)) {
+                continue;
+            }
+            int p = i - 1;
+            if (p < from || !whitespace(d[p] & 0xFF)) {
+                continue;
+            }
+            while (p >= from && whitespace(d[p] & 0xFF)) {
+                p--;
+            }
+            int genEnd = p;
+            while (p >= from && d[p] >= '0' && d[p] <= '9') {
+                p--;
+            }
+            if (p == genEnd || p < from || !whitespace(d[p] & 0xFF) || genEnd - p > 5) {
+                continue;
+            }
+            while (p >= from && whitespace(d[p] & 0xFF)) {
+                p--;
+            }
+            int numEnd = p;
+            while (p >= from && d[p] >= '0' && d[p] <= '9') {
+                p--;
+            }
+            if (p == numEnd || numEnd - p > 9 || p >= from && regular(d[p] & 0xFF)) {
+                continue;
+            }
+            int number = Integer.parseInt(new String(d, p + 1, numEnd - p, StandardCharsets.ISO_8859_1));
+            int gen = generationAt(d, from, genEnd);
+            if (number > 0 && number < 8_000_000 && gen >= 0 && gen < 65535) {
+                found.put(number, p + 1);
+            }
+        }
+        return found;
+    }
+
+    private static int generationAt(byte[] d, int from, int genEnd) {
+        int p = genEnd;
+        while (p >= from && d[p] >= '0' && d[p] <= '9') {
+            p--;
+        }
+        try {
+            return Integer.parseInt(new String(d, p + 1, genEnd - p, StandardCharsets.ISO_8859_1));
+        } catch (RuntimeException e) {
+            return -1;
+        }
+    }
+
     static byte[] brotli(byte[] raw, int cap, BrotliBudget budget) throws IOException {
         java.io.ByteArrayOutputStream plain = new java.io.ByteArrayOutputStream();
         try (BrotliInputStream z = new BrotliInputStream(new java.io.ByteArrayInputStream(raw))) {

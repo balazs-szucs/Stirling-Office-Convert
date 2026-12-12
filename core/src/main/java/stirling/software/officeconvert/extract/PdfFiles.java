@@ -11,15 +11,22 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSDocument;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessRead;
 import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 
 import stirling.software.officeconvert.UnsupportedFormatException;
@@ -188,14 +195,87 @@ public final class PdfFiles {
                 doc.close();
                 throw new IOException("The PDF could not be opened: " + e.getMessage(), e);
             }
+            doc = latestBySalvage(pdf, password, allStreams, tolerant, doc);
         }
         return doc;
+    }
+
+    private static PDDocument latestBySalvage(Path pdf, String password, boolean allStreams, boolean tolerant,
+            PDDocument doc) throws IOException {
+        Map<Integer, Integer> later;
+        try {
+            later = Salvage.laterOccurrences(pdf);
+        } catch (IOException | RuntimeException e) {
+            return doc;
+        }
+        if (later.isEmpty()) {
+            return doc;
+        }
+        Set<Integer> interest = referencedNumbers(doc);
+        Set<Long> represented = new HashSet<>(doc.getDocument().getXrefTable().values());
+        Set<Integer> missed = new HashSet<>();
+        for (int number : interest) {
+            Integer at = later.get(number);
+            if (at != null && !represented.contains(at.longValue())) {
+                missed.add(number);
+            }
+        }
+        if (missed.isEmpty()) {
+            return doc;
+        }
+        PDDocument salvaged = salvage(pdf, password, allStreams, tolerant, null);
+        if (salvaged == null) {
+            return doc;
+        }
+        Set<Long> salvagedOffsets = new HashSet<>(salvaged.getDocument().getXrefTable().values());
+        boolean representedNow = missed.stream().anyMatch(n -> salvagedOffsets.contains(later.get(n).longValue()));
+        if (representedNow && salvaged.getNumberOfPages() == doc.getNumberOfPages()) {
+            doc.close();
+            return salvaged;
+        }
+        salvaged.close();
+        return doc;
+    }
+
+    private static Set<Integer> referencedNumbers(PDDocument doc) {
+        java.util.Set<Integer> numbers = new HashSet<>();
+        try {
+            COSDictionary catalog = doc.getDocumentCatalog().getCOSObject();
+            addNumber(numbers, catalog.getItem(COSName.PAGES));
+            for (PDPage page : doc.getPages()) {
+                COSDictionary dict = page.getCOSObject();
+                addNumber(numbers, dict.getItem(COSName.CONTENTS));
+                if (dict.getItem(COSName.CONTENTS) instanceof COSArray array) {
+                    for (COSBase item : array) {
+                        addNumber(numbers, item);
+                    }
+                }
+                if (page.getResources() != null) {
+                    COSDictionary fonts = page.getResources().getCOSObject().getCOSDictionary(COSName.FONT);
+                    if (fonts != null) {
+                        for (COSBase font : fonts.entrySet().stream().map(Map.Entry::getValue).toList()) {
+                            addNumber(numbers, font);
+                        }
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            return numbers;
+        }
+        return numbers;
+    }
+
+    private static void addNumber(Set<Integer> numbers, COSBase item) {
+        if (item instanceof COSObject ref && ref.getKey().getNumber() < 8_000_000) {
+            numbers.add((int) ref.getKey().getNumber());
+        }
     }
 
     private static PDDocument salvage(Path pdf, String password, boolean allStreams, boolean tolerant,
             Exception failure)
             throws IOException {
-        if (failure instanceof BrotliBudget.Spent || failure.getCause() instanceof BrotliBudget.Spent) {
+        if (failure instanceof BrotliBudget.Spent
+                || failure != null && failure.getCause() instanceof BrotliBudget.Spent) {
             return null;
         }
         Path rebuilt = Files.createTempFile("pdf-salvage-", ".pdf");
