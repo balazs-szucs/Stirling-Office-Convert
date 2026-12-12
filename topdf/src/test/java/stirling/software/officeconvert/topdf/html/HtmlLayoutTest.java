@@ -1460,4 +1460,38 @@ class HtmlLayoutTest {
         float ratio = (both.get(0).right() - both.get(0).left()) / (both.get(1).right() - both.get(1).left());
         assertEquals(9.35f / 9.5f, ratio, 0.004f);
     }
+
+    private static int pixels(BufferedImage img, java.util.function.Predicate<int[]> test) {
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int rgb = img.getRGB(x, y);
+                if (test.test(new int[] {(rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF})) {
+                    n++;
+                }
+            }
+        }
+        return n;
+    }
+
+    @Test
+    void underlineStyleAndColourFromShorthandReachThePage() throws IOException {
+        Laid l = lay("<style>p{font-size:32pt} .d{text-decoration:underline dotted red}"
+                + " .w{text-decoration:underline wavy blue}</style>"
+                + "<p class=d>Dotted red underline text here</p><p class=w>Wavy blue underline text here</p>");
+        int red = pixels(l.first(), c -> c[0] > 150 && c[1] < 100 && c[2] < 100);
+        int blue = pixels(l.first(), c -> c[2] > 150 && c[0] < 100 && c[1] < 100);
+        assertTrue(red > 20, "red dotted underline pixels=" + red);
+        assertTrue(blue > 20, "blue wavy underline pixels=" + blue);
+    }
+
+    @Test
+    void underlineStyleAndColourFromLonghandsReachThePage() throws IOException {
+        Laid l = lay("<style>p{font-size:32pt;text-decoration-line:underline;"
+                + "text-decoration-style:dashed;text-decoration-color:#ff0000}</style>"
+                + "<p>Dashed red underline text here and more words follow on</p>");
+        int red = pixels(l.first(), c -> c[0] > 150 && c[1] < 100 && c[2] < 100);
+        assertTrue(red > 20, "red dashed underline pixels=" + red);
+        assertTrue(l.text().contains("Dashed"), l.text());
+    }
 }

@@ -505,6 +505,17 @@ final class LinePainter {
             case "dash", "dashedHeavy", "dashLong", "dashLongHeavy", "dotDash", "dotDotDash", "dashDotHeavy",
                     "dashDotDotHeavy" -> ops.add(new Op.Line(x0, y, x1, y, Stroke.solid(th, color).dash(0, th * 4,
                     th * 3)));
+            case "wavy", "waveHeavy" -> {
+                java.awt.geom.Path2D.Float path = new java.awt.geom.Path2D.Float();
+                float amp = Math.max(th * 1.5f, size * 0.06f);
+                float step = Math.max(amp * 2, th * 4);
+                path.moveTo(x0, y);
+                for (float x = x0 + step / 8; x < x1; x += step / 8) {
+                    path.lineTo(x, y - amp * (float) Math.sin((x - x0) / step * Math.PI * 2));
+                }
+                path.lineTo(x1, y - amp * (float) Math.sin((x1 - x0) / step * Math.PI * 2));
+                ops.add(new Op.Path(path, null, Stroke.solid(th, color).join(Stroke.Join.ROUND)));
+            }
             default -> ops.add(new Op.Rect(x0, y - th / 2, x1 - x0, th, fill, null));
         }
     }

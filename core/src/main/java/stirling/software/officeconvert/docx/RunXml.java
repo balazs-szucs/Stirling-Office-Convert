@@ -194,7 +194,18 @@ final class RunXml {
             sb.append("<w:sz w:val=\"").append(hp).append("\"/><w:szCs w:val=\"").append(hp).append("\"/>");
         }
         if (s.underline()) {
-            sb.append("<w:u w:val=\"single\"/>");
+            String val = switch (s.decoStyle() == null ? "solid" : s.decoStyle()) {
+                case "dotted" -> "dotted";
+                case "dashed" -> "dashed";
+                case "double" -> "double";
+                case "wavy" -> "wavy";
+                default -> "single";
+            };
+            sb.append("<w:u w:val=\"").append(val).append('"');
+            if (s.decoColor() >= 0) {
+                sb.append(" w:color=\"").append(Xml.hex(s.decoColor())).append('"');
+            }
+            sb.append("/>");
         }
         if (s.border() >= 0) {
             sb.append("<w:bdr w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"").append(Xml.hex(s.border())).append("\"/>");

@@ -33,6 +33,8 @@ final class Look {
     boolean italic;
     boolean underline;
     boolean strike;
+    String decoStyle;
+    int decoColor = -1;
     int color;
     int highlight = -1;
     int vertAlign;
@@ -70,6 +72,8 @@ final class Look {
         l.italic = italic;
         l.underline = underline;
         l.strike = strike;
+        l.decoStyle = decoStyle;
+        l.decoColor = decoColor;
         l.color = color;
         l.highlight = highlight;
         l.vertAlign = vertAlign;
@@ -150,6 +154,17 @@ final class Look {
             String t = v.toLowerCase(Locale.ROOT);
             l.underline = t.contains("underline") || !t.contains("none") && underline;
             l.strike = t.contains("line-through") || !t.contains("none") && strike;
+            l.decoStyle = decoStyleOf(v);
+            l.decoColor = decoColorOf(v);
+        }
+        if ((v = d.get("text-decoration-style")) != null) {
+            String s = decoStyleOf(v);
+            if (s != null) {
+                l.decoStyle = s;
+            }
+        }
+        if ((v = d.get("text-decoration-color")) != null) {
+            l.decoColor = decoColorOf(v);
         }
         Integer c;
         if ((c = Css.color(d.get("color"))) != null && c >= 0) {
@@ -426,9 +441,32 @@ final class Look {
         };
     }
 
+    private static String decoStyleOf(String v) {
+        for (String token : Css.tokens(v)) {
+            String t = token.strip().toLowerCase(Locale.ROOT);
+            switch (t) {
+                case "solid", "dotted", "dashed", "double", "wavy" -> {
+                    return t;
+                }
+                default -> { }
+            }
+        }
+        return null;
+    }
+
+    private static int decoColorOf(String v) {
+        for (String token : Css.tokens(v)) {
+            Integer c = Css.color(token);
+            if (c != null && c >= 0) {
+                return c;
+            }
+        }
+        return -1;
+    }
+
     RunStyle run() {
         return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false, spacing, 100,
-                smallCaps);
+                smallCaps, decoStyle, decoColor);
     }
 
     String transform(String text) {
