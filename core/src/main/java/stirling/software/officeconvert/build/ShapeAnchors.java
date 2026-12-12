@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.build;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -30,12 +31,24 @@ final class ShapeAnchors {
             Box b = shapes.get(i);
             art[i] = b.height() > TALL * layout.page().height() || b.width() > WIDE * layout.page().width();
         }
-        for (boolean changed = true; changed; ) {
-            changed = false;
+        // Propagate "art" along touching shapes with a worklist: each shape is
+        // marked at most once and only rescanned when a neighbour turns art, so
+        // the closure costs O(n^2) worst case instead of O(n^2) per fixpoint pass.
+        ArrayDeque<Integer> queue = new ArrayDeque<>();
+        for (int i = 0; i < art.length; i++) {
+            if (art[i]) {
+                queue.addLast(i);
+            }
+        }
+        while (!queue.isEmpty()) {
+            Box a = shapes.get(queue.removeFirst());
             for (int i = 0; i < art.length; i++) {
-                if (!art[i] && alongArt(shapes.get(i), shapes, art)) {
-                    art[i] = true;
-                    changed = true;
+                if (!art[i]) {
+                    Box b = shapes.get(i);
+                    if (b != a && b.near(a, TOUCH) && !inside(b, a)) {
+                        art[i] = true;
+                        queue.addLast(i);
+                    }
                 }
             }
         }
@@ -151,16 +164,6 @@ final class ShapeAnchors {
             }
         }
         return span;
-    }
-
-    private static boolean alongArt(Box b, List<Box> shapes, boolean[] art) {
-        for (int j = 0; j < art.length; j++) {
-            Box a = shapes.get(j);
-            if (art[j] && a != b && b.near(a, TOUCH) && !inside(b, a)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static boolean inside(Box b, Box a) {
