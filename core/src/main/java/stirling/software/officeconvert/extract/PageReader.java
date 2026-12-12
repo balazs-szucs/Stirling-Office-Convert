@@ -477,15 +477,24 @@ public final class PageReader {
             }
             String uri = null;
             int target = -1;
+            String destName = null;
             try {
                 PDAction action = link.getAction();
                 if (action instanceof PDActionURI u) {
                     uri = u.getURI();
                 } else if (action instanceof PDActionGoTo g) {
-                    target = pageOf(g.getDestination());
+                    PDDestination dest = g.getDestination();
+                    target = pageOf(dest);
+                    if (target >= 0 && dest instanceof PDNamedDestination named) {
+                        destName = NamedDestinations.mangle(named.getNamedDestination());
+                    }
                 }
                 if (uri == null && target < 0) {
-                    target = pageOf(link.getDestination());
+                    PDDestination dest = link.getDestination();
+                    target = pageOf(dest);
+                    if (target >= 0 && dest instanceof PDNamedDestination named) {
+                        destName = NamedDestinations.mangle(named.getNamedDestination());
+                    }
                 }
             } catch (IOException | RuntimeException e) {
                 continue;
@@ -505,7 +514,8 @@ public final class PageReader {
                             Math.max(p0.x, p1.x),
                             Math.max(p0.y, p1.y),
                             uri,
-                            target));
+                            target,
+                            destName));
         }
         return out.size() <= MAX_LINKS ? out : onPage(out, width, height);
     }
@@ -522,6 +532,26 @@ public final class PageReader {
         }
         Warnings.leftOut(LOG, "A page has " + links.size() + " links; kept the first " + kept.size() + " that lie on it");
         return kept;
+    }
+
+    public java.util.Map<Integer, java.util.List<String>> namedDestBookmarks(int first, int last) {
+        java.util.Map<Integer, java.util.List<String>> byPage = new java.util.TreeMap<>();
+        try {
+            if (namedDestinations == null) {
+                namedDestinations = new NamedDestinations(document);
+            }
+            for (String raw : namedDestinations.names()) {
+                PDPageDestination dest = namedDestinations.find(raw);
+                int page = dest == null ? -1 : pageOf(dest);
+                if (page >= first && page <= last) {
+                    byPage.computeIfAbsent(page, k -> new java.util.ArrayList<>())
+                            .add(NamedDestinations.mangle(raw));
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            return java.util.Map.of();
+        }
+        return byPage;
     }
 
     private int pageOf(PDDestination dest) throws IOException {

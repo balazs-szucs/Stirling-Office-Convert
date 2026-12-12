@@ -78,7 +78,9 @@ final class LinkMarker {
             int hit = tree.first(at, active);
             if (hit >= 0) {
                 PageData.Link l = links.get(hit);
-                glyphs.get(q).link = l.uri() != null ? l.uri() : "#page" + l.targetPage();
+                glyphs.get(q).link = l.uri() != null ? l.uri()
+                        : l.destName() != null ? "#" + l.destName() + "@" + l.targetPage()
+                        : "#page" + l.targetPage();
             }
         }
     }

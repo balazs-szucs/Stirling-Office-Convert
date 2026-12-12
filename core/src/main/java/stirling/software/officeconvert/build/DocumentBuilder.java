@@ -53,6 +53,27 @@ public final class DocumentBuilder {
     private Carry carry;
     private int pageCount;
     private String pageBookmark;
+    private int bookmarkPage = -1;
+    private java.util.Map<Integer, java.util.List<String>> destBookmarks = java.util.Map.of();
+
+    public void destBookmarks(java.util.Map<Integer, java.util.List<String>> byPage) {
+        this.destBookmarks = byPage == null ? java.util.Map.of() : byPage;
+    }
+
+    private java.util.List<String> takeNamedFor(int page) {
+        java.util.List<String> names = destBookmarks.remove(page);
+        return names == null ? java.util.List.of() : names;
+    }
+
+    private void attachNamed(Paragraph p) {
+        if (p != null) {
+            for (String name : takeNamedFor(bookmarkPage)) {
+                if (!p.anchors.contains(name)) {
+                    p.anchors.add(name);
+                }
+            }
+        }
+    }
     private PageLayout pageLayout;
     private final PageFloats floats = new PageFloats();
     private final Set<PageLayout.Item> placedEarly = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -144,6 +165,7 @@ public final class DocumentBuilder {
         }
         pageCount++;
         pageBookmark = "_Pg" + (page.index() + 1);
+        bookmarkPage = page.index();
         Section base = SectionPlanner.baseSection(page, stats);
         Cursor at = new Cursor();
         at.breakOwed = section != null;
@@ -524,7 +546,9 @@ public final class DocumentBuilder {
         }
         if (table != null && pageBreak && pending instanceof Table prev && !prev.floating() && !table.floating()
                 && TableContinuation.continues(prev, table)) {
-            if (TableContinuation.join(prev, table, pageBookmark)) {
+            if (TableContinuation.join(prev, table, pageBookmark,
+                    destBookmarks.getOrDefault(bookmarkPage, java.util.List.of()))) {
+                destBookmarks.remove(bookmarkPage);
                 flowingSections.add(section);
                 pageBookmark = null;
                 return item.bottom();
@@ -701,6 +725,7 @@ public final class DocumentBuilder {
         if (pageBookmark != null && b instanceof Paragraph p && p.bookmark == null) {
             p.bookmark = pageBookmark;
             pageBookmark = null;
+            attachNamed(p);
         }
         if (pending != null) {
             held.add(pending);
@@ -1027,6 +1052,7 @@ public final class DocumentBuilder {
             if (pageBookmark != null && opener.bookmark == null) {
                 opener.bookmark = pageBookmark;
                 pageBookmark = null;
+                attachNamed(opener);
             }
         } else if (pageBreak) {
             Paragraph sp = paragraphs.spacer(1);

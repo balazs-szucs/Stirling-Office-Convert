@@ -104,6 +104,16 @@ final class RunBuilder {
                         anchor = -1;
                     }
                     href = null;
+                } else if (href != null) {
+                    int at = href.lastIndexOf('@');
+                    if (at > 0) {
+                        try {
+                            anchor = Integer.parseInt(href.substring(at + 1));
+                            href = href.substring(0, at);
+                        } catch (NumberFormatException e) {
+                            anchor = -1;
+                        }
+                    }
                 }
                 out.add(new Inline.Text(text.toString(), style, href, anchor));
             }

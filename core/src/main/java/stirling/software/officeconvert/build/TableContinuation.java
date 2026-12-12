@@ -28,6 +28,10 @@ final class TableContinuation {
     }
 
     static boolean join(Table prev, Table next, String pageBookmark) {
+        return join(prev, next, pageBookmark, java.util.List.of());
+    }
+
+    static boolean join(Table prev, Table next, String pageBookmark, java.util.List<String> pageAnchors) {
         List<Table.Row> rows = next.rows;
         boolean remnant = headerRemnant(prev.rows.getFirst(), rows.getFirst());
         boolean header = text(rows.getFirst()).equals(text(prev.rows.getFirst())) && !text(rows.getFirst()).isBlank()
@@ -49,6 +53,13 @@ final class TableContinuation {
         Paragraph first = firstParagraph(rows);
         if (pageBookmark != null && first != null && first.bookmark == null) {
             first.bookmark = pageBookmark;
+        }
+        if (first != null && pageAnchors != null && !pageAnchors.isEmpty()) {
+            for (String anchor : pageAnchors) {
+                if (!first.anchors.contains(anchor)) {
+                    first.anchors.add(anchor);
+                }
+            }
         }
         if (cutRow) {
             for (int i = 0; i < cut.cells.size(); i++) {

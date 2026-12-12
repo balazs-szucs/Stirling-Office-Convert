@@ -98,6 +98,9 @@ final class OdtBody {
         if (p.bookmark != null) {
             sb.append("<text:bookmark text:name=\"").append(OdtXml.esc(p.bookmark)).append("\"/>");
         }
+        for (String anchor : p.anchors) {
+            sb.append("<text:bookmark text:name=\"").append(OdtXml.esc(anchor)).append("\"/>");
+        }
         inlines(sb, inlines, base);
         sb.append(outline >= 0 ? "</text:h>" : "</text:p>");
         return own ? name : null;

@@ -26,5 +26,10 @@ public record PageData(
         }
     }
 
-    public record Link(float x, float top, float right, float bottom, String uri, int targetPage) {}
+    public record Link(float x, float top, float right, float bottom, String uri, int targetPage, String destName) {
+
+        public Link(float x, float top, float right, float bottom, String uri, int targetPage) {
+            this(x, top, right, bottom, uri, targetPage, null);
+        }
+    }
 }

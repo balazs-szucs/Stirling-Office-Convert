@@ -114,6 +114,11 @@ final class HtmlBlocks {
             sb.append(" style=\"").append(css).append('"');
         }
         sb.append('>');
+        for (String anchor : p.anchors) {
+            sb.append("<a id=\"");
+            HtmlText.escape(sb, anchor);
+            sb.append("\"></a>");
+        }
         if (!shapes.isEmpty()) {
             List<Inline.Shape> placed = shapes.stream().filter(sh -> !fromPageTop(p, sh)).toList();
             List<Inline.Shape> paged = shapes.stream().filter(sh -> fromPageTop(p, sh)).toList();

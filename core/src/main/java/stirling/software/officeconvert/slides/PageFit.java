@@ -74,7 +74,8 @@ record PageFit(float scale, float dx, float dy) {
         List<PageGraphics.Area> areas = areas(g.pastBudget());
         List<PageData.Link> links = new ArrayList<>();
         for (PageData.Link l : p.links()) {
-            links.add(new PageData.Link(x(l.x()), y(l.top()), x(l.right()), y(l.bottom()), l.uri(), l.targetPage()));
+            links.add(new PageData.Link(x(l.x()), y(l.top()), x(l.right()), y(l.bottom()), l.uri(), l.targetPage(),
+                    l.destName()));
         }
         return new PageData(p.index(), width, height, p.direction(), glyphs(p.glyphs()), glyphs(p.hidden()),
                 glyphs(p.rotated()), new PageGraphics(rules, fills, images, marks, areas, order, seeThrough, Map.of(), areas(g.masked()), Map.of()),

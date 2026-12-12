@@ -212,6 +212,7 @@ public final class PdfToDocx {
             boolean hyphenated = autoHyphenated(doc) || stats.autoHyphenated();
             DocumentBuilder builder =
                     new DocumentBuilder(doc, stats, writer, options.figureDpi(), hyphenated, options.pictures());
+            builder.destBookmarks(reader.namedDestBookmarks(first, last));
             PageAnalyzer analyzer = new PageAnalyzer(stats, options.tables(), true, true);
             PageReader.PageConsumer consume = page -> {
                 stopIfInterrupted();

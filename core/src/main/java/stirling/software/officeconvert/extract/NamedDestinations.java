@@ -19,6 +19,18 @@ import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPa
 
 final class NamedDestinations {
 
+    static String mangle(String raw) {
+        if (raw == null) {
+            return "d_dest";
+        }
+        StringBuilder sb = new StringBuilder("d_");
+        for (int i = 0; i < raw.length() && sb.length() < 40; i++) {
+            char c = raw.charAt(i);
+            sb.append(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' ? c : '_');
+        }
+        return sb.length() > 2 ? sb.toString() : "d_dest";
+    }
+
     static final long MAX_STEPS = 20_000_000;
 
     private final PDDocumentCatalog catalog;
@@ -28,6 +40,56 @@ final class NamedDestinations {
 
     NamedDestinations(PDDocument document) {
         catalog = document.getDocumentCatalog();
+    }
+
+    java.util.List<String> names() {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        try {
+            org.apache.pdfbox.cos.COSBase destsBase = catalog.getCOSObject()
+                    .getItem(org.apache.pdfbox.cos.COSName.DESTS);
+            while (destsBase instanceof org.apache.pdfbox.cos.COSObject indirect) {
+                destsBase = indirect.getObject();
+            }
+            org.apache.pdfbox.cos.COSDictionary dests = destsBase instanceof org.apache.pdfbox.cos.COSDictionary d
+                    ? d : null;
+            if (dests != null) {
+                for (org.apache.pdfbox.cos.COSName key : dests.keySet()) {
+                    out.add(key.getName());
+                }
+            }
+            org.apache.pdfbox.pdmodel.PDDocumentNameDictionary names = catalog.getNames();
+            var tree = names == null ? null : names.getDests();
+            java.util.Set<org.apache.pdfbox.cos.COSDictionary> seen = java.util.Collections
+                    .newSetFromMap(new java.util.IdentityHashMap<>());
+            java.util.Deque<org.apache.pdfbox.pdmodel.common.PDNameTreeNode<PDPageDestination>> queue = new java.util.ArrayDeque<>();
+            if (tree != null) {
+                queue.add(tree);
+            }
+            while (!queue.isEmpty() && out.size() < MAX_STEPS / 1000) {
+                var node = queue.poll();
+                if (!seen.add(node.getCOSObject())) {
+                    continue;
+                }
+                Map<String, PDPageDestination> leaf = null;
+                try {
+                    leaf = node.getNames();
+                } catch (IOException | RuntimeException e) {
+                    leaf = null;
+                }
+                if (leaf != null) {
+                    out.addAll(leaf.keySet());
+                } else {
+                    try {
+                        if (node.getKids() != null) {
+                            queue.addAll(node.getKids());
+                        }
+                    } catch (RuntimeException e) {
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+        }
+        return java.util.List.copyOf(out);
     }
 
     PDPageDestination find(String name) throws IOException {
