@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -20,6 +21,8 @@ final class XmpProperties {
     static final String PHOTOSHOP = "http://ns.adobe.com/photoshop/1.0/";
 
     static final String MM = "http://ns.adobe.com/xap/1.0/mm/";
+
+    private static final Pattern LANGUAGE = Pattern.compile("[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*");
 
     private final Document document;
 
@@ -150,8 +153,26 @@ final class XmpProperties {
     List<String> extras() {
         List<Element> kept = new ArrayList<>();
         keep(kept, DC, "rights", "Alt Text");
-        for (String name : List.of("subject", "language", "relation", "type")) {
+        for (String name : List.of("subject", "relation", "type")) {
             keep(kept, DC, name, "Bag Text");
+        }
+        Element language = property(DC, "language", "Bag Text");
+        if (language != null) {
+            // dc:language holds Locale values; Text typing accepts anything, so drop
+            // entries that are not language identifiers instead of carrying them verbatim.
+            Element copy = (Element) language.cloneNode(true);
+            Element bag = (Element) XmpCarryOver.children(copy).getFirst();
+            for (Node entry : XmpCarryOver.children(bag)) {
+                String value = entry.getTextContent().strip();
+                if (LANGUAGE.matcher(value).matches()) {
+                    entry.setTextContent(value);
+                } else {
+                    bag.removeChild(entry);
+                }
+            }
+            if (!XmpCarryOver.children(bag).isEmpty()) {
+                kept.add(copy);
+            }
         }
         for (String name : List.of("publisher", "contributor")) {
             keep(kept, DC, name, "Seq Text");

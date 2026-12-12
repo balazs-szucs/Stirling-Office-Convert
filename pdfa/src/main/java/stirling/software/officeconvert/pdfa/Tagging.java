@@ -145,9 +145,12 @@ final class Tagging {
         if (lang == null) {
             return;
         }
-        if (!(lang instanceof COSString s) || !LANGUAGE.matcher(s.getString().strip()).matches()) {
+        String value = lang instanceof COSString s ? s.getString().strip() : null;
+        if (value == null || !LANGUAGE.matcher(value).matches()) {
             d.removeItem(COSName.LANG);
             report.warn("Removed a language tag that is not a valid language identifier");
+        } else {
+            d.setString(COSName.LANG, value);
         }
     }
 }

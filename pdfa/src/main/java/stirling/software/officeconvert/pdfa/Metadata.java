@@ -11,6 +11,7 @@ import java.util.GregorianCalendar;
 import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
+import java.util.regex.Pattern;
 
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
@@ -24,6 +25,8 @@ final class Metadata {
 
     private static final String[] KEYS = {"Title", "Author", "Subject", "Keywords", "Creator", "Producer"};
 
+    private static final Pattern LANGUAGE = Pattern.compile("[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*");
+
     private Metadata() {}
 
     static void run(PDDocument doc, PdfALevel level) throws IOException {
@@ -33,6 +36,7 @@ final class Metadata {
             info = new COSDictionary();
             trailer.setItem(COSName.INFO, info);
         }
+        language(doc);
         byte[] original = original(doc);
         XmpProperties preserved = new XmpProperties(original);
         XmpInfo.fill(info, preserved);
@@ -92,6 +96,22 @@ final class Metadata {
             return Decoded.bytes(old, StreamFixer.MAX_METADATA_BYTES, "XMP metadata");
         } catch (IOException e) {
             return new byte[0];
+        }
+    }
+
+    // The catalog /Lang is the document language tag; Tagging only validates it at tagged
+    // levels, so normalise it here for every level: trim padding, drop non-identifiers.
+    private static void language(PDDocument doc) {
+        COSDictionary catalog = doc.getDocumentCatalog().getCOSObject();
+        COSBase lang = catalog.getDictionaryObject(COSName.LANG);
+        if (lang == null) {
+            return;
+        }
+        String value = lang instanceof COSString s ? s.getString().strip() : null;
+        if (value != null && LANGUAGE.matcher(value).matches()) {
+            catalog.setString(COSName.LANG, value);
+        } else {
+            catalog.removeItem(COSName.LANG);
         }
     }
 
