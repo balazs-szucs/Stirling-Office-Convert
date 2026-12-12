@@ -24,6 +24,7 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.pattern.PDTilingPattern;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationSquare;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary;
@@ -135,6 +136,116 @@ public class GuardedRendererTest {
             assertEquals(0xFF0000, image.getRGB(350, 792 - 350) & 0xFFFFFF);
             assertTrue(r.drawer.leftOut());
         }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aTilingPatternThatPaintsItselfLeavesTheRestOfThePageDrawn() throws IOException {
+        try (PDDocument doc = selfPaintingPattern()) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertEquals(0xFF0000, image.getRGB(350, 792 - 350) & 0xFFFFFF);
+            assertTrue(r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aTilingPatternThroughAFormThatPaintsItselfLeavesTheRestOfThePageDrawn() throws IOException {
+        try (PDDocument doc = formCyclePattern()) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertEquals(0xFF0000, image.getRGB(350, 792 - 350) & 0xFFFFFF);
+            assertTrue(r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void finiteNestedTilingPatternsStillPaint() throws IOException {
+        try (PDDocument doc = nestedPatterns()) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            int blue = image.getRGB(50, 792 - 50);
+            assertTrue((blue & 0xFF) > 200 && (blue >> 16 & 0xFF) < 50);
+            assertTrue(!r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aTilingPatternFarWiderThanItsStepStillDraws() throws IOException {
+        try (PDDocument doc = wideBoxPattern()) {
+            Watched r = new Watched(doc);
+            r.draw(0, 1f, ImageType.RGB);
+            assertTrue(!r.drawer.leftOut());
+        }
+    }
+
+    private static PDDocument selfPaintingPattern() throws IOException {
+        PDDocument doc = new PDDocument();
+        PDTilingPattern pattern = tiling("/Pattern cs /P1 scn 0 0 10 10 re f");
+        PDResources own = new PDResources();
+        own.put(COSName.getPDFName("P1"), pattern);
+        pattern.setResources(own);
+        PDPage page = page(doc, "/Pattern cs /P1 scn 0 0 100 100 re f 1 0 0 rg 300 300 100 100 re f");
+        page.getResources().put(COSName.getPDFName("P1"), pattern);
+        return doc;
+    }
+
+    private static PDDocument formCyclePattern() throws IOException {
+        PDDocument doc = new PDDocument();
+        PDTilingPattern pattern = tiling("/Fm Do");
+        PDFormXObject form = new PDFormXObject(doc);
+        form.setBBox(new PDRectangle(10, 10));
+        PDResources formResources = new PDResources();
+        formResources.put(COSName.getPDFName("P1"), pattern);
+        form.setResources(formResources);
+        write(form.getContentStream(), "/Pattern cs /P1 scn 0 0 10 10 re f");
+        PDResources own = new PDResources();
+        own.put(COSName.getPDFName("P1"), pattern);
+        own.put(COSName.getPDFName("Fm"), form);
+        pattern.setResources(own);
+        PDPage page = page(doc, "/Pattern cs /P1 scn 0 0 100 100 re f 1 0 0 rg 300 300 100 100 re f");
+        page.getResources().put(COSName.getPDFName("P1"), pattern);
+        return doc;
+    }
+
+    private static PDDocument nestedPatterns() throws IOException {
+        PDDocument doc = new PDDocument();
+        PDTilingPattern inner = tiling("0 0 1 rg 0 0 10 10 re f");
+        PDTilingPattern outer = tiling("/Pattern cs /In scn 0 0 10 10 re f");
+        PDResources own = new PDResources();
+        own.put(COSName.getPDFName("In"), inner);
+        outer.setResources(own);
+        PDPage page = page(doc, "/Pattern cs /P1 scn 0 0 100 100 re f");
+        page.getResources().put(COSName.getPDFName("P1"), outer);
+        return doc;
+    }
+
+    private static PDDocument wideBoxPattern() throws IOException {
+        PDDocument doc = new PDDocument();
+        PDTilingPattern pattern = tiling("1 0 0 rg 0 0 10 10 re f", new PDRectangle(0, 0, 100_000, 10), 10, 10);
+        PDPage page = page(doc, "/Pattern cs /P1 scn 0 0 100 100 re f");
+        page.getResources().put(COSName.getPDFName("P1"), pattern);
+        return doc;
+    }
+
+    private static PDTilingPattern tiling(String content) throws IOException {
+        return tiling(content, new PDRectangle(0, 0, 10, 10), 10, 10);
+    }
+
+    private static PDTilingPattern tiling(String content, PDRectangle box, float xStep, float yStep)
+            throws IOException {
+        PDTilingPattern pattern = new PDTilingPattern();
+        pattern.setPaintType(PDTilingPattern.PAINT_COLORED);
+        pattern.setTilingType(PDTilingPattern.TILING_CONSTANT_SPACING);
+        pattern.setBBox(box);
+        pattern.setXStep(xStep);
+        pattern.setYStep(yStep);
+        pattern.setResources(new PDResources());
+        write(pattern.getContentStream(), content);
+        return pattern;
     }
 
     public static PDDocument fanOut() throws IOException {

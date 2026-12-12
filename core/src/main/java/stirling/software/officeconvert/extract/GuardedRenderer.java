@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.extract;
 
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.Shape;
@@ -42,6 +43,8 @@ public class GuardedRenderer extends PDFRenderer {
     public static final int MAX_ANNOTATIONS = 10_000;
 
     public static final int MAX_TYPE3_DEPTH = 8;
+
+    public static final int MAX_PATTERN_DEPTH = 8;
 
     private final String pass;
 
@@ -128,7 +131,6 @@ public class GuardedRenderer extends PDFRenderer {
             }
         }
 
-        // True for the stand-in operator that replays the page's recorded content in place
         public boolean replays(Operator operator) {
             return replay != null && PageTokens.REPLAY.equals(operator.getName());
         }
@@ -159,6 +161,10 @@ public class GuardedRenderer extends PDFRenderer {
         protected Paint getPaint(PDColor color) throws IOException {
             if (!(color.getColorSpace() instanceof PDPattern)) {
                 return super.getPaint(color);
+            }
+            if (patterns >= MAX_PATTERN_DEPTH) {
+                left = true;
+                return new Color(0, 0, 0, 0);
             }
             patterns++;
             try {
