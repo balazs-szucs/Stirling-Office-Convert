@@ -62,6 +62,26 @@ class DamagedPdfLoadingTest {
     }
 
     @Test
+    void aPageTreeRootThatIsAnArrayIsSalvaged() throws IOException {
+        assertReadsOnePage(DamagedPdf.hello().object(1, "[2 0 R]"), true);
+        assertReadsOnePage(DamagedPdf.hello().object(1, "42"), true);
+    }
+
+    @Test
+    void aPageTreeRootThatIsAStreamIsRebuilt() throws IOException {
+        assertReadsOnePage(
+                DamagedPdf.hello().object(1, "<< /Length 4 >>\nstream\njunk\nendstream"), false);
+        assertReadsOnePage(DamagedPdf.hello()
+                .object(1, "<< /Type /Pages /Kids [2 0 R] /Count 1 /Length 4 >>\nstream\njunk\nendstream"), false);
+    }
+
+    @Test
+    void aCatalogWithADirectArrayPagesIsSalvaged() throws IOException {
+        assertReadsOnePage(
+                DamagedPdf.hello().without(1).object(5, "<< /Pages [2 0 R] /Type /Catalog >>"), true);
+    }
+
+    @Test
     void theSalvagedCopyIsDeletedWhenTheDocumentCloses() throws IOException {
         Path in = write(DamagedPdf.hello().without(5));
         Path temp = Path.of(System.getProperty("java.io.tmpdir"));

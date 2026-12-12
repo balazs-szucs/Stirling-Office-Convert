@@ -46,6 +46,8 @@ public final class Salvage {
 
     private static final Pattern FIRST = Pattern.compile("/First\\s+(\\d+)");
 
+    private static final Pattern LENGTH = Pattern.compile("/Length(?![A-Za-z0-9])\\s+(\\d+)");
+
     private static final int MAX_UNPACKED = 64 << 20;
 
     public record Rebuilt(int pages, int unpacked) {}
@@ -291,6 +293,10 @@ public final class Salvage {
         }
         int stop = indexOf(data, "endstream", from, end);
         byte[] raw = java.util.Arrays.copyOfRange(data, from, stop < 0 ? end : stop);
+        byte[] exact = exactLength(data, from, end, head);
+        if (exact != null) {
+            raw = exact;
+        }
         byte[] decoded;
         boolean complete;
         if (flate) {
@@ -315,6 +321,9 @@ public final class Salvage {
             decoded = plain.toByteArray();
         } else if (brotli) {
             decoded = brotli(raw, cap, budget);
+            if (decoded == null) {
+                decoded = brotli(withoutEol(raw), cap, budget);
+            }
             if (decoded == null) {
                 return;
             }
@@ -365,6 +374,54 @@ public final class Salvage {
                 order.put(members.get(i)[0], ((long) start << 20) + 1 + i);
             }
         }
+    }
+
+    private static byte[] exactLength(byte[] data, int from, int end, String head) {
+        Matcher m = LENGTH.matcher(head);
+        if (!m.find()) {
+            return null;
+        }
+        long length;
+        try {
+            length = Long.parseLong(m.group(1));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        long stop = (long) from + length;
+        if (length < 0 || stop > end || stop + 9 > data.length && stop != end) {
+            return null;
+        }
+        int at = (int) stop;
+        if (at < end && data[at] == '\r') {
+            at++;
+        }
+        if (at < end && data[at] == '\n') {
+            at++;
+        }
+        byte[] word = "endstream".getBytes(StandardCharsets.ISO_8859_1);
+        if (at + word.length <= end) {
+            for (int i = 0; i < word.length; i++) {
+                if (data[at + i] != word[i]) {
+                    return null;
+                }
+            }
+        } else if (at != end) {
+            return null;
+        }
+        return java.util.Arrays.copyOfRange(data, from, (int) stop);
+    }
+
+    private static byte[] withoutEol(byte[] raw) {
+        int stop = raw.length;
+        if (stop > 0 && raw[stop - 1] == '\n') {
+            stop--;
+            if (stop > 0 && raw[stop - 1] == '\r') {
+                stop--;
+            }
+        } else if (stop > 0 && raw[stop - 1] == '\r') {
+            stop--;
+        }
+        return stop == raw.length ? raw : java.util.Arrays.copyOf(raw, stop);
     }
 
     private static int indexOf(byte[] data, String word, int from, int end) {
