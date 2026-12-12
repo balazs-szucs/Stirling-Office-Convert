@@ -29,6 +29,7 @@ import javax.imageio.ImageIO;
 import org.apache.fontbox.ttf.TTFParser;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -500,6 +501,37 @@ class PdfCanvasTest {
             Color right = new Color(img.getRGB(96, 10));
             assertTrue(left.getRed() > 200 && left.getBlue() < 60, left.toString());
             assertTrue(right.getBlue() > 200 && right.getRed() < 60, right.toString());
+        }
+    }
+
+    @Test
+    void fadingGradientFillRampsAlphaPerStop() throws Exception {
+        Gradient fading = Gradient.linear(0, 0, 100, 0, List.of(
+                new Gradient.Stop(0, new Color(255, 0, 0, 255)),
+                new Gradient.Stop(1, new Color(0, 0, 255, 0))));
+        byte[] pdf;
+        try (PdfOutput out = new PdfOutput(fonts)) {
+            try (PdfCanvas c = out.newPage(300, 300)) {
+                c.rect(0, 0, 100, 20, Fill.of(fading), null);
+            }
+            pdf = save(out);
+        }
+        try (PDDocument doc = Loader.loadPDF(pdf)) {
+            COSDictionary gs = doc.getPage(0).getResources().getCOSObject()
+                    .getCOSDictionary(COSName.getPDFName("ExtGState"));
+            assertNotNull(gs, "fading gradient needs a soft-mask graphics state");
+            assertTrue(gs.keySet().stream().anyMatch(k -> {
+                Object v = gs.getItem(k);
+                COSDictionary d = v instanceof COSDictionary cd ? cd
+                        : (COSDictionary) ((org.apache.pdfbox.cos.COSObject) v).getObject();
+                return d.containsKey(COSName.getPDFName("SMask"));
+            }), "ExtGState must carry an SMask");
+            BufferedImage img = new PDFRenderer(doc).renderImage(0, 1f);
+            Color left = new Color(img.getRGB(5, 10));
+            Color right = new Color(img.getRGB(95, 10));
+            assertTrue(left.getRed() > 200 && left.getGreen() < 80, left.toString());
+            assertTrue(right.getRed() > 200 && right.getGreen() > 200 && right.getBlue() > 200,
+                    right.toString());
         }
     }
 
