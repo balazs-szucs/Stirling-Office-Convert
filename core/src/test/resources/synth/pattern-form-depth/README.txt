@@ -1,0 +1,2 @@
+Tiling pattern that fills with itself (/Pattern cs /Self scn in its own tile) and a form XObject that invokes itself (q /Self Do Q). Rendering used to overflow the stack / hang; conversion now caps pattern and form nesting depth and keeps the text 'Depth'.
+Synthesised with pikepdf by the fuzzrender campaign; see GuardedRendererTest.selfFillingPattern/selfInvokingForm for the in-code constructions.

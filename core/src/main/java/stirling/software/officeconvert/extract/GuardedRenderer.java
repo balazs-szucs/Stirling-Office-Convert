@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.extract;
 
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.Shape;
@@ -43,6 +44,10 @@ public class GuardedRenderer extends PDFRenderer {
 
     public static final int MAX_TYPE3_DEPTH = 8;
 
+    public static final int MAX_PATTERN_DEPTH = 8;
+
+    public static final int MAX_FORM_DEPTH = 16;
+
     private final String pass;
 
     public GuardedRenderer(PDDocument document, String pass) throws IOException {
@@ -80,6 +85,7 @@ public class GuardedRenderer extends PDFRenderer {
         private int annotations;
         private int type3;
         private int patterns;
+        private int formDepth;
         private boolean left;
         private final Map<COSDictionary, String[]> builtIn = new HashMap<>();
         private final PageTokens pageTokens;
@@ -160,6 +166,11 @@ public class GuardedRenderer extends PDFRenderer {
             if (!(color.getColorSpace() instanceof PDPattern)) {
                 return super.getPaint(color);
             }
+            if (patterns >= MAX_PATTERN_DEPTH) {
+                // A tiling pattern that fills with itself recurses through TilingPaint until the stack gives out.
+                left = true;
+                return Color.BLACK;
+            }
             patterns++;
             try {
                 return super.getPaint(color);
@@ -192,19 +203,29 @@ public class GuardedRenderer extends PDFRenderer {
 
         @Override
         public void showForm(PDFormXObject form) throws IOException {
-            if (budget.form()) {
-                super.showForm(form);
-            } else {
+            if (formDepth >= MAX_FORM_DEPTH || !budget.form()) {
                 left = true;
+                return;
+            }
+            formDepth++;
+            try {
+                super.showForm(form);
+            } finally {
+                formDepth--;
             }
         }
 
         @Override
         public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
-            if (budget.form()) {
-                super.showTransparencyGroup(form);
-            } else {
+            if (formDepth >= MAX_FORM_DEPTH || !budget.form()) {
                 left = true;
+                return;
+            }
+            formDepth++;
+            try {
+                super.showTransparencyGroup(form);
+            } finally {
+                formDepth--;
             }
         }
 

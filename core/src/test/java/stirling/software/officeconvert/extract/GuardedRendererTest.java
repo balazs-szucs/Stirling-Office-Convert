@@ -24,6 +24,7 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.pattern.PDTilingPattern;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationSquare;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary;
@@ -72,6 +73,26 @@ public class GuardedRendererTest {
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     void aRecursiveType3FontDrawsWithoutOverflowing() throws IOException {
         try (PDDocument doc = recursiveType3()) {
+            Watched r = new Watched(doc);
+            r.draw(0, 0.25f, ImageType.RGB);
+            assertTrue(r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aSelfInvokingFormDrawsWithoutOverflowing() throws IOException {
+        try (PDDocument doc = selfInvokingForm()) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 0.25f, ImageType.RGB);
+            assertTrue(image.getWidth() > 0);
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aSelfFillingTilingPatternDrawsWithoutOverflowing() throws IOException {
+        try (PDDocument doc = selfFillingPattern()) {
             Watched r = new Watched(doc);
             r.draw(0, 0.25f, ImageType.RGB);
             assertTrue(r.drawer.leftOut());
@@ -179,6 +200,35 @@ public class GuardedRendererTest {
         font.setItem(COSName.RESOURCES, own);
         PDPage page = page(doc, "BT /T 12 Tf 72 700 Td (" + "a".repeat(200) + ") Tj ET");
         page.getResources().getCOSObject().setItem(COSName.FONT, fonts);
+        return doc;
+    }
+
+    public static PDDocument selfInvokingForm() throws IOException {
+        PDDocument doc = new PDDocument();
+        PDFormXObject a = form(doc);
+        resources(a, a);
+        write(a.getContentStream(), "/A Do");
+        PDPage page = page(doc, "/A Do");
+        page.getResources().put(COSName.getPDFName("A"), a);
+        return doc;
+    }
+
+    public static PDDocument selfFillingPattern() throws IOException {
+        PDDocument doc = new PDDocument();
+        PDTilingPattern tile = new PDTilingPattern();
+        tile.setPaintType(PDTilingPattern.PAINT_COLORED);
+        tile.setTilingType(PDTilingPattern.TILING_CONSTANT_SPACING);
+        tile.setBBox(new PDRectangle(0, 0, 10, 10));
+        tile.setXStep(10);
+        tile.setYStep(10);
+        PDResources tileResources = new PDResources();
+        COSDictionary patterns = new COSDictionary();
+        patterns.setItem(COSName.getPDFName("Self"), tile.getCOSObject());
+        tileResources.getCOSObject().setItem(COSName.PATTERN, patterns);
+        tile.setResources(tileResources);
+        write(tile.getContentStream(), "/Pattern cs /Self scn 0 0 10 10 re f");
+        PDPage page = page(doc, "/Pattern cs /Self scn 0 0 100 100 re f");
+        page.getResources().getCOSObject().setItem(COSName.PATTERN, patterns);
         return doc;
     }
 
