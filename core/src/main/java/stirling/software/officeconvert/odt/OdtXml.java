@@ -32,6 +32,25 @@ final class OdtXml {
     }
 
     static String esc(String s) {
+        // Fast path: nothing to escape or drop -> return input untouched.
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '<' || c == '>' || c == '&' || c == '"' || c < 0x20
+                    || c == '\uFFFE' || c == '\uFFFF') {
+                break;
+            }
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 >= s.length() || !Character.isLowSurrogate(s.charAt(i + 1))) {
+                    break;
+                }
+                i++;
+            } else if (Character.isLowSurrogate(c)) {
+                break;
+            }
+            if (i == s.length() - 1) {
+                return s;
+            }
+        }
         StringBuilder sb = new StringBuilder(s.length() + 8);
         esc(sb, s);
         return sb.toString();
@@ -40,6 +59,10 @@ final class OdtXml {
     static String pt(float v) {
         if (!Float.isFinite(v)) {
             v = 0;
+        }
+        // Integral values (the common case) format identically without BigDecimal.
+        if (v == Math.floor(v) && Math.abs(v) <= 1_000_000_000f) {
+            return (long) v + "pt";
         }
         BigDecimal d = BigDecimal.valueOf(v).setScale(3, RoundingMode.HALF_UP).stripTrailingZeros();
         if (d.signum() == 0) {

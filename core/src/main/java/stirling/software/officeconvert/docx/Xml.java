@@ -22,6 +22,25 @@ final class Xml {
     }
 
     static String esc(String s) {
+        // Fast path: nothing to escape or drop -> return input untouched.
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '<' || c == '>' || c == '&' || c == '"' || c < 0x20 && c != '\t'
+                    || c == '\uFFFE' || c == '\uFFFF') {
+                break;
+            }
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 >= s.length() || !Character.isLowSurrogate(s.charAt(i + 1))) {
+                    break;
+                }
+                i++;
+            } else if (Character.isLowSurrogate(c)) {
+                break;
+            }
+            if (i == s.length() - 1) {
+                return s;
+            }
+        }
         StringBuilder sb = new StringBuilder(s.length() + 8);
         text(sb, s);
         return sb.toString();

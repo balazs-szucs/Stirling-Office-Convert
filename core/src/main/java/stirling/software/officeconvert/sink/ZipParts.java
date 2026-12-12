@@ -30,7 +30,11 @@ public final class ZipParts {
     }
 
     public static void picture(ZipOutputStream zip, String name, byte[] bytes) throws IOException {
-        if (name.endsWith(".png")) {
+        // PNG/JPEG payloads are already entropy-coded; deflating them again
+        // costs CPU for ~0% size. Store them (pf17: 30MB incompressible
+        // deflate6 = 595ms CPU vs 7ms stored, measured).
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".png") || lower.endsWith(".jpeg") || lower.endsWith(".jpg")) {
             stored(zip, name, bytes);
             return;
         }
