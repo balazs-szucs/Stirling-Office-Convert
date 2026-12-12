@@ -1309,6 +1309,22 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void generatedRadialGlowPaintsAndFadesToTheCardColour() throws IOException {
+        Laid l = lay("""
+                <html><head><style>body{margin:0}.card{position:relative;width:400px;height:300px;
+                background:#182238}.card::before{content:"";position:absolute;inset:0;
+                background:radial-gradient(circle at 50% 50%, rgba(90,130,255,0.85), rgba(90,130,255,0) 70%)}
+                </style></head><body><div class=card><span>Glow</span></div></body></html>""");
+        int[] b = box(l.first(), 0x182238);
+        int cx = (b[0] + b[2]) / 2;
+        int cy = (b[1] + b[3]) / 2;
+        int centre = l.first().getRGB(cx, cy) & 0xFFFFFF;
+        int corner = l.first().getRGB(b[2] - 6, b[3] - 6) & 0xFFFFFF;
+        assertTrue((centre & 0xFF) > (centre >> 16 & 0xFF) + 80, Integer.toHexString(centre));
+        assertEquals(0x182238, corner, Integer.toHexString(corner));
+    }
+
+    @Test
     void emojiDrawFromTheColourEmojiFontAndStayText() throws IOException {
         Path fonts = Files.createDirectories(dir.resolve("fonts"));
         Files.write(fonts.resolve("TestColorEmoji.ttf"), TestFonts.colourEmoji(0x00C000, 0xFF0000));

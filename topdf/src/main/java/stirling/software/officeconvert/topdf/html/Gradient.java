@@ -80,7 +80,7 @@ final class Gradient {
             if (c == null) {
                 continue;
             }
-            Color color = c < 0 ? Color.WHITE : new Color(c);
+            Color color = stopColor(parts.get(0), c);
             Float pos = parts.size() > 1 ? position(parts.get(1)) : null;
             stops.add(color);
             at.add(pos);
@@ -93,6 +93,73 @@ final class Gradient {
             return null;
         }
         return new Gradient(s, radial, angle, corner, fractions(at), stops.toArray(new Color[0]));
+    }
+
+    private static Color stopColor(String token, int rgb) {
+        String t = token.strip().toLowerCase(Locale.ROOT);
+        if (t.equals("transparent") || rgb < 0) {
+            return new Color(0, 0, 0, 0);
+        }
+        if (t.startsWith("rgba(") || t.startsWith("rgb(")) {
+            float[] v = numbers(t);
+            if (v.length >= 3) {
+                int a = v.length > 3 ? Math.round(Math.max(0, Math.min(1, v[3])) * 255) : 255;
+                return new Color(channel(v[0]), channel(v[1]), channel(v[2]), a);
+            }
+        }
+        if (t.startsWith("#") && t.length() == 9) {
+            try {
+                int all = Integer.parseInt(t.substring(1), 16);
+                return new Color(all >> 24 & 0xFF, all >> 16 & 0xFF, all >> 8 & 0xFF, all & 0xFF);
+            } catch (NumberFormatException ignored) {
+                return new Color(rgb);
+            }
+        }
+        if (t.startsWith("#") && t.length() == 5) {
+            try {
+                int all = Integer.parseInt(t.substring(1), 16);
+                return new Color((all >> 12 & 0xF) * 17, (all >> 8 & 0xF) * 17, (all >> 4 & 0xF) * 17,
+                        (all & 0xF) * 17);
+            } catch (NumberFormatException ignored) {
+                return new Color(rgb);
+            }
+        }
+        float[] v = numbers(t);
+        if ((t.startsWith("hsla(") || t.startsWith("hsl(")) && v.length > 3) {
+            int a = Math.round(Math.max(0, Math.min(1, v[3])) * 255);
+            return new Color(rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF, a);
+        }
+        return new Color(rgb);
+    }
+
+    private static int channel(float v) {
+        return Math.max(0, Math.min(255, Math.round(v)));
+    }
+
+    private static float[] numbers(String t) {
+        int open = t.indexOf('(');
+        int close = t.lastIndexOf(')');
+        if (open < 0 || close < open) {
+            return new float[0];
+        }
+        String inner = t.substring(open + 1, close).replace('/', ',');
+        List<Float> out = new ArrayList<>();
+        for (String part : inner.split("[,\\s]+")) {
+            if (part.isBlank()) {
+                continue;
+            }
+            try {
+                out.add(part.endsWith("%") ? Float.parseFloat(part.substring(0, part.length() - 1)) / 100f
+                        : Float.parseFloat(part));
+            } catch (NumberFormatException ignored) {
+                return new float[0];
+            }
+        }
+        float[] values = new float[out.size()];
+        for (int i = 0; i < out.size(); i++) {
+            values[i] = out.get(i);
+        }
+        return values;
     }
 
     private static Integer startsAsColor(String arg) {
@@ -213,7 +280,12 @@ final class Gradient {
         int w = px[0];
         int h = px[1];
         boolean rounded = cornerPt > 0;
-        BufferedImage img = new BufferedImage(w, h, rounded ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
+        boolean alpha = false;
+        for (Color c : colors) {
+            alpha |= c.getAlpha() < 255;
+        }
+        boolean mask = rounded || alpha;
+        BufferedImage img = new BufferedImage(w, h, mask ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
         try {
             g.setPaint(paint(w, h));
@@ -228,7 +300,7 @@ final class Gradient {
             g.dispose();
         }
         try {
-            return rounded ? new Painted(png(img), "png", w, h) : new Painted(jpeg(img), "jpeg", w, h);
+            return mask ? new Painted(png(img), "png", w, h) : new Painted(jpeg(img), "jpeg", w, h);
         } catch (IOException e) {
             return null;
         }
