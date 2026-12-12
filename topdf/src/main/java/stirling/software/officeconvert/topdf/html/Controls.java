@@ -145,8 +145,8 @@ final class Controls {
         } else if (check) {
             contentW = 0.7f * em;
         } else if (kind.equals("button")) {
-            float measured = own != null ? labelWidth(text, look) : textWidth(text, em);
-            contentW = Math.min(room - outsideX, measured + 0.1f * em);
+            float measured = labelWidth(text, look);
+            contentW = measured + 0.1f * em;
         } else if (kind.equals("textarea") && digits(e.attr("cols"))) {
             contentW = Integer.parseInt(e.attr("cols").strip()) * 0.55f * em;
         } else if (kind.equals("text") && digits(e.attr("size"))) {
