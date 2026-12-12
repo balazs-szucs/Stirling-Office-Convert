@@ -28,7 +28,7 @@ final class MarkdownBlocks {
 
     private static final Pattern NUMBERED = Pattern.compile("^(\\s*\\d{1,9})[.)](\\s|$)");
 
-    private static final Pattern MONO = Pattern.compile("(?i).*(mono|courier|consol|menlo|code).*");
+    private static final Pattern MONO = Pattern.compile("(?i)(?:.*(?:mono|courier|consol|menlo).*|.*(?<!uni)code.*)");
 
     private static final String BULLET = String.valueOf((char) 0x2022);
 

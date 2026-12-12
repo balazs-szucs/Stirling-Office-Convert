@@ -63,6 +63,14 @@ class MarkdownBlocksTest {
     }
 
     @Test
+    void unicodeNamedFontsAreProseNotCode() throws IOException {
+        RunStyle unicode = new RunStyle("Arial Unicode MS", 10, false, false, false, false, 0, -1, 0, false);
+        assertEquals("plain prose here", write(paragraph("plain prose here", unicode)));
+        RunStyle codeFace = new RunStyle("Source Code Pro", 10, false, false, false, false, 0, -1, 0, false);
+        assertEquals("```\ncode line\n```", write(paragraph("code line", codeFace)));
+    }
+
+    @Test
     void textStaysLiteral() {
         assertEquals("&amp;copy; \\*x\\* a\\|b &lt;i>", MarkdownBlocks.escape("&copy; *x* a|b <i>"));
     }
