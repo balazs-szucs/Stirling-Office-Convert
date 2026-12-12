@@ -24,11 +24,16 @@ final class Usage extends Exception {
         }
     }
 
+    static String shown(String token) {
+        int eq = token.indexOf('=');
+        return eq > 0 && token.startsWith("--") ? token.substring(0, eq) + "=..." : token;
+    }
+
     static float number(String s, String option) throws Usage {
         try {
             return Float.parseFloat(s.strip());
         } catch (NumberFormatException e) {
-            throw new Usage(option + " needs a number, not '" + s + "'");
+            throw new Usage(option + " needs a number, not '" + shown(s.strip()) + "'");
         }
     }
 }

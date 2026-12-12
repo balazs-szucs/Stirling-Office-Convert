@@ -53,7 +53,7 @@ final class SplitPhotos {
                     }
                     default -> {
                         if (a.startsWith("-") && a.length() > 1) {
-                            throw new Usage("unknown option " + a);
+                            throw new Usage("unknown option " + Usage.shown(a));
                         }
                         inputs.add(path(a));
                     }
@@ -196,7 +196,7 @@ final class SplitPhotos {
         try {
             return Integer.parseInt(s.strip());
         } catch (NumberFormatException e) {
-            throw new Usage(option + " needs a whole number, not '" + s + "'");
+            throw new Usage(option + " needs a whole number, not '" + Usage.shown(s.strip()) + "'");
         }
     }
 
@@ -204,7 +204,7 @@ final class SplitPhotos {
         try {
             return Long.parseLong(s.strip());
         } catch (NumberFormatException e) {
-            throw new Usage(option + " needs a whole number, not '" + s + "'");
+            throw new Usage(option + " needs a whole number, not '" + Usage.shown(s.strip()) + "'");
         }
     }
 
