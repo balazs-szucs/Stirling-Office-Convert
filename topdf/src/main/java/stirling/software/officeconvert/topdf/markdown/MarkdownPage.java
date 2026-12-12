@@ -53,6 +53,7 @@ public final class MarkdownPage {
 
     private static final Parser PARSER = Parser.builder().postProcessor(new Flatten()).extensions(EXTENSIONS)
             .customInlineContentParserFactory(new MathParsers.Inline())
+            .customInlineContentParserFactory(new Autolinks.Angles())
             .customBlockParserFactory(new MathParsers.Blocks()).postProcessor(new GitHubBlocks())
             .postProcessor(new Autolinks())
             .maxOpenBlockParsers(MAX_NESTING).maxInlineNesting(Flatten.MAX_INLINE_DEPTH).build();

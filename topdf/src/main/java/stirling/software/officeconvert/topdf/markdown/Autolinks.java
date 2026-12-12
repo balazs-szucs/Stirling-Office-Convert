@@ -3,7 +3,11 @@ package stirling.software.officeconvert.topdf.markdown;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import org.commonmark.internal.util.Html5Entities;
 import org.commonmark.node.AbstractVisitor;
 import org.commonmark.node.HardLineBreak;
 import org.commonmark.node.Image;
@@ -12,6 +16,15 @@ import org.commonmark.node.Node;
 import org.commonmark.node.SoftLineBreak;
 import org.commonmark.node.Text;
 import org.commonmark.parser.PostProcessor;
+import org.commonmark.parser.SourceLines;
+import org.commonmark.parser.beta.InlineContentParser;
+import org.commonmark.parser.beta.InlineContentParserFactory;
+import org.commonmark.parser.beta.InlineParserState;
+import org.commonmark.parser.beta.ParsedInline;
+import org.commonmark.parser.beta.Position;
+import org.commonmark.parser.beta.Scanner;
+import org.commonmark.text.AsciiMatcher;
+import org.commonmark.text.CharMatcher;
 
 final class Autolinks implements PostProcessor {
 
@@ -222,5 +235,82 @@ final class Autolinks implements PostProcessor {
 
     private static boolean emailDomain(char c) {
         return c < 128 && (Character.isLetterOrDigit(c) || c == '-' || c == '_');
+    }
+
+    // Angle autolinks are scanned on the raw source like the built-in parser, but character
+    // references in the destination and text are decoded (entities only; backslash escapes
+    // stay literal), as in cmark's clean-url handling for autolinks.
+    static final class Angles implements InlineContentParserFactory {
+
+        @Override
+        public Set<Character> getTriggerCharacters() {
+            return Set.of('<');
+        }
+
+        @Override
+        public InlineContentParser create() {
+            return new AngleParser();
+        }
+    }
+
+    private static final class AngleParser implements InlineContentParser {
+
+        private static final CharMatcher ANGLE_BRACKETS = AsciiMatcher.builder().c('<').c('>').build();
+
+        private static final Pattern URI = Pattern.compile("^[a-zA-Z][a-zA-Z0-9.+-]{1,31}:[^<>\\u0000-\\u0020]*$");
+
+        private static final Pattern EMAIL = Pattern.compile(
+                "^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
+                        + "(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*+$");
+
+        private static final Pattern ENTITY = Pattern
+                .compile("&(?:#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[A-Za-z][A-Za-z0-9]{0,30});");
+
+        @Override
+        public ParsedInline tryParse(InlineParserState state) {
+            Scanner scanner = state.scanner();
+            scanner.next();
+            Position textStart = scanner.position();
+            if (scanner.find(ANGLE_BRACKETS) > 0) {
+                if (scanner.peek() != '>') {
+                    return ParsedInline.none();
+                }
+                SourceLines textSource = scanner.getSource(textStart, scanner.position());
+                String content = textSource.getContent();
+                scanner.next();
+                String decoded = decodeEntities(content);
+                String destination = URI.matcher(content).matches() ? decoded
+                        : EMAIL.matcher(content).matches() ? "mailto:" + decoded : null;
+                if (destination != null) {
+                    Link link = new Link(destination, null);
+                    Text text = new Text(decoded);
+                    text.setSourceSpans(textSource.getSourceSpans());
+                    link.appendChild(text);
+                    return ParsedInline.of(link, scanner.position());
+                }
+            }
+            return ParsedInline.none();
+        }
+
+        private static String decodeEntities(String s) {
+            if (s.indexOf('&') < 0) {
+                return s;
+            }
+            Matcher matcher = ENTITY.matcher(s);
+            StringBuilder out = null;
+            int last = 0;
+            while (matcher.find()) {
+                String decoded = Html5Entities.entityToString(matcher.group());
+                if (decoded.equals(matcher.group())) {
+                    continue;
+                }
+                if (out == null) {
+                    out = new StringBuilder(s.length());
+                }
+                out.append(s, last, matcher.start()).append(decoded);
+                last = matcher.end();
+            }
+            return out == null ? s : out.append(s, last, s.length()).toString();
+        }
     }
 }

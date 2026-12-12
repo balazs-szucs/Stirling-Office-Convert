@@ -281,4 +281,78 @@ class MarkdownPageTest {
     void runsOfDollarsStayText() {
         assertTrue(body("Costs $$$ and $x$\n").contains("$$$"));
     }
+
+    @Test
+    void angleAutolinksDecodeCharacterReferences() {
+        String html = body("<https://example.com?a=1&amp;b=2> <https://example.com/f&ouml;&ouml;> "
+                + "<https://example.com/&#169;> <https://example.com/&MadeUpEntity;>\n");
+        assertTrue(html.contains("href=\"https://example.com?a=1&amp;b=2\">https://example.com?a=1&amp;b=2</a>"), html);
+        assertTrue(html.contains("href=\"https://example.com/f%C3%B6%C3%B6\">https://example.com/föö</a>"), html);
+        assertTrue(html.contains("href=\"https://example.com/%C2%A9\">https://example.com/©</a>"), html);
+        assertTrue(html.contains("href=\"https://example.com/&amp;MadeUpEntity;\">https://example.com/&amp;MadeUpEntity;</a>"),
+                html);
+        String invalid = body("<https://example.com/&#0;&#xD800;&#x110000;>\n");
+        assertTrue(invalid.contains("href=\"https://example.com/%EF%BF%BD%EF%BF%BD%EF%BF%BD\""), invalid);
+        assertEquals(3, invalid.split("�", -1).length - 1, invalid);
+        String escaped = body("<https://example.com?find=\\*>\n");
+        assertTrue(escaped.contains("href=\"https://example.com?find=%5C*\">https://example.com?find=\\*</a>"), escaped);
+        assertTimeoutPreemptively(Duration.ofSeconds(4), () -> assertTrue(
+                body("<https://example.com/" + "&amp;".repeat(50_000) + ">\n").contains("&amp;&amp;")));
+    }
+
+    @Test
+    void characterReferencesDecodeExceptInCode() {
+        String html = body("&nbsp; &amp; &copy; &AElig; &frac34; &#35; &#x22; &#0; &#xD800; &#x110000; &#x10FFFF;\n\n"
+                + "`&copy;`\n\n    &copy;\n\n[foo](https://example.com/f&ouml; \"f&ouml;\")\n\n``` f&ouml;\nfoo\n```\n");
+        assertTrue(html.contains("\u00A0 &amp; © Æ ¾ # &quot; � � �"), html);
+        assertEquals(3, html.split("�", -1).length - 1, html);
+        assertTrue(html.contains("\uDBFF\uDFFF"), html);
+        assertTrue(html.contains("<code>&amp;copy;</code>"), html);
+        assertTrue(html.contains("<code>&amp;copy;\n</code>"), html);
+        assertTrue(html.contains("href=\"https://example.com/f%C3%B6\" title=\"fö\""), html);
+        assertTrue(html.contains("class=\"language-fö\""), html);
+        String noncharacters = body("a&#xFDD0;b&#xFFFE;c&#xFFFF;d&#x1FFFE;e\n");
+        assertTrue(noncharacters.contains("\uFDD0"), noncharacters);
+        assertTrue(noncharacters.contains("\uFFFE"), noncharacters);
+        assertTrue(noncharacters.contains("\uFFFF"), noncharacters);
+        assertTrue(noncharacters.contains("\uD83F\uDFFE"), noncharacters);
+    }
+
+    @Test
+    void semicolonLessAndUnknownReferencesStayLiteral() {
+        String html = body("&nbsp &copy &MadeUpEntity; &x; &#; &#x; &#87654321; &#abcdef0; &#11141112; &COPY; &Copy;\n");
+        assertTrue(html.contains("&amp;nbsp &amp;copy &amp;MadeUpEntity; &amp;x; &amp;#; &amp;#x;"), html);
+        assertTrue(html.contains("&amp;#87654321;"), html);
+        assertTrue(html.contains("&amp;#abcdef0;"), html);
+        assertTrue(html.contains("&amp;#11141112;"), html);
+        assertTrue(html.contains("© &amp;Copy;"), html);
+    }
+
+    @Test
+    void characterReferencesCannotStandInForStructure() {
+        String html = body("&#42;foo&#42;\n\n&#42; foo\n\nfoo&#10;&#10;bar\n\n[a](url &quot;tit&quot;)\n");
+        assertTrue(html.contains("<p>*foo*</p>"), html);
+        assertTrue(html.contains("<p>* foo</p>"), html);
+        assertTrue(html.contains("<p>foo\n\nbar</p>"), html);
+        assertFalse(html.contains("<a "), html);
+    }
+
+    @Test
+    void bareAutolinksSpanCharacterReferences() {
+        String html = body("www.example.com?a=1&amp;b=2\n\n&#119;ww.example.com\n\nfoo&#64;bar.com\n\n"
+                + "www.google.com/search?q=commonmark&hl;\n");
+        assertTrue(html.contains("href=\"http://www.example.com?a=1&amp;b=2\">www.example.com?a=1&amp;b=2</a>"), html);
+        assertTrue(html.contains("href=\"http://www.example.com\">www.example.com</a>"), html);
+        assertTrue(html.contains("href=\"mailto:foo@bar.com\">foo@bar.com</a>"), html);
+        assertTrue(html.contains("href=\"http://www.google.com/search?q=commonmark\">www.google.com/search?q=commonmark</a>"
+                + "&amp;hl;"), html);
+    }
+
+    @Test
+    void entityEncodedSchemesAreDecodedBeforeSanitizing() {
+        String html = body("[a](&#106;avascript:alert(1)) [b](javascript&colon;alert(2)) [c](https&colon;//example.com/)\n");
+        assertTrue(html.contains("href=\"https://example.com/\""), html);
+        assertFalse(html.contains("javascript:"), html);
+        assertEquals(2, html.split("href=\"\"", -1).length - 1, html);
+    }
 }
