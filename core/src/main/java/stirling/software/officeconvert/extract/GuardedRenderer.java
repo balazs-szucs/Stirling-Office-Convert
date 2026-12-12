@@ -6,7 +6,9 @@ import java.awt.Shape;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -83,25 +85,33 @@ public class GuardedRenderer extends PDFRenderer {
         private boolean left;
         private final Map<COSDictionary, String[]> builtIn = new HashMap<>();
         private final PageTokens pageTokens;
+        private final FormTokens formTokens;
+        private final Deque<Object[]> formReplay = new ArrayDeque<>();
         private Object[] replay;
 
         public Drawer(PageDrawerParameters parameters, String pass) throws IOException {
-            this(parameters, pass, OperatorBudget.MAX_FORMS, null);
+            this(parameters, pass, OperatorBudget.MAX_FORMS, null, null);
         }
 
         public Drawer(PageDrawerParameters parameters, String pass, PageTokens pageTokens) throws IOException {
-            this(parameters, pass, OperatorBudget.MAX_FORMS, pageTokens);
+            this(parameters, pass, OperatorBudget.MAX_FORMS, pageTokens, null);
+        }
+
+        public Drawer(PageDrawerParameters parameters, String pass, PageTokens pageTokens, FormTokens formTokens)
+                throws IOException {
+            this(parameters, pass, OperatorBudget.MAX_FORMS, pageTokens, formTokens);
         }
 
         Drawer(PageDrawerParameters parameters, String pass, int maxForms) throws IOException {
-            this(parameters, pass, maxForms, null);
+            this(parameters, pass, maxForms, null, null);
         }
 
-        private Drawer(PageDrawerParameters parameters, String pass, int maxForms, PageTokens pageTokens)
-                throws IOException {
+        private Drawer(PageDrawerParameters parameters, String pass, int maxForms, PageTokens pageTokens,
+                FormTokens formTokens) throws IOException {
             super(parameters);
             budget = new OperatorBudget(pass, maxForms);
             this.pageTokens = pageTokens;
+            this.formTokens = formTokens;
         }
 
         @Override
@@ -131,6 +141,26 @@ public class GuardedRenderer extends PDFRenderer {
         // True for the stand-in operator that replays the page's recorded content in place
         public boolean replays(Operator operator) {
             return replay != null && PageTokens.REPLAY.equals(operator.getName());
+        }
+
+        public boolean replaysForm(Operator operator) {
+            return formTokens != null && FormTokens.replays(operator);
+        }
+
+        private void replayForm() throws IOException {
+            Object[] tokens = formReplay.poll();
+            if (tokens == null) {
+                return;
+            }
+            List<COSBase> arguments = new ArrayList<>();
+            for (Object token : tokens) {
+                if (token instanceof Operator operator) {
+                    processOperator(operator, arguments);
+                    arguments.clear();
+                } else {
+                    arguments.add((COSBase) token);
+                }
+            }
         }
 
         private void replayPage() throws IOException {
@@ -170,6 +200,10 @@ public class GuardedRenderer extends PDFRenderer {
 
         @Override
         protected void processOperator(Operator operator, List<COSBase> operands) throws IOException {
+            if (replaysForm(operator)) {
+                replayForm();
+                return;
+            }
             if (replays(operator)) {
                 replayPage();
                 return;
@@ -192,19 +226,61 @@ public class GuardedRenderer extends PDFRenderer {
 
         @Override
         public void showForm(PDFormXObject form) throws IOException {
-            if (budget.form()) {
-                super.showForm(form);
-            } else {
+            if (!budget.form()) {
                 left = true;
+                return;
+            }
+            Object[] recorded = null;
+            if (formTokens != null) {
+                try {
+                    recorded = formTokens.of(form);
+                } catch (InterruptedIOException e) {
+                    throw e;
+                } catch (IOException | RuntimeException e) {
+                    recorded = null;
+                }
+            }
+            if (recorded == null) {
+                super.showForm(form);
+                return;
+            }
+            formReplay.push(recorded);
+            try {
+                super.showForm(FormTokens.wrap(form));
+            } finally {
+                if (formReplay.peek() == recorded) {
+                    formReplay.pop();
+                }
             }
         }
 
         @Override
         public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
-            if (budget.form()) {
-                super.showTransparencyGroup(form);
-            } else {
+            if (!budget.form()) {
                 left = true;
+                return;
+            }
+            Object[] recorded = null;
+            if (formTokens != null) {
+                try {
+                    recorded = formTokens.of(form);
+                } catch (InterruptedIOException e) {
+                    throw e;
+                } catch (IOException | RuntimeException e) {
+                    recorded = null;
+                }
+            }
+            if (recorded == null) {
+                super.showTransparencyGroup(form);
+                return;
+            }
+            formReplay.push(recorded);
+            try {
+                super.showTransparencyGroup((PDTransparencyGroup) FormTokens.wrap(form));
+            } finally {
+                if (formReplay.peek() == recorded) {
+                    formReplay.pop();
+                }
             }
         }
 

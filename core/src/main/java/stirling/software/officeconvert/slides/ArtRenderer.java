@@ -31,6 +31,7 @@ import org.apache.pdfbox.rendering.PageDrawerParameters;
 import org.apache.pdfbox.util.Matrix;
 import org.apache.pdfbox.util.Vector;
 
+import stirling.software.officeconvert.extract.FormTokens;
 import stirling.software.officeconvert.extract.GuardedRenderer;
 import stirling.software.officeconvert.extract.HiddenContent;
 import stirling.software.officeconvert.extract.PageTokens;
@@ -45,6 +46,7 @@ final class ArtRenderer extends PDFRenderer {
     private long operators;
     private final HiddenContent hidden;
     private final PageTokens tokens = new PageTokens();
+    private final FormTokens forms = new FormTokens();
 
     ArtRenderer(PDDocument document) {
         super(document);
@@ -122,12 +124,12 @@ final class ArtRenderer extends PDFRenderer {
         private int nested;
 
         Drawer(PageDrawerParameters parameters) throws IOException {
-            super(parameters, "drawing slide art", tokens);
+            super(parameters, "drawing slide art", tokens, forms);
         }
 
         @Override
         protected void processOperator(Operator operator, List<COSBase> operands) throws IOException {
-            if (replays(operator)) {
+            if (replays(operator) || replaysForm(operator)) {
                 super.processOperator(operator, operands);
                 return;
             }

@@ -42,6 +42,7 @@ import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.util.Matrix;
 import org.apache.pdfbox.util.Vector;
 
+import stirling.software.officeconvert.extract.FormTokens;
 import stirling.software.officeconvert.extract.HiddenContent;
 import stirling.software.officeconvert.extract.OperatorBudget;
 import stirling.software.officeconvert.extract.PdfColours;
@@ -97,6 +98,8 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
     private Point2D current = new Point2D.Float();
     private int order;
     private final OperatorBudget budget = new OperatorBudget("ordering paint");
+    private FormTokens forms;
+    private final Deque<Object[]> formReplay = new ArrayDeque<>();
     private float radius;
     private int maskedGroups;
     private int blendedGroups;
@@ -119,8 +122,14 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
     }
 
     static PaintOrder read(PDPage page, AffineTransform toDisplay, float width, float height, HiddenContent hidden) {
+        return read(page, toDisplay, width, height, hidden, new FormTokens());
+    }
+
+    static PaintOrder read(PDPage page, AffineTransform toDisplay, float width, float height, HiddenContent hidden,
+            FormTokens forms) {
         PaintOrder p = new PaintOrder(page, toDisplay, width, height);
         p.hiddenContent = hidden;
+        p.forms = forms;
         hidden.reset();
         try {
             p.processPage(page);
@@ -292,17 +301,43 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
 
     @Override
     protected void processOperator(Operator operator, List<COSBase> operands) throws IOException {
+        if (forms != null && FormTokens.replays(operator)) {
+            replayForm();
+            return;
+        }
         if (!budget.run(operator)) {
             return;
         }
         try {
-            Operator painted = hiddenContent == null ? operator : hiddenContent.painted(operator, operands, getResources());
-            if (painted != null) {
-                super.processOperator(painted, painted == operator ? operands : List.of());
-            }
+            apply(operator, operands);
         } catch (InterruptedIOException e) {
             throw e;
         } catch (IOException | RuntimeException e) {
+        }
+    }
+
+    private void apply(Operator operator, List<COSBase> operands) throws IOException {
+        Operator painted = hiddenContent == null ? operator : hiddenContent.painted(operator, operands, getResources());
+        if (painted != null) {
+            super.processOperator(painted, painted == operator ? operands : List.of());
+        }
+    }
+
+    private void replayForm() throws IOException {
+        Object[] tokens = formReplay.poll();
+        if (tokens == null) {
+            return;
+        }
+        List<COSBase> arguments = new ArrayList<>();
+        for (Object token : tokens) {
+            if (token instanceof Operator op) {
+                if (budget.run(op)) {
+                    apply(op, arguments);
+                }
+                arguments.clear();
+            } else {
+                arguments.add((COSBase) token);
+            }
         }
     }
 
@@ -315,7 +350,19 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
         formClips.push(clips());
         try {
             if (budget.form()) {
-                super.showForm(form);
+                Object[] recorded = forms == null ? null : forms.of(form);
+                if (recorded == null) {
+                    super.showForm(form);
+                } else {
+                    formReplay.push(recorded);
+                    try {
+                        super.showForm(FormTokens.wrap(form));
+                    } finally {
+                        if (formReplay.peek() == recorded) {
+                            formReplay.pop();
+                        }
+                    }
+                }
             }
         } finally {
             formClips.pop();
@@ -348,7 +395,19 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
         maskedGroups += masked ? 1 : 0;
         blendedGroups += blended ? 1 : 0;
         try {
-            super.showTransparencyGroup(form);
+            Object[] recorded = forms == null ? null : forms.of(form);
+            if (recorded == null) {
+                super.showTransparencyGroup(form);
+            } else {
+                formReplay.push(recorded);
+                try {
+                    super.showTransparencyGroup((PDTransparencyGroup) FormTokens.wrap(form));
+                } finally {
+                    if (formReplay.peek() == recorded) {
+                        formReplay.pop();
+                    }
+                }
+            }
         } finally {
             maskedGroups -= masked ? 1 : 0;
             blendedGroups -= blended ? 1 : 0;

@@ -49,6 +49,7 @@ import org.apache.pdfbox.util.Matrix;
 import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.build.RgbPixels;
+import stirling.software.officeconvert.extract.FormTokens;
 import stirling.software.officeconvert.extract.GuardedRenderer;
 import stirling.software.officeconvert.extract.PdfColours;
 import stirling.software.officeconvert.memory.Admission;
@@ -588,13 +589,15 @@ public final class FixedHtml {
 
     private static final class WithoutText extends GuardedRenderer {
 
+        private final FormTokens forms = new FormTokens();
+
         WithoutText(PDDocument doc) throws IOException {
             super(doc, PASS);
         }
 
         @Override
         protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
-            return new GuardedRenderer.Drawer(parameters, PASS) {
+            return new GuardedRenderer.Drawer(parameters, PASS, null, forms) {
                 @Override
                 protected void showFontGlyph(Matrix matrix, PDFont font, int code, Vector displacement)
                         throws IOException {
