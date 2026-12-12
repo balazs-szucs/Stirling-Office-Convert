@@ -262,7 +262,8 @@ final class BoxCss {
     // Overflow hidden under a fixed or maximum height, or a line clamp, shows only what fits; -1 when it does not clip
     static float clipHeight(Map<String, String> d, Look look) {
         String overflow = d.getOrDefault("overflow-y", d.getOrDefault("overflow", "")).strip().toLowerCase(Locale.ROOT);
-        if (!overflow.startsWith("hidden") && !overflow.startsWith("clip")) {
+        boolean clip = overflow.startsWith("clip");
+        if (!clip && !overflow.startsWith("hidden")) {
             return -1;
         }
         String clamp = d.getOrDefault("-webkit-line-clamp", d.getOrDefault("line-clamp", "")).strip();
@@ -271,7 +272,30 @@ final class BoxCss {
         }
         String h = d.getOrDefault("max-height", d.get("height"));
         Float pt = h == null || h.contains("%") ? null : Css.length(h, look.size, 0);
-        return pt == null || pt <= 1 ? -1 : pt;
+        if (pt == null || pt <= 1) {
+            return -1;
+        }
+        // Margin expands the clip edge only.
+        return clip ? pt + clipMargin(d, look) : pt;
+    }
+
+    // Visual-box keywords use the padding box here.
+    private static float clipMargin(Map<String, String> d, Look look) {
+        String v = d.get("overflow-clip-margin");
+        if (v == null) {
+            return 0;
+        }
+        for (String token : Css.tokens(v)) {
+            String t = token.strip().toLowerCase(Locale.ROOT);
+            if (t.endsWith("-box") || t.contains("%")) {
+                continue;
+            }
+            Float pt = Css.length(t, look.size, 0);
+            if (pt != null) {
+                return Math.max(0, Math.min(pt, 14_400));
+            }
+        }
+        return 0;
     }
 
     private static float lineHeight(Look look) {
