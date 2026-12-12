@@ -1,0 +1,2 @@
+FAIL input.pdf: The PDF could not be repaired: the rebuilt file failed its own check (it has 0 usable pages where the input has 1)
+exit 1, no output PDF written

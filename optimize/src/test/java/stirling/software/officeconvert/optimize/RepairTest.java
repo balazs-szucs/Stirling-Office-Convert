@@ -149,6 +149,25 @@ class RepairTest {
     }
 
     @Test
+    void salvageThatFindsNoUsablePageDoesNotEmitPagelessPdf() throws Exception {
+        // Fuzz repro (pdfmut2-4300208): broken page header, no usable page survives.
+        String content = "BT /F1 24 Tf 10 10 Td (Hello) Tj ET";
+        String pdf = "%PDF-D.4\n"
+                + "1 0 obj\n<</|ype/Catalog/Pages 2 0 R>>\nendobj\n"
+                + "2 0 obj\n<</Type/Pages/Kads[3 0 R]/Count 1>>\nendobj\n"
+                + "{ 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]"
+                + "/Resources<</Font<</F1 5 0 R>>>>/Contents 4 0 R>>\nendobj\n"
+                + "4 0 obj\n<</Length " + content.length() + ">>\nstream\n" + content + "\nendstream\nendobj\n"
+                + "5 0 obj\n<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>\nendobj\n";
+        Path in = write("pageless-salvage", pdf);
+        Path out = dir.resolve("pageless-salvage-out.pdf");
+        IOException failure = assertThrows(IOException.class,
+                () -> PdfOptimizer.optimize(in, out, PdfOptimizer.Options.defaults()));
+        assertTrue(failure.getMessage().contains("could not be repaired"), failure.getMessage());
+        assertFalse(Files.exists(out), "no pageless PDF is left behind");
+    }
+
+    @Test
     void aHugePageCountIsCorrected() throws Exception {
         Path good = pages(2).write(dir, "good");
         Path in = write("huge", text(good).replace("/Count 2", "/Count 1410065407"));

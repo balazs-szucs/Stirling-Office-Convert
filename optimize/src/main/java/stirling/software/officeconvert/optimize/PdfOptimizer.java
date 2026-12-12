@@ -131,11 +131,12 @@ public final class PdfOptimizer {
         Path lines = Files.createTempFile(folder, ".lines-", ".part");
         try {
             int[] shown = {0};
+            boolean[] salvagedInput = {false};
             String[] failed = {null};
             Rewrite.Run run = DEADLINE.run(options.timeout(), () -> {
                 Admission.Ticket ticket = Admission.jvm().enter(estimate(size));
                 try {
-                    Rewrite.Run done = attempt(in, lines, part, folder, options, size, shown);
+                    Rewrite.Run done = attempt(in, lines, part, folder, options, size, shown, salvagedInput);
                     if (done.result().rewritten()) {
                         try {
                             check(part, options.password(), shown[0]);
@@ -153,7 +154,7 @@ public final class PdfOptimizer {
             Result result = run.result();
             PdfFiles.stopIfInterrupted();
             if (failed[0] != null) {
-                if (shown[0] == 0) {
+                if (shown[0] == 0 || salvagedInput[0]) {
                     throw new IOException("The PDF could not be repaired: the rebuilt file failed its own check ("
                             + failed[0] + ")");
                 }
@@ -187,7 +188,7 @@ public final class PdfOptimizer {
     }
 
     private static Rewrite.Run attempt(Path in, Path lines, Path part, Path folder, Options options, long size,
-            int[] shown) throws IOException {
+            int[] shown, boolean[] salvagedInput) throws IOException {
         List<String> notes = new ArrayList<>();
         Path source = in;
         int restored = LineEndings.restore(in, lines);
@@ -202,6 +203,9 @@ public final class PdfOptimizer {
         try (PDDocument open = doc) {
             if (salvaged == null) {
                 shown[0] = PageTree.census(open.getDocument(), false);
+            } else {
+                shown[0] = salvaged.pages();
+                salvagedInput[0] = true;
             }
             if (salvaged == null && !open.isEncrypted() && open.getNumberOfPages() == 0) {
                 Path emptyRepair = Files.createTempFile(folder, ".salvage-", ".part");
@@ -212,6 +216,8 @@ public final class PdfOptimizer {
                     Salvage.Rebuilt recovered = offset == null ? null
                             : Salvage.rebuildEmpty(source, emptyRepair, offset);
                     if (recovered != null) {
+                        shown[0] = recovered.pages();
+                        salvagedInput[0] = true;
                         try (PDDocument recoveredDoc = PdfFiles.openAsStored(emptyRepair, options.password());
                                 OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
                             Rewrite.Run r = Rewrite.run(recoveredDoc, os, options, size);
