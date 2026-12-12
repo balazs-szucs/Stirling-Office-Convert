@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.extract;
 
 import java.io.IOException;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
@@ -112,6 +113,10 @@ final class GlyphCollector extends PDFStreamEngine {
         float hiddenWidth;
         float hiddenBaseline;
         boolean partlyHidden;
+        boolean bounds;
+        float boundsBaseline;
+        float boundsSize;
+        int boundsRgb;
 
         Span(String actual, int start) {
             this.actual = actual;
@@ -135,6 +140,7 @@ final class GlyphCollector extends PDFStreamEngine {
 
     private final Map<COSDictionary, Float> outlineScales = new WeakHashMap<>();
     private final Deque<Span> spans = new ArrayDeque<>();
+    private Map<COSDictionary, Map<Integer, String>> actualByPage = Map.of();
     private Span outerActual;
     private int actualDepth;
     private int untracked;
@@ -197,7 +203,7 @@ final class GlyphCollector extends PDFStreamEngine {
         }, parsed);
         addOperator(new BeginText(this));
         addOperator(new Concatenate(this));
-        addOperator(new DrawObject(this));
+        addOperator(new PictureSpan());
         addOperator(new EndText(this));
         addOperator(new SetGraphicsStateParameters(this));
         addOperator(new Save(this));
@@ -247,6 +253,7 @@ final class GlyphCollector extends PDFStreamEngine {
         collector.document = doc;
         collector.layers = OptionalContent.of(doc);
         collector.hiddenContent = new HiddenContent(collector.layers);
+        collector.actualByPage = ActualTexts.of(doc);
         collector.startPage = first + 1;
         collector.endPage = last + 1;
         collector.nextIndex = first;
@@ -407,6 +414,9 @@ final class GlyphCollector extends PDFStreamEngine {
             return;
         }
         String actual = properties == null ? null : properties.getString(COSName.ACTUAL_TEXT);
+        if (actual == null && properties != null) {
+            actual = actualFor(properties.getInt(COSName.MCID));
+        }
         Span span = new Span(actual, current.size());
         spans.push(span);
         if (actual != null && actualDepth++ == 0) {
@@ -455,7 +465,78 @@ final class GlyphCollector extends PDFStreamEngine {
         if (advance > open.hiddenWidth) {
             open.hiddenWidth = advance;
             open.hiddenBaseline = getCurrentPage().getCropBox().getUpperRightY() - trm.getTranslateY();
+            open.bounds = true;
+            open.boundsBaseline = open.hiddenBaseline;
+            if (open.boundsSize == 0) {
+                open.boundsSize = Math.abs(trm.getScaleY());
+            }
+            open.boundsRgb = PdfColours.toRgb(getGraphicsState().getNonStrokingColor(), 0);
         }
+    }
+
+    private String actualFor(int mcid) {
+        if (mcid < 0 || actualByPage.isEmpty()) {
+            return null;
+        }
+        PDPage page = getCurrentPage();
+        if (page == null) {
+            return null;
+        }
+        Map<Integer, String> byMcid = actualByPage.get(page.getCOSObject());
+        return byMcid == null ? null : byMcid.get(mcid);
+    }
+
+    private final class PictureSpan extends DrawObject {
+
+        PictureSpan() {
+            super(GlyphCollector.this);
+        }
+
+        @Override
+        public void process(Operator operator, List<COSBase> operands) throws IOException {
+            capturePicture(operands);
+            super.process(operator, operands);
+        }
+    }
+
+    private void capturePicture(List<COSBase> operands) {
+        Span open = outerActual;
+        if (open == null || rotation % 360 != 0 || operands == null || operands.isEmpty()
+                || !(operands.getFirst() instanceof COSName name)) {
+            return;
+        }
+        PDResources resources = getResources();
+        if (resources == null || !resources.isImageXObject(name)) {
+            return;
+        }
+        AffineTransform at = getGraphicsState().getCurrentTransformationMatrix().createAffineTransform();
+        float minX = Float.MAX_VALUE;
+        float maxX = -Float.MAX_VALUE;
+        float minY = Float.MAX_VALUE;
+        float maxY = -Float.MAX_VALUE;
+        Point2D.Float point = new Point2D.Float();
+        for (float cornerX = 0; cornerX <= 1; cornerX += 1) {
+            for (float cornerY = 0; cornerY <= 1; cornerY += 1) {
+                at.transform(new Point2D.Float(cornerX, cornerY), point);
+                minX = Math.min(minX, point.x);
+                maxX = Math.max(maxX, point.x);
+                minY = Math.min(minY, point.y);
+                maxY = Math.max(maxY, point.y);
+            }
+        }
+        if (!(maxX > minX) || !(maxY > minY)) {
+            return;
+        }
+        org.apache.pdfbox.pdmodel.common.PDRectangle crop = getCurrentPage().getCropBox();
+        open.lo = Math.min(open.lo, minX - crop.getLowerLeftX());
+        open.hi = Math.max(open.hi, maxX - crop.getLowerLeftX());
+        if (!open.bounds) {
+            float height = maxY - minY;
+            open.boundsBaseline = crop.getUpperRightY() - (minY + 0.2f * height);
+            open.boundsSize = height / 1.2f;
+            open.boundsRgb = PdfColours.toRgb(getGraphicsState().getNonStrokingColor(), 0);
+        }
+        open.bounds = true;
     }
 
     private boolean clippedAway(Matrix trm, Vector displacement) {
@@ -484,7 +565,11 @@ final class GlyphCollector extends PDFStreamEngine {
     private static final float GLYPH_MIDDLE = 0.3f;
 
     private void actualText(Span s) {
-        if (s.start < 0 || s.start >= current.size()) {
+        if (s.start < 0) {
+            return;
+        }
+        if (s.start >= current.size()) {
+            emitActual(s);
             return;
         }
         List<RawGlyph> span = current.subList(s.start, current.size());
@@ -497,6 +582,37 @@ final class GlyphCollector extends PDFStreamEngine {
         if (outerActual != null) {
             outerActual.partlyHidden = true;
         }
+    }
+
+    private void emitActual(Span s) {
+        String text = clean(s.actual);
+        if (text == null || text.isBlank() || !s.bounds || rotation % 360 != 0) {
+            return;
+        }
+        if (current.size() >= MAX_PAGE_GLYPHS) {
+            return;
+        }
+        float size = s.boundsSize > 0 ? s.boundsSize : 12f;
+        float width = s.hi - s.lo;
+        if (!(width > 0)) {
+            width = Math.max(1, text.codePointCount(0, text.length())) * size * 0.5f;
+        }
+        float baseline = s.boundsBaseline;
+        Glyph glyph = new Glyph(
+                text,
+                s.lo,
+                width,
+                baseline,
+                size,
+                size * 0.8f,
+                size * 0.2f,
+                FontInfo.DEFAULT,
+                s.boundsRgb,
+                seq++,
+                size * DEFAULT_SPACE_EM,
+                false,
+                false);
+        current.add(new RawGlyph(glyph, 0, false, s.lo, baseline));
     }
 
     private boolean merge(Span s, List<RawGlyph> span) {
