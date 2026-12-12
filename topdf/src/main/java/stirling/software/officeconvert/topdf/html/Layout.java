@@ -66,7 +66,13 @@ final class Layout {
         }
         int columns = grid ? gridColumns(d.get("grid-template-columns"), look, room) : items.size();
         if (grid && columns < 2) {
-            return areas(items, d.get("grid-template-areas"), look, room, ctx, gap);
+            return areas(items, d.get("grid-template-areas"), look, room, ctx, gap, null);
+        }
+        if (grid && allNamed(items, d.get("grid-template-areas"), look, ctx)) {
+            Plan named = areas(items, d.get("grid-template-areas"), look, room, ctx, gap, d);
+            if (named != null) {
+                return named;
+            }
         }
         if (columns < 2 || grid && spanAll(items, columns, look, ctx)) {
             return null;
@@ -88,6 +94,14 @@ final class Layout {
             float[] widths = widths(items, columns, look, room, ctx, grid ? d : null);
             if (widths == null) {
                 return null;
+            }
+            if (grid) {
+                List<List<int[]>> placed = placeSpans(items, d, look, ctx, columns);
+                if (placed != null) {
+                    return cramped(words, widths, placed, look, gap)
+                            ? null
+                            : new Plan(items, false, columns, widths, gap, placed);
+                }
             }
             if (!cramped(words, widths, look)) {
                 return new Plan(items, false, columns, widths, gap);
@@ -201,13 +215,224 @@ final class Layout {
         return w < Math.min(words.longest(), 14) * look.size * 0.5f || w < 90 && words.length() > 30;
     }
 
+    // Auto-placement with grid-column spans and definite starts, in the named-areas cell shape:
+    // per row, cells of {item or -1, column span, 0}. Null when no item declares either.
+    // The column axis of CSS Grid 1 SS8.5 step 4: items in order-modified document order, a sparse
+    // cursor that only moves forward, or a dense restart that backfills holes. Grid-row placement
+    // is not modelled, and spans or starts past the explicit columns are clamped to them.
+    private static List<List<int[]>> placeSpans(List<Element> items, Map<String, String> container, Look look,
+            HtmlContext ctx, int columns) {
+        int[][] spans = new int[items.size()][];
+        int[] orders = new int[items.size()];
+        boolean any = false;
+        for (int i = 0; i < items.size(); i++) {
+            spans[i] = columnSpan(items.get(i), look, ctx, columns);
+            orders[i] = orderOf(items.get(i), look, ctx);
+            any |= spans[i][0] >= 0 || spans[i][1] > 1 || orders[i] != 0;
+        }
+        if (!any) {
+            return null;
+        }
+        boolean dense = container.getOrDefault("grid-auto-flow", "").toLowerCase(Locale.ROOT).contains("dense");
+        List<Integer> seq = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) {
+            seq.add(i);
+        }
+        seq.sort(java.util.Comparator.comparingInt(i -> orders[i]));
+        List<int[]> cover = new ArrayList<>();
+        int cursorR = 0;
+        int cursorC = 0;
+        for (int i : seq) {
+            int start = spans[i][0];
+            int span = Math.max(1, Math.min(columns, spans[i][1]));
+            if (start < 0 || start >= columns) {
+                start = -1;
+            } else {
+                span = Math.min(span, columns - start);
+            }
+            int r = dense ? 0 : cursorR;
+            int c = start >= 0 ? start : dense ? 0 : cursorC;
+            if (!dense && start >= 0 && start < cursorC) {
+                r++;
+            }
+            while (c + span > columns || covers(cover, r, c, span)) {
+                if (start >= 0 || c + span > columns) {
+                    r++;
+                    c = start >= 0 ? start : 0;
+                } else {
+                    c++;
+                }
+            }
+            if (r > 256) {
+                return null;
+            }
+            while (cover.size() <= r) {
+                int[] row = new int[columns];
+                Arrays.fill(row, -1);
+                cover.add(row);
+            }
+            for (int k = c; k < c + span; k++) {
+                cover.get(r)[k] = i;
+            }
+            if (!dense) {
+                cursorR = r;
+                cursorC = c;
+            }
+        }
+        List<List<int[]>> rows = new ArrayList<>();
+        for (int[] row : cover) {
+            List<int[]> cells = new ArrayList<>();
+            for (int c = 0; c < columns; ) {
+                int span = 1;
+                while (c + span < columns && row[c + span] == row[c]) {
+                    span++;
+                }
+                cells.add(new int[] {row[c], span, 0});
+                c += span;
+            }
+            rows.add(cells);
+        }
+        return rows;
+    }
+
+    private static boolean covers(List<int[]> cover, int r, int c, int span) {
+        if (r >= cover.size()) {
+            return false;
+        }
+        for (int k = c; k < c + span; k++) {
+            if (cover.get(r)[k] >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int orderOf(Element item, Look look, HtmlContext ctx) {
+        try {
+            return Integer.parseInt(ctx.declared(item, look).getOrDefault("order", "0").strip());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    // One item's grid-column: {0-based start column or -1 for auto, column span}
+    private static int[] columnSpan(Element item, Look look, HtmlContext ctx, int columns) {
+        Map<String, String> d = ctx.declared(item, look);
+        String value = d.getOrDefault("grid-column", "").strip().toLowerCase(Locale.ROOT);
+        String startPart = "";
+        String endPart = "";
+        if (!value.isEmpty()) {
+            String[] parts = value.split("/", 2);
+            startPart = parts[0].strip();
+            endPart = parts.length > 1 ? parts[1].strip() : "";
+        } else {
+            startPart = d.getOrDefault("grid-column-start", "").strip().toLowerCase(Locale.ROOT);
+            endPart = d.getOrDefault("grid-column-end", "").strip().toLowerCase(Locale.ROOT);
+        }
+        int startSpan = spanValue(startPart);
+        int endSpan = spanValue(endPart);
+        int start = startSpan > 0 ? -1 : lineIndex(startPart, columns);
+        int end = endSpan > 0 ? -1 : lineIndex(endPart, columns);
+        int span;
+        if (endSpan > 0) {
+            span = endSpan;
+        } else if (startSpan > 0) {
+            span = startSpan;
+        } else if (start >= 0 && end > start) {
+            span = end - start;
+        } else {
+            span = 1;
+            if (start < 0 && end > 0) {
+                start = end - 1;
+            }
+        }
+        return new int[] {start, Math.max(1, span)};
+    }
+
+    private static int spanValue(String part) {
+        if (part == null || !part.startsWith("span")) {
+            return -1;
+        }
+        String rest = part.substring(4).strip();
+        try {
+            return Math.max(1, Integer.parseInt(rest.split("\\s+")[0]));
+        } catch (RuntimeException e) {
+            return 1;
+        }
+    }
+
+    // A grid line as a 0-based boundary index: line 1 is 0, negative lines count from the end
+    private static int lineIndex(String part, int columns) {
+        if (part == null || part.isEmpty() || part.equals("auto") || part.startsWith("span")) {
+            return -1;
+        }
+        String token = part.split("\\s+")[0];
+        try {
+            int n = Integer.parseInt(token);
+            if (n > 0) {
+                return n - 1;
+            }
+            return n < 0 ? columns + n + 1 : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static boolean cramped(
+            List<Words> words, float[] widths, List<List<int[]>> placed, Look look, float gap) {
+        for (List<int[]> row : placed) {
+            int col = 0;
+            for (int[] cell : row) {
+                if (cell[0] >= 0) {
+                    float w = gap * (cell[1] - 1);
+                    for (int c = col; c < Math.min(widths.length, col + cell[1]); c++) {
+                        w += widths[c];
+                    }
+                    if (cramped(words.get(cell[0]), w, look)) {
+                        return true;
+                    }
+                }
+                col += cell[1];
+            }
+        }
+        return false;
+    }
+
+    // Every item names a distinct template area: only then do the area rectangles place all of them
+    private static boolean allNamed(List<Element> items, String template, Look look, HtmlContext ctx) {
+        if (template == null) {
+            return false;
+        }
+        Set<String> names = new HashSet<>();
+        Matcher m = AREA_ROW.matcher(template);
+        while (m.find()) {
+            for (String t : m.group(2).strip().split("\\s+")) {
+                if (!t.matches("[.]+")) {
+                    names.add(t);
+                }
+            }
+        }
+        if (names.isEmpty()) {
+            return false;
+        }
+        Set<String> claimed = new HashSet<>();
+        for (Element item : items) {
+            String area = ctx.declared(item, look).getOrDefault("grid-area", "").split("/")[0].strip();
+            if (!names.contains(area) || !claimed.add(area)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Rows of named areas: an item spans the columns and rows its name fills, as the page's grid places it
-    private static Plan areas(List<Element> items, String template, Look look, float room, HtmlContext ctx, float gap) {
+    private static Plan areas(List<Element> items, String template, Look look, float room, HtmlContext ctx, float gap,
+            Map<String, String> container) {
         List<String[]> rows = new ArrayList<>();
         if (template != null) {
             Matcher m = AREA_ROW.matcher(template);
             while (m.find() && rows.size() <= 24) {
-                rows.add(m.group(1).strip().split("\\s+"));
+                rows.add(m.group(2).strip().split("\\s+"));
             }
         }
         int n = rows.isEmpty() ? 0 : rows.get(0).length;
@@ -257,8 +482,11 @@ final class Layout {
                 rest = new ArrayList<>();
             }
         }
-        float[] widths = new float[n];
-        Arrays.fill(widths, room / n);
+        float[] widths = container == null ? null : widths(items, n, look, room, ctx, container);
+        if (widths == null) {
+            widths = new float[n];
+            Arrays.fill(widths, room / n);
+        }
         return new Plan(items, false, n, widths, gap, out);
     }
 
@@ -429,7 +657,7 @@ final class Layout {
         return Math.min(count, MAX_COLUMNS);
     }
 
-    private static final Pattern AREA_ROW = Pattern.compile("\"([^\"]{0,500})\"");
+    private static final Pattern AREA_ROW = Pattern.compile("([\"'])([^\"']{0,500})\\1");
 
     private static int autoRepeat(String track, Look look, float room) {
         String min = track;

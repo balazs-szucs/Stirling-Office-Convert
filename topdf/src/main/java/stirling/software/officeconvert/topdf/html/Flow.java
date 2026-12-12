@@ -1730,12 +1730,21 @@ final class Flow {
             for (List<int[]> cells : plan.areas()) {
                 Table.Row row = new Table.Row();
                 row.splits = avoiding == 0;
+                int col = 0;
                 for (int[] a : cells) {
                     Element item = a[0] < 0 ? null : items.get(a[0]);
-                    Table.Cell cell = cell(item, look, frame, widths[0] * a[1], plan.gap(), depth);
+                    float spanned = 0;
+                    for (int c = col; c < col + a[1] && c < widths.length; c++) {
+                        spanned += widths[c];
+                    }
+                    if (spanned <= 0 && widths.length > 0) {
+                        spanned = widths[0] * a[1];
+                    }
+                    Table.Cell cell = cell(item, look, frame, spanned, plan.gap(), depth);
                     cell.gridSpan = a[1];
                     cell.vMerge = a[2];
                     row.cells.add(cell);
+                    col += a[1];
                 }
                 t.rows.add(row);
             }

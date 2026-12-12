@@ -36,6 +36,93 @@ class HtmlLayoutTest {
     @TempDir
     Path dir;
 
+    // grid-column: 1/-1 spans the whole row instead of taking one column cell
+    @Test
+    void gridColumnSpanTakesTheFullRow() throws IOException {
+        Laid laid = lay("<style>.g{display:grid;grid-template-columns:1fr 1fr}.f{grid-column:1/-1}</style>"
+                + "<div class=g><p>alpha</p><p>beta</p><p class=f>fullspan token token token token token token token"
+                + " token token token</p><p>gamma</p></div>");
+        Word alpha = laid.word("alpha");
+        Word beta = laid.word("beta");
+        Word full = laid.word("fullspan");
+        Word gamma = laid.word("gamma");
+        assertTrue(laid.words().stream().anyMatch(w -> w.text().equals("token") && w.left() > beta.left()),
+                laid.text());
+        assertTrue(full.top() > alpha.top() && gamma.top() > full.top(), laid.text());
+        assertEquals(alpha.left(), gamma.left(), 1.5f, laid.text());
+    }
+
+    // sparse flow leaves the hole at the end of row 1; dense flow backfills it (CSS Grid 1 SS8.5)
+    @Test
+    void gridSpansLeaveAHoleWhenSparseAndFillItWhenDense() throws IOException {
+        String items = "<div style=\"grid-column:span 2\">AlphaA</div>"
+                + "<div style=\"grid-column:span 2\">BravoB</div><div>CharC</div><div>DeltaD</div>";
+        Laid sparse = lay("<!doctype html><html><body>"
+                + "<div style=\"display:grid;grid-template-columns:80pt 80pt 80pt\">" + items + "</div></body></html>");
+        assertTrue(sparse.word("CharC").top() > sparse.word("AlphaA").top() + 5
+                && Math.abs(sparse.word("CharC").top() - sparse.word("BravoB").top()) < 3
+                && sparse.word("CharC").left() > sparse.word("BravoB").left() + 100, sparse.words().toString());
+        Laid dense = lay("<!doctype html><html><body>"
+                + "<div style=\"display:grid;grid-template-columns:80pt 80pt 80pt;grid-auto-flow:dense\">"
+                + items + "</div></body></html>");
+        assertTrue(Math.abs(dense.word("CharC").top() - dense.word("AlphaA").top()) < 3
+                && dense.word("CharC").left() > dense.word("BravoB").left() + 100
+                && Math.abs(dense.word("DeltaD").top() - dense.word("BravoB").top()) < 3
+                && dense.word("DeltaD").left() > dense.word("BravoB").left() + 100, dense.words().toString());
+    }
+
+    // placement follows order-modified document order, not document order
+    @Test
+    void gridOrderModifiesPlacementOrder() throws IOException {
+        Laid ordered = lay("""
+                <!doctype html><html><body><div style="display:grid;grid-template-columns:80pt 80pt 80pt">
+                <div style="order:3">AlphaA</div><div style="order:1">BravoB</div><div style="order:2">CharC</div>
+                </div></body></html>""");
+        assertTrue(ordered.word("BravoB").left() < ordered.word("CharC").left() - 40
+                && ordered.word("CharC").left() < ordered.word("AlphaA").left() - 40
+                && Math.abs(ordered.word("BravoB").top() - ordered.word("AlphaA").top()) < 3,
+                ordered.words().toString());
+    }
+
+    // an end-only definite line places the item ending at it; the sparse cursor has passed it, so it wraps
+    @Test
+    void gridColumnEndOnlyPlacesTheItemEndingAtThatLine() throws IOException {
+        Laid laid = lay("""
+                <!doctype html><html><body><div style="display:grid;grid-template-columns:80pt 80pt 80pt">
+                <div>AlphaA</div><div style="grid-column-end:2">BravoB</div><div>CharC</div>
+                </div></body></html>""");
+        assertTrue(laid.word("BravoB").top() > laid.word("AlphaA").top() + 5
+                && Math.abs(laid.word("BravoB").left() - laid.word("AlphaA").left()) < 2
+                && laid.word("CharC").left() > laid.word("BravoB").left() + 40
+                && Math.abs(laid.word("CharC").top() - laid.word("BravoB").top()) < 3, laid.words().toString());
+    }
+
+    // named areas apply alongside template columns when every item names its area
+    @Test
+    void gridNamedAreasApplyWithTemplateColumns() throws IOException {
+        Laid areas = lay("""
+                <!doctype html><html><head><style>
+                .g{display:grid;grid-template-columns:80pt 80pt 80pt;grid-template-areas:"b b a" "b b c"}
+                .a{grid-area:a}.b{grid-area:b}.c{grid-area:c}
+                </style></head><body><div class=g>
+                <div class=a>AlphaA</div><div class=c>CharC</div><div class=b>BravoB</div>
+                </div></body></html>""");
+        assertTrue(areas.word("AlphaA").left() > areas.word("BravoB").left() + 100
+                && Math.abs(areas.word("CharC").left() - areas.word("AlphaA").left()) < 2
+                && areas.word("CharC").top() > areas.word("AlphaA").top() + 5, areas.words().toString());
+    }
+
+    // a cell in the second, wider track wraps at that track's width, not the first track's
+    @Test
+    void gridCellInAWideTrackWrapsAtThatTracksWidth() throws IOException {
+        Laid laid = lay("<style>@page{size:420pt 620pt;margin:24pt}body{margin:0;font-size:12pt}</style>"
+                + "<div style=\"display:grid;grid-template-columns:40pt 200pt\"><div>aa</div>"
+                + "<div style=\"grid-column:2\">WideB token token token token token</div></div>");
+        Word wide = laid.word("WideB");
+        assertTrue(laid.words().stream().anyMatch(w -> w.text().equals("token")
+                && Math.abs(w.top() - wide.top()) < 3 && w.left() > wide.left() + 120), laid.words().toString());
+    }
+
     record Word(String text, int page, float left, float right, float top) {}
 
     record Laid(int pages, String text, List<Word> words, float pageWidth, BufferedImage first) {
