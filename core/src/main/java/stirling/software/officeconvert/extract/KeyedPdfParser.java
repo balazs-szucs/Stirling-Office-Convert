@@ -64,6 +64,10 @@ final class KeyedPdfParser extends PDFParser {
         }
     }
 
+    boolean identityEncryptionCleared() {
+        return clear;
+    }
+
     @Override
     public PDDocument parse() throws IOException {
         PDDocument doc = super.parse();

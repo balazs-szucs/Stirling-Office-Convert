@@ -79,6 +79,64 @@ class DamagedPdfLoadingTest {
     }
 
     @Test
+    void aTrailerWithoutRootKeepsItsEncryption() throws IOException {
+        Path encrypted = encryptedHello();
+        try (PDDocument doc = PdfFiles.open(encrypted, null)) {
+            assertEquals(1, doc.getNumberOfPages());
+            assertEquals("Hello PDF-world!", text(doc));
+        }
+        String source = Files.readString(encrypted, StandardCharsets.ISO_8859_1);
+        int root = source.lastIndexOf("/Root");
+        assertTrue(root >= 0, "writer put no /Root in the trailer: " + source.substring(Math.max(0, source.length() - 400)));
+        byte[] damaged = Files.readAllBytes(encrypted);
+        damaged[root + 1] = 'R';
+        damaged[root + 2] = 'o';
+        damaged[root + 3] = 'o';
+        damaged[root + 4] = 'X';
+        // Break the xref offset too, as the duplicated object in the original fuzz recipe did by shifting every later offset, so
+        int startxref = source.lastIndexOf("startxref");
+        assertTrue(startxref >= 0);
+        int at = startxref + "startxref".length();
+        while (at < damaged.length && !Character.isDigit(damaged[at])) {
+            at++;
+        }
+        while (at < damaged.length && Character.isDigit(damaged[at])) {
+            damaged[at++] = '0';
+        }
+        Path in = dir.resolve("root-renamed.pdf");
+        Files.write(in, damaged);
+        try (PDDocument doc = PdfFiles.open(in, null)) {
+            assertEquals(1, doc.getNumberOfPages());
+            assertEquals("Hello PDF-world!", text(doc));
+            assertNotNull(PdfFiles.repairs(doc).salvaged());
+        }
+        assertThrows(org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException.class,
+                () -> PdfFiles.open(in, "wrong"));
+    }
+
+    private Path encryptedHello() throws IOException {
+        Path out = dir.resolve("encrypted.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            var page = new org.apache.pdfbox.pdmodel.PDPage(org.apache.pdfbox.pdmodel.common.PDRectangle.LETTER);
+            doc.addPage(page);
+            try (var content = new org.apache.pdfbox.pdmodel.PDPageContentStream(doc, page)) {
+                content.beginText();
+                content.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                        org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12);
+                content.newLineAtOffset(72, 700);
+                content.showText("Hello PDF-world!");
+                content.endText();
+            }
+            var policy = new org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy("owner", "",
+                    new org.apache.pdfbox.pdmodel.encryption.AccessPermission());
+            policy.setEncryptionKeyLength(128);
+            doc.protect(policy);
+            doc.save(out.toFile(), org.apache.pdfbox.pdfwriter.compress.CompressParameters.NO_COMPRESSION);
+        }
+        return out;
+    }
+
+    @Test
     void aWrongPageCountIsCorrected() throws IOException {
         assertReadsOnePage(DamagedPdf.hello().object(1, "<< /Kids [2 0 R] /Type /Pages /Count 9 >>"), false);
         assertReadsOnePage(DamagedPdf.hello().object(1, "<< /Kids [2 0 R] /Type /Pages >>"), false);

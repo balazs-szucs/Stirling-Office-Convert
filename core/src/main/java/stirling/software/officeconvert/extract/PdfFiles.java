@@ -41,6 +41,9 @@ public final class PdfFiles {
 
     private static final Map<COSDocument, Repairs> REPAIRS = Collections.synchronizedMap(new WeakHashMap<>());
 
+    private static final Set<COSDocument> IDENTITY_CLEARED = Collections.synchronizedSet(
+            Collections.newSetFromMap(new WeakHashMap<>()));
+
     private static final Set<COSDocument> TREE_CHECKED = Collections.synchronizedSet(
             Collections.newSetFromMap(new WeakHashMap<>()));
 
@@ -177,8 +180,24 @@ public final class PdfFiles {
                     tolerant);
         } catch (Unopened e) {
             doc = salvage(pdf, password, allStreams, tolerant, e.getCause());
+            if (doc == null && lostEncryption(pdf, null)) {
+                doc = salvage(pdf, password, allStreams, tolerant, e.getCause(), true);
+            }
             if (doc == null) {
                 throw unopened(pdf, e.getCause());
+            }
+        }
+        if (lostEncryption(pdf, doc)) {
+            PDDocument repaired;
+            try {
+                repaired = salvage(pdf, password, allStreams, tolerant, null, true);
+            } catch (InvalidPasswordException e) {
+                doc.close();
+                throw e;
+            }
+            if (repaired != null) {
+                doc.close();
+                doc = repaired;
             }
         }
         if (tolerant) {
@@ -192,10 +211,32 @@ public final class PdfFiles {
         return doc;
     }
 
+    /** PDFBox rebuilds the trailer by scanning objects when the stored trailer has no usable {@code /Root}; that rebuilt */
+    private static boolean lostEncryption(Path pdf, PDDocument doc) {
+        if (doc != null) {
+            COSDocument cos = doc.getDocument();
+            if (IDENTITY_CLEARED.contains(cos) || cos.getTrailer() != null
+                    && cos.getTrailer().getItem(org.apache.pdfbox.cos.COSName.ENCRYPT) != null) {
+                return false;
+            }
+        }
+        try {
+            return Salvage.trailerEncryption(pdf) != null;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
     private static PDDocument salvage(Path pdf, String password, boolean allStreams, boolean tolerant,
-            Exception failure)
+            Exception failure) throws IOException {
+        return salvage(pdf, password, allStreams, tolerant, failure, false);
+    }
+
+    private static PDDocument salvage(Path pdf, String password, boolean allStreams, boolean tolerant,
+            Exception failure, boolean keepEncryption)
             throws IOException {
-        if (failure instanceof BrotliBudget.Spent || failure.getCause() instanceof BrotliBudget.Spent) {
+        if (failure instanceof BrotliBudget.Spent
+                || failure != null && failure.getCause() instanceof BrotliBudget.Spent) {
             return null;
         }
         Path rebuilt = Files.createTempFile("pdf-salvage-", ".pdf");
@@ -203,7 +244,8 @@ public final class PdfFiles {
         try {
             Salvage.Rebuilt found;
             try {
-                found = Salvage.rebuild(pdf, rebuilt);
+                found = keepEncryption ? Salvage.rebuildKeepingEncryption(pdf, rebuilt)
+                        : Salvage.rebuild(pdf, rebuilt);
             } catch (InterruptedIOException e) {
                 throw e;
             } catch (IOException | RuntimeException e) {
@@ -232,8 +274,13 @@ public final class PdfFiles {
     private static PDDocument parse(RandomAccessRead source, String password, boolean allStreams, boolean tolerant)
             throws IOException {
         try {
-            return new KeyedPdfParser(source, password == null ? "" : password,
-                    IOUtils.createTempFileOnlyStreamCache(), allStreams, tolerant).parse();
+            var parser = new KeyedPdfParser(source, password == null ? "" : password,
+                    IOUtils.createTempFileOnlyStreamCache(), allStreams, tolerant);
+            PDDocument doc = parser.parse();
+            if (parser.identityEncryptionCleared()) {
+                IDENTITY_CLEARED.add(doc.getDocument());
+            }
+            return doc;
         } catch (NoClassDefFoundError e) {
             source.close();
             throw new IOException("This PDF is encrypted with a certificate, which needs BouncyCastle (bcpkix) on the classpath", e);

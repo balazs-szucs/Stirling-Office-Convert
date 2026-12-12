@@ -76,15 +76,110 @@ public final class Salvage {
         return rebuild(in, out, true);
     }
 
+    public static Rebuilt rebuildKeepingEncryption(Path in, Path out) throws IOException {
+        return rebuild(in, out, false, true);
+    }
+
+    /** The {@code /Encrypt} and {@code /ID} entries of the last classic trailer dictionary in the tail of the file, serialized */
+    public static String trailerEncryption(Path in) throws IOException {
+        long size = Files.size(in);
+        int wanted = (int) Math.min(1 << 16, size);
+        byte[] tail;
+        try (var file = Files.newByteChannel(in)) {
+            file.position(size - wanted);
+            tail = new byte[wanted];
+            int at = 0;
+            while (at < wanted) {
+                int read = file.read(java.nio.ByteBuffer.wrap(tail, at, wanted - at));
+                if (read < 0) {
+                    break;
+                }
+                at += read;
+            }
+            tail = java.util.Arrays.copyOf(tail, at);
+        }
+        return trailerEncryption(new String(tail, StandardCharsets.ISO_8859_1));
+    }
+
+    static String trailerEncryption(String text) {
+        // The entry sits in a classic trailer dictionary or in an xref stream dictionary; both are plain text.
+        String found = null;
+        int at = 0;
+        while ((at = text.indexOf("/Encrypt", at)) >= 0) {
+            int start = text.lastIndexOf("<<", at);
+            if (start >= 0) {
+                String entries = encryptionEntries(text, start);
+                if (entries != null) {
+                    found = entries;
+                }
+            }
+            at += 8;
+        }
+        return found;
+    }
+
+    private static String encryptionEntries(String text, int start) {
+        int end = Math.min(text.length(), start + (1 << 16));
+        byte[] data = text.substring(start, end).getBytes(StandardCharsets.ISO_8859_1);
+        try (DictionaryParser parser = new DictionaryParser(data)) {
+            COSDictionary trailer = parser.read();
+            COSBase encryption = trailer.getItem(COSName.ENCRYPT);
+            if (encryption == null || encryption instanceof COSNull) {
+                return null;
+            }
+            StringBuilder entries = new StringBuilder("/Encrypt ");
+            write(encryption, new StringBuilderOutput(entries), 0);
+            COSBase id = trailer.getItem(COSName.ID);
+            if (id != null && !(id instanceof COSNull)) {
+                entries.append("/ID ");
+                write(id, new StringBuilderOutput(entries), 0);
+            }
+            return entries.toString().strip();
+        } catch (IOException | RuntimeException invalid) {
+            return null;
+        }
+    }
+
+    private static final class StringBuilderOutput extends java.io.OutputStream {
+
+        private final StringBuilder target;
+
+        StringBuilderOutput(StringBuilder target) {
+            this.target = target;
+        }
+
+        @Override
+        public void write(int b) {
+            target.append((char) b);
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) {
+            target.append(new String(b, off, len, StandardCharsets.ISO_8859_1));
+        }
+    }
+
     private static Rebuilt rebuild(Path in, Path out, boolean emptyOnly) throws IOException {
+        return rebuild(in, out, emptyOnly, false);
+    }
+
+    private static Rebuilt rebuild(Path in, Path out, boolean emptyOnly, boolean keepEncryption)
+            throws IOException {
         PdfFiles.stopIfInterrupted();
         if (Files.size(in) > MAX_BYTES) {
             return null;
         }
         byte[] data = Files.readAllBytes(in);
         String text = new String(data, StandardCharsets.ISO_8859_1);
+        String encryption = null;
         if (text.contains("/Encrypt")) {
-            return null;
+            if (!keepEncryption) {
+                return null;
+            }
+            encryption = trailerEncryption(text);
+            if (encryption == null) {
+                return null;
+            }
         }
         Map<Integer, Integer> generations = new java.util.HashMap<>();
         TreeMap<Integer, Integer> offsets = objects(data, generations);
@@ -165,7 +260,11 @@ public final class Salvage {
         long xref = position;
         StringBuilder table = xrefTable(size, all, extra, generations, pagesNumber, pagesGeneration);
         table.append("trailer\n<</Size ").append(size).append("/Root ").append(catalogNumber)
-                .append(' ').append(catalogGeneration).append(" R>>\nstartxref\n").append(xref).append("\n%%EOF\n");
+                .append(' ').append(catalogGeneration).append(" R");
+        if (encryption != null) {
+            table.append(' ').append(encryption);
+        }
+        table.append(">>\nstartxref\n").append(xref).append("\n%%EOF\n");
         try (OutputStream os = Files.newOutputStream(out)) {
             os.write(data);
             os.write('\n');
