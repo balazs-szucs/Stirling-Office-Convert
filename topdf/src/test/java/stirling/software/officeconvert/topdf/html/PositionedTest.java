@@ -343,6 +343,76 @@ class PositionedTest {
     }
 
     @Test
+    void containingBlockCreatorsHangAbsoluteBoxesFromTheirAncestor() throws IOException {
+        String page = "<style>@page{size:400pt 320pt;margin:20pt}body{margin:0}</style>"
+                + "<div style='height:40pt'></div><div style='margin-left:30pt;margin-top:10pt;width:200pt;"
+                + "height:80pt;background:#eee;%s'><div style='position:absolute;left:20pt;top:15pt'>Stamped</div>"
+                + "</div>";
+        for (String creator : List.of("filter:brightness(1)", "perspective:500px", "will-change:transform",
+                "will-change:filter", "contain:layout", "contain:paint", "contain:content",
+                "backdrop-filter:brightness(1)", "content-visibility:auto", "translate:0px", "rotate:0deg",
+                "scale:1", "transform-style:preserve-3d")) {
+            Pdf pdf = html("cb-" + creator.hashCode() + ".html", page.formatted(creator));
+            Word w = pdf.first("Stamped");
+            assertNotNull(w, creator + " " + pdf.words());
+            assertEquals(70, w.x(), 4, creator);
+            assertTrue(w.y() > 70 && w.y() < 100, creator + " " + w);
+        }
+        for (String plain : List.of("will-change:opacity", "will-change:top", "contain:size", "contain:style",
+                "opacity:0.99", "filter:none")) {
+            Pdf pdf = html("nocb-" + plain.hashCode() + ".html", page.formatted(plain));
+            Word w = pdf.first("Stamped");
+            assertNotNull(w, plain + " " + pdf.words());
+            assertEquals(40, w.x(), 4, plain);
+            assertTrue(w.y() < 50, plain + " " + w);
+        }
+    }
+
+    @Test
+    void aFixedBoxBelowAFixedContainingBlockIsDrawnOnceThere() throws IOException {
+        StringBuilder filler = new StringBuilder();
+        for (int i = 0; i < 30; i++) {
+            filler.append(para(60));
+        }
+        String page = "<style>@page{size:400pt 320pt;margin:20pt}body{margin:0}</style>"
+                + "<div style='height:40pt'></div><div style='margin-left:30pt;margin-top:10pt;width:200pt;"
+                + "height:80pt;background:#eee;%s'>%s<div style='position:fixed;left:20pt;top:15pt'>OnceMark</div>%s"
+                + "</div>" + filler;
+        for (String creator : List.of("transform:translate(0,0)", "filter:brightness(1)", "contain:layout",
+                "will-change:transform", "perspective:500px", "backdrop-filter:brightness(1)")) {
+            Pdf pdf = html("fixedcb-" + creator.hashCode() + ".html", page.formatted(creator, "", ""));
+            assertTrue(pdf.pages().size() >= 3, creator + " pages: " + pdf.pages().size());
+            assertEquals(1, pdf.all("OnceMark").size(), creator + " " + pdf.all("OnceMark"));
+            Word w = pdf.first("OnceMark");
+            assertEquals(70, w.x(), 4, creator);
+            assertTrue(w.y() > 70 && w.y() < 100, creator + " " + w);
+            assertEquals(1, w.page(), creator);
+        }
+        Pdf nested = html("fixedcb-nested.html", page.formatted("transform:translate(0,0)",
+                "<div style='position:relative;margin-left:5pt;height:60pt'>", "</div>"));
+        assertEquals(1, nested.all("OnceMark").size(), nested.all("OnceMark").toString());
+        assertEquals(70, nested.first("OnceMark").x(), 4);
+    }
+
+    @Test
+    void aFixedBoxBelowARelativeBoxStillRepeatsOnEveryPage() throws IOException {
+        StringBuilder filler = new StringBuilder();
+        for (int i = 0; i < 30; i++) {
+            filler.append(para(60));
+        }
+        for (String creator : List.of("", "position:relative;", "position:absolute;left:50pt;top:70pt;")) {
+            Pdf pdf = html("fixedrepeat-" + creator.hashCode() + ".html",
+                    "<style>@page{size:400pt 320pt;margin:20pt}body{margin:0}</style>"
+                            + "<div style='height:40pt'></div><div style='margin-left:30pt;margin-top:10pt;"
+                            + "width:200pt;height:80pt;background:#eee;" + creator + "'>"
+                            + "<div style='position:fixed;left:20pt;top:15pt'>EachPage</div></div>" + filler);
+            assertTrue(pdf.pages().size() >= 3, creator + " pages: " + pdf.pages().size());
+            assertEquals(pdf.pages().size(), pdf.all("EachPage").size(), creator);
+            assertEquals(40, pdf.first("EachPage").x(), 4, creator);
+        }
+    }
+
+    @Test
     void anAbsoluteBoxWithNoPositionedAncestorIsPlacedOnTheFirstPageArea() throws IOException {
         Pdf p = html("page.html", "<html><head><style>@page{size:A4;margin:50pt}"
                 + ".tag{position:absolute;top:300pt;left:100pt}</style></head><body>"

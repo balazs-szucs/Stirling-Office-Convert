@@ -37,13 +37,52 @@ final class Positioned {
         return p.equals("absolute") || p.equals("fixed");
     }
 
+    // Absolute containing block: positioned, or fixed-creating
     static boolean contains(Map<String, String> d) {
         String p = position(d);
         if (p.equals("relative") || p.equals("absolute") || p.equals("fixed") || p.equals("sticky")) {
             return true;
         }
-        String t = d.get("transform");
-        return t != null && !t.strip().equalsIgnoreCase("none") && !t.isBlank();
+        return fixedContains(d);
+    }
+
+    // Fixed containing block, for descendants only
+    static boolean fixedContains(Map<String, String> d) {
+        if (nonNone(d.get("transform")) || nonNone(d.get("filter")) || nonNone(d.get("backdrop-filter"))
+                || nonNone(d.get("perspective")) || nonNone(d.get("translate")) || nonNone(d.get("rotate"))
+                || nonNone(d.get("scale"))) {
+            return true;
+        }
+        if ("preserve-3d".equalsIgnoreCase(d.getOrDefault("transform-style", "").strip())) {
+            return true;
+        }
+        if ("auto".equalsIgnoreCase(d.getOrDefault("content-visibility", "").strip())) {
+            return true;
+        }
+        String contain = d.getOrDefault("contain", "").toLowerCase(Locale.ROOT);
+        for (String token : contain.split("[^a-z]+")) {
+            if (token.equals("layout") || token.equals("paint") || token.equals("strict")
+                    || token.equals("content")) {
+                return true;
+            }
+        }
+        String willChange = d.getOrDefault("will-change", "").toLowerCase(Locale.ROOT);
+        for (String token : willChange.split(",")) {
+            String t = token.strip();
+            if (t.startsWith("-webkit-")) {
+                t = t.substring(8);
+            }
+            if (t.equals("transform") || t.equals("translate") || t.equals("rotate") || t.equals("scale")
+                    || t.equals("filter") || t.equals("backdrop-filter") || t.equals("perspective")
+                    || t.equals("contain") || t.equals("content-visibility") || t.equals("transform-style")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean nonNone(String v) {
+        return v != null && !v.isBlank() && !v.strip().equalsIgnoreCase("none");
     }
 
     static boolean placedVertically(Map<String, String> d) {
@@ -65,7 +104,22 @@ final class Positioned {
     }
 
     static List<Item> fixed(HtmlContext ctx, Element root, Look look, float width) {
-        return walk(ctx, root, look, width, d -> position(d).equals("fixed") ? Visit.TAKE : Visit.DESCEND);
+        return walk(ctx, root, look, width, d -> {
+            if (position(d).equals("fixed")) {
+                return Visit.TAKE;
+            }
+            return fixedContains(d) ? Visit.SKIP : Visit.DESCEND;
+        });
+    }
+
+    // Fixed boxes hung by this element
+    static List<Item> fixedBelow(HtmlContext ctx, Element e, Look look, float width) {
+        return walk(ctx, e, look, width, d -> {
+            if (position(d).equals("fixed")) {
+                return placedVertically(d) ? Visit.TAKE : Visit.SKIP;
+            }
+            return fixedContains(d) ? Visit.SKIP : Visit.DESCEND;
+        });
     }
 
     private interface Rule {
@@ -171,7 +225,10 @@ final class Positioned {
             room = cbWidth - (left != null ? left : right != null ? right : 0) - sidesX;
         }
         room = Math.max(12, room);
-        List<Item> nested = ctx.positions() ? absolutes(ctx, e, look, room) : List.of();
+        List<Item> nested = ctx.positions() ? new ArrayList<>(absolutes(ctx, e, look, room)) : new ArrayList<>();
+        if (ctx.positions() && fixedContains(d)) {
+            nested.addAll(fixedBelow(ctx, e, look, room));
+        }
         for (Item n : nested) {
             ctx.place(n.element());
         }

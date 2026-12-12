@@ -210,7 +210,11 @@ final class Cascade {
     private static boolean positioning(Map<String, String> d) {
         for (Map.Entry<String, String> e : d.entrySet()) {
             String k = e.getKey().startsWith(Css.IMPORTANT_MARK) ? e.getKey().substring(1) : e.getKey();
-            if (k.equals("position") || k.equals("transform") || k.startsWith("--")
+            if (k.equals("position") || k.equals("transform") || k.equals("filter")
+                    || k.equals("backdrop-filter") || k.equals("perspective") || k.equals("will-change")
+                    || k.equals("contain") || k.equals("content-visibility") || k.equals("translate")
+                    || k.equals("rotate") || k.equals("scale") || k.equals("transform-style")
+                    || k.startsWith("--")
                     && e.getValue().toLowerCase(Locale.ROOT).matches(".*\\b(absolute|fixed)\\b.*")) {
                 return true;
             }
@@ -221,7 +225,10 @@ final class Cascade {
     boolean positions() {
         if (!positionsChecked) {
             positionsChecked = true;
-            positions |= !doc.select("[style*=position], [style*=transform], [style*=POSITION]").isEmpty();
+            positions |= !doc.select("[style*=position], [style*=transform], [style*=POSITION], "
+                    + "[style*=filter], [style*=perspective], [style*=will-change], [style*=contain], "
+                    + "[style*=backdrop], [style*=content-visibility], [style*=translate], [style*=rotate], "
+                    + "[style*=scale], [style*=transform-style]").isEmpty();
         }
         return positions;
     }
