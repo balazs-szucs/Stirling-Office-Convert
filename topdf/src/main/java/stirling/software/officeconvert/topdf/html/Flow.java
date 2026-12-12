@@ -29,8 +29,7 @@ import stirling.software.officeconvert.model.Table;
 import stirling.software.officeconvert.sink.Links;
 import stirling.software.officeconvert.topdf.docx.BlockFlow;
 
-/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space
- * before the next paragraph, and padding and nesting add up to its indents. */
+/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space */
 final class Flow {
 
     // Compiled once: String.matches compiles its pattern again on every call, once per element here
@@ -338,6 +337,7 @@ final class Flow {
         float perLine = Math.max(8, width / Math.max(1, l.size * 0.5f));
         int chars = 0;
         int blocks = 1;
+        int breaks = 0;
         float pictures = 0;
         Deque<Node> todo = new ArrayDeque<>();
         todo.add(e);
@@ -351,6 +351,10 @@ final class Flow {
                     pictures += pictureHeight(c, parent, width);
                     continue;
                 }
+                if (c.normalName().equals("br")) {
+                    breaks++;
+                    continue;
+                }
                 if (c != e && BLOCKS.contains(c.normalName())) {
                     blocks++;
                 }
@@ -360,10 +364,21 @@ final class Flow {
                 }
             }
         }
-        float lines = (float) Math.ceil(chars / perLine) + (blocks - 1) * 0.5f;
+        // each <br> starts a line of its own, however few characters the line carries
+        float lines = (float) Math.ceil(chars / perLine) + (blocks - 1) * 0.5f + breaks;
         float margins = Math.max(0, BoxCss.length(d.get("margin-top"), l.size, width))
                 + Math.max(0, BoxCss.length(d.get("margin-bottom"), l.size, width));
-        float h = lines * line + margins + (picture ? pictures : 0);
+        float pads = Math.max(0, BoxCss.length(d.get("padding-top"), l.size, width))
+                + Math.max(0, BoxCss.length(d.get("padding-bottom"), l.size, width))
+                + BoxCss.border(d, "top") + BoxCss.border(d, "bottom");
+        float h = lines * line + margins + pads + (picture ? pictures : 0);
+        // an explicit height (or min-height) is the box height however little text it carries
+        float explicit = Math.max(BoxCss.height(d, l), BoxCss.minHeight(d, l));
+        if (explicit > 0) {
+            boolean borderBox = "border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip());
+            float sized = borderBox ? explicit : explicit + pads;
+            h = Math.max(h, sized + margins);
+        }
         if (picture && pictures == 0 && pictureSized(e, d)) {
             h += width * 0.75f;
         }

@@ -137,6 +137,31 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void blocksAfterAHeadingKeepWrappingBesideAFloatTallWithLineBreaks() throws IOException {
+        Laid l = lay("""
+                <html><head><style>body{margin:0} .f{float:left;width:200px;background:#dddddd}</style></head><body>
+                <div class=f>Floatword<br>line2<br>line3<br>line4<br>line5<br>line6<br>line7<br>line8</div>
+                <h2>Headingword</h2><p>Firstpara text runs here beside.</p><p>Secondpara text runs here too.</p>
+                </body></html>""");
+        assertTrue(l.word("Headingword").left() > l.word("Floatword").right(), l.words().toString());
+        assertTrue(l.word("Firstpara").left() > l.word("Floatword").right(), l.words().toString());
+        assertTrue(l.word("Secondpara").left() > l.word("Floatword").right(), l.words().toString());
+        assertTrue(l.word("Secondpara").top() < l.word("line8").top(), l.words().toString());
+    }
+
+    @Test
+    void blocksAfterAHeadingKeepWrappingBesideASizedFloat() throws IOException {
+        Laid l = lay("""
+                <html><head><style>body{margin:0} .f{float:left;width:200px;height:200px;background:#dddddd}</style></head><body>
+                <div class=f>Floatword</div>
+                <h2>Headingword</h2><p>Firstpara text runs here beside.</p><p>Secondpara text runs here too.</p>
+                </body></html>""");
+        assertTrue(l.word("Firstpara").left() > l.word("Floatword").left() + 140, l.words().toString());
+        assertTrue(l.word("Secondpara").left() > l.word("Floatword").left() + 140, l.words().toString());
+        assertTrue(l.word("Secondpara").top() > l.word("Firstpara").top(), l.words().toString());
+    }
+
+    @Test
     void blocksBesideAFloatDoNotIndentByTheFloatTwice() throws IOException {
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(8, 4, java.awt.image.BufferedImage.TYPE_INT_RGB);
         java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
