@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -181,6 +182,54 @@ class FontEmbeddingTest {
             assertEquals("Form", Converted.text(out).strip());
             VeraPdf.assertCompliant(out, level);
         }
+    }
+
+    @Test
+    void fontsTheResourcesNameButNothingShowsAreEmbeddedForPdfA() throws Exception {
+        // Filing and print preflights enumerate resource fonts, not only drawn
+        // glyphs: an unused or Tf-only non-embedded font must not survive PDF/A.
+        RawPdf pdf = RawPdf.page("/Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+                + "/F2<</Type/Font/Subtype/Type1/BaseFont/Times-Bold/Encoding/WinAnsiEncoding>>"
+                + "/F3<</Type/Font/Subtype/Type0/BaseFont/Arial/Encoding/Identity-H/DescendantFonts[<</Type/Font"
+                + "/Subtype/CIDFontType2/BaseFont/Arial/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
+                + "/FontDescriptor<</Type/FontDescriptor/FontName/Arial/Flags 32/FontBBox[0 0 1000 1000]/ItalicAngle 0"
+                + "/Ascent 900/Descent -200/CapHeight 700/StemV 80>>>>]>>>>",
+                "BT /F2 12 Tf ET BT /F1 12 Tf 50 700 Td (Shown) Tj ET");
+        Path in = dir.resolve("unused-fonts.pdf");
+        Files.write(in, pdf.bytes());
+        Path out = dir.resolve("unused-fonts-out.pdf");
+        PdfToPdfA.Result r = PdfToPdfA.convert(in, out, PdfToPdfA.Options.defaults().level(PdfALevel.A2B));
+        assertEquals("Shown", Converted.text(out).strip());
+        assertEmbedded(out);
+        assertTrue(r.substitutedFonts().stream().anyMatch(s -> s.startsWith("Times-Bold as ")),
+                r.substitutedFonts().toString());
+        assertTrue(r.substitutedFonts().stream().anyMatch(s -> s.startsWith("Arial as ")),
+                r.substitutedFonts().toString());
+        VeraPdf.assertCompliant(out, PdfALevel.A2B);
+    }
+
+    @Test
+    void anEmptyFontProgramIsNotEmbeddedForPdfA() throws Exception {
+        // A FontFile3 stream with no bytes embeds nothing, used or not.
+        String empty = "/FontDescriptor<</Type/FontDescriptor/FontName/%s/Flags 32/FontBBox[0 -200 1000 1000]"
+                + "/ItalicAngle 0/Ascent 800/Descent -200/CapHeight 700/StemV 80/FontFile3 5 0 R>>";
+        RawPdf pdf = RawPdf.page("/Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding"
+                + String.format(empty, "Helvetica") + ">>"
+                + "/F2<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding"
+                + String.format(empty, "Courier") + ">>>>",
+                "BT /F1 12 Tf 50 700 Td (Shown) Tj ET");
+        pdf.add(RawPdf.stream("/Subtype /Type1C", ""));
+        Path in = dir.resolve("empty-program.pdf");
+        Files.write(in, pdf.bytes());
+        Path out = dir.resolve("empty-program-out.pdf");
+        PdfToPdfA.convert(in, out, PdfToPdfA.Options.defaults().level(PdfALevel.A2B));
+        assertEquals("Shown", Converted.text(out).strip());
+        assertEmbedded(out);
+        try (PDDocument d = Loader.loadPDF(out.toFile())) {
+            PDFont f = d.getPage(0).getResources().getFont(COSName.getPDFName("F1"));
+            assertFalse(f.isDamaged(), "used empty-program font still damaged");
+        }
+        VeraPdf.assertCompliant(out, PdfALevel.A2B);
     }
 
     private static void assertEmbedded(Path pdf) throws Exception {

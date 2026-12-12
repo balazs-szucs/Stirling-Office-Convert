@@ -21,6 +21,7 @@ import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.cos.COSString;
+import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 
 import stirling.software.officeconvert.extract.PdfFiles;
@@ -147,6 +148,43 @@ final class FontUsage {
             List<byte[]> pending = inheritedText.computeIfAbsent(owner, k -> new ArrayList<>());
             if (pending.size() < MAX_CODES_PER_FONT) {
                 pending.add(bytes);
+            }
+        }
+    }
+
+    /**
+     * Register every font a resources dictionary names, even one no content stream
+     * shows text with. Print and filing preflights enumerate resource fonts, not
+     * only drawn glyphs, so an unused non-embedded font must not survive PDF/A.
+     */
+    void includeResourceFonts(PDDocument doc) throws IOException {
+        Set<COSDictionary> descendants = identitySet();
+        List<COSDictionary> candidates = new ArrayList<>();
+        CosWalk.walk(doc, b -> {
+            if (!(b instanceof COSDictionary d)) {
+                return;
+            }
+            COSArray desc = ContentGraph.array(d.getDictionaryObject(COSName.getPDFName("DescendantFonts")));
+            for (int i = 0; desc != null && i < desc.size(); i++) {
+                COSDictionary cid = ContentGraph.dict(desc.getObject(i));
+                if (cid != null) {
+                    descendants.add(cid);
+                }
+            }
+            COSDictionary fonts = ContentGraph.dict(d.getDictionaryObject(COSName.FONT));
+            if (fonts != null) {
+                for (COSBase v : fonts.getValues()) {
+                    COSDictionary f = ContentGraph.dict(v);
+                    if (f != null) {
+                        candidates.add(f);
+                    }
+                }
+            }
+        });
+        for (COSDictionary f : candidates) {
+            if (!descendants.contains(f) && !codes.containsKey(f)
+                    && !COSName.TYPE3.equals(f.getCOSName(COSName.SUBTYPE))) {
+                codes.put(f, new TreeSet<>());
             }
         }
     }

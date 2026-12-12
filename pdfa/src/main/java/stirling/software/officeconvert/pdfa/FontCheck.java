@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.pdfa;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -73,7 +74,21 @@ final class FontCheck {
     }
 
     static boolean embedded(PDFontDescriptor fd) {
-        return fd != null && (fd.getFontFile() != null || fd.getFontFile2() != null || fd.getFontFile3() != null);
+        if (fd == null) {
+            return false;
+        }
+        org.apache.pdfbox.pdmodel.common.PDStream file = fd.getFontFile() != null ? fd.getFontFile()
+                : fd.getFontFile2() != null ? fd.getFontFile2() : fd.getFontFile3();
+        if (file == null) {
+            return false;
+        }
+        // A present but empty program embeds nothing: filing and print preflights
+        // that enumerate resource fonts report it as not embedded.
+        try (InputStream in = file.getCOSObject().createInputStream()) {
+            return in.read() >= 0;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
     }
 
     static boolean isDamaged(PDCIDFont cid) {

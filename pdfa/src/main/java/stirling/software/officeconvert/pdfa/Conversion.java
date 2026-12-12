@@ -75,6 +75,7 @@ final class Conversion {
         FontFixer.repairSubtypes(graph, report);
         FontFixer.dropUnreadable(graph, report);
         ContentFixer.run(graph, level, report, usage, colours);
+        usage.includeResourceFonts(doc);
         FontFixer.run(doc, usage, level, options::fontLibrary, report);
         doc.setResourceCache(new DefaultResourceCache());
         SilentGlyphs.run(graph, usage.silent(), level);
