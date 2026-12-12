@@ -217,6 +217,10 @@ final class OdtWriter {
 
     private String stylesXml() {
         Props tp = styles.props("paragraph", null, Styles.Scope.CONTENT, "text-properties", true);
+        if (!tp.has("fo:font-size")) {
+            tp = new Props(tp);
+            tp.put("fo:font-size", "12pt");
+        }
         Props pp = styles.props("paragraph", null, Styles.Scope.CONTENT, "paragraph-properties", true);
         StringBuilder b = new StringBuilder(Xml.HEAD).append("<w:styles ").append(NAMESPACES).append(">");
         b.append("<w:docDefaults><w:rPrDefault><w:rPr>").append(WordRun.rPr(tp, styles))

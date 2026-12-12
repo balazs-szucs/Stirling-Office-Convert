@@ -94,9 +94,18 @@ final class TextRuns {
                     "toc-mark", "toc-mark-start", "toc-mark-end", "alphabetical-index-mark",
                     "alphabetical-index-mark-start", "alphabetical-index-mark-end", "user-index-mark",
                     "user-index-mark-start", "user-index-mark-end", "reference-mark", "reference-mark-start",
-                    "reference-mark-end", "hidden-text", "hidden-paragraph", "note-citation", "variable-set",
+                    "reference-mark-end", "hidden-paragraph", "note-citation",
                     "user-field-decls", "variable-decls", "sequence-decls", "dde-connection-decls" -> {
             }
+            case "variable-set" -> {
+                String bool = Dom.attr(k, Ns.OFFICE, "boolean-value");
+                if (bool != null && "boolean".equals(Dom.attr(k, Ns.OFFICE, "value-type", "boolean"))) {
+                    text(bool.equals("true") ? "1" : "0", run, false);
+                } else {
+                    children(k, run);
+                }
+            }
+            case "hidden-text" -> children(k, run);
             case "bookmark" -> {
                 flush();
                 int id = w.bookmarkId++;
