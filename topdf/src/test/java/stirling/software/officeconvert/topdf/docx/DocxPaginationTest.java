@@ -23,7 +23,7 @@ class DocxPaginationTest {
         List<DocxDoc.Word> words = r.words();
         for (int i = 0; i < count; i++) {
             String want = prefix + i;
-            DocxDoc.Word w = words.stream().filter(x -> x.text().equals(want)).findFirst()
+            DocxDoc.Word w = words.stream().filter(x -> x.text().equals(want) || x.text().equals("1" + want)).findFirst()
                     .orElseThrow(() -> new AssertionError("missing " + want));
             assertTrue(w.y() > 0 && w.y() <= r.height(w.page()) - 36, want + " at " + w.y() + " on " + w.page());
         }
@@ -171,7 +171,7 @@ class DocxPaginationTest {
     void longFootnotesContinueOnTheNextPage() throws IOException {
         DocxDoc.Rendered r = footnoted("longnote", 31);
         assertEquals(1, r.word("REF1").page());
-        assertEquals(1, r.word("N_0").page());
+        assertEquals(1, r.word("1N_0").page());
         assertEquals(2, r.word("N_30").page());
         assertEquals(2, r.pages());
         allOnTheirPages(r, "N_", 31);
@@ -402,6 +402,29 @@ class DocxPaginationTest {
         DocxDoc.Rendered r = DocxDoc.render(dir, "restart", doc.bytes());
         assertTrue(r.text(1).contains("OneA1") && r.text(1).contains("OneB2"), r.text(1));
         assertTrue(r.text(2).contains("TwoA1"), r.text(2));
+    }
+
+    @Test
+    void footnoteNumbersRestartOnEachSectionAndShowInNoteText() throws IOException {
+        String ref = "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"%d\"/></w:r>";
+        String sectionBreak = "<w:p><w:pPr>" + letter("<w:type w:val=\"nextPage\"/>") + "</w:pPr></w:p>";
+        String body = "<w:p><w:r><w:t>OneWithNote</w:t></w:r>" + ref.formatted(1) + "</w:p>" + sectionBreak
+                + "<w:p><w:r><w:t>TwoWithNote</w:t></w:r>" + ref.formatted(2) + "</w:p>";
+        String notes = "<w:footnote w:id=\"1\">" + DocxDoc.p("noteAlpha") + "</w:footnote>"
+                + "<w:footnote w:id=\"2\">" + DocxDoc.p("noteBeta") + "</w:footnote>";
+        for (String restart : new String[] {"eachSection", "eachSect"}) {
+            DocxDoc doc = new DocxDoc().footnotes(notes).body(body);
+            doc.part("settings.xml", "settings", SETTINGS, "<w:settings " + DocxDoc.NS + "><w:footnotePr><w:numRestart"
+                    + " w:val=\"" + restart + "\"/></w:footnotePr></w:settings>");
+            DocxDoc.Rendered r = DocxDoc.render(dir, "sectrestart" + restart, doc.bytes());
+            assertTrue(r.text(1).contains("OneWithNote1") && r.text(1).contains("1noteAlpha"), restart + r.text(1));
+            assertTrue(r.text(2).contains("TwoWithNote1") && r.text(2).contains("1noteBeta"), restart + r.text(2));
+        }
+        DocxDoc continuous = new DocxDoc().footnotes(notes).body(body);
+        continuous.part("settings.xml", "settings", SETTINGS, "<w:settings " + DocxDoc.NS + "><w:footnotePr><w:numRestart"
+                + " w:val=\"continuous\"/></w:footnotePr></w:settings>");
+        DocxDoc.Rendered r = DocxDoc.render(dir, "sectrestartcontinuous", continuous.bytes());
+        assertTrue(r.text(2).contains("TwoWithNote2") && r.text(2).contains("2noteBeta"), r.text(2));
     }
 
     @Test

@@ -188,7 +188,8 @@ final class Ctx {
                     settings.endnoteFormat));
         }
         String restart = noteRestart != null ? noteRestart : settings.footnoteRestart;
-        int scope = "eachPage".equals(restart) ? notePage : "eachSect".equals(restart) ? noteSection : -1;
+        int scope = "eachPage".equals(restart) ? notePage
+                : "eachSect".equals(restart) || "eachSection".equals(restart) ? noteSection : -1;
         if (scope != noteScope && !footnoteNumbers.containsKey(ref.id())) {
             if (noteScope >= 0 || scope >= 0) {
                 nextFootnote = settings.footnoteStart;

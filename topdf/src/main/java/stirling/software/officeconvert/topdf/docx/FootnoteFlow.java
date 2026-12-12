@@ -198,6 +198,30 @@ final class FootnoteFlow {
         return separator;
     }
 
+    static void ensureNoteMark(List<Block> blocks) {
+        for (Block b : blocks) {
+            if (b instanceof Para p) {
+                for (Inline i : p.items) {
+                    if (i instanceof Inline.NoteMark) {
+                        return;
+                    }
+                }
+                RunProps rp = p.mark;
+                for (Inline i : p.items) {
+                    if (i instanceof Inline.Text t && !t.rp().hidden()) {
+                        rp = t.rp();
+                        break;
+                    }
+                }
+                RunProps mark = rp.copy();
+                mark.vertAlign = null;
+                p.items.add(0, new Inline.NoteMark(mark));
+                return;
+            }
+            return;
+        }
+    }
+
     StackLayout.Result note(Inline.NoteRef ref, float width) {
         String key = (ref.endnote() ? "e" : "f") + ref.id() + "|" + width;
         StackLayout.Result cached = noteCache.get(key);
@@ -211,6 +235,9 @@ final class FootnoteFlow {
         String saved = ctx.currentNoteMark;
         ctx.currentNoteMark = ref.customMark() != null ? "" : ctx.noteNumber(ref);
         try {
+            if (ref.customMark() == null) {
+                ensureNoteMark(n.blocks());
+            }
             StackLayout.Result r = StackLayout.note(n.blocks(), width, ctx);
             noteCache.put(key, r);
             return r;

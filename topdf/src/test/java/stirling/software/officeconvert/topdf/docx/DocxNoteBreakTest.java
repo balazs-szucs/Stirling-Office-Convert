@@ -34,12 +34,17 @@ class DocxNoteBreakTest {
         return b.toString();
     }
 
+    private static DocxDoc.Word noteWord(DocxDoc.Rendered r, String want) throws IOException {
+        return r.words().stream().filter(w -> w.text().endsWith(want)).findFirst()
+                .orElseThrow(() -> new AssertionError("no word ending " + want));
+    }
+
     private float noteGap(String name, String styles, String secondNote) throws IOException {
         String notes = "<w:footnote w:id=\"1\"><w:p><w:r><w:t>ONE</w:t></w:r></w:p></w:footnote><w:footnote"
                 + " w:id=\"2\">" + secondNote + "</w:footnote>";
         DocxDoc.Rendered r = DocxDoc.render(dir, name, new DocxDoc().styles(DEFAULTS + styles)
                 .footnotes(SEPARATORS + notes).body(BODY_REFS).bytes());
-        return r.word("TWO").y() - r.word("ONE").y();
+        return noteWord(r, "TWO").y() - noteWord(r, "ONE").y();
     }
 
     @Test
