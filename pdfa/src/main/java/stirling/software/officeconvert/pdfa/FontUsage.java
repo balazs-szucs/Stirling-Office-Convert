@@ -96,6 +96,9 @@ final class FontUsage {
                 case "Tf" -> {
                     if (i - start >= 2 && tokens.get(i - 2) instanceof COSName fn) {
                         font = font(resources, fn);
+                        if (font != null) {
+                            codes.computeIfAbsent(font, k -> new TreeSet<>());
+                        }
                     }
                 }
                 case "gs" -> {
