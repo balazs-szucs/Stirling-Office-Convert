@@ -1,10 +1,11 @@
 package stirling.software.officeconvert.layout;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.TreeSet;
 
 import stirling.software.officeconvert.extract.PageGraphics.Rule;
@@ -172,6 +173,7 @@ public final class ColumnFinder {
             return new ArrayList<>();
         }
         texts.sort(Comparator.comparingDouble(Item::x));
+        GrowMemo memo = new GrowMemo(sortedEdges(items));
         List<float[]> seeds = new ArrayList<>();
         for (int i = 0; i < texts.size(); i++) {
             Polls.check(i);
@@ -194,19 +196,19 @@ public final class ColumnFinder {
         for (int si = 0; si < seeds.size(); si++) {
             Polls.check(si);
             float[] seed = seeds.get(si);
-            Gutter g = grow(seed, items, minGutter, textWidth);
+            Gutter g = grow(seed, items, minGutter, textWidth, memo);
             if (g == null) {
                 continue;
             }
             for (int pass = 0; pass < 2; pass++) {
-                Gutter again = grow(new float[] {g.left(), g.right(), seed[2]}, items, minGutter, textWidth);
+                Gutter again = grow(new float[] {g.left(), g.right(), seed[2]}, items, minGutter, textWidth, memo);
                 if (again == null || again.equals(g)) {
                     break;
                 }
                 g = again;
             }
             for (float[] edge : new float[][] {{g.right() - minGutter, g.right()}, {g.left(), g.left() + minGutter}}) {
-                Gutter along = edge[1] - edge[0] >= minGutter ? grow(new float[] {edge[0], edge[1], seed[2]}, items, minGutter, textWidth) : null;
+                Gutter along = edge[1] - edge[0] >= minGutter ? grow(new float[] {edge[0], edge[1], seed[2]}, items, minGutter, textWidth, memo) : null;
                 if (along != null && along.bottom() - along.top() > g.bottom() - g.top()) {
                     g = along;
                 }
@@ -247,7 +249,75 @@ public final class ColumnFinder {
         return lo;
     }
 
-    private static Gutter grow(float[] seed, List<Item> items, float minGutter, float textWidth) {
+    // Phase 2 of grow depends on the seed only through mid and the top/bottom its
+    // blockers settle on, and on mid only through comparisons against item edges:
+    // seeds whose mid falls in the same gap between sorted edges (or exactly on the
+    // same edge) split items identically, so their phase-2 result is the same gutter.
+    private record Phase2Key(int midBucket, int top, int bottom) {}
+
+    private static final class GrowMemo {
+
+        private final float[] edges;
+
+        private final Map<Phase2Key, Gutter> phase2 = new HashMap<>();
+
+        GrowMemo(float[] edges) {
+            this.edges = edges;
+        }
+
+        int bucket(float mid) {
+            int lo = 0;
+            int hi = edges.length;
+            while (lo < hi) {
+                int at = (lo + hi) >>> 1;
+                if (edges[at] < mid) {
+                    lo = at + 1;
+                } else {
+                    hi = at;
+                }
+            }
+            boolean onEdge = lo < edges.length && edges[lo] == mid;
+            return lo * 2 + (onEdge ? 0 : 1);
+        }
+    }
+
+    private static float[] sortedEdges(List<Item> items) {
+        float[] edges = new float[items.size() * 2];
+        for (int i = 0; i < items.size(); i++) {
+            edges[2 * i] = items.get(i).x();
+            edges[2 * i + 1] = items.get(i).right();
+        }
+        Arrays.sort(edges);
+        return edges;
+    }
+
+    private static final class FloatBag {
+
+        private float[] values = new float[16];
+
+        private int size;
+
+        void add(float value) {
+            if (size == values.length) {
+                values = Arrays.copyOf(values, values.length * 2);
+            }
+            values[size++] = value;
+        }
+
+        float[] distinctSorted() {
+            float[] sorted = Arrays.copyOf(values, size);
+            Arrays.sort(sorted);
+            int out = 0;
+            for (int i = 0; i < sorted.length; i++) {
+                if (out == 0 || sorted[i] != sorted[out - 1]) {
+                    sorted[out++] = sorted[i];
+                }
+            }
+            return out == sorted.length ? sorted : Arrays.copyOf(sorted, out);
+        }
+    }
+
+    private static Gutter grow(float[] seed, List<Item> items, float minGutter, float textWidth, GrowMemo memo) {
         float a = seed[0];
         float b = seed[1];
         float y = seed[2];
@@ -269,10 +339,24 @@ public final class ColumnFinder {
                 return null;
             }
         }
+        if (!Float.isFinite(mid)) {
+            return growSides(mid, top, bottom, items, minGutter, textWidth);
+        }
+        Phase2Key key = new Phase2Key(memo.bucket(mid), Float.floatToRawIntBits(top), Float.floatToRawIntBits(bottom));
+        if (memo.phase2.containsKey(key)) {
+            return memo.phase2.get(key);
+        }
+        Gutter grown = growSides(mid, top, bottom, items, minGutter, textWidth);
+        memo.phase2.put(key, grown);
+        return grown;
+    }
+
+    private static Gutter growSides(float mid, float top, float bottom, List<Item> items, float minGutter,
+            float textWidth) {
         float left = -Float.MAX_VALUE;
         float right = Float.MAX_VALUE;
-        Set<Float> leftRows = new HashSet<>();
-        Set<Float> rightRows = new HashSet<>();
+        FloatBag leftRows = new FloatBag();
+        FloatBag rightRows = new FloatBag();
         List<Item> leftSide = new ArrayList<>();
         List<Item> rightSide = new ArrayList<>();
         List<Item> pictures = new ArrayList<>();
@@ -298,13 +382,15 @@ public final class ColumnFinder {
                 }
             }
         }
+        float[] leftBaselines = leftRows.distinctSorted();
+        float[] rightBaselines = rightRows.distinctSorted();
         if (right - left < minGutter
-                || leftRows.size() < GutterSide.MIN_ROWS
-                || rightRows.size() < GutterSide.MIN_ROWS) {
+                || leftBaselines.length < GutterSide.MIN_ROWS
+                || rightBaselines.length < GutterSide.MIN_ROWS) {
             return null;
         }
-        GutterSide leftText = new GutterSide(leftSide, leftRows, pictures, mid, left, true);
-        GutterSide rightText = new GutterSide(rightSide, rightRows, pictures, mid, right, false);
+        GutterSide leftText = new GutterSide(leftSide, leftBaselines, pictures, mid, left, true);
+        GutterSide rightText = new GutterSide(rightSide, rightBaselines, pictures, mid, right, false);
         if (!accepts(leftText, rightText, textWidth)) {
             return null;
         }

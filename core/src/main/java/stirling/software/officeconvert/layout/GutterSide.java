@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
 
 import stirling.software.officeconvert.layout.ColumnFinder.Item;
 
@@ -13,11 +12,15 @@ final class GutterSide {
     static final int MIN_ROWS = 3;
 
     private final List<Item> rows;
-    private final Set<Float> baselines;
+    // Distinct rounded baselines, sorted ascending.
+    private final float[] baselines;
     private final float edge;
     private final boolean leftOfGutter;
+    private float[] sortedHeights;
+    private float cachedOuter;
+    private boolean outerCached;
 
-    GutterSide(List<Item> text, Set<Float> baselines, List<Item> pictures, float mid, float edge, boolean leftOfGutter) {
+    GutterSide(List<Item> text, float[] baselines, List<Item> pictures, float mid, float edge, boolean leftOfGutter) {
         this.rows = unwrapped(nearest(text, leftOfGutter), pictures, mid, leftOfGutter);
         this.baselines = baselines;
         this.edge = edge;
@@ -29,13 +32,28 @@ final class GutterSide {
     }
 
     int rowCount() {
-        return baselines.size();
+        return baselines.length;
+    }
+
+    private static boolean contains(float[] sorted, float value) {
+        int lo = 0;
+        int hi = sorted.length;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (sorted[mid] < value) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo < sorted.length && sorted[lo] == value;
     }
 
     int sharedRows(GutterSide other) {
         int n = 0;
         for (float y : baselines) {
-            if (other.baselines.contains(y) || other.baselines.contains(y - 0.5f) || other.baselines.contains(y + 0.5f)) {
+            if (contains(other.baselines, y) || contains(other.baselines, y - 0.5f)
+                    || contains(other.baselines, y + 0.5f)) {
                 n++;
             }
         }
@@ -43,7 +61,7 @@ final class GutterSide {
     }
 
     int sharedRowsWithin(GutterSide other, float tolerance) {
-        float[] others = sorted(other.baselines);
+        float[] others = other.baselines;
         int n = 0;
         for (float y : baselines) {
             // y - o falls as o rises, so the first o within tolerance above is the only one to test.
@@ -80,18 +98,15 @@ final class GutterSide {
         return lo;
     }
 
-    private static float[] sorted(Set<Float> values) {
-        float[] out = new float[values.size()];
-        int i = 0;
-        for (float v : values) {
-            out[i++] = v;
-        }
-        Arrays.sort(out);
-        return out;
-    }
-
     float width() {
-        return rows.isEmpty() ? 0 : Math.abs(edge - outerEdge(rows, leftOfGutter));
+        if (rows.isEmpty()) {
+            return 0;
+        }
+        if (!outerCached) {
+            cachedOuter = outerEdge(rows, leftOfGutter);
+            outerCached = true;
+        }
+        return Math.abs(edge - cachedOuter);
     }
 
     boolean alongside(GutterSide text) {
@@ -117,7 +132,7 @@ final class GutterSide {
             gaps[i] = leftOfGutter ? edge - r.right() : r.x() - edge;
         }
         Arrays.sort(gaps);
-        return gaps.length > 0 && gaps[gaps.length / 2] <= 1.5f * medianHeight(rows);
+        return gaps.length > 0 && gaps[gaps.length / 2] <= 1.5f * medianHeight();
     }
 
     boolean isTextColumn(float textWidth) {
@@ -130,7 +145,7 @@ final class GutterSide {
         }
         Arrays.sort(starts);
         float medianStart = starts[starts.length / 2];
-        float em = medianHeight(rows);
+        float em = medianHeight();
         List<Item> own = new ArrayList<>();
         for (Item it : rows) {
             boolean adjacent = leftOfGutter
@@ -239,12 +254,14 @@ final class GutterSide {
         return leftOfGutter ? edges[at] : edges[edges.length - 1 - at];
     }
 
-    private static float medianHeight(List<Item> rows) {
-        float[] h = new float[rows.size()];
-        for (int i = 0; i < h.length; i++) {
-            h[i] = rows.get(i).bottom() - rows.get(i).top();
+    private float medianHeight() {
+        if (sortedHeights == null) {
+            sortedHeights = new float[rows.size()];
+            for (int i = 0; i < sortedHeights.length; i++) {
+                sortedHeights[i] = rows.get(i).bottom() - rows.get(i).top();
+            }
+            Arrays.sort(sortedHeights);
         }
-        Arrays.sort(h);
-        return h[h.length / 2];
+        return sortedHeights[sortedHeights.length / 2];
     }
 }
