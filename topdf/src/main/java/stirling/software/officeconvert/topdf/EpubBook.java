@@ -110,6 +110,9 @@ final class EpubBook {
             if (path == null) {
                 throw new IOException("The EPUB spine references an invalid chapter path: " + item.attr("href"));
             }
+            if ("no".equalsIgnoreCase(ref.attr("linear").strip())) {
+                continue;
+            }
             if (folded.add(path.toLowerCase(Locale.ROOT))) {
                 if (chapters.size() >= MAX_CHAPTERS) {
                     throw new IOException("The EPUB has more than " + MAX_CHAPTERS + " chapters");
