@@ -138,9 +138,19 @@ final class OdsStyles {
         switch (f.kind()) {
             case DATE -> date(name, f);
             case PERCENT, NUMBER -> numeric(name, f);
+            case SCIENTIFIC -> scientific(name, f);
             default -> { }
         }
         return name;
+    }
+
+    private void scientific(String name, NumberFormat f) {
+        numberXml.append("<number:number-style style:name=\"").append(name).append("\">")
+                .append("<number:scientific-number number:decimal-places=\"").append(f.decimals())
+                .append("\" number:min-decimal-places=\"").append(f.decimals())
+                .append("\" number:min-integer-digits=\"1\" number:min-exponent-digits=\"2\"")
+                .append(" number:exponent-interval=\"1\" number:forced-exponent-sign=\"true\"/>")
+                .append("</number:number-style>");
     }
 
     private void numeric(String name, NumberFormat f) {

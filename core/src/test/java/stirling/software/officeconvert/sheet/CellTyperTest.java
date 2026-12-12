@@ -73,6 +73,19 @@ class CellTyperTest {
     }
 
     @Test
+    void scientificDisplaysAreNumbersButIdentifiersStayText() {
+        number("1.23E+05", 123000, "0.00E+00", ANY);
+        number("1.23E-03", 0.00123, "0.00E+00", ANY);
+        number("-1.5E+02", -150, "0.0E+00", ANY);
+        number("1,23E+05", 123000, "0.00E+00", ANY);
+        number("9.99E+99", 9.99e99, "0.00E+00", ANY);
+        text("1.23E5", ANY);
+        text("1e5", ANY);
+        text("1.23E+05", COMMA);
+        text("1,23E+05", POINT);
+    }
+
+    @Test
     void ambiguousGroupingFollowsTheConventions() {
         number("1,234", 1234, "#,##0", ANY);
         number("1,234", 1234, "#,##0", POINT);

@@ -29,6 +29,8 @@ final class NumberReader {
     private static final Pattern POINT_DECIMAL = Pattern.compile("[0-9]*\\.[0-9]+");
     private static final Pattern COMMA_DECIMAL = Pattern.compile("[0-9]*,[0-9]+");
 
+    private static final Pattern SCIENTIFIC = Pattern.compile("(-?)([0-9]{1,3})([.,])([0-9]+)[eE]([+-][0-9]{2})");
+
     record Digits(String canonical, int decimals, boolean grouped, DecimalMark evidence) {}
 
     private record Marks(String digits, boolean negative, boolean parentheses, boolean plus, String prefix,
@@ -36,10 +38,17 @@ final class NumberReader {
 
     private NumberReader() {}
 
+    private record Scientific(double value, int decimals, DecimalMark evidence) {}
+
     static CellValue read(String text, DecimalMark mark) {
         String s = normalise(text);
         if (s.isEmpty() || s.length() > MAX_LENGTH) {
             return null;
+        }
+        Scientific sci = scientific(s, mark);
+        if (sci != null) {
+            return CellValue.number(text.strip(), sci.value() == 0 ? 0 : sci.value(),
+                    NumberFormat.scientific(sci.decimals()));
         }
         Marks m = marks(s);
         if (m == null) {
@@ -71,6 +80,10 @@ final class NumberReader {
         String s = normalise(text);
         if (s.isEmpty() || s.length() > MAX_LENGTH) {
             return DecimalMark.UNKNOWN;
+        }
+        Scientific sci = scientific(s, DecimalMark.UNKNOWN);
+        if (sci != null) {
+            return sci.evidence();
         }
         Marks m = marks(s);
         Digits d = m == null ? null : digits(m.digits(), DecimalMark.UNKNOWN);
@@ -147,6 +160,31 @@ final class NumberReader {
         }
         return s.isEmpty() || !CHARS.matcher(s).matches() ? null
                 : new Marks(s, negative, parentheses, plus, prefix, suffix, percent);
+    }
+
+    private static Scientific scientific(String s, DecimalMark mark) {
+        Matcher m = SCIENTIFIC.matcher(s);
+        if (!m.matches()) {
+            return null;
+        }
+        DecimalMark evidence = m.group(3).equals(",") ? DecimalMark.COMMA : DecimalMark.POINT;
+        if (mark != DecimalMark.UNKNOWN && mark != evidence) {
+            return null;
+        }
+        String mantissa = m.group(2) + "." + m.group(4);
+        if (mantissa.length() - 1 > MAX_DIGITS) {
+            return null;
+        }
+        double value;
+        try {
+            value = new BigDecimal(mantissa).scaleByPowerOfTen(Integer.parseInt(m.group(5))).doubleValue();
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (!Double.isFinite(value)) {
+            return null;
+        }
+        return new Scientific(m.group(1).isEmpty() ? value : -value, m.group(4).length(), evidence);
     }
 
     static Digits digits(String s, DecimalMark mark) {
