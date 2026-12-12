@@ -1238,14 +1238,88 @@ final class Flow {
 
     private void keepTogether() throws IOException {
         for (int i = 0; i < held.size(); i++) {
-            if (held.get(i) instanceof Paragraph p) {
+            Block heldBlock = held.get(i);
+            if (heldBlock instanceof Paragraph p) {
                 p.keepLines = true;
                 p.keepNext |= i < held.size() - 1;
+            } else if (heldBlock instanceof Table t && fitsOnPage(t)) {
+                // an avoiding box holds its table whole: rows cannot split, and each row keeps
+                // with the next row (or with whatever follows the table in the box)
+                keepTableTogether(t, i < held.size() - 1);
             }
-            send(held.get(i));
+            send(heldBlock);
         }
         held.clear();
         outrun = false;
+    }
+
+    private void keepTableTogether(Table t, boolean chainToNext) {
+        for (int r = 0; r < t.rows.size(); r++) {
+            Table.Row row = t.rows.get(r);
+            row.splits = false;
+            boolean chain = chainToNext || r < t.rows.size() - 1;
+            for (Table.Cell cell : row.cells) {
+                for (Table.Nested nested : cell.tables) {
+                    keepTableTogether(nested.table(), true);
+                }
+                if (chain && cell.vMerge != 2) {
+                    List<Paragraph> flat = cell.flatParagraphs();
+                    if (!flat.isEmpty()) {
+                        flat.getLast().keepNext = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // Rough height against a full page: an avoiding table taller than a page must break anyway, and
+    // keeping it whole would only strand it on the next page before breaking it there
+    private boolean fitsOnPage(Table t) {
+        float room = ctx.pageRoom();
+        if (room <= 0) {
+            return true;
+        }
+        float height = 0;
+        for (Table.Row row : t.rows) {
+            float rowHeight = Math.max(0, row.height);
+            int col = 0;
+            for (Table.Cell cell : row.cells) {
+                float width = 0;
+                for (int c = col; c < col + Math.max(1, cell.gridSpan); c++) {
+                    width += c < t.columnWidths.size() ? t.columnWidths.get(c) : 0;
+                }
+                col += Math.max(1, cell.gridSpan);
+                if (cell.vMerge == 2) {
+                    continue;
+                }
+                rowHeight = Math.max(rowHeight, estimateCell(cell, width > 0 ? width : 200f));
+            }
+            height += rowHeight;
+            if (height > room) {
+                return false;
+            }
+        }
+        return height <= room;
+    }
+
+    private static float estimateCell(Table.Cell cell, float width) {
+        float height = 0;
+        for (Paragraph p : cell.flatParagraphs()) {
+            float size = 12;
+            int chars = 0;
+            for (Inline in : p.inlines) {
+                if (in instanceof Inline.Text text) {
+                    size = Math.max(size, text.style().size());
+                    chars += text.text().length();
+                }
+            }
+            // a forced break costs a line however short the text on it
+            long breaks = p.inlines.stream().filter(Inline.Break.class::isInstance).count();
+            float perLine = Math.max(1, width / Math.max(1, size * 0.5f));
+            float lines = Math.max(1, (float) Math.ceil(chars / perLine)) + breaks;
+            height += lines * size * 1.5f;
+        }
+        return height;
     }
 
     private void send(Block b) throws IOException {
@@ -2246,6 +2320,10 @@ final class Flow {
             float slack = room - (margins < room ? Math.min(width, room - margins) : width);
             float left = StackedTables.stackIndent(e, d, look, legacy, room, slack);
             Frame inside = frame.inner(left, slack - left, fill == null ? -1 : fill);
+            boolean avoidTable = !inCell && BoxCss.avoidsBreaks(d);
+            if (avoidTable) {
+                avoiding++;
+            }
             for (Element tr : e.select(HtmlTables.ROW_QUERY)) {
                 for (Element cell : tr.select(HtmlTables.CELL_QUERY)) {
                     stackedCell = cell;
@@ -2253,6 +2331,12 @@ final class Flow {
                 }
             }
             flush();
+            if (avoidTable) {
+                avoiding--;
+                if (avoiding == 0) {
+                    keepTogether();
+                }
+            }
             return;
         }
         float em = look.size;
@@ -2271,9 +2355,20 @@ final class Flow {
             spacer(pendingSpace, frame);
         }
         space(Math.max(0, BoxCss.length(d.get("margin-bottom"), em, frame.width())));
+        // a table that itself avoids breaks is held like any avoiding block (see block())
+        boolean avoidTable = !inCell && BoxCss.avoidsBreaks(d);
+        if (avoidTable) {
+            avoiding++;
+        }
         breakBefore(t, newPage, frame);
         ctx.count();
         emit(t);
+        if (avoidTable) {
+            avoiding--;
+            if (avoiding == 0) {
+                keepTogether();
+            }
+        }
     }
 
     // A table nested past the limit: each row becomes a line, its cells side by side with their own formatting
