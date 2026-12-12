@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.extract;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -21,11 +22,31 @@ final class HiddenFills {
         if (fills.size() > MAX_COMPARED) {
             return;
         }
+        // Hoist the per-fill lookups out of the pairwise loop (was two map hits per pair),
+        // and scan candidates in descending paint order so the scan can stop once
+        // no later candidate paints after the fill under test.
+        int n = fills.size();
+        int[] at = new int[n];
+        Integer[] later = new Integer[n];
+        int eligible = 0;
+        for (int i = 0; i < n; i++) {
+            Fill f = fills.get(i);
+            at[i] = order.getOrDefault(f, -1);
+            if (!seeThrough.contains(f)) {
+                later[eligible++] = i;
+            }
+        }
+        Arrays.sort(later, 0, eligible,
+                (a, b) -> Integer.compare(at[b], at[a]));
         Set<Fill> hidden = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Fill f : fills) {
-            int at = order.getOrDefault(f, -1);
-            for (Fill g : fills) {
-                if (g != f && !seeThrough.contains(g) && order.getOrDefault(g, -1) > at && covers(g, f)) {
+        for (int i = 0; i < n; i++) {
+            Fill f = fills.get(i);
+            for (int k = 0; k < eligible; k++) {
+                int j = later[k];
+                if (at[j] <= at[i]) {
+                    break;
+                }
+                if (j != i && covers(fills.get(j), f)) {
                     hidden.add(f);
                     break;
                 }
