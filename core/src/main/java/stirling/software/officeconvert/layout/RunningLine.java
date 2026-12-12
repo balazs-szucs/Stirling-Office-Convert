@@ -53,19 +53,20 @@ public final class RunningLine {
         int runs = countRuns(sample().text());
         pageOffsets = new int[runs];
         totalPages = new boolean[runs];
+        boolean[] allTotal = new boolean[runs];
+        int[] seen = new int[runs];
         for (int k = 0; k < runs; k++) {
             Integer offset = null;
             boolean consistent = true;
-            boolean allTotal = true;
-            int seen = 0;
+            boolean total = true;
             for (Map.Entry<Integer, Line> e : occurrences.entrySet()) {
                 Integer v = runValue(e.getValue().text(), k);
                 if (v == null) {
                     consistent = false;
-                    allTotal = false;
+                    total = false;
                     break;
                 }
-                seen++;
+                seen[k]++;
                 int off = v - e.getKey();
                 if (offset == null) {
                     offset = off;
@@ -73,12 +74,30 @@ public final class RunningLine {
                     consistent = false;
                 }
                 if (v != pageCount) {
-                    allTotal = false;
+                    total = false;
                 }
             }
-            pageOffsets[k] = consistent && seen >= 2 && offset != null ? offset : Integer.MIN_VALUE;
-            totalPages[k] = allTotal && seen >= 2;
+            allTotal[k] = total;
+            pageOffsets[k] = consistent && seen[k] >= 2 && offset != null && !letterBounded(sample().text(), k)
+                    ? offset : Integer.MIN_VALUE;
         }
+        for (int k = 0; k < runs; k++) {
+            totalPages[k] = allTotal[k] && seen[k] >= 2 && k > 0
+                    && pageOffsets[k - 1] != Integer.MIN_VALUE && !letterBounded(sample().text(), k);
+        }
+    }
+
+    private static boolean letterBounded(String text, int k) {
+        Matcher m = DIGITS.matcher(text);
+        int i = 0;
+        while (m.find()) {
+            if (i++ == k) {
+                boolean before = m.start() > 0 && Character.isLetter(text.charAt(m.start() - 1));
+                boolean after = m.end() < text.length() && Character.isLetter(text.charAt(m.end()));
+                return before || after;
+            }
+        }
+        return false;
     }
 
     void resolveLonePage() {
