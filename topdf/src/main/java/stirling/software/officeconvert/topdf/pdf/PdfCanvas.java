@@ -83,7 +83,6 @@ public final class PdfCanvas implements Closeable {
         cs.transform(new Matrix(1, 0, 0, -1, 0, height));
     }
 
-    // A canvas whose drawing becomes a form XObject: the same coordinates as a page, links and destinations left out
     PdfCanvas(PdfOutput output, float width, float height, float margin) throws IOException {
         this(output, width, height, margin, null);
     }
@@ -109,7 +108,6 @@ public final class PdfCanvas implements Closeable {
         cs.transform(new Matrix(1, 0, 0, -1, 0, height));
     }
 
-    /** The form XObject a canvas made by {@link PdfOutput#newForm} draws into, or null for a page. */
     public PDFormXObject form() {
         return form;
     }
@@ -138,7 +136,6 @@ public final class PdfCanvas implements Closeable {
         return new AffineTransform(ctm);
     }
 
-    // Text written while hidden is kept for search and copy but not painted; returns the previous setting
     public boolean hideText(boolean hide) {
         return writer.hideText(hide);
     }
@@ -281,7 +278,11 @@ public final class PdfCanvas implements Closeable {
             return;
         }
         if (fill != null && fill.gradient() != null) {
-            gradient(shape, fill.gradient());
+            if (fading(fill.gradient())) {
+                gradientWithAlpha(shape, fill.gradient());
+            } else {
+                gradient(shape, fill.gradient());
+            }
             fill = null;
             if (stroke == null) {
                 return;
@@ -465,7 +466,6 @@ public final class PdfCanvas implements Closeable {
         flush();
     }
 
-
     private void alpha(float fill, float stroke) throws IOException {
         if (fill < 1 || stroke < 1) {
             cs.setGraphicsStateParameters(output.alpha(Math.max(0, fill), Math.max(0, stroke)));
@@ -551,7 +551,16 @@ public final class PdfCanvas implements Closeable {
         }
     }
 
-    /** Fills with a gradient whose stops differ in opacity, the opacities drawn as a luminosity soft mask. */
+    private static boolean fading(Gradient g) {
+        int min = 255;
+        int max = 0;
+        for (Gradient.Stop s : g.stops()) {
+            min = Math.min(min, s.color().getAlpha());
+            max = Math.max(max, s.color().getAlpha());
+        }
+        return max - min > 2;
+    }
+
     public void gradientWithAlpha(Shape shape, Gradient g) throws IOException {
         Objects.requireNonNull(shape, "shape");
         Objects.requireNonNull(g, "gradient");
