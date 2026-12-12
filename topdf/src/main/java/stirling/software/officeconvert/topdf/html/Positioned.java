@@ -16,7 +16,11 @@ import stirling.software.officeconvert.model.Picture;
 
 final class Positioned {
 
-    record Item(Element element, Map<String, String> declared, Look look) {}
+    record Item(Element element, Map<String, String> declared, Look look, List<Integer> trappedAt) {
+        Item(Element element, Map<String, String> declared, Look look) {
+            this(element, declared, look, List.of());
+        }
+    }
 
     record Placed(List<Inline> drawings, boolean fromBottom, float width, float height) {}
 
@@ -72,12 +76,16 @@ final class Positioned {
         Visit visit(Map<String, String> d);
     }
 
-    private record Step(Element element, Look parent) {}
+    private record Step(Element element, Look parent, List<Integer> trappedAt, String parentDisplay) {}
 
     private static List<Item> walk(HtmlContext ctx, Element root, Look look, float width, Rule rule) {
         List<Item> out = new ArrayList<>();
         Deque<Step> stack = new ArrayDeque<>();
-        push(stack, root, look);
+        String rootDisplay = "";
+        if (!Flow.SKIPPED.contains(root.normalName()) && !root.hasAttr("hidden")) {
+            rootDisplay = ctx.declared(root, look).getOrDefault("display", "").strip().toLowerCase(Locale.ROOT);
+        }
+        push(stack, root, look, List.of(), rootDisplay);
         while (!stack.isEmpty()) {
             Step s = stack.pop();
             Element c = s.element();
@@ -93,8 +101,18 @@ final class Positioned {
                 continue;
             }
             switch (rule.visit(d)) {
-                case TAKE -> out.add(new Item(c, d, l));
-                case DESCEND -> push(stack, c, l);
+                case TAKE -> out.add(new Item(c, d, l, s.trappedAt()));
+                case DESCEND -> {
+                    List<Integer> trapped = s.trappedAt();
+                    if (createsStackingContext(d, s.parentDisplay())) {
+                        List<Integer> next = new ArrayList<>(trapped.size() + 1);
+                        next.addAll(trapped);
+                        next.add(stackLevel(d, s.parentDisplay()));
+                        trapped = List.copyOf(next);
+                    }
+                    String display = d.getOrDefault("display", "").strip().toLowerCase(Locale.ROOT);
+                    push(stack, c, l, trapped, display);
+                }
                 default -> {
                 }
             }
@@ -102,10 +120,11 @@ final class Positioned {
         return out;
     }
 
-    private static void push(Deque<Step> stack, Element parent, Look look) {
+    private static void push(Deque<Step> stack, Element parent, Look look, List<Integer> trappedAt,
+            String parentDisplay) {
         List<Element> kids = parent.children();
         for (int i = kids.size() - 1; i >= 0; i--) {
-            stack.push(new Step(kids.get(i), look));
+            stack.push(new Step(kids.get(i), look, trappedAt, parentDisplay));
         }
     }
 
@@ -295,9 +314,8 @@ final class Positioned {
 
     static Hung hang(HtmlContext ctx, List<Item> items, float x0, float y0, float cbWidth, float cbHeight, int depth)
             throws IOException {
-        // Positioned siblings paint in z-index order (auto counts as 0), stable for ties
         List<Item> ordered = new ArrayList<>(items);
-        ordered.sort(java.util.Comparator.comparingInt(Positioned::zIndex));
+        ordered.sort(Positioned::compareItems);
         List<Inline> top = new ArrayList<>();
         List<Inline> bottom = new ArrayList<>();
         for (Item item : ordered) {
@@ -314,24 +332,118 @@ final class Positioned {
         return new Hung(top, bottom);
     }
 
-    private static int zIndex(Item item) {
-        Map<String, String> d = item.declared();
-        String v = d.get("z-index");
+    private static int compareItems(Item a, Item b) {
+        List<Integer> ka = stackKey(a);
+        List<Integer> kb = stackKey(b);
+        int common = Math.min(ka.size(), kb.size());
+        for (int i = 0; i < common; i++) {
+            int cmp = Integer.compare(ka.get(i), kb.get(i));
+            if (cmp != 0) {
+                return cmp;
+            }
+        }
+        return 0;
+    }
+
+    private static List<Integer> stackKey(Item item) {
+        List<Integer> key = new ArrayList<>(item.trappedAt().size() + 1);
+        key.addAll(item.trappedAt());
+        key.add(zIndex(item.declared()));
+        return key;
+    }
+
+    private static int zIndex(Map<String, String> d) {
+        Integer z = zIndexValue(d);
+        return z == null ? 0 : z;
+    }
+
+    private static Integer zIndexValue(Map<String, String> d) {
+        String v = value(d, "z-index");
+        if (v == null || v.isBlank() || v.equalsIgnoreCase("auto")) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(v.strip());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private static String value(Map<String, String> d, String name) {
+        String v = d.get(name);
         if (v == null) {
-            v = d.get(Css.IMPORTANT_MARK + "z-index");
+            v = d.get(Css.IMPORTANT_MARK + name);
         }
         if (v == null) {
-            return 0;
+            return null;
         }
         v = v.strip().toLowerCase(Locale.ROOT);
         if (v.endsWith("!important")) {
             v = v.substring(0, v.length() - "!important".length()).strip();
         }
-        try {
-            return Integer.parseInt(v);
-        } catch (NumberFormatException ex) {
-            return 0;
+        return v;
+    }
+
+    private static boolean notNone(Map<String, String> d, String name) {
+        String v = value(d, name);
+        return v != null && !v.isBlank() && !v.equals("none");
+    }
+
+    private static final java.util.Set<String> SC_PROPERTIES = java.util.Set.of("transform", "translate",
+            "rotate", "scale", "opacity", "filter", "backdrop-filter", "perspective", "clip-path", "mask",
+            "mask-image", "mix-blend-mode", "isolation", "contain", "container-type");
+
+    private static boolean createsStackingContext(Map<String, String> d, String parentDisplay) {
+        String p = position(d);
+        boolean zSet = zIndexValue(d) != null;
+        if (p.equals("fixed") || p.equals("sticky")) {
+            return true;
         }
+        if (!p.equals("static") && zSet) {
+            return true;
+        }
+        if (zSet && (parentDisplay.endsWith("flex") || parentDisplay.endsWith("grid"))) {
+            return true;
+        }
+        if (Css.opacity(value(d, "opacity")) < 1f) {
+            return true;
+        }
+        if ("isolate".equals(value(d, "isolation"))) {
+            return true;
+        }
+        String blend = value(d, "mix-blend-mode");
+        if (blend != null && !blend.isBlank() && !blend.equals("normal")) {
+            return true;
+        }
+        String willChange = value(d, "will-change");
+        if (willChange != null) {
+            for (String token : willChange.split("[^a-z0-9-]+")) {
+                if (SC_PROPERTIES.contains(token)) {
+                    return true;
+                }
+            }
+        }
+        String contain = value(d, "contain");
+        if (contain != null && (contain.contains("layout") || contain.contains("paint") || contain.contains("strict")
+                || contain.contains("content"))) {
+            return true;
+        }
+        String containerType = value(d, "container-type");
+        if (containerType != null && (containerType.equals("size") || containerType.equals("inline-size"))) {
+            return true;
+        }
+        return notNone(d, "transform") || notNone(d, "translate") || notNone(d, "rotate") || notNone(d, "scale")
+                || notNone(d, "filter") || notNone(d, "backdrop-filter") || notNone(d, "clip-path")
+                || notNone(d, "mask") || notNone(d, "mask-image") || notNone(d, "mask-border")
+                || notNone(d, "perspective");
+    }
+
+    private static int stackLevel(Map<String, String> d, String parentDisplay) {
+        String p = position(d);
+        if (!p.equals("static") || parentDisplay.endsWith("flex") || parentDisplay.endsWith("grid")) {
+            return zIndex(d);
+        }
+        return 0;
     }
 
     static List<Inline> boxesShifted(List<Inline> drawings, float dx) {
