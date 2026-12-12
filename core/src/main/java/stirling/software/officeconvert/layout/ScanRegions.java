@@ -46,7 +46,8 @@ final class ScanRegions {
         for (int[] c : components(ink)) {
             int area = (c[2] - c[0] + 1) * (c[3] - c[1] + 1);
             Box b = box(c, scan, cols, rows, pageW, pageH);
-            if (c[4] >= 0.35f * area && b.area() >= 0.012f * pageW * pageH && b.width() >= 20 && b.height() >= 14) {
+            if (c[4] >= 0.35f * area && b.area() >= 0.012f * pageW * pageH && b.width() >= 20 && b.height() >= 14
+                    && wordsIn(b, ocrLines) <= FEW_WORDS) {
                 out.add(b);
             }
         }
