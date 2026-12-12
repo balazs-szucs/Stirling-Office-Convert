@@ -77,6 +77,11 @@ final class FormAppearances {
     }
 
     private static boolean refresh(PDAcroForm form, PDField field) throws IOException {
+        // PDFBox keeps an existing appearance stream, so a stale one survives refresh
+        // even under /NeedAppearances; drop it so the stored value is redrawn.
+        for (PDAnnotationWidget widget : field.getWidgets()) {
+            widget.getCOSObject().removeItem(COSName.AP);
+        }
         try {
             form.refreshAppearances(List.of(field));
             return true;
