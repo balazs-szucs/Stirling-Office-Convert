@@ -511,10 +511,10 @@ public final class HtmlDocument {
             size(s, size.toLowerCase(Locale.ROOT));
         }
         float half = Math.min(s.pageWidth, s.pageHeight) / 2 - 36;
-        s.marginTop = margin(d.get("margin-top"), s.marginTop, half);
-        s.marginBottom = margin(d.get("margin-bottom"), s.marginBottom, half);
-        s.marginLeft = margin(d.get("margin-left"), s.marginLeft, half);
-        s.marginRight = margin(d.get("margin-right"), s.marginRight, half);
+        s.marginTop = margin(d.get("margin-top"), s.marginTop, half, s.pageHeight);
+        s.marginBottom = margin(d.get("margin-bottom"), s.marginBottom, half, s.pageHeight);
+        s.marginLeft = margin(d.get("margin-left"), s.marginLeft, half, s.pageWidth);
+        s.marginRight = margin(d.get("margin-right"), s.marginRight, half, s.pageWidth);
         if (d.containsKey(BOOK_PAGE) && size == null) {
             s.marginTop = bookMargin(s.marginTop, half);
             s.marginBottom = bookMargin(s.marginBottom, half);
@@ -529,8 +529,8 @@ public final class HtmlDocument {
         return margin < BOOK_LEAST_MARGIN ? Math.min(max, BOOK_MARGIN) : margin;
     }
 
-    private static float margin(String v, float fallback, float max) {
-        Float pt = v == null ? null : Css.length(v, Look.ROOT_SIZE, 0);
+    private static float margin(String v, float fallback, float max, float percent) {
+        Float pt = v == null ? null : Css.length(v, Look.ROOT_SIZE, percent);
         return pt == null ? fallback : Math.max(0, Math.min(max, pt));
     }
 
