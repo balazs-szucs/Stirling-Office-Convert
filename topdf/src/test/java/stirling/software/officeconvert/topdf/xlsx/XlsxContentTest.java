@@ -295,6 +295,53 @@ class XlsxContentTest {
     }
 
     @Test
+    void formulaThresholdsDrawDataBarsAndColourScales() throws Exception {
+        String styles = "<fonts count=\"1\"><font><sz val=\"11\"/><name val=\"Arial\"/></font></fonts><fills count=\"2\">"
+                + "<fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill>"
+                + "</fills><borders count=\"1\"><border/></borders><cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\""
+                + " fillId=\"0\" borderId=\"0\"/></cellXfs>";
+        String cf = "<conditionalFormatting sqref=\"A2:A6\"><cfRule type=\"dataBar\" priority=\"1\"><dataBar>"
+                + "<cfvo type=\"formula\" val=\"MIN($A$2:$A$6)\"/><cfvo type=\"formula\" val=\"MAX($A$2:$A$6)\"/>"
+                + "<color rgb=\"FF638EC6\"/></dataBar></cfRule></conditionalFormatting>"
+                + "<conditionalFormatting sqref=\"C2:C6\"><cfRule type=\"colorScale\" priority=\"2\"><colorScale>"
+                + "<cfvo type=\"formula\" val=\"MIN($C$2:$C$6)\"/><cfvo type=\"formula\" val=\"MEDIAN($C$2:$C$6)\"/>"
+                + "<cfvo type=\"formula\" val=\"MAX($C$2:$C$6)\"/><color rgb=\"FFF8696B\"/><color rgb=\"FFFFEB84\"/>"
+                + "<color rgb=\"FF63BE7B\"/></colorScale></cfRule></conditionalFormatting>";
+        StringBuilder data = new StringBuilder("<sheetData>");
+        int[] vals = {0, 25, 50, 75, 100};
+        for (int i = 0; i < vals.length; i++) {
+            int row = i + 2;
+            data.append("<row r=\"").append(row).append("\">")
+                    .append(RawXlsx.number("A" + row, 0, Integer.toString(vals[i])))
+                    .append(RawXlsx.inline("B" + row, "DB" + vals[i]))
+                    .append(RawXlsx.number("C" + row, 2, Integer.toString(vals[i])))
+                    .append(RawXlsx.inline("D" + row, "CS" + vals[i])).append("</row>");
+        }
+        data.append("</sheetData>");
+        RawXlsx x = new RawXlsx().styles(styles).sheet("S", data + cf);
+        Path in = stirling.software.officeconvert.topdf.testing.Fixtures.write(dir, "cfformula.xlsx", x.bytes());
+        Path out = dir.resolve("cfformula.pdf");
+        stirling.software.officeconvert.topdf.OfficeToPdf.convert(in, out);
+        java.awt.image.BufferedImage img = page(out);
+        int[] dbFull = find(img, "DB100", out);
+        java.awt.Color bar = at(img, dbFull[0] - 30, dbFull[1]);
+        assertTrue(bar.getBlue() > bar.getRed() + 10, "data bar at the formula maximum: " + bar);
+        int[] dbEmpty = find(img, "DB0", out);
+        java.awt.Color noBar = at(img, dbEmpty[0] - 30, dbEmpty[1]);
+        assertTrue(noBar.getBlue() <= noBar.getRed() + 10, "no data bar at the formula minimum: " + noBar);
+        int[] csMin = find(img, "CS0", out);
+        java.awt.Color lo = at(img, csMin[0] - 4, csMin[1]);
+        assertTrue(lo.getRed() > 200 && lo.getGreen() < 150, "colour scale formula minimum: " + lo);
+        int[] csMid = find(img, "CS50", out);
+        java.awt.Color mid = at(img, csMid[0] - 4, csMid[1]);
+        assertTrue(mid.getRed() > 200 && mid.getGreen() > 200 && mid.getBlue() < 180,
+                "colour scale formula median: " + mid);
+        int[] csMax = find(img, "CS100", out);
+        java.awt.Color hi = at(img, csMax[0] - 4, csMax[1]);
+        assertTrue(hi.getGreen() > 150 && hi.getRed() < 150, "colour scale formula maximum: " + hi);
+    }
+
+    @Test
     void conditionalFormatFormulasAreEvaluatedPerCell() throws Exception {
         String styles = "<fonts count=\"1\"><font><sz val=\"11\"/><name val=\"Arial\"/></font></fonts><fills count=\"2\">"
                 + "<fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill>"

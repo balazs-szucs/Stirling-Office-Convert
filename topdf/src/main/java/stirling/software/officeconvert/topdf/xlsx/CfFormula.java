@@ -109,6 +109,24 @@ final class CfFormula {
         return test(node, anchorRow, anchorCol, row, col, cells, new Work(ONE_TEST_WORK));
     }
 
+    static Double number(Node node, int anchorRow, int anchorCol, Cells cells) {
+        return number(node, anchorRow, anchorCol, cells, new Work(ONE_TEST_WORK));
+    }
+
+    /** The node's numeric value at the anchor cell itself, or null when it cannot be evaluated to a number. */
+    static Double number(Node node, int anchorRow, int anchorCol, Cells cells, Work work) {
+        if (work.spent()) {
+            return null;
+        }
+        try {
+            Context ctx = new Context(0, 0, anchorRow, anchorCol, cells, work);
+            double d = number(value(node.eval(ctx), ctx));
+            return Double.isFinite(d) ? d : null;
+        } catch (Unsupported | ArithmeticException e) {
+            return null;
+        }
+    }
+
     static Boolean test(Node node, int anchorRow, int anchorCol, int row, int col, Cells cells, Work work) {
         if (work.spent()) {
             return null;
@@ -441,8 +459,68 @@ final class CfFormula {
                 }
                 return total;
             };
+            case "MIN", "MAX" -> c -> {
+                List<Double> ns = new ArrayList<>();
+                collect(args, c, ns);
+                if (ns.isEmpty()) {
+                    return 0.0;
+                }
+                double r = name.equals("MIN") ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
+                for (double d : ns) {
+                    r = name.equals("MIN") ? Math.min(r, d) : Math.max(r, d);
+                }
+                return r;
+            };
+            case "MEDIAN" -> c -> {
+                List<Double> ns = new ArrayList<>();
+                collect(args, c, ns);
+                if (ns.isEmpty()) {
+                    throw new Unsupported();
+                }
+                ns.sort(null);
+                int m = ns.size() / 2;
+                return ns.size() % 2 == 1 ? ns.get(m) : (ns.get(m - 1) + ns.get(m)) / 2;
+            };
+            case "PERCENTILE", "PERCENTILE.INC" -> c -> {
+                if (args.size() < 2) {
+                    throw new Unsupported();
+                }
+                List<Double> ns = new ArrayList<>();
+                collect(List.of(args.get(0)), c, ns);
+                if (ns.isEmpty()) {
+                    throw new Unsupported();
+                }
+                double k = number(value(args.get(1).eval(c), c));
+                if (!(k >= 0 && k <= 1)) {
+                    throw new Unsupported();
+                }
+                ns.sort(null);
+                double pos = k * (ns.size() - 1);
+                int lo = (int) Math.floor(pos);
+                int hi = Math.min(ns.size() - 1, lo + 1);
+                return ns.get(lo) + (ns.get(hi) - ns.get(lo)) * (pos - lo);
+            };
             default -> throw new Unsupported();
         };
+    }
+
+    /** The numbers an aggregate sees: coerced direct arguments, and numbers only from cells they reference. */
+    private static void collect(List<Node> args, Context c, List<Double> out) {
+        for (Node a : args) {
+            Object raw = a.eval(c);
+            if (!(raw instanceof Ref || raw instanceof Range)) {
+                Object v = value(raw, c);
+                if (v != BLANK) {
+                    out.add(number(v));
+                }
+                continue;
+            }
+            for (Object v : flatten(raw, c)) {
+                if (v instanceof Double d && Double.isFinite(d)) {
+                    out.add(d);
+                }
+            }
+        }
     }
 
     private static Node arg(List<Node> args, int i) {

@@ -125,6 +125,37 @@ class CfFormulaTest {
     }
 
     @Test
+    void aggregatesReadNumbersFromRangesAndCoerceDirectArguments() {
+        assertEquals(true, eval("MIN(A1:A2)=0"));
+        assertEquals(true, eval("MAX(A1:A2)=1"));
+        assertEquals(true, eval("MEDIAN(A1:A2)=0.5"));
+        assertEquals(true, eval("PERCENTILE(A1:A2,0.5)=0.5"));
+        assertEquals(true, eval("PERCENTILE.INC(A1:A2,0)=0"));
+        assertEquals(true, eval("PERCENTILE.INC(A1:A2,1)=1"));
+        assertEquals(true, eval("MIN(C1,D1,A1)=1"));
+        assertEquals(true, eval("MAX(\"3\",A1)=3"));
+        assertEquals(true, eval("MIN(B1:B2)=0"));
+        assertEquals(null, eval("MEDIAN(C1)>0"));
+        assertEquals(null, eval("PERCENTILE(A1:A2,2)>0"));
+        assertEquals(null, eval("MIN(\"x\")>0"));
+    }
+
+    @Test
+    void numericEntryReadsThresholdFormulas() {
+        java.util.function.BiFunction<String, Integer, Double> num = (f, anchor) -> {
+            CfFormula.Node n = CfFormula.parse(f);
+            return n == null ? null
+                    : CfFormula.number(n, anchor, 0, (r, c) -> CELLS.get(r + ":" + c));
+        };
+        assertEquals(1.0, num.apply("MAX(A1:A2)", 0));
+        assertEquals(0.5, num.apply("$A$2+0.5", 0));
+        assertEquals(2.0, num.apply("A1+1", 0));
+        assertNull(num.apply("1/0", 0));
+        assertNull(num.apply("C1", 0));
+        assertNull(num.apply("A1:A2", 0));
+    }
+
+    @Test
     void nonFiniteNumbersAreErrors() {
         assertEquals(null, eval("(1E308*1E308)>0"));
         assertEquals(null, eval("1E400>0"));

@@ -47,8 +47,8 @@ import stirling.software.officeconvert.topdf.io.Dom;
 import stirling.software.officeconvert.topdf.io.OfficeZip;
 import stirling.software.officeconvert.topdf.io.Relationship;
 
-// Formatting Excel draws on top of the cell styles: table styles (under direct formatting) and conditional formats
-// whose rules need only cached values and constants (over it); formula rules are never evaluated
+// Formatting Excel draws on top of the cell styles: table styles (under direct formatting) and conditional
+// formats (over it), whose formula rules and formula thresholds are evaluated against the stored values
 final class Overlays {
 
     record Delta(Color fill, Color font, boolean bold, boolean italic, BorderLine top, BorderLine bottom,
@@ -490,9 +490,9 @@ final class Overlays {
             return;
         }
         switch (type) {
-            case "colorScale" -> colorScale(rule, values);
-            case "dataBar" -> dataBar(rule, values);
-            case "iconSet" -> iconSet(rule, values);
+            case "colorScale" -> colorScale(rule, values, ranges, grid);
+            case "dataBar" -> dataBar(rule, values, ranges, grid);
+            case "iconSet" -> iconSet(rule, values, ranges, grid);
             default -> {
                 Delta d = dxf(rule);
                 if (d == null) {
@@ -699,7 +699,7 @@ final class Overlays {
                 null, format));
     }
 
-    private double[] scale(CTCfvo[] cfvo, List<Value> values) {
+    private double[] scale(CTCfvo[] cfvo, List<Value> values, List<CellRangeAddress> ranges, Grid grid) {
         double[] nums = values.stream().filter(Value::numeric).mapToDouble(Value::number).sorted().toArray();
         if (nums.length == 0) {
             return null;
@@ -720,6 +720,10 @@ final class Overlays {
                 }
                 case "percent" -> nums[0] + (nums[nums.length - 1] - nums[0]) * v / 100;
                 case "percentile" -> percentile(nums, v);
+                case "formula" -> {
+                    Double fv = formulaValue(cfvo[i].getVal(), ranges, grid);
+                    yield fv == null ? Double.NaN : fv;
+                }
                 default -> Double.NaN;
             };
             if (Double.isNaN(out[i])) {
@@ -729,6 +733,19 @@ final class Overlays {
         return out;
     }
 
+    /** A formula threshold, evaluated once at the first cell of the rule's range; null when it cannot be read. */
+    private Double formulaValue(String formula, List<CellRangeAddress> ranges, Grid grid) {
+        if (formula == null || ranges.isEmpty() || !grid.storedValuesComplete()) {
+            return null;
+        }
+        CfFormula.Node node = CfFormula.parse(formula);
+        if (node == null) {
+            return null;
+        }
+        CellRangeAddress first = ranges.get(0);
+        return CfFormula.number(node, first.getFirstRow(), first.getFirstColumn(), grid::storedValue, formulaWork);
+    }
+
     private static double percentile(double[] sorted, double p) {
         double pos = Math.max(0, Math.min(1, p / 100)) * (sorted.length - 1);
         int lo = (int) Math.floor(pos);
@@ -736,7 +753,7 @@ final class Overlays {
         return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
     }
 
-    private void colorScale(CTCfRule rule, List<Value> values) {
+    private void colorScale(CTCfRule rule, List<Value> values, List<CellRangeAddress> ranges, Grid grid) {
         if (!rule.isSetColorScale()) {
             return;
         }
@@ -745,7 +762,7 @@ final class Overlays {
         if (cfvo.length < 2 || ctColors.length != cfvo.length) {
             return;
         }
-        double[] at = scale(cfvo, values);
+        double[] at = scale(cfvo, values, ranges, grid);
         if (at == null) {
             return;
         }
@@ -780,7 +797,7 @@ final class Overlays {
                 (int) Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
     }
 
-    private void iconSet(CTCfRule rule, List<Value> values) {
+    private void iconSet(CTCfRule rule, List<Value> values, List<CellRangeAddress> ranges, Grid grid) {
         if (!rule.isSetIconSet()) {
             return;
         }
@@ -790,7 +807,7 @@ final class Overlays {
         if (cfvo.length != count) {
             return;
         }
-        double[] at = scale(cfvo, values);
+        double[] at = scale(cfvo, values, ranges, grid);
         if (at == null) {
             return;
         }
@@ -811,7 +828,7 @@ final class Overlays {
         }
     }
 
-    private void dataBar(CTCfRule rule, List<Value> values) {
+    private void dataBar(CTCfRule rule, List<Value> values, List<CellRangeAddress> ranges, Grid grid) {
         if (!rule.isSetDataBar()) {
             return;
         }
@@ -819,7 +836,7 @@ final class Overlays {
         if (cfvo.length < 2) {
             return;
         }
-        double[] at = scale(cfvo, values);
+        double[] at = scale(cfvo, values, ranges, grid);
         if (at == null) {
             return;
         }
