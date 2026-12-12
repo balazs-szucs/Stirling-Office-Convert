@@ -37,6 +37,9 @@ import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDDestination;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDNamedDestination;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -157,6 +160,117 @@ class EpubToPdfTest {
             doc.getDocumentCatalog().getDocumentOutline().children().forEach(i -> bookmarks.add(i.getTitle()));
             assertEquals(List.of("Chapter One", "Chapter Two", "Contents"), bookmarks);
         }
+    }
+
+    // The EPUB 3 navigation document is the book's primary hierarchy: when it is present its labels,
+    // nesting and targets become the PDF outline, and headings the navigation does not name (front
+    // matter, an index) or names at another level do not. The page list still sets no page labels.
+    @Test
+    void navigationDocumentBecomesThePdfOutline() throws IOException {
+        Path in = epub("nav.epub", navBook());
+        Path out = dir.resolve("nav.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            List<String> flat = new ArrayList<>();
+            PDDocumentOutline outline = doc.getDocumentCatalog().getDocumentOutline();
+            assertTrue(outline != null, "no outline");
+            flatten(doc, outline, 1, flat);
+            List<String> shape = new ArrayList<>();
+            for (String line : flat) {
+                shape.add(line.substring(0, line.lastIndexOf('|')));
+            }
+            assertEquals(List.of(
+                    "Grouping (unlinked span)|1",
+                    "Part One (Nav Title)|2",
+                    "Alpha Section (Nav)|3",
+                    "Deep Section (Nav)|4",
+                    "Part Two (Nav, chapter only)|1",
+                    "Beta Section (Nav)|2"), shape, flat.toString());
+            List<Integer> pages = flat.stream()
+                    .map(line -> Integer.parseInt(line.substring(line.lastIndexOf('|') + 1))).toList();
+            assertEquals(pages.get(0), pages.get(1), flat.toString());
+            assertEquals(pages.get(1), pages.get(2), flat.toString());
+            assertTrue(pages.get(3) > pages.get(2), flat.toString());
+            assertTrue(pages.get(4) > pages.get(3), flat.toString());
+            assertEquals(pages.get(4), pages.get(5), flat.toString());
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Visible Chapter Heading One"), text);
+            assertTrue(text.contains("Front Matter Heading"), text);
+            assertTrue(text.contains("Index Heading"), text);
+            assertTrue(doc.getDocumentCatalog().getCOSObject().getDictionaryObject(COSName.PAGE_LABELS) == null,
+                    "page list must not invent page labels yet");
+        }
+    }
+
+    private static void flatten(PDDocument doc, PDOutlineNode node, int level, List<String> out) throws IOException {
+        for (PDOutlineItem item : node.children()) {
+            PDPage page = item.findDestinationPage(doc);
+            int index = page == null ? -1 : doc.getPages().indexOf(page);
+            out.add(item.getTitle() + "|" + level + "|" + index);
+            flatten(doc, item, level + 1, out);
+        }
+    }
+
+    private Map<String, byte[]> navBook() throws IOException {
+        Map<String, byte[]> e = new LinkedHashMap<>();
+        e.put("META-INF/container.xml", utf8("<?xml version=\"1.0\"?><container version=\"1.0\" "
+                + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
+                + "<rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>"
+                + "</rootfiles></container>"));
+        e.put("OEBPS/content.opf", utf8("<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" "
+                + "unique-identifier=\"bookid\" version=\"3.0\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">"
+                + "<dc:identifier id=\"bookid\">urn:uuid:550e8400-e29b-41d4-a716-446655440000</dc:identifier>"
+                + "<dc:title>The Nav Book</dc:title><dc:creator>A. Writer</dc:creator><dc:language>en</dc:language>"
+                + "<meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta></metadata><manifest>"
+                + "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>"
+                + "<item id=\"cover\" href=\"text/cover.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"front\" href=\"text/front.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"c1\" href=\"text/ch1.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"c2\" href=\"text/ch2.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"back\" href=\"text/back.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "</manifest><spine><itemref idref=\"cover\"/><itemref idref=\"front\"/><itemref idref=\"c1\"/>"
+                + "<itemref idref=\"c2\"/><itemref idref=\"back\"/></spine></package>"));
+        String filler = "<p>" + "Filler sentence for the nav book. ".repeat(40) + "</p>";
+        e.put("OEBPS/nav.xhtml", utf8(chapter("",
+                "<nav epub:type=\"toc\" id=\"toc\"><h1>Table of Contents</h1><ol>"
+                        + "<li><span>Grouping (unlinked span)</span><ol>"
+                        + "<li><a href=\"text/ch1.xhtml#c1start\">Part One (Nav Title)</a><ol>"
+                        + "<li><a href=\"text/ch1.xhtml#alpha\">Alpha Section (Nav)</a><ol>"
+                        + "<li><a href=\"text/ch1.xhtml#deep\">Deep Section (Nav)</a></li></ol></li></ol></li>"
+                        + "</ol></li>"
+                        + "<li><a href=\"text/ch2.xhtml\">Part Two (Nav, chapter only)</a><ol>"
+                        + "<li><a href=\"text/ch2.xhtml#beta\">Beta Section (Nav)</a></li></ol></li>"
+                        + "</ol></nav>"
+                        + "<nav epub:type=\"page-list\" hidden=\"hidden\"><h2>Page List</h2><ol>"
+                        + "<li><a href=\"text/front.xhtml#pg-i\">i</a></li>"
+                        + "<li><a href=\"text/front.xhtml#pg-ii\">ii</a></li>"
+                        + "<li><a href=\"text/ch1.xhtml#pg1\">1</a></li>"
+                        + "<li><a href=\"text/ch1.xhtml#pg2\">2</a></li>"
+                        + "<li><a href=\"text/ch2.xhtml#pg3\">3</a></li></ol></nav>"
+                        + "<nav epub:type=\"landmarks\"><h2>Guide</h2><ol>"
+                        + "<li><a epub:type=\"bodymatter\" href=\"text/ch1.xhtml#c1start\">Start of Content</a></li>"
+                        + "</ol></nav>")));
+        e.put("OEBPS/text/cover.xhtml", utf8(chapter("", "<h1>Printed Cover</h1><p>Cover body.</p>")));
+        e.put("OEBPS/text/front.xhtml", utf8(chapter("",
+                "<h1 id=\"fm-start\">Front Matter Heading</h1>"
+                        + "<p><span epub:type=\"pagebreak\" id=\"pg-i\">i</span> " + filler + "</p>"
+                        + "<p style=\"page-break-before:always\">"
+                        + "<span epub:type=\"pagebreak\" id=\"pg-ii\">ii</span> " + filler + "</p>")));
+        e.put("OEBPS/text/ch1.xhtml", utf8(chapter("",
+                "<h2 id=\"c1start\">Visible Chapter Heading One</h2>"
+                        + "<p><span epub:type=\"pagebreak\" id=\"pg1\">1</span> Opening.</p>"
+                        + "<p id=\"alpha\">Alpha paragraph target.</p>"
+                        + filler.repeat(6)
+                        + "<p id=\"deep\" style=\"page-break-before:always\">"
+                        + "<span epub:type=\"pagebreak\" id=\"pg2\">2</span> Deep target paragraph.</p>"
+                        + "<h3 id=\"s12\">Visible Subsection Twelve</h3><p>After the deep target.</p>")));
+        e.put("OEBPS/text/ch2.xhtml", utf8(chapter("",
+                "<h1 id=\"c2start\">Visible Chapter Two Heading</h1>"
+                        + "<p><span epub:type=\"pagebreak\" id=\"pg3\">3</span> Opening.</p>"
+                        + "<h2 id=\"beta\">Visible Beta Heading</h2><p>Beta body.</p>")));
+        e.put("OEBPS/text/back.xhtml", utf8(chapter("",
+                "<h1 id=\"idx\">Index Heading</h1><p>Back matter body.</p>")));
+        return e;
     }
 
     @Test

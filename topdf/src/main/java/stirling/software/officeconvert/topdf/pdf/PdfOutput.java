@@ -200,6 +200,13 @@ public final class PdfOutput implements Closeable {
         outline.add(new Entry(title, Math.max(1, level), null, destination));
     }
 
+    /** Drops the outline entries gathered so far, so a caller that knows a better source (an EPUB book's
+     * navigation document, say) can put its own in their place before the document is finished. */
+    public void clearOutline() {
+        checkWritable();
+        outline.clear();
+    }
+
     public void info(DocumentInfo value) {
         info = Objects.requireNonNull(value, "info");
     }

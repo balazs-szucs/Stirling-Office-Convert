@@ -44,10 +44,18 @@ final class EpubBook {
 
     private EpubBook() {}
 
-    record Book(String html, String title, String author, Map<String, String> fonts) {
+    /** One navigation entry: its label, its nesting level (1-based) and the name of the destination it points
+     * at in the assembled book, or null when it has no link (an unlinked grouping heading). */
+    record NavEntry(String title, int level, String destination) {}
+
+    record Book(String html, String title, String author, Map<String, String> fonts, List<NavEntry> outline) {
 
         Book(String html, String title, String author) {
-            this(html, title, author, Map.of());
+            this(html, title, author, Map.of(), List.of());
+        }
+
+        Book(String html, String title, String author, Map<String, String> fonts) {
+            this(html, title, author, fonts, List.of());
         }
     }
 
@@ -124,11 +132,16 @@ final class EpubBook {
         String title = text(opf, "dc|title, title");
         String author = text(opf, "dc|creator, creator");
         String cover = cover(opf, manifest, opfPath);
-        return assemble(pkg, chapters, title, author, cover);
+        return assemble(pkg, chapters, title, author, cover, navOutline(pkg, opfPath, manifest, chapters));
     }
 
     static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover)
             throws IOException {
+        return assemble(files, chapters, title, author, cover, List.of());
+    }
+
+    static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover,
+            List<NavEntry> outline) throws IOException {
         if (chapters.size() > MAX_CHAPTERS) {
             throw new IOException("The eBook has more than " + MAX_CHAPTERS + " chapters");
         }
@@ -250,7 +263,7 @@ final class EpubBook {
         if (html.length() > MAX_BOOK_CHARS) {
             throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
         }
-        return new Book(html.toString(), title, author, fonts);
+        return new Book(html.toString(), title, author, fonts, outline);
     }
 
     private static final int BRIEF_TEXT = 600;
@@ -468,6 +481,138 @@ final class EpubBook {
             }
         }
         return null;
+    }
+
+    // The EPUB 3 navigation document's table of contents is the publication's primary hierarchy: its
+    // labels, nesting and link targets, not the headings the chapters happen to carry, say what the
+    // printed book is about. Landmarks and the page list are left to their own entries.
+    private static final int MAX_NAV_ENTRIES = 5_000;
+
+    private static final int MAX_NAV_DEPTH = 16;
+
+    private static final int MAX_NAV_LABEL = 1_000;
+
+    private static final Pattern NOT_ANCHOR = Pattern.compile("[^A-Za-z0-9_.:-]");
+
+    private static List<NavEntry> navOutline(HtmlPackage pkg, String opfPath, Map<String, Element> manifest,
+            List<String> chapters) throws IOException {
+        String navPath = null;
+        for (Element item : manifest.values()) {
+            String properties = item.attr("properties").toLowerCase(Locale.ROOT);
+            boolean nav = false;
+            for (String token : properties.split("\\s+")) {
+                nav |= token.equals("nav");
+            }
+            if (nav && (navPath = resolve(opfPath, item.attr("href"))) != null) {
+                break;
+            }
+            navPath = null;
+        }
+        if (navPath == null) {
+            return List.of();
+        }
+        byte[] bytes = pkg.read(navPath);
+        if (bytes == null) {
+            return List.of();
+        }
+        Document navDoc = Jsoup.parse(xhtmlAsHtml(markup(bytes)), "");
+        Element toc = null;
+        for (Element nav : navDoc.select("nav")) {
+            for (String token : nav.attr("epub:type").strip().toLowerCase(Locale.ROOT).split("\\s+")) {
+                if (token.equals("toc")) {
+                    toc = nav;
+                }
+            }
+            if (toc != null) {
+                break;
+            }
+        }
+        if (toc == null) {
+            return List.of();
+        }
+        Map<String, Integer> chapterOf = new HashMap<>();
+        for (int i = 0; i < chapters.size(); i++) {
+            chapterOf.put(chapters.get(i), i);
+        }
+        List<NavEntry> out = new ArrayList<>();
+        Element list = toc.selectFirst("> ol");
+        if (list != null) {
+            walkNav(list, 1, navPath, chapterOf, out);
+        }
+        // An unlinked grouping heading points where its first linked descendant points
+        for (int i = 0; i < out.size(); i++) {
+            NavEntry entry = out.get(i);
+            if (entry.destination() != null) {
+                continue;
+            }
+            for (int j = i + 1; j < out.size() && out.get(j).level() > entry.level(); j++) {
+                if (out.get(j).destination() != null) {
+                    out.set(i, new NavEntry(entry.title(), entry.level(), out.get(j).destination()));
+                    break;
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private static void walkNav(Element ol, int level, String navPath, Map<String, Integer> chapterOf,
+            List<NavEntry> out) throws IOException {
+        if (level > MAX_NAV_DEPTH) {
+            return;
+        }
+        for (Element li : ol.children()) {
+            if (out.size() >= MAX_NAV_ENTRIES) {
+                return;
+            }
+            OfficeToPdf.stopIfInterrupted();
+            if (!li.normalName().equals("li")) {
+                continue;
+            }
+            Element link = null;
+            Element sub = null;
+            for (Element child : li.children()) {
+                if (link == null && (child.normalName().equals("a") || child.normalName().equals("span"))) {
+                    link = child;
+                } else if (sub == null && child.normalName().equals("ol")) {
+                    sub = child;
+                }
+            }
+            if (link != null) {
+                String label = link.text().strip();
+                if (label.length() > MAX_NAV_LABEL) {
+                    label = label.substring(0, MAX_NAV_LABEL);
+                }
+                if (!label.isEmpty()) {
+                    out.add(new NavEntry(label, level, navDestination(link, navPath, chapterOf)));
+                }
+            }
+            if (sub != null) {
+                walkNav(sub, level + 1, navPath, chapterOf, out);
+            }
+        }
+    }
+
+    private static String navDestination(Element link, String navPath, Map<String, Integer> chapterOf) {
+        if (!link.normalName().equals("a")) {
+            return null;
+        }
+        String href = link.attr("href").strip();
+        if (href.isEmpty() || href.regionMatches(true, 0, "data:", 0, 5)
+                || href.matches("(?i)^[a-z][a-z0-9+.-]*:.*") || href.startsWith("//")) {
+            return null;
+        }
+        int hash = href.indexOf('#');
+        String file = hash < 0 ? href : href.substring(0, hash);
+        String path = file.isEmpty() ? navPath : resolve(navPath, file);
+        Integer chapter = path == null ? null : chapterOf.get(path);
+        if (chapter == null) {
+            return null;
+        }
+        String fragment = hash < 0 ? "" : href.substring(hash + 1);
+        String id = "epub-c" + chapter + (fragment.isEmpty() ? "" : "-" + fragment);
+        // The assembled book's destination for that id, with the same cleaning the HTML layout applies
+        String clean = NOT_ANCHOR.matcher(id).replaceAll("_");
+        return "bm:a_" + (clean.length() > 190 ? clean.substring(0, 190) : clean);
     }
 
     private static String cover(Document opf, Map<String, Element> manifest, String opfPath) {

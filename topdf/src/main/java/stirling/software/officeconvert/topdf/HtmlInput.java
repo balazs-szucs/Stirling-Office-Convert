@@ -234,7 +234,7 @@ final class HtmlInput {
         try {
             Files.writeString(page, ebook.book().html(), StandardCharsets.UTF_8);
             return render(page, sink, BookFonts.with(options, ebook.book().fonts(), ebook.assets()), renderer,
-                    ebook.assets(), 1f);
+                    ebook.assets(), 1f, ebook.book().outline());
         } finally {
             OfficeToPdf.deleteQuietly(page);
         }
@@ -296,6 +296,11 @@ final class HtmlInput {
 
     private static Result render(Path source, OutputStream sink, Options options, OfficeToPdf.Renderer renderer,
             HtmlAssets assets, float scale) throws IOException {
+        return render(source, sink, options, renderer, assets, scale, List.of());
+    }
+
+    private static Result render(Path source, OutputStream sink, Options options, OfficeToPdf.Renderer renderer,
+            HtmlAssets assets, float scale, List<EpubBook.NavEntry> bookOutline) throws IOException {
         long bytes = Files.size(source);
         if (bytes > MAX_BYTES) {
             throw new IOException("The HTML file is larger than " + (MAX_BYTES >> 20) + " MB");
@@ -333,14 +338,14 @@ final class HtmlInput {
             float printed = laid.fit() * laid.scale();
             if (laid.fit() >= 0.99f && laid.scale() == 1f) {
                 return Rewritten.render(pkg, source, laid.converted(), sink, options, renderer, strings(laid),
-                        job -> { });
+                        job -> navOutline(job, bookOutline));
             }
             Path wide = Files.createTempFile("office-to-pdf-", ".pdf");
             try {
                 Result r;
                 try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(wide), 1 << 16)) {
                     r = Rewritten.render(pkg, source, laid.converted(), os, options, renderer, strings(laid),
-                            job -> { });
+                            job -> navOutline(job, bookOutline));
                 }
                 PageScale.shrink(wide, laid.fit() >= 0.99f ? laid.scale() : printed, sink);
                 return r;
@@ -349,6 +354,22 @@ final class HtmlInput {
             }
         } finally {
             OfficeToPdf.deleteQuietly(pkg);
+        }
+    }
+
+    // An EPUB book's navigation document outranks its headings: the entries it names replace the outline
+    // the headings produced, keeping only those whose targets were drawn; when none resolves, the
+    // headings stand.
+    private static void navOutline(RenderJob job, List<EpubBook.NavEntry> entries) {
+        boolean any = entries.stream().anyMatch(entry -> entry.destination() != null);
+        if (!any) {
+            return;
+        }
+        job.output().clearOutline();
+        for (EpubBook.NavEntry entry : entries) {
+            if (entry.destination() != null) {
+                job.output().outline(entry.title(), entry.level(), entry.destination());
+            }
         }
     }
 
