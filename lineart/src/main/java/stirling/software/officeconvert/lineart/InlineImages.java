@@ -55,7 +55,12 @@ final class InlineImages {
             return;
         }
         List<Spot> spots = locate(bytes);
-        if (spots == null || spots.isEmpty()) {
+        if (spots == null) {
+            warnings.add("Page " + content.page()
+                    + ": an inline image could not be located in the content stream, so it was left as it was");
+            return;
+        }
+        if (spots.isEmpty()) {
             return;
         }
         List<Spot> replaced = new ArrayList<>();

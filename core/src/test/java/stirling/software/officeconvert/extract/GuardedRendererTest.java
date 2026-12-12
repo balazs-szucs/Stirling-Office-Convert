@@ -114,6 +114,39 @@ public class GuardedRendererTest {
     }
 
     @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void anImageWhoseFilterDataIsNotTextIsFlaggedLeftOut() throws IOException {
+        try (PDDocument doc = hexImage("not hex zz")) {
+            Watched r = new Watched(doc);
+            r.draw(0, 0.25f, ImageType.RGB);
+            assertTrue(r.drawer.leftOut());
+        }
+        try (PDDocument doc = hexImage("FF>")) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertTrue(!r.drawer.leftOut());
+            assertEquals(0x000000, image.getRGB(50, 792 - 50) & 0xFFFFFF);
+        }
+    }
+
+    private static PDDocument hexImage(String dataText) throws IOException {
+        PDDocument doc = new PDDocument();
+        COSStream data = doc.getDocument().createCOSStream();
+        write(data, dataText);
+        data.setItem(COSName.TYPE, COSName.XOBJECT);
+        data.setItem(COSName.SUBTYPE, COSName.IMAGE);
+        data.setInt(COSName.WIDTH, 10);
+        data.setInt(COSName.HEIGHT, 10);
+        data.setItem(COSName.COLORSPACE, COSName.DEVICEGRAY);
+        data.setInt(COSName.BITS_PER_COMPONENT, 1);
+        data.setItem(COSName.FILTER, COSName.ASCII_HEX_DECODE);
+        PDImageXObject image = new PDImageXObject(new PDStream(data), null);
+        PDPage page = page(doc, "q 100 0 0 100 0 0 cm /Im Do Q");
+        page.getResources().put(COSName.getPDFName("Im"), image);
+        return doc;
+    }
+
+    @Test
     void aShadingThatCannotBeEvaluatedLeavesTheRestOfThePageDrawn() throws IOException {
         try (PDDocument doc = new PDDocument()) {
             PDPage page = page(doc, "q 0 0 100 100 re W n /Sh sh Q 1 0 0 rg 300 300 100 100 re f");

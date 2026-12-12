@@ -128,7 +128,6 @@ public class GuardedRenderer extends PDFRenderer {
             }
         }
 
-        // True for the stand-in operator that replays the page's recorded content in place
         public boolean replays(Operator operator) {
             return replay != null && PageTokens.REPLAY.equals(operator.getName());
         }
@@ -211,6 +210,7 @@ public class GuardedRenderer extends PDFRenderer {
         @Override
         public void drawImage(PDImage pdImage) throws IOException {
             if (pdImage instanceof PDImageXObject x && !StrictFilters.decodable(x.getCOSObject())) {
+                left = true;
                 return;
             }
             PDImage fitted = ImageBudget.fitted(pdImage);
