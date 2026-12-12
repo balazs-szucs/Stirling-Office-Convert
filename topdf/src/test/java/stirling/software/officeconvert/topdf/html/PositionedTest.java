@@ -365,6 +365,67 @@ class PositionedTest {
     }
 
     @Test
+    void aRotatedInlineBlockIsTurnedInItsLine() throws IOException {
+        Pdf p = html("turn-inline.html", "<html><head><style>body{margin:0;font-size:12pt}"
+                + ".badge{display:inline-block;background:#ff9900;padding:6pt 12pt;transform:rotate(35deg)}"
+                + "</style></head><body><p>Before <span class=badge>Badge word</span> After</p></body></html>");
+        Word word = p.first("word");
+        assertNotNull(word, p.words().toString());
+        assertTrue(word.x() > p.first("Before").x(), p.words().toString());
+        Word after = p.words().stream().filter(w -> w.text().startsWith("After")).findFirst().orElse(null);
+        assertNotNull(after, p.words().toString());
+        assertTrue(after.x() > word.x(), "following text stays after the badge: " + p.words());
+        // the orange fill's bounds are far taller than one text line: the box really is turned
+        BufferedImage page = p.pages().get(0);
+        int top = Integer.MAX_VALUE;
+        int bottom = -1;
+        for (int y = 0; y < page.getHeight(); y++) {
+            for (int x = 0; x < page.getWidth(); x++) {
+                if (near(new Color(page.getRGB(x, y)), new Color(255, 153, 0))) {
+                    top = Math.min(top, y);
+                    bottom = Math.max(bottom, y);
+                }
+            }
+        }
+        assertTrue(bottom - top > 50, "rotated fill spans " + (bottom - top) + "pt vertically");
+    }
+
+    @Test
+    void aTranslatedInlineBlockShiftsButTheNextWordStays() throws IOException {
+        String body = "<html><head><style>body{margin:0;font-size:12pt}"
+                + ".badge{display:inline-block;background:#ff9900;padding:6pt 12pt;%s}</style></head>"
+                + "<body><p>Before <span class=badge>Badge word</span> After</p></body></html>";
+        Pdf moved = html("shift-inline.html", body.formatted("transform:translate(40pt,0)"));
+        Pdf still = html("shift-inline-still.html", body.formatted("transform:translate(0.1pt,0)"));
+        assertEquals(still.first("word").x() + 39.9, moved.first("word").x(), 3, moved.words().toString());
+        Word movedAfter = moved.words().stream().filter(w -> w.text().startsWith("After")).findFirst()
+                .orElseThrow(() -> new AssertionError(moved.words().toString()));
+        Word stillAfter = still.words().stream().filter(w -> w.text().startsWith("After")).findFirst()
+                .orElseThrow(() -> new AssertionError(still.words().toString()));
+        assertEquals(stillAfter.x(), movedAfter.x(), 3, "the following word does not move: " + moved.words());
+    }
+
+    @Test
+    void aScaledInlineBlockGrowsFromItsOrigin() throws IOException {
+        String body = "<html><head><style>body{margin:0;font-size:12pt}"
+                + ".badge{display:inline-block;width:100pt;background:#ff9900;padding:6pt 0;%s}</style></head>"
+                + "<body><p><span class=badge>Badge</span></p></body></html>";
+        Pdf scaled = html("scale-inline.html",
+                body.formatted("transform:scale(2);transform-origin:top left"));
+        Pdf still = html("scale-inline-still.html", body.formatted(""));
+        Word badge = scaled.first("Badge");
+        assertNotNull(badge, scaled.words().toString());
+        assertEquals(still.first("Badge").x(), badge.x(), 3, "grows from the left edge: " + scaled.words());
+        BufferedImage page = scaled.pages().get(0);
+        assertTrue(near(at(page, (int) badge.x() + 150, (int) badge.y()), new Color(255, 153, 0)),
+                "scaled box reaches 150pt past its start: " + at(page, (int) badge.x() + 150, (int) badge.y()));
+        BufferedImage plain = still.pages().get(0);
+        Word plainBadge = still.first("Badge");
+        assertFalse(near(at(plain, (int) plainBadge.x() + 150, (int) plainBadge.y()), new Color(255, 153, 0)),
+                "unscaled box does not reach it");
+    }
+
+    @Test
     void aRelativeShiftMovesItsBlockButNotTheNext() throws IOException {
         Pdf moved = html("rel.html", "<html><body><p>Above</p><p style=\"position:relative;left:60pt\">Shifted</p>"
                 + "<p>Below</p></body></html>");
