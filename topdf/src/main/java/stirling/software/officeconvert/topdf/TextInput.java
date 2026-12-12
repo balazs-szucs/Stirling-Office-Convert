@@ -42,11 +42,15 @@ final class TextInput {
             return null;
         }
         try (InputStream in = Files.newInputStream(source)) {
-            byte[] head = in.readNBytes(4);
-            boolean zip = head.length == 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4;
-            boolean ole2 = head.length == 4 && (head[0] & 0xFF) == 0xD0 && (head[1] & 0xFF) == 0xCF
+            byte[] head = in.readNBytes(5);
+            boolean zip = head.length >= 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4;
+            boolean ole2 = head.length >= 4 && (head[0] & 0xFF) == 0xD0 && (head[1] & 0xFF) == 0xCF
                     && head[2] == 0x11 && (head[3] & 0xFF) == 0xE0;
-            return zip || ole2 ? null : kind;
+            // A PDF named as text or a table is not text: falling through lets the package reader refuse it as a
+            // PDF, as it already does for a .docx, instead of rendering its raw bytes as lines and cells
+            boolean pdf = head.length == 5 && head[0] == '%' && head[1] == 'P' && head[2] == 'D' && head[3] == 'F'
+                    && head[4] == '-';
+            return zip || ole2 || pdf ? null : kind;
         }
     }
 

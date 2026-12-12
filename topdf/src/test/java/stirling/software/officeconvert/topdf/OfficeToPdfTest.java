@@ -113,6 +113,9 @@ class OfficeToPdfTest {
         assertFails("text.docx", "not a zip, just text".getBytes(), "not a zip");
         assertFails("empty.xlsx", new byte[0], "empty");
         assertFails("scan.pptx", "%PDF-1.4\n".getBytes(), "PDF");
+        assertFails("scan.html", "%PDF-1.4\n".getBytes(), "PDF");
+        assertFails("scan.txt", "%PDF-1.4\n".getBytes(), "PDF");
+        assertFails("scan.zip", "%PDF-1.4\n".getBytes(), "PDF");
         assertFails("locked.docx", Fixtures.encryptedOle2(), "password");
         assertFails("bomb.docx", Fixtures.zipBomb(Fixtures.docx("x"), "word/media/z.bin", 64L << 20), "zip bomb");
         assertFails("vsdx.docx", Fixtures.edit(Fixtures.docx("x")).remove("[Content_Types].xml")

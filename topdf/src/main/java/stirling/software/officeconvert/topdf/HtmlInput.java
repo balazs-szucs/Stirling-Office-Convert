@@ -42,7 +42,7 @@ final class HtmlInput {
             return false;
         }
         byte[] head = head(source);
-        if (zip(head) || ole2(head)) {
+        if (zip(head) || ole2(head) || pdf(head)) {
             return false;
         }
         return html(requested) || named(source) || sniff(head);
@@ -67,6 +67,13 @@ final class HtmlInput {
 
     private static boolean ole2(byte[] head) {
         return head.length >= 4 && (head[0] & 0xFF) == 0xD0 && (head[1] & 0xFF) == 0xCF;
+    }
+
+    // A PDF (or PDF-first polyglot) named as HTML is not a page: falling through lets the package reader refuse
+    // it as a PDF, as it already does for a .docx, instead of rendering its raw bytes as text
+    private static boolean pdf(byte[] head) {
+        return head.length >= 5 && head[0] == '%' && head[1] == 'P' && head[2] == 'D' && head[3] == 'F'
+                && head[4] == '-';
     }
 
     private static boolean zipNamed(Path source) {

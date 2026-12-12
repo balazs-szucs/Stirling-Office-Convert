@@ -111,7 +111,8 @@ public final class Main {
                 continue;
             }
             boolean officeInput = officeOrPage(in);
-            String unsupported = officeInput ? null : UnsupportedFormats.byExtension(extension(in));
+            String unsupported = officeInput || startsWithPdf(in) ? null
+                    : UnsupportedFormats.byExtension(extension(in));
             if (unsupported != null) {
                 throw new Usage(in.getFileName() + ": " + unsupported);
             }
@@ -487,6 +488,11 @@ public final class Main {
     }
 
     static boolean officeOrPage(Path file) {
+        // A PDF/ZIP or PDF/HTML polyglot begins with its PDF header whatever name it arrives under; the name alone
+        // would send it to a text or package reader that renders its raw bytes instead of the document
+        if (startsWithPdf(file)) {
+            return false;
+        }
         String name = file.getFileName() == null ? "" : file.getFileName().toString().toLowerCase(Locale.ROOT);
         return isOffice(file) || name.endsWith(".zip") || name.endsWith(".epub") || name.endsWith(".pdb");
     }
@@ -504,6 +510,18 @@ public final class Main {
             byte[] head = in.readNBytes(68);
             String type = head.length < 68 ? "" : new String(head, 60, 8, StandardCharsets.ISO_8859_1);
             return type.equals("BOOKMOBI") || type.equals("TEXtREAd") || type.equals("zTXTGPlm");
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    // Only the header at offset 0, as OfficeZip refuses other kinds by: a header quoted later in a text or HTML
+    // file (within the 1024 bytes some readers scan) does not make that file a PDF
+    static boolean startsWithPdf(Path file) {
+        try (InputStream in = Files.newInputStream(file)) {
+            byte[] head = in.readNBytes(5);
+            return head.length == 5 && head[0] == '%' && head[1] == 'P' && head[2] == 'D' && head[3] == 'F'
+                    && head[4] == '-';
         } catch (IOException e) {
             return false;
         }
@@ -560,7 +578,7 @@ public final class Main {
                         + " .key .pub .vsd .vss .vst .vsw), XPS and OpenXPS documents (.xps .oxps), OFD documents (.ofd), UOF 1.0 files (.uof .uot .uos .uop),"
                         + " WPS Office files (.wps .wpt .et .ett .dps .dpt), Photoshop images (.psd .psb), SVG drawings"
                         + " (.svg .svgz), plain text (.txt .text .log .asc) and comma or"
-                        + " tab separated tables (.csv .tsv .tab), HTML (.html .htm .xhtml), Markdown (.md .markdown), e-mail (.eml .msg), web archives (.mht .mhtml) and the JSON this tool writes (.json) convert to PDF; --password opens a protected one. A folder converts its PDFs, Office files and eBooks,"
+                        + " tab separated tables (.csv .tsv .tab), HTML (.html .htm .xhtml), Markdown (.md .markdown), e-mail (.eml .msg), web archives (.mht .mhtml) and the JSON this tool writes (.json) convert to PDF; --password opens a protected one. A file that begins %PDF- is treated as a PDF even under another name. A folder converts its PDFs, Office files and eBooks,"
                         + " and its .zip files with --allow-packages; --format pdf takes all but its PDFs, and its text, HTML, Markdown and JSON files too. Nothing a document"
                         + " links to is fetched and no macro, field or formula is run. A .zip of an HTML page converts only"
                         + " with --allow-packages; --allow-local-files lets an HTML or Markdown page draw the pictures and style sheets"

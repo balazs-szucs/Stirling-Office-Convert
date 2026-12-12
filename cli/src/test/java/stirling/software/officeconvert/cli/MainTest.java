@@ -224,6 +224,27 @@ class MainTest {
     }
 
     @Test
+    void pdfBytesUnderAnOfficeNameStillConvertAsPdf() throws Exception {
+        Path pdf = helloPdf(dir.resolve("in.pdf"));
+        byte[] bytes = Files.readAllBytes(pdf);
+        for (String name : new String[] {"in.html", "in.zip", "in.docx", "in.txt"}) {
+            Path named = dir.resolve(name);
+            Files.write(named, bytes);
+            Path txt = dir.resolve(name + ".txt");
+            Result r = run(named.toString(), "-o", txt.toString(), "--pages", "1", "-q");
+            assertEquals(0, r.code(), name + "\n" + r.err());
+            assertTrue(Files.readString(txt).contains("Hello PDF"), name);
+        }
+        // an extension that is not an office kind at all is a PDF input too, never an unsupported kind
+        Path tex = dir.resolve("in.tex");
+        Files.write(tex, bytes);
+        Path txt = dir.resolve("in.tex.txt");
+        Result r = run(tex.toString(), "-o", txt.toString(), "--pages", "1", "-q");
+        assertEquals(0, r.code(), r.err());
+        assertTrue(Files.readString(txt).contains("Hello PDF"));
+    }
+
+    @Test
     void pdfInputStillConvertsToOfficeFormats() throws Exception {
         Path pdf = helloPdf(dir.resolve("in.pdf"));
         Path txt = dir.resolve("in.txt");
