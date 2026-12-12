@@ -174,12 +174,14 @@ final class Svg {
     }
 
     private record Style(Color fill, Color stroke, float strokeWidth, float opacity, boolean evenOdd, int color,
-            float fontSize, String fontFamily, boolean bold, String anchor) {
+            float fontSize, String fontFamily, boolean bold, String anchor, float[] dash, float dashOffset,
+            int lineCap) {
 
         static final String INHERITED_FAMILY = "SansSerif";
 
         static Style initial(int color) {
-            return new Style(Color.BLACK, null, 1, 1, false, color, 16, INHERITED_FAMILY, false, "start");
+            return new Style(Color.BLACK, null, 1, 1, false, color, 16, INHERITED_FAMILY, false, "start",
+                    null, 0, BasicStroke.CAP_BUTT);
         }
     }
 
@@ -356,7 +358,11 @@ final class Svg {
         }
         if (style.stroke() != null && style.strokeWidth() > 0) {
             g.setColor(style.stroke());
-            g.setStroke(new BasicStroke(Math.min(style.strokeWidth(), 1000), BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
+            float width = Math.min(style.strokeWidth(), 1000);
+            g.setStroke(style.dash() == null
+                    ? new BasicStroke(width, style.lineCap(), BasicStroke.JOIN_MITER)
+                    : new BasicStroke(width, style.lineCap(), BasicStroke.JOIN_MITER, 10f, style.dash(),
+                            style.dashOffset()));
             g.draw(shape);
         }
     }
@@ -408,7 +414,8 @@ final class Svg {
     // Presentation attributes, then the style attribute over them
     private static Map<String, String> props(Element e) {
         Map<String, String> out = new HashMap<>();
-        for (String name : new String[] {"fill", "stroke", "stroke-width", "opacity", "fill-opacity", "stroke-opacity",
+        for (String name : new String[] {"fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-dashoffset",
+                "stroke-linecap", "opacity", "fill-opacity", "stroke-opacity",
                 "fill-rule", "display", "visibility", "transform", "color", "font-size", "font-family", "font-weight",
                 "text-anchor"}) {
             if (e.hasAttr(name)) {
@@ -436,9 +443,46 @@ final class Svg {
         Float size = props.containsKey("font-size") ? Css.length(props.get("font-size"), p.fontSize(), p.fontSize())
                 : null;
         String weight = props.getOrDefault("font-weight", p.bold() ? "bold" : "normal");
+        float[] dash = props.containsKey("stroke-dasharray")
+                ? dashArray(props.get("stroke-dasharray"))
+                : p.dash();
+        float dashOffset = props.containsKey("stroke-dashoffset")
+                ? number(props.get("stroke-dashoffset").replace("px", ""), 0)
+                : p.dashOffset();
+        int lineCap = switch (props.getOrDefault("stroke-linecap", "").strip().toLowerCase(Locale.ROOT)) {
+            case "round" -> BasicStroke.CAP_ROUND;
+            case "square" -> BasicStroke.CAP_SQUARE;
+            case "butt" -> BasicStroke.CAP_BUTT;
+            default -> p.lineCap();
+        };
         return new Style(fill, stroke, width, p.opacity(), evenOdd, color, size == null ? p.fontSize() : size / 0.75f,
                 props.getOrDefault("font-family", p.fontFamily()),
-                weight.equals("bold") || weight.matches("[6-9]00"), props.getOrDefault("text-anchor", p.anchor()));
+                weight.equals("bold") || weight.matches("[6-9]00"), props.getOrDefault("text-anchor", p.anchor()),
+                dash, dashOffset, lineCap);
+    }
+
+    private static float[] dashArray(String v) {
+        if (v == null || v.strip().equalsIgnoreCase("none")) {
+            return null;
+        }
+        float[] values = new float[64];
+        int n = 0;
+        for (String token : v.replace("px", "").split("[\\s,]+")) {
+            if (token.isEmpty() || n == values.length) {
+                continue;
+            }
+            float f = number(token, 0);
+            if (f > 0) {
+                values[n++] = Math.min(f, 100_000f);
+            }
+        }
+        if (n == 0) {
+            return null;
+        }
+        if (n == 1) {
+            return new float[] {values[0], values[0]};
+        }
+        return java.util.Arrays.copyOf(values, n);
     }
 
     private static Color paint(String v, Color inherited, int currentColor, float opacity) {

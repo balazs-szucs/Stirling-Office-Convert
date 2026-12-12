@@ -44,6 +44,17 @@ class SvgTest {
     }
 
     @Test
+    void strokeDashArrayLeavesGaps() throws IOException {
+        Svg.Painted p = paint("<svg viewBox=\"0 0 60 30\">"
+                + "<path d=\"M0 15 H60\" fill=\"none\" stroke=\"#ff0000\" stroke-width=\"6\" "
+                + "stroke-dasharray=\"10 10\"/></svg>", 60, 30);
+        assertNotNull(p);
+        assertEquals(0xFF0000, pixel(p, 5f / 60f, 0.5f), "on a dash");
+        assertEquals(0, pixel(p, 15f / 60f, 0.5f), "in a gap");
+        assertEquals(0xFF0000, pixel(p, 25f / 60f, 0.5f), "on the next dash");
+    }
+
+    @Test
     void pathsWithEveryCommandParse() {
         Rectangle2D b = SvgPath.parse("M10 10 h20 v20 H10 Z m40 0 l10 10 c5 5 10 5 15 0 s10-5 15 0 q5 5 10 0 t10 0"
                 + " a10 10 0 0 1 20 0 A5 5 0 1 0 100 40 z").getBounds2D();
