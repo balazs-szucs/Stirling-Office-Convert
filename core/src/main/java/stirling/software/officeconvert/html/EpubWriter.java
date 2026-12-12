@@ -320,7 +320,7 @@ public final class EpubWriter implements DocSink, Closeable {
     }
 
     private void writeNotes(Writer w, String file, ListLabels labels) throws IOException {
-        zip.putNextEntry(new ZipEntry("OEBPS/" + file));
+        // Render the notes before opening their entry: a picture first seen in a footnote is written as its own entry while
         StringBuilder sb = new StringBuilder(xhtmlHead("Notes", "../styles/book.css"));
         sb.append("<section class=\"footnotes\" epub:type=\"footnotes\">\n");
         for (Map.Entry<Integer, List<Paragraph>> n : notes.entrySet()) {
@@ -349,6 +349,7 @@ public final class EpubWriter implements DocSink, Closeable {
             m.appendReplacement(out, Matcher.quoteReplacement(value));
         }
         m.appendTail(out);
+        zip.putNextEntry(new ZipEntry("OEBPS/" + file));
         w.write(out.toString());
         w.flush();
         zip.closeEntry();
