@@ -25,8 +25,33 @@ class PptxContentTest {
 
     @Test
     void chartsAreDrawnFromTheirCachedValues() throws IOException {
+        String text = Decks.convert(dir, "chart.pptx", deckWithChart(ChartXml.bar("ChartTitleXYZ"))).text();
+        assertTrue(text.contains("ChartTitleXYZ") && text.contains("CatAlpha") && text.contains("CatBeta"), text);
+    }
+
+    @Test
+    void pieLabelsStackCategoryAndPercentageWhenNoSeparatorIsWritten() throws IOException {
+        Decks.Converted c = Decks.convert(dir, "pie.pptx", deckWithChart(ChartXml.pie("PieTitleXYZ")));
+        String text = c.text();
+        assertTrue(text.contains("SliceAlpha") && text.contains("50%"), text);
+        assertFalse(text.contains("SliceAlpha;"), text);
+        java.util.List<org.apache.pdfbox.text.TextPosition> pos = c.positions(0);
+        float categoryY = sequence(pos, "SliceAlpha");
+        float percentY = pos.stream().filter(p -> p.getUnicode().startsWith("%"))
+                .map(p -> p.getYDirAdj()).findFirst().orElse(-1f);
+        assertTrue(percentY > categoryY + 5, "percentage " + percentY + " is not below category " + categoryY);
+    }
+
+    @Test
+    void barLabelsJoinCategoryAndValueWithASemicolonWhenNoSeparatorIsWritten() throws IOException {
+        String text = Decks.convert(dir, "barlabels.pptx", deckWithChart(ChartXml.barCatVal("BarTitleXYZ"))).text();
+        assertTrue(text.contains("CatAlpha; 10"), text);
+        assertFalse(text.contains("CatAlpha, 10"), text);
+    }
+
+    private static byte[] deckWithChart(String chartXml) throws IOException {
         Fixtures.Zip z = Fixtures.edit(Decks.deck(ppt -> ppt.createSlide()));
-        z.put("ppt/charts/chart1.xml", ChartXml.bar("ChartTitleXYZ"));
+        z.put("ppt/charts/chart1.xml", chartXml);
         z.override("/ppt/charts/chart1.xml", "application/vnd.openxmlformats-officedocument.drawingml.chart+xml");
         z.relationship("/ppt/slides/slide1.xml", "rIdChart", Fixtures.REL + "chart", "../charts/chart1.xml", false);
         z.insertBefore("ppt/slides/slide1.xml", "</p:spTree>", "<p:graphicFrame " + Decks.NS + "><p:nvGraphicFramePr>"
@@ -35,8 +60,23 @@ class PptxContentTest {
                 + " uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart"
                 + " xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" r:id=\"rIdChart\"/>"
                 + "</a:graphicData></a:graphic></p:graphicFrame>");
-        String text = Decks.convert(dir, "chart.pptx", z.bytes()).text();
-        assertTrue(text.contains("ChartTitleXYZ") && text.contains("CatAlpha") && text.contains("CatBeta"), text);
+        return z.bytes();
+    }
+
+    private static float sequence(java.util.List<org.apache.pdfbox.text.TextPosition> pos, String word) {
+        for (int i = 0; i + word.length() <= pos.size(); i++) {
+            boolean match = true;
+            for (int k = 0; k < word.length(); k++) {
+                if (!pos.get(i + k).getUnicode().startsWith(String.valueOf(word.charAt(k)))) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                return pos.get(i).getYDirAdj();
+            }
+        }
+        throw new AssertionError("no " + word);
     }
 
     @Test

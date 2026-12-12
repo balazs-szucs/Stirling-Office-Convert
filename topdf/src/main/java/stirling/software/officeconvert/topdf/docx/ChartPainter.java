@@ -705,7 +705,8 @@ final class ChartPainter {
                 float k = outside ? 1.12f : inner > 0 ? (inner / r + 1) / 2 : 0.65f;
                 float lx = (float) (cx + Math.cos(mid) * r * k) + pl.dx() * chartW;
                 float ly = (float) (cy - Math.sin(mid) * ry * k) + pl.dy() * chartH;
-                String text = label(pl, s, v, v / total, first, "; ");
+                // With no separator written, pie labels stack their parts on their own lines
+                String text = label(pl, s, v, v / total, first, "\n");
                 if (outside) {
                     labelLines(text, lx, ly + ascent(ls) / 3, ls, Math.cos(mid) >= 0 ? -1 : 1);
                 } else {
@@ -1308,7 +1309,7 @@ final class ChartPainter {
                 Chart.Labels pl = labels.at(i);
                 if (pl.shown()) {
                     TextStyle ls = labelStyle(pl);
-                    String t = label(pl, s, s.values()[i], 0, i, ", ");
+                    String t = label(pl, s, s.values()[i], 0, i, "; ");
                     boolean inside = stacked || "ctr".equals(pl.position()) || "inEnd".equals(pl.position())
                             || "inBase".equals(pl.position());
                     float ox = pl.dx() * chartW;
@@ -1582,7 +1583,7 @@ final class ChartPainter {
                         continue;
                     }
                     TextStyle ls = labelStyle(pl);
-                    String t = label(pl, s, s.values()[i], 0, i, ", ");
+                    String t = label(pl, s, s.values()[i], 0, i, "; ");
                     float[] pt = pts.get(k);
                     float x = pt[0] + pl.dx() * chartW;
                     float y = pt[1] + pl.dy() * chartH;
