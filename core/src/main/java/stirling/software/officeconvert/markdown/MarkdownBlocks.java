@@ -256,9 +256,10 @@ final class MarkdownBlocks {
         String body;
         boolean code = s != null && s.font() != null && MONO.matcher(s.font()).matches();
         if (code) {
-            String fence = "`".repeat(longestRun(core, '`') + 1);
-            String inner = inTable ? core.replace("|", "\\|") : core;
-            boolean pad = core.startsWith("`") || core.endsWith("`");
+            String codeText = core.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ');
+            String fence = "`".repeat(longestRun(codeText, '`') + 1);
+            String inner = inTable ? codeText.replace("|", "\\|") : codeText;
+            boolean pad = codeText.startsWith("`") || codeText.endsWith("`");
             body = fence + (pad ? " " : "") + inner + (pad ? " " : "") + fence;
         } else {
             body = escape(core);
@@ -349,7 +350,12 @@ final class MarkdownBlocks {
         StringBuilder sb = new StringBuilder(s.length());
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
-            if (c != '­' && c != '\0' && c != '\r' && c != '￾' && c != '￿') {
+            if (c == '\r') {
+                sb.append('\n');
+                if (i + 1 < s.length() && s.charAt(i + 1) == '\n') {
+                    i++;
+                }
+            } else if (c != '­' && c != '\0' && c != '￾' && c != '￿') {
                 sb.append(c == '\t' ? ' ' : c);
             }
         }

@@ -86,6 +86,54 @@ class MarkdownBlocksTest {
         assertTrue(sb.toString().contains("| --- | --- |"));
     }
 
+    private static Paragraph mixedSpan(String text) {
+        Paragraph p = paragraph("say ", PLAIN);
+        p.inlines.add(new Inline.Text(text, MONO, null, -1));
+        return p;
+    }
+
+    @Test
+    void codeSpanLineEndingsBecomeSpaces() throws IOException {
+        assertEquals("say `foo bar`", write(mixedSpan("foo\nbar")));
+        assertEquals("say `foo bar`", write(mixedSpan("foo\r\nbar")));
+        assertEquals("say `foo bar`", write(mixedSpan("foo\rbar")));
+        assertEquals("say `foo  bar`", write(mixedSpan("foo\n\nbar")));
+        assertEquals("say `foo #bar`", write(mixedSpan("foo\n#bar")));
+        assertEquals("say `foo - bar`", write(mixedSpan("foo\n- bar")));
+        assertEquals("say `foo 1. bar`", write(mixedSpan("foo\n1. bar")));
+        assertEquals("say `` ` ` ``", write(mixedSpan("`\n`")));
+    }
+
+    @Test
+    void codeSpanAcrossLinesStaysOneSpanInHeadingListAndNote() throws IOException {
+        Paragraph heading = paragraph("foo\nbar", MONO);
+        heading.style = "Heading2";
+        assertEquals("## `foo bar`", write(heading));
+        Paragraph list = paragraph("foo\n\nbar", MONO);
+        list.list = new Paragraph.ListRef(1, 0);
+        assertEquals(MarkdownBlocks.MARK + "L1:0" + MarkdownBlocks.MARK + " `foo  bar`", write(list));
+        StringBuilder sb = new StringBuilder();
+        new MarkdownBlocks(null).note(sb, 1, java.util.List.of(paragraph("foo\nbar", MONO)));
+        assertEquals("[^1]: `foo bar`", sb.toString());
+    }
+
+    @Test
+    void specCodeSpanExamplesKeepTheirBackticksAndStayLiteral() throws IOException {
+        assertEquals("say `` ` ``", write(mixedSpan("`")));
+        assertEquals("say ``` `` ` `` ```", write(mixedSpan("`` ` ``")));
+        assertEquals("say ``a ` b``", write(mixedSpan("a ` b")));
+        Paragraph linked = paragraph("say ", PLAIN);
+        linked.inlines.add(new Inline.Text("a](b", MONO, "https://example.com", -1));
+        assertEquals("say [`a](b`](https://example.com)", write(linked));
+        Paragraph linkedTicks = paragraph("say ", PLAIN);
+        linkedTicks.inlines.add(new Inline.Text("`x`", MONO, "https://example.com", -1));
+        assertEquals("say [`` `x` ``](https://example.com)", write(linkedTicks));
+        RunStyle monoBold = new RunStyle("Courier New", 10, true, true, false, true, 0, -1, 0, false);
+        Paragraph styled = paragraph("say ", PLAIN);
+        styled.inlines.add(new Inline.Text("*x*", monoBold, null, -1));
+        assertEquals("say `*x*`", write(styled));
+    }
+
     @Test
     void boldRunsThatDifferOnlyInColourStayOneStrongSpan() throws IOException {
         RunStyle bold = new RunStyle("Arial", 10, true, false, false, false, 0, -1, 0, false);
