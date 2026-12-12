@@ -319,6 +319,12 @@ final class ColourFixer {
         if (ok) {
             return;
         }
+        if (h != null && valid(h) && !"Lab ".equals(h.colourSpace()) && !"XYZ ".equals(h.colourSpace())
+                && StrictFilters.decodable(s) && IccProfiles.components(h.colourSpace()) >= 1) {
+            s.setInt(COSName.N, IccProfiles.components(h.colourSpace()));
+            report.warn("Corrected the component count of an ICC colour profile to match its profile");
+            return;
+        }
         if (n < 0 && h != null) {
             n = IccProfiles.components(h.colourSpace());
         }

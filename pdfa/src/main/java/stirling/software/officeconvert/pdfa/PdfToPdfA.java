@@ -107,8 +107,6 @@ public final class PdfToPdfA {
         }
     }
 
-    /** {@code unverified} lists PDF/A rules the output may still break, as the converter could not fix them; when
-     * it is not empty, validate the file before relying on its PDF/A label. */
     public record Result(PdfALevel level, int pages, List<String> warnings, List<Integer> flattenedPages,
             List<String> substitutedFonts, PdfALevel achievedLevel, List<String> unverified) {
 

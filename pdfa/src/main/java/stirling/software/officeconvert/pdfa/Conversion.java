@@ -107,6 +107,10 @@ final class Conversion {
         StructureSlimming.run(doc);
         Metadata.run(doc, level);
         PdfFiles.stopIfInterrupted();
+        if (!report.unverified().isEmpty()) {
+            throw new IOException("The PDF could not be made " + level.label() + ": "
+                    + String.join("; ", report.unverified()));
+        }
         save(doc, out, level);
         return new PdfToPdfA.Result(options.level(), pages, report.warnings(), report.flattenedPages(),
                 report.substitutedFonts(), level, report.unverified());
