@@ -13,6 +13,7 @@ import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.Writer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -244,10 +245,22 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         }
         try {
             super.processOperator(painted, operands);
+        } catch (InterruptedIOException e) {
+            throw e;
+        } catch (IOException e) {
+            if (!isDamagedType3Text(painted)) {
+                throw e;
+            }
         } catch (RuntimeException e) {
             path.reset();
             clipRule = -1;
         }
+    }
+
+    private boolean isDamagedType3Text(Operator operator) {
+        return (operator.getName().equals("Tj") || operator.getName().equals("TJ")
+                || operator.getName().equals("'") || operator.getName().equals("\""))
+                && getGraphicsState().getTextState().getFont() instanceof PDType3Font;
     }
 
     @Override

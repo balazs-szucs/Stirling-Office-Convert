@@ -80,6 +80,17 @@ public class GuardedRendererTest {
 
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aType3GlyphWithNoWidthAnywhereLeavesTheRestOfThePageDrawn() throws IOException {
+        try (PDDocument doc = damagedType3()) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertEquals(0xFF0000, image.getRGB(25, 792 - 25) & 0xFFFFFF);
+            assertTrue(r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
     void anImageTooLargeToDecodeIsLeftOut() throws IOException {
         try (PDDocument doc = imageBomb()) {
             Watched r = new Watched(doc);
@@ -178,6 +189,33 @@ public class GuardedRendererTest {
         own.setItem(COSName.FONT, fonts);
         font.setItem(COSName.RESOURCES, own);
         PDPage page = page(doc, "BT /T 12 Tf 72 700 Td (" + "a".repeat(200) + ") Tj ET");
+        page.getResources().getCOSObject().setItem(COSName.FONT, fonts);
+        return doc;
+    }
+
+    public static PDDocument damagedType3() throws IOException {
+        PDDocument doc = new PDDocument();
+        COSStream proc = doc.getDocument().createCOSStream();
+        write(proc, "0 0 1000 1000 re f");
+        COSDictionary font = new COSDictionary();
+        font.setItem(COSName.TYPE, COSName.FONT);
+        font.setItem(COSName.SUBTYPE, COSName.TYPE3);
+        font.setItem(COSName.FONT_BBOX, numbers(0, 0, 1000, 1000));
+        font.setItem(COSName.FONT_MATRIX, numbers(0.001f, 0, 0, 0.001f, 0, 0));
+        COSDictionary procs = new COSDictionary();
+        procs.setItem(COSName.A, proc);
+        font.setItem(COSName.CHAR_PROCS, procs);
+        COSDictionary encoding = new COSDictionary();
+        COSArray differences = new COSArray();
+        differences.add(COSInteger.get(97));
+        differences.add(COSName.A);
+        encoding.setItem(COSName.DIFFERENCES, differences);
+        font.setItem(COSName.ENCODING, encoding);
+        font.setInt(COSName.FIRST_CHAR, 97);
+        font.setInt(COSName.LAST_CHAR, 97);
+        COSDictionary fonts = new COSDictionary();
+        fonts.setItem(COSName.getPDFName("T"), font);
+        PDPage page = page(doc, "BT /T 100 Tf 100 700 Td (aa) Tj ET 1 0 0 rg 0 0 50 50 re f");
         page.getResources().getCOSObject().setItem(COSName.FONT, fonts);
         return doc;
     }

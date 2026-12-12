@@ -76,6 +76,8 @@ public class GuardedRenderer extends PDFRenderer {
 
         private static final Set<String> PAINTS = Set.of("sh", "f", "F", "f*", "B", "B*", "b", "b*", "S", "s");
 
+        private static final Set<String> TEXTS = Set.of("Tj", "TJ", "'", "\"");
+
         private final OperatorBudget budget;
         private int annotations;
         private int type3;
@@ -176,6 +178,19 @@ public class GuardedRenderer extends PDFRenderer {
             }
             if (!budget.run(operator)) {
                 left = true;
+                return;
+            }
+            if (TEXTS.contains(operator.getName())) {
+                try {
+                    super.processOperator(operator, operands);
+                } catch (InterruptedIOException e) {
+                    throw e;
+                } catch (IOException | RuntimeException e) {
+                    if (!(getGraphicsState().getTextState().getFont() instanceof PDType3Font)) {
+                        throw e;
+                    }
+                    left = true;
+                }
                 return;
             }
             if (!PAINTS.contains(operator.getName())) {

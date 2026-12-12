@@ -179,6 +179,18 @@ class PdfToSvgTest {
     }
 
     @Test
+    void aDamagedType3GlyphKeepsTheRestOfThePage() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PDDocument doc = stirling.software.officeconvert.extract.GuardedRendererTest.damagedType3()) {
+            PdfToSvg.writePage(doc, 0, out, PdfToSvg.Options.defaults());
+        }
+        Document d = xml(out.toByteArray());
+        assertEquals("svg", d.getDocumentElement().getLocalName());
+        assertTrue(all(d, "path").stream().anyMatch(p -> "#ff0000".equals(p.getAttribute("fill"))),
+                "the rectangle after the damaged glyph is drawn");
+    }
+
+    @Test
     void aSoftMaskTransferFunctionStaysVector() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (PDDocument doc = new PDDocument()) {
