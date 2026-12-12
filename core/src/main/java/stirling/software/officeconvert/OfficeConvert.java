@@ -42,7 +42,8 @@ public final class OfficeConvert {
         ODP,
         XLSX,
         ODS,
-        CSV;
+        CSV,
+        TIFF;
 
         public static Format of(Path file) {
             Format format = lookup(file);
@@ -55,7 +56,7 @@ public final class OfficeConvert {
                         + ": Word 97-2003 .doc output is not supported; use .docx or .rtf");
             }
             throw new IllegalArgumentException("No output format for " + file.getFileName()
-                    + ": use .docx, .odt, .fodt, .xml, .rtf, .txt, .html, .htm, .json, .md, .epub, .azw3, .pptx, .odp, .xlsx, .ods or .csv");
+                    + ": use .docx, .odt, .fodt, .xml, .rtf, .txt, .html, .htm, .json, .md, .epub, .azw3, .pptx, .odp, .xlsx, .ods, .csv or .tiff");
         }
 
         public static boolean supports(Path file) {
@@ -81,6 +82,7 @@ public final class OfficeConvert {
                 case "xlsx" -> XLSX;
                 case "ods" -> ODS;
                 case "csv" -> CSV;
+                case "tiff", "tif" -> TIFF;
                 default -> null;
             };
         }
@@ -218,6 +220,11 @@ public final class OfficeConvert {
             return new PdfToPptx.Options(firstPage, lastPage, tables, figureDpi, password, pictureFallback, pictures);
         }
 
+        /** TIFF output renders at {@code figureDpi} in lossless colour LZW; {@link PdfToTiff} offers the other modes. */
+        PdfToTiff.Options tiff() {
+            return new PdfToTiff.Options(firstPage, lastPage, password, figureDpi, PdfToTiff.Mode.COLOUR_LZW);
+        }
+
         PdfToXlsx.Options workbook(Format format) {
             return PdfToXlsx.Options.defaults().withPages(firstPage, lastPage).withTables(tables).withPassword(password)
                     .withSheets(sheets).withTableFilter(tableFilter).withTextFallback(pictureFallback)
@@ -284,6 +291,7 @@ public final class OfficeConvert {
                 case PPTX -> PdfToPptx.convert(pdf, out, settings.slides());
                 case ODP -> PdfToOdp.convert(pdf, out, settings.slides());
                 case XLSX, ODS, CSV -> PdfToXlsx.convertAs(pdf, out, settings.workbook(format));
+                case TIFF -> PdfToTiff.convert(pdf, out, settings.tiff());
             }
             return null;
         });
@@ -340,6 +348,7 @@ public final class OfficeConvert {
             case PPTX -> PdfToPptx.convert(pdf, out, settings.slides());
             case ODP -> PdfToOdp.convert(pdf, out, settings.slides());
             case XLSX, ODS, CSV -> PdfToXlsx.convert(pdf, out, settings.workbook(format));
+            case TIFF -> PdfToTiff.convert(pdf, out, settings.tiff());
         }
     }
 

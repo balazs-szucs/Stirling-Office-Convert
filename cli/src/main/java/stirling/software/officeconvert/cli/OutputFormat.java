@@ -18,6 +18,7 @@ import stirling.software.officeconvert.PdfToPptx;
 import stirling.software.officeconvert.PdfToRtf;
 import stirling.software.officeconvert.PdfToSvg;
 import stirling.software.officeconvert.PdfToText;
+import stirling.software.officeconvert.PdfToTiff;
 import stirling.software.officeconvert.PdfToXlsx;
 import stirling.software.officeconvert.legacy.PdfToPpt;
 import stirling.software.officeconvert.pdfa.WebFonts;
@@ -41,7 +42,10 @@ enum OutputFormat {
     ODS((pdf, target, s) -> PdfToXlsx.convert(pdf, target, s.books())),
     CSV((pdf, target, s) -> PdfToXlsx.convert(pdf, target, s.books())),
     SVG((pdf, target, s) -> PdfToSvg.convert(pdf, target, new PdfToSvg.Options(s.document().firstPage(),
-            s.document().lastPage(), s.document().password(), WebFonts::toTrueType, s.writable())));
+            s.document().lastPage(), s.document().password(), WebFonts::toTrueType, s.writable()))),
+    TIFF((pdf, target, s) -> PdfToTiff.convert(pdf, target, new PdfToTiff.Options(s.document().firstPage(),
+            s.document().lastPage(), s.document().password(), s.document().figureDpi(),
+            PdfToTiff.Mode.COLOUR_LZW)));
 
     static final String PDF = "pdf";
 
@@ -78,7 +82,7 @@ enum OutputFormat {
 
     static OutputFormat of(String extension) {
         for (OutputFormat f : values()) {
-            if (f.extension().equals(extension)) {
+            if (f.extension().equals(extension) || (f == TIFF && "tif".equals(extension))) {
                 return f;
             }
         }

@@ -14,6 +14,7 @@ class OutputFormatTest {
         for (OutputFormat f : OutputFormat.values()) {
             assertSame(f, OutputFormat.of(f.extension()));
         }
+        assertSame(OutputFormat.TIFF, OutputFormat.of("tif"), "the short TIFF extension");
         assertNull(OutputFormat.of(OutputFormat.PDF));
         assertNull(OutputFormat.of("DOCX"));
     }
@@ -23,7 +24,7 @@ class OutputFormatTest {
         assertEquals("pdf", OutputFormat.known("pdf"));
         assertEquals("ods", OutputFormat.known("ods"));
         assertEquals("unknown output format 'foo': use docx, odt, fodt, xml, rtf, txt, html, json, md, epub, azw3,"
-                + " pptx, odp, ppt, xlsx, ods, csv or svg (pdf for Office input)",
+                + " pptx, odp, ppt, xlsx, ods, csv, svg or tiff (pdf for Office input)",
                 assertThrows(Usage.class, () -> OutputFormat.known("foo")).getMessage());
     }
 
