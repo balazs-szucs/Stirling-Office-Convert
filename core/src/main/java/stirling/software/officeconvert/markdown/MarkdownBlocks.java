@@ -99,33 +99,63 @@ final class MarkdownBlocks {
         if (columns == 0 || t.rows.isEmpty()) {
             return;
         }
-        StringBuilder out = new StringBuilder();
+        int headers = 0;
+        while (headers < t.rows.size() && t.rows.get(headers).header) {
+            headers++;
+        }
+        List<List<String>> expanded = new ArrayList<>();
         for (int r = 0; r < t.rows.size(); r++) {
-            Table.Row row = t.rows.get(r);
-            List<String> cells = new ArrayList<>();
-            for (Table.Cell c : row.cells) {
-                cells.add(c.vMerge == 2 ? "" : cell(c, r == 0));
-                for (int s = 1; s < c.gridSpan; s++) {
-                    cells.add("");
+            List<String> cells = rowCells(t.rows.get(r), r < headers, columns);
+            expanded.add(cells);
+        }
+        StringBuilder out = new StringBuilder();
+        if (headers > 0) {
+            List<String> merged = new ArrayList<>();
+            for (int c = 0; c < columns; c++) {
+                List<String> parts = new ArrayList<>();
+                for (int r = 0; r < headers; r++) {
+                    String text = expanded.get(r).get(c);
+                    if (!text.isEmpty()) {
+                        parts.add(text);
+                    }
                 }
+                merged.add(String.join("<br>", parts));
             }
-            while (cells.size() < columns) {
-                cells.add("");
-            }
-            out.append('|');
-            for (String c : cells) {
-                out.append(' ').append(c.isEmpty() ? " " : c).append(" |");
-            }
-            out.append('\n');
-            if (r == 0) {
-                out.append('|');
-                for (int i = 0; i < columns; i++) {
-                    out.append(" --- |");
-                }
-                out.append('\n');
-            }
+            appendRow(out, merged);
+        } else {
+            appendRow(out, new ArrayList<>(java.util.Collections.nCopies(columns, "")));
+        }
+        out.append('|');
+        for (int i = 0; i < columns; i++) {
+            out.append(" --- |");
+        }
+        out.append('\n');
+        for (int r = headers; r < expanded.size(); r++) {
+            appendRow(out, expanded.get(r));
         }
         block(sb, out.toString().stripTrailing(), false);
+    }
+
+    private List<String> rowCells(Table.Row row, boolean header, int columns) throws IOException {
+        List<String> cells = new ArrayList<>();
+        for (Table.Cell c : row.cells) {
+            cells.add(c.vMerge == 2 ? "" : cell(c, header));
+            for (int s = 1; s < c.gridSpan; s++) {
+                cells.add("");
+            }
+        }
+        while (cells.size() < columns) {
+            cells.add("");
+        }
+        return cells;
+    }
+
+    private static void appendRow(StringBuilder out, List<String> cells) {
+        out.append('|');
+        for (String c : cells) {
+            out.append(' ').append(c.isEmpty() ? " " : c).append(" |");
+        }
+        out.append('\n');
     }
 
     private String cell(Table.Cell c, boolean header) throws IOException {

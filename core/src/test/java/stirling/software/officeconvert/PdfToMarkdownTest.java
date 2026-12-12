@@ -138,6 +138,42 @@ class PdfToMarkdownTest {
     }
 
     @Test
+    void tableWithoutAHeaderKeepsItsFirstRowAsData() throws IOException {
+        Path tablePdf = dir.resolve("headerless-table.pdf");
+        String[][] cells = {{"North", "1,200"}, {"South", "950"}, {"East", "300"}, {"West", "475"}};
+        float[] cols = {72, 222, 372};
+        float top = 640;
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, BOLD, 18, 72, 700, "Data Table Without Header");
+                for (int r = 0; r < cells.length; r++) {
+                    for (int c = 0; c < 2; c++) {
+                        text(cs, REGULAR, 11, cols[c] + 5, top - 20 * r - 14, cells[r][c]);
+                    }
+                }
+                cs.setLineWidth(0.75f);
+                for (int r = 0; r <= cells.length; r++) {
+                    cs.moveTo(cols[0], top - 20 * r);
+                    cs.lineTo(cols[2], top - 20 * r);
+                }
+                for (float x : cols) {
+                    cs.moveTo(x, top);
+                    cs.lineTo(x, top - 20 * cells.length);
+                }
+                cs.stroke();
+            }
+            doc.save(tablePdf.toFile());
+        }
+        Path md = dir.resolve("headerless-table.md");
+        OfficeConvert.convert(tablePdf, md);
+        String out = Files.readString(md, StandardCharsets.UTF_8);
+        assertTrue(out.contains("|   |   |\n| --- | --- |\n| North | 1,200 |"), out);
+        assertTrue(out.contains("| West | 475 |"), out);
+    }
+
+    @Test
     void packageKeepsPicturesAsFiles() throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
