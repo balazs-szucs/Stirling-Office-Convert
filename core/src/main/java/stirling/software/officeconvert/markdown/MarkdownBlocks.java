@@ -24,9 +24,21 @@ final class MarkdownBlocks {
 
     static final char MARK = '\0';
 
-    private static final Pattern LINE_START = Pattern.compile("^(\\s*)[#>+=-]");
+    private static final Pattern HEADING_START = Pattern.compile("^(\\s*)(#{1,6})([ \\t]|$)");
+
+    private static final Pattern QUOTE_START = Pattern.compile("^(\\s*)(>)");
+
+    private static final Pattern BULLET_START = Pattern.compile("^(\\s*)([-+])([ \\t]|$)");
+
+    private static final Pattern DASH_LINE = Pattern.compile("^(\\s*)(-+)[ \\t]*$");
+
+    private static final Pattern EQUALS_LINE = Pattern.compile("^(\\s*)(=+)[ \\t]*$");
 
     private static final Pattern NUMBERED = Pattern.compile("^(\\s*\\d{1,9})[.)](\\s|$)");
+
+    private static final Pattern HEADING_ID_TAIL = Pattern.compile("^(.*\\S)([ \\t]+)(\\{#[A-Za-z0-9_:.\\-]+(?:[ \\t][^}]*)?\\})$");
+
+    private static final Pattern TASK_MARKER = Pattern.compile("^\\\\\\[([ xX])\\\\\\](\\s+.*)$", Pattern.DOTALL);
 
     private static final Pattern MONO = Pattern.compile("(?i).*(mono|courier|consol|menlo|code).*");
 
@@ -76,9 +88,9 @@ final class MarkdownBlocks {
         String text = inline(p, heading > 0 ? " " : "  \n" + indent + (p.list == null ? "" : "  "), false, heading > 0);
         if (!text.isBlank()) {
             if (heading > 0) {
-                block(sb, "#".repeat(heading) + " " + keepClosingHash(text.strip()), false);
+                block(sb, "#".repeat(heading) + " " + keepClosingHash(protectHeadingId(text.strip())), false);
             } else if (p.list != null) {
-                block(sb, indent + MARK + "L" + p.list.numId() + ":" + p.list.level() + MARK + " " + startSafe(text.strip()), true);
+                block(sb, indent + MARK + "L" + p.list.numId() + ":" + p.list.level() + MARK + " " + protectTaskMarker(startSafe(text.strip())), true);
             } else {
                 block(sb, startSafe(text.strip()), false);
             }
@@ -156,7 +168,7 @@ final class MarkdownBlocks {
         for (Paragraph p : paragraphs) {
             String s = inline(p, " ", false, false).strip();
             if (!s.isEmpty()) {
-                parts.add(s);
+                parts.add(startSafe(s));
             }
         }
         if (!parts.isEmpty()) {
@@ -188,7 +200,7 @@ final class MarkdownBlocks {
             return null;
         }
         String alt = pic.description == null ? "" : pic.description.replaceAll("\\s+", " ").strip();
-        return "![" + escape(alt) + "](" + uri + ")";
+        return "![" + escape(alt) + "](" + destination(uri) + ")";
     }
 
     private void block(StringBuilder sb, String text, boolean list) {
@@ -215,7 +227,11 @@ final class MarkdownBlocks {
                         text.append(clean(SymbolCodes.plain(n.text(), n.style() == null ? null : n.style().font())));
                         i++;
                     }
-                    run(sb, text.toString(), t.style(), Links.target(t), inTable, plainWeight);
+                    String href = Links.target(t);
+                    if (href != null && !href.startsWith("#") && unescapedBang(sb)) {
+                        sb.insert(sb.length() - 1, '\\');
+                    }
+                    run(sb, text.toString(), t.style(), href, inTable, plainWeight);
                 }
                 case Inline.Tab tab -> sb.append(' ');
                 case Inline.Break br -> sb.append(join ? (!sb.isEmpty() && sb.charAt(sb.length() - 1) == '-' ? "" : " ")
@@ -252,7 +268,7 @@ final class MarkdownBlocks {
         while (trail > lead && Character.isWhitespace(text.charAt(trail - 1))) {
             trail--;
         }
-        String core = text.substring(lead, trail);
+        String core = text.substring(lead, trail).replace('\n', ' ');
         String body;
         boolean code = s != null && s.font() != null && MONO.matcher(s.font()).matches();
         if (code) {
@@ -280,7 +296,7 @@ final class MarkdownBlocks {
             }
         }
         if (href != null && !href.startsWith("#")) {
-            body = "[" + body + "](" + href.replace("(", "%28").replace(")", "%29").replace(" ", "%20") + ")";
+            body = "[" + body + "](" + destination(href) + ")";
         }
         sb.append(lead > 0 ? " " : "").append(body).append(trail < text.length() ? " " : "");
     }
@@ -302,14 +318,29 @@ final class MarkdownBlocks {
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
             switch (c) {
-                case '\\', '*', '_', '`', '[', ']', '|' -> sb.append('\\').append(c);
+                case '\\', '*', '_', '`', '[', ']', '|', '~', '$', '^' -> sb.append('\\').append(c);
                 case '<' -> sb.append("&lt;");
                 case '&' -> sb.append("&amp;");
-                case '~' -> sb.append(i + 1 < s.length() && s.charAt(i + 1) == '~' ? "\\~" : "~");
                 default -> sb.append(c);
             }
         }
         return sb.toString();
+    }
+
+    private static String destination(String uri) {
+        return uri.replace("\\", "%5C").replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+                .replace("|", "%7C").replace("<", "%3C").replace(">", "%3E").replace("\"", "%22");
+    }
+
+    private static boolean unescapedBang(StringBuilder sb) {
+        if (sb.isEmpty() || sb.charAt(sb.length() - 1) != '!') {
+            return false;
+        }
+        int backslashes = 0;
+        for (int i = sb.length() - 2; i >= 0 && sb.charAt(i) == '\\'; i--) {
+            backslashes++;
+        }
+        return backslashes % 2 == 0;
     }
 
     private static int longestRun(String s, char c) {
@@ -333,16 +364,53 @@ final class MarkdownBlocks {
                 out.append('\n');
             }
             Matcher numbered = NUMBERED.matcher(line);
-            Matcher m = LINE_START.matcher(line);
             if (numbered.find()) {
                 out.append(numbered.group(1)).append('\\').append(line.substring(numbered.end(1)));
-            } else if (m.find()) {
+                continue;
+            }
+            Matcher m = HEADING_START.matcher(line);
+            boolean matched = m.find();
+            if (!matched) {
+                m = QUOTE_START.matcher(line);
+                matched = m.find();
+            }
+            if (!matched) {
+                m = BULLET_START.matcher(line);
+                matched = m.find();
+            }
+            if (!matched) {
+                m = DASH_LINE.matcher(line);
+                matched = m.find();
+            }
+            if (!matched) {
+                m = EQUALS_LINE.matcher(line);
+                matched = m.find();
+            }
+            if (matched) {
                 out.append(m.group(1)).append('\\').append(line.substring(m.end(1)));
             } else {
                 out.append(line);
             }
         }
         return out.toString();
+    }
+
+    private static String protectHeadingId(String title) {
+        Matcher m = HEADING_ID_TAIL.matcher(title);
+        if (!m.matches()) {
+            return title;
+        }
+        String suffix = m.group(3);
+        String fence = "`".repeat(longestRun(suffix, '`') + 1);
+        return m.group(1) + m.group(2) + fence + suffix + fence;
+    }
+
+    private static String protectTaskMarker(String text) {
+        Matcher m = TASK_MARKER.matcher(text);
+        if (!m.matches()) {
+            return text;
+        }
+        return "`[" + m.group(1) + "]`" + m.group(2);
     }
 
     private static String clean(String s) {
