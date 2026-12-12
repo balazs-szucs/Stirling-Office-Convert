@@ -52,8 +52,10 @@ public final class PageTreeRepair {
         COSDictionary catalog = doc.getDocumentCatalog().getCOSObject();
         COSDictionary root = dict(catalog.getDictionaryObject(COSName.PAGES));
         List<COSDictionary> boxless = new ArrayList<>();
-        if (root != null && sound(root, null, null, 0, identitySet(), new int[1], boxless)) {
+        List<COSDictionary> cropless = new ArrayList<>();
+        if (root != null && sound(root, null, null, null, 0, identitySet(), new int[1], boxless, cropless)) {
             boxless.forEach(PageTreeRepair::defaultBox);
+            cropless.forEach(PageTreeRepair::fixCrop);
             return false;
         }
         PageTreeRepair tree = new PageTreeRepair();
@@ -69,6 +71,9 @@ public final class PageTreeRepair {
             p.setItem(COSName.TYPE, COSName.PAGE);
             if (!usableBox(p.getDictionaryObject(COSName.MEDIA_BOX))) {
                 defaultBox(p);
+            }
+            if (p.getDictionaryObject(COSName.CROP_BOX) != null) {
+                fixCrop(p);
             }
         }
         boolean reuse = root != null && !(root instanceof COSStream)
@@ -92,8 +97,9 @@ public final class PageTreeRepair {
         return true;
     }
 
-    private static boolean sound(COSDictionary node, COSDictionary parent, COSBase box, int depth,
-            Set<COSDictionary> seen, int[] count, List<COSDictionary> boxless) {
+    private static boolean sound(COSDictionary node, COSDictionary parent, COSBase box, COSBase crop,
+            int depth, Set<COSDictionary> seen, int[] count, List<COSDictionary> boxless,
+            List<COSDictionary> cropless) {
         if (depth > MAX_DEPTH || !seen.add(node) || !COSName.PAGES.equals(node.getCOSName(COSName.TYPE))
                 || parent != null && dict(node.getDictionaryObject(COSName.PARENT)) != parent) {
             return false;
@@ -104,6 +110,8 @@ public final class PageTreeRepair {
         }
         COSBase own = node.getDictionaryObject(COSName.MEDIA_BOX);
         COSBase here = own != null ? own : box;
+        COSBase ownCrop = node.getDictionaryObject(COSName.CROP_BOX);
+        COSBase hereCrop = ownCrop != null ? ownCrop : crop;
         int before = count[0];
         for (int i = 0; i < kids.size(); i++) {
             COSDictionary kid = dict(kids.getObject(i));
@@ -120,8 +128,13 @@ public final class PageTreeRepair {
                 if (effective != null && !usableBox(effective)) {
                     boxless.add(kid);
                 }
+                COSBase pageCrop = kid.getDictionaryObject(COSName.CROP_BOX);
+                COSBase effectiveCrop = pageCrop != null ? pageCrop : hereCrop;
+                if (effectiveCrop != null && !usableCrop(effectiveCrop, effective)) {
+                    cropless.add(kid);
+                }
                 count[0]++;
-            } else if (!sound(kid, node, here, depth + 1, seen, count, boxless)) {
+            } else if (!sound(kid, node, here, hereCrop, depth + 1, seen, count, boxless, cropless)) {
                 return false;
             }
         }
@@ -299,12 +312,68 @@ public final class PageTreeRepair {
             page.setItem(COSName.MEDIA_BOX, crop);
             return;
         }
+        page.setItem(COSName.MEDIA_BOX, letter());
+    }
+
+    private static COSArray letter() {
         COSArray letter = new COSArray();
         letter.add(COSInteger.ZERO);
         letter.add(COSInteger.ZERO);
         letter.add(COSInteger.get(612));
         letter.add(COSInteger.get(792));
-        page.setItem(COSName.MEDIA_BOX, letter);
+        return letter;
+    }
+
+    /**
+     * A CropBox keeps the page visible only when it is a rectangle with positive area
+     * against the MediaBox: PDFBox clips the crop to the media box, so a degenerate or
+     * disjoint crop leaves a zero-size page instead of falling back to the media box.
+     */
+    private static boolean usableCrop(COSBase crop, COSBase media) {
+        float[] c = boxValues(crop);
+        if (c == null || c[2] == c[0] || c[3] == c[1]) {
+            return false;
+        }
+        float[] m = boxValues(media);
+        if (m == null) {
+            m = new float[] {0, 0, 612, 792};
+        }
+        double width = Math.min(Math.max(c[0], c[2]), Math.max(m[0], m[2]))
+                - Math.max(Math.min(c[0], c[2]), Math.min(m[0], m[2]));
+        double height = Math.min(Math.max(c[1], c[3]), Math.max(m[1], m[3]))
+                - Math.max(Math.min(c[1], c[3]), Math.min(m[1], m[3]));
+        return width > 0 && height > 0;
+    }
+
+    private static void fixCrop(COSDictionary page) {
+        COSBase media = mediaOf(page);
+        COSBase own = page.getDictionaryObject(COSName.CROP_BOX);
+        if (usableCrop(own, media)) {
+            return;
+        }
+        page.removeItem(COSName.CROP_BOX);
+        COSDictionary p = dict(page.getDictionaryObject(COSName.PARENT));
+        Set<COSDictionary> visited = identitySet();
+        for (int i = 0; p != null && i < MAX_DEPTH && visited.add(p); i++) {
+            if (usableCrop(p.getDictionaryObject(COSName.CROP_BOX), media)) {
+                return;
+            }
+            p = dict(p.getDictionaryObject(COSName.PARENT));
+        }
+        page.setItem(COSName.CROP_BOX, media != null ? media : letter());
+    }
+
+    private static COSBase mediaOf(COSDictionary page) {
+        COSDictionary node = page;
+        Set<COSDictionary> visited = identitySet();
+        for (int i = 0; node != null && i < MAX_DEPTH && visited.add(node); i++) {
+            COSBase media = node.getDictionaryObject(COSName.MEDIA_BOX);
+            if (usableBox(media)) {
+                return media;
+            }
+            node = dict(node.getDictionaryObject(COSName.PARENT));
+        }
+        return null;
     }
 
     private static COSBase usable(COSName key, COSBase value) {
@@ -318,17 +387,22 @@ public final class PageTreeRepair {
     }
 
     private static boolean usableBox(COSBase value) {
+        float[] v = boxValues(value);
+        return v != null && v[2] != v[0] && v[3] != v[1];
+    }
+
+    private static float[] boxValues(COSBase value) {
         if (!(value instanceof COSArray a) || a.size() != 4) {
-            return false;
+            return null;
         }
         float[] v = new float[4];
         for (int i = 0; i < 4; i++) {
             if (!(a.getObject(i) instanceof COSNumber n) || !Float.isFinite(n.floatValue())) {
-                return false;
+                return null;
             }
             v[i] = n.floatValue();
         }
-        return v[2] != v[0] && v[3] != v[1];
+        return v;
     }
 
     private static void link(COSDictionary node, List<COSDictionary> kids) {

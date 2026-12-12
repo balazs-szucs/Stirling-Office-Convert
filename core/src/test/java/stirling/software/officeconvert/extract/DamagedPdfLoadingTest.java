@@ -205,6 +205,45 @@ class DamagedPdfLoadingTest {
     }
 
     @Test
+    void aCropBoxThatIsNotARectangleFallsBackToTheMediaBox() throws IOException {
+        for (String crop : new String[] {"[0 612 792]", "[100 100 100 300]", "[0 100 612 100]",
+                "[0 0 -612 792]", "[0 0/X 792]", "[700 800 900 1000]"}) {
+            String page = PAGE.replace("/Contents", "/CropBox " + crop + " /Contents");
+            try (PDDocument doc = PdfFiles.open(write(DamagedPdf.hello().object(2, page)), null)) {
+                assertEquals(612, doc.getPage(0).getCropBox().getWidth(), crop);
+                assertEquals(792, doc.getPage(0).getCropBox().getHeight(), crop);
+                assertFalse(PdfFiles.repairs(doc).pageTree(), crop);
+                assertEquals("Hello PDF-world!", text(doc), crop);
+            }
+        }
+    }
+
+    @Test
+    void anInheritedDegenerateCropBoxFallsBackToTheMediaBox() throws IOException {
+        DamagedPdf pdf = DamagedPdf.hello()
+                .object(1, "<< /Kids [2 0 R] /Type /Pages /Count 1 /CropBox [100 100 100 300] >>");
+        try (PDDocument doc = PdfFiles.open(write(pdf), null)) {
+            assertEquals(612, doc.getPage(0).getCropBox().getWidth());
+            assertEquals(792, doc.getPage(0).getCropBox().getHeight());
+            assertEquals("Hello PDF-world!", text(doc));
+        }
+    }
+
+    @Test
+    void aDegenerateCropBoxIsFixedWhenTheTreeIsRebuilt() throws IOException {
+        String page = PAGE.replace("/Contents", "/CropBox [100 100 100 300] /Contents");
+        DamagedPdf pdf = DamagedPdf.hello()
+                .object(1, "<< /Kids [1 0 R] /Type /Pages /Count 1 >>")
+                .object(2, page);
+        try (PDDocument doc = PdfFiles.open(write(pdf), null)) {
+            assertTrue(PdfFiles.repairs(doc).pageTree());
+            assertEquals(612, doc.getPage(0).getCropBox().getWidth());
+            assertEquals(792, doc.getPage(0).getCropBox().getHeight());
+            assertEquals("Hello PDF-world!", text(doc));
+        }
+    }
+
+    @Test
     void aSoundTreeIsLeftAlone() throws IOException {
         Path in = write(DamagedPdf.hello().object(1, "<< /Kids [2 0 R] /Type /Pages /Count 1 /Rotate 90 >>"));
         try (PDDocument doc = PdfFiles.open(in, null)) {
