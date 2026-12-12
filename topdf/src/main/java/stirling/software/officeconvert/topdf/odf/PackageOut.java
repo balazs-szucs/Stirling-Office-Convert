@@ -7,9 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.zip.Deflater;
-import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import stirling.software.officeconvert.sink.ZipParts;
 import stirling.software.officeconvert.topdf.io.OfficeZip;
 import stirling.software.officeconvert.topdf.io.PictureDecoder;
 
@@ -92,9 +92,9 @@ final class PackageOut {
         if (total > MAX_TOTAL_BYTES) {
             throw new OfficeZip.Oversized("The document is too large to convert");
         }
-        zip.putNextEntry(new ZipEntry(name));
-        zip.write(data);
-        zip.closeEntry();
+        // ZipParts.picture stores already-compressed png/jpeg media instead
+        // of deflating it again; xml parts keep deflating.
+        ZipParts.picture(zip, name, data);
     }
 
     void finish() throws IOException {

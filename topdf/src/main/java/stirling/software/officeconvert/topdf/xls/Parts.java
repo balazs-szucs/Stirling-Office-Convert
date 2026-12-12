@@ -11,6 +11,8 @@ import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import stirling.software.officeconvert.sink.ZipParts;
+
 // The zip package the XLSX renderer reads, with each part and the whole package kept inside OfficeZip's limits
 public final class Parts implements AutoCloseable {
 
@@ -49,9 +51,9 @@ public final class Parts implements AutoCloseable {
     }
 
     public void put(String name, byte[] data) throws IOException {
-        zip.putNextEntry(new ZipEntry(name));
-        zip.write(data);
-        zip.closeEntry();
+        // ZipParts.picture stores already-compressed png/jpeg media instead
+        // of deflating it again; xml parts keep deflating.
+        ZipParts.picture(zip, name, data);
         total += data.length;
     }
 

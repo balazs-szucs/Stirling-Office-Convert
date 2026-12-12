@@ -14,6 +14,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import stirling.software.officeconvert.sink.KeepOpen;
+import stirling.software.officeconvert.sink.ZipParts;
 
 final class UofParts implements AutoCloseable {
 
@@ -105,7 +106,7 @@ final class UofParts implements AutoCloseable {
         }
         int n = media.size() + 1;
         String rel = "rImg" + n;
-        add("word/media/image" + n + "." + ext, data);
+        ZipParts.picture(zip, "word/media/image" + n + "." + ext, data);
         media.put(data, rel);
         mediaRels.put(rel, "media/image" + n + "." + ext);
         return rel;

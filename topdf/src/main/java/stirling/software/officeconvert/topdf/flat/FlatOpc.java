@@ -18,6 +18,7 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
+import stirling.software.officeconvert.sink.ZipParts;
 import stirling.software.officeconvert.topdf.io.OfficeZip;
 import stirling.software.officeconvert.topdf.io.SecureXml;
 import stirling.software.officeconvert.topdf.io.SourceFile;
@@ -86,9 +87,18 @@ public final class FlatOpc {
             if (data == null) {
                 continue;
             }
-            zip.putNextEntry(new ZipEntry(name.substring(1)));
-            data.writeTo(zip);
-            zip.closeEntry();
+            String entry = name.substring(1);
+            String lower = entry.toLowerCase(Locale.ROOT);
+            if (!data.deflated() && (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png"))) {
+                // Already-compressed media the source left uncompressed:
+                // store it instead of deflating it a second time. Parts the
+                // source deflated keep their deflate stream verbatim below.
+                ZipParts.stored(zip, entry, data.bytes());
+            } else {
+                zip.putNextEntry(new ZipEntry(entry));
+                data.writeTo(zip);
+                zip.closeEntry();
+            }
             written++;
             String type = e.getValue().getAttributeNS(NS, "contentType");
             if (!type.isEmpty() && !name.toLowerCase(Locale.ROOT).endsWith(".rels")) {
