@@ -14,7 +14,7 @@ final class RtfReader {
 
     static final int MAX_GROUPS = 2048;
 
-    private static final Set<String> SKIPPED = Set.of("nonesttables", "pn", "pnseclvl", "xe", "tc", "tcn", "txe",
+    private static final Set<String> SKIPPED = Set.of("nonesttables", "pnseclvl", "xe", "tc", "tcn", "txe",
             "bxe", "rxe", "pxe", "annotation", "atnid", "atnauthor", "atrfstart", "atrfend", "atntime", "atnref",
             "atndate", "atnicn", "atnparent", "bkmkstart", "bkmkend", "template", "revtbl", "rsidtbl", "xmlnstbl",
             "datastore", "themedata", "colorschememapping", "latentstyles", "userprops", "docvar", "ftnsep",
