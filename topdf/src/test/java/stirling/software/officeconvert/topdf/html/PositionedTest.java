@@ -587,6 +587,21 @@ class PositionedTest {
     }
 
     @Test
+    void anAbsoluteBoxHoldingABoxedDescendantConverts() throws IOException {
+        Pdf p = html("abs-boxed.html", "<p>BeforeMarker</p>"
+                + "<div style='columns:2;gap:0;width:100px;height:100px;column-fill:auto;background:red'>"
+                + "<div style='position:relative;overflow-y:clip;height:200px'>"
+                + "<div style='position:absolute;width:100%;height:300px'>"
+                + "<div style='height:200px;background:green'>InnerMarker</div>"
+                + "<div style='height:200px;background:red'></div></div>"
+                + "<div style='height:1000px;background:red'></div></div></div>"
+                + "<p>AfterMarker</p>");
+        assertNotNull(p.first("BeforeMarker"), p.words().toString());
+        assertNotNull(p.first("AfterMarker"), p.words().toString());
+        assertNotNull(p.first("InnerMarker"), p.words().toString());
+    }
+
+    @Test
     void anAbsoluteBoxInANarrowBlockKeepsItsWordsWhole() throws IOException {
         Pdf p = html("narrow.html", "<html><body><div style=\"position:relative;width:40px\">"
                 + "<div style=\"position:absolute;top:0;left:0\">Overflowing caption</div></div></body></html>");

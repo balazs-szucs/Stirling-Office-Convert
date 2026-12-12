@@ -13,6 +13,7 @@ import org.jsoup.nodes.Element;
 import stirling.software.officeconvert.model.Inline;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.Picture;
+import stirling.software.officeconvert.model.Table;
 
 final class Positioned {
 
@@ -176,7 +177,12 @@ final class Positioned {
             ctx.place(n.element());
         }
         List<Paragraph> paragraphs = new ArrayList<>();
-        Flow inner = new Flow(ctx, b -> paragraphs.add((Paragraph) b), true, true);
+        Flow inner = new Flow(ctx, b -> {
+            switch (b) {
+                case Paragraph p -> paragraphs.add(p);
+                case Table t -> paragraphs.addAll(t.flatParagraphs());
+            }
+        }, true, true);
         inner.children(e, look, new Flow.Frame(0, 0, room, -1), depth);
         float contentW = cssW != null || inFlow || left != null && right != null ? room
                 : Math.max(Math.min(room, Measure.unwrapped(paragraphs) * 1.05f + 2),
