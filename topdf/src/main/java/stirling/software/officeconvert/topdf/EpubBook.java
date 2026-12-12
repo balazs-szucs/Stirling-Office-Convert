@@ -170,7 +170,7 @@ final class EpubBook {
                 if (styles.length() + body.length() + style.data().length() > MAX_BOOK_CHARS) {
                     throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
                 }
-                styles.append(scoped(style.data(), i, 0)).append('\n');
+                styles.append(scoped(style.data(), i, 0, files, path, fonts)).append('\n');
             }
             Element b = doc.body();
             unwrapSvgPictures(b);
@@ -222,7 +222,7 @@ final class EpubBook {
             inlined += cost;
             String text = packageUrls(new String(css, StandardCharsets.UTF_8), e.getKey());
             for (int chapter : e.getValue()) {
-                styles.append(scoped(text, chapter, 0)).append('\n');
+                styles.append(scoped(text, chapter, 0, files, e.getKey(), fonts)).append('\n');
             }
         }
         StringBuilder html = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
@@ -595,8 +595,19 @@ final class EpubBook {
     }
 
     static String scoped(String css, int chapter, int depth) throws IOException {
+        return scoped(css, chapter, depth, null, null, null);
+    }
+
+    private static String scoped(String css, int chapter, int depth, HtmlAssets files, String base,
+            Map<String, String> fonts) throws IOException {
         StringBuilder out = new StringBuilder(css.length() + 64);
-        String s = withoutComments(css);
+        String s = withoutComments(withoutCdata(css));
+        if (s.startsWith("\ufeff")) {
+            s = s.substring(1);
+        }
+        if (files != null && base != null) {
+            s = withoutComments(resolveImports(s, base, files, fonts, new HashSet<>(), new long[1], 0));
+        }
         int i = 0;
         int selectors = 0;
         while (i < s.length()) {
@@ -631,7 +642,7 @@ final class EpubBook {
                 if (depth >= 8) {
                     throw new IOException("The eBook style sheet has more than eight nested conditions");
                 }
-                out.append(head).append('{').append(scoped(inner, chapter, depth + 1)).append("}\n");
+                out.append(head).append('{').append(scoped(inner, chapter, depth + 1, files, base, fonts)).append("}\n");
             } else if (at.startsWith("@font-face")) {
                 out.append(head).append('{').append(inner).append("}\n");
             } else if (!at.startsWith("@") && !head.isEmpty()) {
@@ -696,6 +707,73 @@ final class EpubBook {
                 break;
             }
             i = close + 2;
+        }
+        return out.toString();
+    }
+
+    private static final Pattern IMPORT = Pattern.compile(
+            "(?i)@import\\s+(?:url\\(\\s*(?:\"([^\"]*)\"|'([^']*)'|([^)\\s][^)]*?))\\s*\\)|\"([^\"]*)\"|'([^']*)')([^;{}]*);");
+
+    // An inlined sheet loses its @import (the assembled document cannot load package
+    // resources by the sheet's own relative path), so expand imports here, in place.
+    static String resolveImports(String css, String base, HtmlAssets files, Map<String, String> fonts,
+            Set<String> loading, long[] budget, int depth) throws IOException {
+        Matcher m = IMPORT.matcher(css);
+        StringBuilder out = new StringBuilder(css.length());
+        while (m.find()) {
+            OfficeToPdf.stopIfInterrupted();
+            String ref = null;
+            for (int g = 1; g <= 5 && ref == null; g++) {
+                ref = m.group(g);
+            }
+            String tail = m.group(6) == null ? "" : m.group(6).strip();
+            String replacement = "";
+            String path = ref == null ? null : resolve(base, ref.strip());
+            if (path != null && depth < 8 && !loading.contains(path) && budget[0] <= MAX_SCOPED_SHEET_CHARS) {
+                byte[] bytes = files.read(path);
+                if (bytes != null) {
+                    budget[0] += bytes.length;
+                    String imported = new String(bytes, StandardCharsets.UTF_8);
+                    if (fonts != null) {
+                        fontFaces(imported, path, fonts);
+                    }
+                    loading.add(path);
+                    try {
+                        imported = resolveImports(packageUrls(imported, path), path, files, fonts, loading, budget,
+                                depth + 1);
+                    } finally {
+                        loading.remove(path);
+                    }
+                    replacement = tail.isEmpty() ? imported : "@media " + tail + "{" + imported + "}";
+                }
+            }
+            m.appendReplacement(out, Matcher.quoteReplacement(replacement));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+
+    // XHTML style elements commonly wrap the sheet in a CDATA section.
+    static String withoutCdata(String css) {
+        if (css.indexOf("<![CDATA[") < 0 && css.indexOf("]]>") < 0) {
+            return css;
+        }
+        StringBuilder out = new StringBuilder(css.length());
+        int i = 0;
+        while (i < css.length()) {
+            int open = css.indexOf("<![CDATA[", i);
+            int close = css.indexOf("]]>", i);
+            if (open < 0 && close < 0) {
+                out.append(css, i, css.length());
+                break;
+            }
+            if (close < 0 || open >= 0 && open < close) {
+                out.append(css, i, open);
+                i = open + 9;
+            } else {
+                out.append(css, i, close);
+                i = close + 3;
+            }
         }
         return out.toString();
     }
