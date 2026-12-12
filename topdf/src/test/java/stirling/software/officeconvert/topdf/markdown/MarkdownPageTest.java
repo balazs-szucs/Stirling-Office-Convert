@@ -96,8 +96,10 @@ class MarkdownPageTest {
 
     @Test
     void unsafeLinksAreDroppedAndDataPicturesKept() {
+        // MDF29: a neutralized link renders as plain text, not as an empty-href anchor
         String html = body("[x](javascript:alert(1)) ![p](data:image/png;base64,AAAA)\n");
-        assertTrue(html.contains("href=\"\""), html);
+        assertFalse(html.contains("<a "), html);
+        assertTrue(html.contains("<p>x "), html);
         assertTrue(html.contains("src=\"data:image/png;base64,AAAA\""), html);
     }
 
@@ -209,19 +211,22 @@ class MarkdownPageTest {
 
     @Test
     void rawPicturesFollowTheMarkdownPicturePolicy() {
+        // MDF29: remote/absolute raw pictures become their alt text; relative and data pictures stay
         String html = body("<img src=\"https://x.example/a.png\" alt=\"A\"> <img src='pics/b.png'> <img src=/etc/c.png>"
                 + " <img alt=\"d\" src=\"data:image/png;base64,AAAA\">\n");
-        assertTrue(html.contains("<img src=\"\" alt=\"A\">"), html);
+        assertTrue(html.contains("<p>[A] "), html);
+        assertFalse(html.contains("x.example/a.png"), html);
         assertTrue(html.contains("<img src='pics/b.png'>"), html);
-        assertTrue(html.contains("<img src=\"\">"), html);
+        assertFalse(html.contains("/etc/c.png"), html);
         assertTrue(html.contains("src=\"data:image/png;base64,AAAA\""), html);
     }
 
     @Test
     void picturesWithoutAltTextKeepNoEmptyAlt() {
+        // MDF29: remote markdown pictures are unwrapped to alt text, so no empty-alt img remains
         String html = body("![](https://x.example/a.png) ![b](https://x.example/b.png)\n");
-        assertTrue(html.contains("<img src=\"\" />"), html);
-        assertTrue(html.contains("<img src=\"\" alt=\"b\" />"), html);
+        assertFalse(html.contains("<img"), html);
+        assertTrue(html.contains("[b]"), html);
     }
 
     @Test
