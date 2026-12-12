@@ -334,6 +334,9 @@ final class HtmlTables {
         float[] margins = margins(grid);
         t.cellMarginLeft = margins[0];
         t.cellMarginRight = margins[1];
+        if (given != null && "fixed".equalsIgnoreCase(d.getOrDefault("table-layout", "").strip())) {
+            return fixedWidths(t, table, look, grid, columns, fixed, given);
+        }
         for (TreeMap<Integer, Slot> row : grid) {
             for (Map.Entry<Integer, Slot> e : row.entrySet()) {
                 Slot s = e.getValue();
@@ -418,6 +421,77 @@ final class HtmlTables {
                 t.columnWidths.set(c, w + grow);
                 sum += grow;
             }
+        }
+        return sum;
+    }
+
+    // table-layout:fixed (CSS 2.1 17.5.2.1).
+    private float fixedWidths(Table t, Element table, Look look, List<TreeMap<Integer, Slot>> grid, int columns,
+            float[] fixed, float given) {
+        boolean[] percent = new boolean[columns];
+        Elements cols = table.select(COL_QUERY);
+        for (int c = 0; c < Math.min(columns, cols.size()); c++) {
+            String v = ctx.declared(cols.get(c), look).get("width");
+            percent[c] = v != null && v.contains("%");
+        }
+        if (!grid.isEmpty()) {
+            for (Map.Entry<Integer, Slot> e : grid.get(0).entrySet()) {
+                Slot s = e.getValue();
+                if (s.element() == null) {
+                    continue;
+                }
+                String v = s.declared().get("width");
+                Float w = width(v, s.look(), given);
+                if (w == null) {
+                    continue;
+                }
+                int span = s.cell().gridSpan;
+                float each = (w + s.across()) / span;
+                for (int c = e.getKey(); c < Math.min(columns, e.getKey() + span); c++) {
+                    if (fixed[c] == 0) {
+                        fixed[c] = each;
+                        percent[c] = v.contains("%");
+                    }
+                }
+            }
+        }
+        float pxSum = 0;
+        float pctSum = 0;
+        int unspecified = 0;
+        for (int c = 0; c < columns; c++) {
+            if (fixed[c] > 0) {
+                if (percent[c]) {
+                    pctSum += fixed[c];
+                } else {
+                    pxSum += fixed[c];
+                }
+            } else {
+                unspecified++;
+            }
+        }
+        if (pctSum > 0 && pxSum + pctSum > given) {
+            float scale = Math.max(0, given - pxSum) / pctSum;
+            pctSum *= scale;
+            for (int c = 0; c < columns; c++) {
+                if (percent[c]) {
+                    fixed[c] *= scale;
+                }
+            }
+        }
+        float specified = pxSum + pctSum;
+        float total = Math.max(given, specified);
+        float rest = total - specified;
+        float sum = 0;
+        for (int c = 0; c < columns; c++) {
+            float w = fixed[c];
+            if (w <= 0) {
+                w = unspecified > 0 ? rest / unspecified : 0;
+            } else if (unspecified == 0 && specified > 0) {
+                w += rest * fixed[c] / specified;
+            }
+            w = Math.max(MIN_COLUMN, w);
+            t.columnWidths.add(w);
+            sum += w;
         }
         return sum;
     }

@@ -299,6 +299,36 @@ class HtmlTablesTest {
     }
 
     @Test
+    void fixedLayoutDividesTheTableWidthEquallyIgnoringLaterRows() throws IOException {
+        Table t = table("<table style='width:400px;table-layout:fixed;border-collapse:collapse'>"
+                + "<tr><td>a</td><td>b</td></tr>"
+                + "<tr><td><span style='white-space:nowrap'>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</span></td>"
+                + "<td>short</td></tr></table>");
+        assertNotNull(t);
+        assertEquals(150, t.columnWidths.get(0), 0.5);
+        assertEquals(150, t.columnWidths.get(1), 0.5);
+    }
+
+    @Test
+    void fixedLayoutKeepsTheFirstRowWidthAndGivesTheRestToTheOtherColumn() throws IOException {
+        Table t = table("<table style='width:400px;table-layout:fixed;border-collapse:collapse'>"
+                + "<tr><td style='width:100px'>a</td><td>b</td></tr>"
+                + "<tr><td>short</td><td><span style='white-space:nowrap'>BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB</span></td></tr></table>");
+        assertNotNull(t);
+        assertEquals(78, t.columnWidths.get(0), 0.5);
+        assertEquals(222, t.columnWidths.get(1), 0.5);
+    }
+
+    @Test
+    void fixedLayoutScalesPercentageColumnsThatExceedTheTableWidth() throws IOException {
+        Table t = table("<table style='width:400px;table-layout:fixed;border-collapse:collapse'>"
+                + "<tr><td style='width:60%'>a</td><td style='width:60%'>b</td></tr></table>");
+        assertNotNull(t);
+        assertEquals(150, t.columnWidths.get(0), 1);
+        assertEquals(150, t.columnWidths.get(1), 1);
+    }
+
+    @Test
     void aHyphenBeforeANoBreakSpaceIsNotABreak() {
         assertTrue(HtmlTables.hyphenBreak("abc-def", 3));
         assertFalse(HtmlTables.hyphenBreak("abc-\u00a0def", 3));
