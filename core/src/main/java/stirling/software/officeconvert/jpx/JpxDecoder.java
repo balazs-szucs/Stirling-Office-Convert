@@ -42,6 +42,44 @@ public final class JpxDecoder {
         }
     }
 
+    public static boolean inferredSycc(byte[] data) {
+        try {
+            Jp2Boxes boxes = Jp2Boxes.read(data);
+            if (boxes.palette != null) {
+                return false;
+            }
+            for (ColourSpec spec : boxes.colours) {
+                if (spec.method() == 1 && knownEnumerated(spec.enumerated())) {
+                    return false;
+                }
+                if ((spec.method() == 2 || spec.method() == 3) && spec.icc() != null
+                        && Profiles.icc(spec.icc()) != null) {
+                    return false;
+                }
+            }
+            if (boxes.definitions != null) {
+                for (int[] d : boxes.definitions) {
+                    if (d.length > 1 && (d[1] == 1 || d[1] == 2)) {
+                        return false;
+                    }
+                }
+            }
+            Siz siz = Codestream.header(data, boxes.codestreamStart, boxes.codestreamEnd);
+            return siz.components() == 3 && siz.dx()[0] == 1 && siz.dy()[0] == 1
+                    && (siz.dx()[1] > 1 || siz.dy()[1] > 1);
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static boolean knownEnumerated(int enumerated) {
+        return switch (enumerated) {
+            case ColourSpec.SRGB, ColourSpec.GREY, ColourSpec.SYCC, ColourSpec.CMYK, ColourSpec.YCCK,
+                    ColourSpec.LAB, ColourSpec.ESRGB, ColourSpec.ROMM, ColourSpec.ESYCC -> true;
+            default -> false;
+        };
+    }
+
     public static int[] size(byte[] data) throws IOException {
         Jp2Boxes boxes = Jp2Boxes.read(data);
         Siz siz = Codestream.header(data, boxes.codestreamStart, boxes.codestreamEnd);

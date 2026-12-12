@@ -246,11 +246,10 @@ public final class ImageBudget {
         }
         COSStream stream = x.getCOSObject();
         if (stream.containsKey(COSName.SMASK) || stream.containsKey(COSName.MASK) || stream.containsKey(COSName.DECODE)
-                || stream.getInt(COSName.SMASK_IN_DATA, 0) != 0
-                || !(stream.getDictionaryObject(COSName.COLORSPACE, COSName.CS) instanceof COSArray)) {
+                || stream.getInt(COSName.SMASK_IN_DATA, 0) != 0) {
             return null;
         }
-        // Parsed outside the map's lock so a slow or hostile header cannot stall other conversions.
+        boolean explicitArray = stream.getDictionaryObject(COSName.COLORSPACE, COSName.CS) instanceof COSArray;
         int[] shape = JP2_SHAPES.get(stream);
         if (shape == null) {
             shape = shape(stream);
@@ -264,11 +263,14 @@ public final class ImageBudget {
             return null;
         }
         if (space instanceof PDIndexed) {
-            return shape[0] != NO_PALETTE ? space : null;
+            return explicitArray && shape[0] != NO_PALETTE ? space : null;
         }
         int n = space.getNumberOfComponents();
+        if (shape[0] == NO_PALETTE && shape.length > 2 && shape[2] == 1 && n == 3 && shape[1] == 3) {
+            return space;
+        }
         boolean inferable = n == 1 || n == 3 || n == 4;
-        return shape[0] == NO_PALETTE && !inferable && shape[1] == n ? space : null;
+        return explicitArray && shape[0] == NO_PALETTE && !inferable && shape[1] == n ? space : null;
     }
 
     private static int[] shape(COSStream stream) {
@@ -276,7 +278,7 @@ public final class ImageBudget {
         try {
             header = jpxHeader(stream);
         } catch (IOException | RuntimeException e) {
-            return new int[] {NO_PALETTE, 0};
+            return new int[] {NO_PALETTE, 0, 0};
         }
         int palette;
         try {
@@ -285,9 +287,10 @@ public final class ImageBudget {
             palette = NO_PALETTE;
         }
         try {
-            return new int[] {palette, JpxDecoder.size(header)[2]};
+            int inferred = JpxDecoder.inferredSycc(header) ? 1 : 0;
+            return new int[] {palette, JpxDecoder.size(header)[2], inferred};
         } catch (IOException | RuntimeException e) {
-            return new int[] {palette, 0};
+            return new int[] {palette, 0, 0};
         }
     }
 
@@ -385,14 +388,6 @@ public final class ImageBudget {
         }
     }
 
-    /**
-     * Bytes {@code getImage()} allocates for a masked image or a stencil: it scales the base image
-     * and its {@code /SMask} or stencil {@code /Mask} to a common size and builds a
-     * 4-byte-per-pixel raster. {@link #decodedBytes} measures the base image only, so the mask
-     * and stencil dimensions are accounted for here, as are the grey key mask and ARGB copy a
-     * colour-key {@code /Mask} array adds. Returns 0 when no mask applies, leaving plain images to
-     * {@code decodedBytes}.
-     */
     static long maskedRenderBytes(PDImage image) {
         return maskedRenderBytes(image, 1);
     }
@@ -571,7 +566,6 @@ public final class ImageBudget {
         return size == null ? Long.MAX_VALUE : samples(size[0], size[1], (int) size[2]);
     }
 
-    // Read with the decoder's own box parser, so a decoy SIZ in an earlier box cannot shrink the image.
     private static long[] jpxSize(byte[] b) {
         try {
             int[] size = JpxDecoder.size(b);
