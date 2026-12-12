@@ -122,6 +122,8 @@ final class Backgrounds {
         if ((long) across * down > MAX_TILES || !images.chargeTile((long) cw * ch)) {
             return null;
         }
+        pixels = shrink(pixels, Math.max(1, (int) Math.round(tile[0] * scale)),
+                Math.max(1, (int) Math.round(tile[1] * scale)));
         BufferedImage canvas = new BufferedImage(cw, ch, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = canvas.createGraphics();
         try {
@@ -145,6 +147,29 @@ final class Backgrounds {
             }
         }
         return new Picture(images.png(png.toByteArray(), cw, ch, key), width, height);
+    }
+
+    // A single bilinear drawImage at a large reduction point-samples and aliases; halving in steps
+    // averages the neighbourhood at each step, as browsers do when minifying a tiled background
+    private static BufferedImage shrink(BufferedImage srcImg, int tw, int th) {
+        BufferedImage cur = srcImg;
+        while (cur.getWidth() > tw * 3L / 2 || cur.getHeight() > th * 3L / 2) {
+            int nw = cur.getWidth() > tw * 3L / 2 ? Math.max(tw, cur.getWidth() / 2) : cur.getWidth();
+            int nh = cur.getHeight() > th * 3L / 2 ? Math.max(th, cur.getHeight() / 2) : cur.getHeight();
+            if (nw == cur.getWidth() && nh == cur.getHeight()) {
+                break;
+            }
+            BufferedImage next = new BufferedImage(nw, nh, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = next.createGraphics();
+            try {
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                g.drawImage(cur, 0, 0, nw, nh, null);
+            } finally {
+                g.dispose();
+            }
+            cur = next;
+        }
+        return cur;
     }
 
     static float[] size(String v, Look look, HtmlImages.Source src, float width, float height) {
