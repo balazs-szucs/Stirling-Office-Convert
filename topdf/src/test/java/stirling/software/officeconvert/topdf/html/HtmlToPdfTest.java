@@ -297,6 +297,59 @@ class HtmlToPdfTest {
     }
 
     @Test
+    void mediaHeightAndOrientationFollowThePageBox() throws IOException {
+        String markers = "<style>.bar{display:none}"
+                + "@media (orientation: landscape){.land{display:block}}"
+                + "@media (orientation: portrait){.port{display:block}}"
+                + "@media (max-height: 700px){.short{display:block}}"
+                + "@media (min-height: 701px){.tall{display:block}}"
+                + "@media (height <= 700px){.rangeh{display:block}}</style>"
+                + "<div class=\"bar land\">LANDONLY</div><div class=\"bar port\">PORTONLY</div>"
+                + "<div class=\"bar short\">SHORTONLY</div><div class=\"bar tall\">TALLONLY</div>"
+                + "<div class=\"bar rangeh\">RANGEHONLY</div>";
+        Pdf wide = convert("mq-wide.html",
+                "<style>@page{size:1000px 600px;margin:0}</style>" + markers);
+        assertTrue(wide.text().contains("LANDONLY"), wide.text());
+        assertTrue(wide.text().contains("SHORTONLY"), wide.text());
+        assertTrue(wide.text().contains("RANGEHONLY"), wide.text());
+        assertFalse(wide.text().contains("PORTONLY"), wide.text());
+        assertFalse(wide.text().contains("TALLONLY"), wide.text());
+        Pdf tall = convert("mq-tall.html",
+                "<style>@page{size:600px 1000px;margin:0}</style>" + markers);
+        assertTrue(tall.text().contains("PORTONLY"), tall.text());
+        assertTrue(tall.text().contains("TALLONLY"), tall.text());
+        assertFalse(tall.text().contains("LANDONLY"), tall.text());
+        assertFalse(tall.text().contains("SHORTONLY"), tall.text());
+        assertFalse(tall.text().contains("RANGEHONLY"), tall.text());
+    }
+
+    @Test
+    void viewportHeightUnitsUseThePageHeight() throws IOException {
+        Path in = Files.writeString(dir.resolve("vh.html"),
+                "<style>@page{size:400px 1000px;margin:0}</style>"
+                        + "<p>FirstPara</p><p style=\"margin-top:50vh\">SecondPara</p>",
+                StandardCharsets.UTF_8);
+        Path out = dir.resolve("vh.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(1, doc.getNumberOfPages());
+            float[] second = {-1};
+            new PDFTextStripper() {
+                @Override
+                protected void writeString(String text,
+                        java.util.List<org.apache.pdfbox.text.TextPosition> positions) {
+                    if (text.contains("SecondPara") && !positions.isEmpty()) {
+                        second[0] = positions.get(0).getYDirAdj();
+                    }
+                }
+            }.getText(doc);
+            assertTrue(second[0] > 0, "SecondPara not found");
+            // 50vh of the 750pt page leaves SecondPara in the lower half; 50 percent of the 300pt width would not
+            assertTrue(second[0] < 500, "SecondPara at y=" + second[0]);
+        }
+    }
+
+    @Test
     void namedPagesStartSectionsOfTheirOwnSize() throws IOException {
         Path in = Files.writeString(dir.resolve("named.html"), "<style>@page{size:A4;margin:1in}"
                 + "@page wide{size:A4 landscape;margin:0.5in}.w{page:wide}.t{page:tall}@page tall{size:A5}</style>"

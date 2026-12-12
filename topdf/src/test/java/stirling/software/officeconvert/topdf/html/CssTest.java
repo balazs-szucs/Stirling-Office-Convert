@@ -91,6 +91,29 @@ class CssTest {
     }
 
     @Test
+    void mediaHeightAndOrientationUseThePageHeight() {
+        assertTrue(Media.matches("(max-height: 700px)", 1000, 600));
+        assertFalse(Media.matches("(min-height: 701px)", 1000, 600));
+        assertTrue(Media.matches("(height <= 700px)", 1000, 600));
+        assertFalse(Media.matches("(height >= 701px)", 1000, 600));
+        assertTrue(Media.matches("(orientation: landscape)", 1000, 600));
+        assertFalse(Media.matches("(orientation: portrait)", 1000, 600));
+        assertTrue(Media.matches("(min-height: 701px)", 600, 1000));
+        assertFalse(Media.matches("(max-height: 700px)", 600, 1000));
+        assertTrue(Media.matches("(orientation: portrait)", 600, 1000));
+        assertFalse(Media.matches("(orientation: landscape)", 600, 1000));
+        assertTrue(Media.matches("(orientation: portrait)", 600, 600));
+        Css.viewportHeight(450);
+        try {
+            assertEquals(112.5f, Css.length("25vh", 12, 0), 0.01);
+            assertEquals(112.5f, Css.length("25vh", 12, 999), 0.01);
+        } finally {
+            Css.clearViewportHeight();
+        }
+        assertEquals(0f, Css.length("25vh", 12, 0), 0.01);
+    }
+
+    @Test
     void backgroundShorthandKeepsItsColourAfterANoneImage() {
         assertEquals(0xFFD700,
                 Css.color(Css.declarations("background:#ffd700 none repeat scroll 0 0").get("background-color")));

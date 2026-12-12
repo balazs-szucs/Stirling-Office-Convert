@@ -41,8 +41,23 @@ final class Css {
         ROOT_SIZE.remove();
     }
 
+    // The printed page's text height in points, which vh lengths count in; set while one document converts
+    private static final ThreadLocal<Float> VIEWPORT_HEIGHT = ThreadLocal.withInitial(() -> Float.NaN);
+
+    static void viewportHeight(float pt) {
+        VIEWPORT_HEIGHT.set(pt);
+    }
+
+    static void clearViewportHeight() {
+        VIEWPORT_HEIGHT.remove();
+    }
+
     static List<Rule> rules(String sheet, List<Rule> into, float viewportPx) {
-        return rules(stripComments(sheet), into, viewportPx, 0);
+        return rules(sheet, into, viewportPx, Float.NaN);
+    }
+
+    static List<Rule> rules(String sheet, List<Rule> into, float viewportPx, float viewportHeightPx) {
+        return rules(stripComments(sheet), into, viewportPx, viewportHeightPx, 0);
     }
 
     static String withoutCommentMarkers(String head) {
@@ -75,7 +90,7 @@ final class Css {
         return out.toString();
     }
 
-    private static List<Rule> rules(String s, List<Rule> into, float viewportPx, int depth) {
+    private static List<Rule> rules(String s, List<Rule> into, float viewportPx, float viewportHeightPx, int depth) {
         int i = 0;
         while (i < s.length() && into.size() < MAX_RULES) {
             int open = s.indexOf('{', i);
@@ -100,12 +115,12 @@ final class Css {
                     continue;
                 }
                 if (at.startsWith("@media")) {
-                    if (Media.matches(at.substring(6), viewportPx)) {
-                        rules(inner, into, viewportPx, depth + 1);
+                    if (Media.matches(at.substring(6), viewportPx, viewportHeightPx)) {
+                        rules(inner, into, viewportPx, viewportHeightPx, depth + 1);
                     }
                 } else if (at.startsWith("@supports") || at.startsWith("@layer") || at.startsWith("@container")
                         || at.startsWith("@scope") || at.startsWith("@document")) {
-                    rules(inner, into, viewportPx, depth + 1);
+                    rules(inner, into, viewportPx, viewportHeightPx, depth + 1);
                 } else if (at.equals("@font-face")) {
                     into.add(new Rule("@font-face", rawDeclarations(inner)));
                 } else if (at.startsWith("@page")) {
@@ -582,10 +597,16 @@ final class Css {
             case "rem" -> n * ROOT_SIZE.get();
             case "ex", "ch" -> n * em / 2;
             case "%" -> n * percent / 100;
-            case "vw", "vh", "vmin", "vmax" -> n * percent / 100;
+            case "vh" -> n * vhBasis(percent) / 100;
+            case "vw", "vmin", "vmax" -> n * percent / 100;
             default -> Float.NaN;
         };
         return Float.isFinite(pt) ? Math.max(-14_400f, Math.min(14_400f, pt)) : null;
+    }
+
+    private static float vhBasis(float percent) {
+        float pt = VIEWPORT_HEIGHT.get();
+        return Float.isFinite(pt) ? pt : percent;
     }
 
     /** An RGB colour, -1 for transparent, null when not a colour. */

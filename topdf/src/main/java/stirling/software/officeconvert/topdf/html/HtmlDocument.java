@@ -144,6 +144,7 @@ public final class HtmlDocument {
                     targetPages);
         } finally {
             Css.clearRootSize();
+            Css.clearViewportHeight();
             Look.clearDrawable();
             Look.clearGenerics();
             Glyphs.clearFonts();
@@ -213,6 +214,10 @@ public final class HtmlDocument {
         return (page.pageWidth - page.marginLeft - page.marginRight) / 0.75f;
     }
 
+    private static float viewportHeightPx(Section page) {
+        return (page.pageHeight - page.marginTop - page.marginBottom) / 0.75f;
+    }
+
     private static Laid convert(Path source, DocSink writer, float zoom, float scale, Linked linked,
             Map<String, Integer> targetPages) throws IOException {
         // One bulk read: the parser's small reads are slow on network and container file systems
@@ -224,7 +229,8 @@ public final class HtmlDocument {
         }
         Element baseTag = doc.selectFirst("base[href]");
         linked.rebase(baseTag == null ? null : baseTag.attr("href"));
-        Map<String, String> declared = new Cascade(doc, viewportPx(JsonModel.defaultPage()), linked).page();
+        Map<String, String> declared = new Cascade(doc, viewportPx(JsonModel.defaultPage()),
+                viewportHeightPx(JsonModel.defaultPage()), linked).page();
         Section page = page(declared);
         float[] widened = null;
         if (declared.containsKey(BOOK_PAGE)) {
@@ -244,7 +250,8 @@ public final class HtmlDocument {
             }
         }
         // media queries see the printed page, however wide the layout grows
-        Cascade cascade = new Cascade(doc, viewportPx(page), linked);
+        Cascade cascade = new Cascade(doc, viewportPx(page), viewportHeightPx(page), linked);
+        Css.viewportHeight(page.pageHeight - page.marginTop - page.marginBottom);
         if (scale > 1f && hasMarginBoxes(cascade)) {
             zoomMargins(page, scale);
         }
