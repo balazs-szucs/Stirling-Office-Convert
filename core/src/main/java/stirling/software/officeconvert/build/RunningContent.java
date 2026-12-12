@@ -41,7 +41,9 @@ final class RunningContent {
                 running(split ? onParity(footers, 0) : footers, colLeft, colRight),
                 split ? running(onParity(headers, 1), colLeft, colRight) : List.of(),
                 split ? running(onParity(footers, 1), colLeft, colRight) : List.of(),
-                hf.firstPageDiffers());
+                hf.firstPageDiffers(),
+                running(headers.stream().filter(r -> r.onPage(0)).toList(), colLeft, colRight),
+                running(footers.stream().filter(r -> r.onPage(0)).toList(), colLeft, colRight));
     }
 
     private static boolean paritySplit(List<RunningLine> lines) {

@@ -31,6 +31,7 @@ final class RunBuilder {
     private static final float SCRIPT_SCALE = 0.66f;
 
     private final boolean dropHyphens;
+    private final boolean visualLines;
     private IconPictures icons;
 
     record NoteMeta(String marker, boolean custom) {}
@@ -44,8 +45,13 @@ final class RunBuilder {
     }
 
     RunBuilder(boolean dropHyphens, DocStats stats) {
+        this(dropHyphens, stats, false);
+    }
+
+    RunBuilder(boolean dropHyphens, DocStats stats, boolean visualLines) {
         this.dropHyphens = dropHyphens;
         this.stats = stats;
+        this.visualLines = visualLines;
     }
 
     private boolean compound(CharSequence before, String next) {
@@ -590,6 +596,20 @@ final class RunBuilder {
                         && Character.isLowerCase(first.text.charAt(0))) {
                     sink.dropLastChar();
                     sink.softHyphen();
+                    if (visualLines) {
+                        sink.add(new Inline.Break());
+                    }
+                } else if (visualLines) {
+                    boolean unspacedJoin = !sink.endsWithHyphen()
+                            && unspaced(sink.lastCodePoint()) && unspaced(first.text.codePointAt(0))
+                            && sink.lastCodePoint() != ETHIOPIC_WORDSPACE && !phraseBreak(lines, li);
+                    if (!unspacedJoin) {
+                        if (sink.endsWithHyphen() && compound(sink.text, line.words.getFirst().text)
+                                && Character.isLowerCase(first.text.charAt(0))) {
+                            sink.softHyphen();
+                        }
+                        sink.add(new Inline.Break());
+                    }
                 } else if (!sink.endsWithHyphen() && (!(unspaced(sink.lastCodePoint()) && unspaced(first.text.codePointAt(0)))
                         && sink.lastCodePoint() != ETHIOPIC_WORDSPACE || phraseBreak(lines, li))) {
                     sink.space();
