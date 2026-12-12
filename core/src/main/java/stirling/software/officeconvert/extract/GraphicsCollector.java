@@ -235,6 +235,8 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
             }
         } catch (IOException | RuntimeException e) {
             BrokenOperators.skip(operator, e);
+        } catch (StackOverflowError e) {
+            BrokenOperators.skip(operator, e);
         }
     }
 
