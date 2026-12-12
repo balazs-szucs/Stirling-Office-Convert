@@ -127,6 +127,38 @@ final class Palette {
         return out;
     }
 
+    /**
+     * Indices plus the mean-error verdict of {@link #meanError} in one pass, or null once the
+     * running error passes {@code maxMeanError}: error terms are non-negative, so a partial sum
+     * over the limit already proves the full mean exceeds it. Callers discard the palette on
+     * null, exactly as they did on a mean error over the limit.
+     */
+    static byte[] indicesWithin(BufferedImage image, int[] palette, double maxMeanError) {
+        int w = image.getWidth();
+        int h = image.getHeight();
+        byte[] out = new byte[w * h];
+        Nearest nearest = new Nearest(palette);
+        int[] row = new int[w];
+        double limit = maxMeanError * 3.0 * (double) w * h;
+        long total = 0;
+        int i = 0;
+        for (int y = 0; y < h; y++) {
+            rgbRow(image, y, row);
+            for (int x = 0; x < w; x++) {
+                int rgb = row[x] & 0xFFFFFF;
+                int index = nearest.of(rgb) & 0xFF;
+                out[i++] = (byte) index;
+                int p = palette[index];
+                total += Math.abs((rgb >> 16 & 0xFF) - (p >> 16 & 0xFF))
+                        + Math.abs((rgb >> 8 & 0xFF) - (p >> 8 & 0xFF)) + Math.abs((rgb & 0xFF) - (p & 0xFF));
+                if (total > limit) {
+                    return null;
+                }
+            }
+        }
+        return out;
+    }
+
     // Open-addressed colour to index memo; a boxed HashMap cost about 100 bytes per distinct colour
     static final class Nearest {
 

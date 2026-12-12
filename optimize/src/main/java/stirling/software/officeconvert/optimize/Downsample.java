@@ -430,14 +430,13 @@ final class Downsample {
             return;
         }
         int[] palette = Palette.exact(image);
-        boolean exact = palette != null;
         if (palette == null && quantise) {
             palette = Palette.medianCut(image, Palette.MAX_COLOURS);
         }
         if (palette != null) {
             int bits = Palette.bitsFor(palette.length);
-            byte[] indices = Palette.indices(image, palette);
-            if (!exact && Palette.meanError(image, palette, indices) > MAX_QUANTISED_ERROR) {
+            byte[] indices = Palette.indicesWithin(image, palette, MAX_QUANTISED_ERROR);
+            if (indices == null) {
                 return;
             }
             byte[] packed = Palette.pack(indices, width, height, bits);
@@ -484,8 +483,8 @@ final class Downsample {
         int width = image.getWidth();
         int height = image.getHeight();
         BufferedImage rgb = rawGrayToRgb(image);
-        byte[] indices = Palette.indices(rgb, palette);
-        if (Palette.meanError(rgb, palette, indices) > MAX_PALETTE_ERROR) {
+        byte[] indices = Palette.indicesWithin(rgb, palette, MAX_PALETTE_ERROR);
+        if (indices == null) {
             return null;
         }
         byte[] packed = Palette.pack(indices, width, height, bits);

@@ -63,6 +63,9 @@ public final class StreamGuard {
                         FITS.put(s, false);
                         EMPTIED.put(s, Boolean.TRUE);
                         emptied++;
+                    } else {
+                        // Remember the verdict so fits() does not inflate the same stream again
+                        FITS.put(s, Boolean.TRUE);
                     }
                 }
             } catch (InterruptedIOException stop) {

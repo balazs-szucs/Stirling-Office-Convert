@@ -61,6 +61,58 @@ class RepeatedConversionWarningsTest {
         }
     }
 
+    @Test
+    void aFittingStreamCheckedOnceIsRemembered() throws IOException {
+        byte[] packed;
+        try (ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                DeflaterOutputStream deflate = new DeflaterOutputStream(buffer)) {
+            deflate.write(new byte[] {1, 2, 3});
+            deflate.finish();
+            packed = buffer.toByteArray();
+        }
+        byte[] bombPacked = bombData();
+        byte[] pdf;
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage();
+            doc.addPage(page);
+            COSStream image = doc.getDocument().createCOSStream();
+            image.setItem(COSName.SUBTYPE, COSName.IMAGE);
+            image.setItem(COSName.FILTER, COSName.FLATE_DECODE);
+            try (var out = image.createRawOutputStream()) {
+                out.write(packed);
+            }
+            COSDictionary xobjects = new COSDictionary();
+            xobjects.setItem(COSName.getPDFName("Im1"), image);
+            PDResources resources = new PDResources();
+            resources.getCOSObject().setItem(COSName.XOBJECT, xobjects);
+            page.setResources(resources);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            doc.save(out);
+            pdf = out.toByteArray();
+        }
+        try (PDDocument doc = Loader.loadPDF(pdf)) {
+            assertEquals(0, StreamGuard.check(doc));
+            COSStream image = picture(doc);
+            // The conversion pipeline asks fits() after check(); a verdict from check() must be reused,
+            // not inflated again. Swapping in a bomb proves the remembered verdict is what answers.
+            try (var out = image.createRawOutputStream()) {
+                out.write(bombPacked);
+            }
+            assertTrue(StreamGuard.fits(image));
+        }
+    }
+
+    private static byte[] bombData() throws IOException {
+        ByteArrayOutputStream packed = new ByteArrayOutputStream();
+        try (DeflaterOutputStream deflate = new DeflaterOutputStream(packed)) {
+            byte[] zeros = new byte[1 << 20];
+            for (long n = 0; n <= StreamGuard.MAX_DECODED; n += zeros.length) {
+                deflate.write(zeros);
+            }
+        }
+        return packed.toByteArray();
+    }
+
     private static COSStream picture(PDDocument doc) {
         return (COSStream) doc.getPage(0).getResources().getCOSObject().getCOSDictionary(COSName.XOBJECT)
                 .getDictionaryObject(COSName.getPDFName("Im1"));
