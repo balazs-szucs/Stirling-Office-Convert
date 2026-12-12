@@ -175,6 +175,37 @@ class DownsampleTest {
     }
 
     @Test
+    void flatColourImageAtTheTargetResolutionIsPalettisedLosslessly() throws Exception {
+        BufferedImage source = flatBlocks(1200, 1200);
+        Path in = pdf(doc -> {
+            PDImageXObject image = LosslessFactory.createFromImage(doc, source);
+            PDPage page = new PDPage(PDRectangle.A4);
+            doc.addPage(page);
+            try (PDPageContentStream content = new PDPageContentStream(doc, page)) {
+                // 1200 px over 8 in is exactly the 150 dpi target: no resampling.
+                content.drawImage(image, 0, 0, 576, 576);
+            }
+        });
+        long before = onlyImage(in).getLength();
+
+        Path out = optimize(in, AT_150_DPI);
+        COSStream image = onlyImage(out);
+
+        assertEquals(1200, image.getInt(COSName.WIDTH));
+        assertEquals(4, image.getInt(COSName.BITS_PER_COMPONENT));
+        assertTrue(image.getDictionaryObject(COSName.COLORSPACE) instanceof COSArray space
+                && COSName.INDEXED.equals(space.getObject(0)), "colour space " + image.getDictionaryObject(COSName.COLORSPACE));
+        assertTrue(image.getLength() < before, image.getLength() + " >= " + before);
+        BufferedImage decoded = decodedOnlyImage(out);
+        for (int y = 0; y < source.getHeight(); y++) {
+            for (int x = 0; x < source.getWidth(); x++) {
+                assertEquals(source.getRGB(x, y) & 0xFFFFFF, decoded.getRGB(x, y) & 0xFFFFFF,
+                        x + "," + y);
+            }
+        }
+    }
+
+    @Test
     void grayscaleConvertsColourImagesToDeviceGray() throws Exception {
         Path in = pdf(doc -> draw(doc, LosslessFactory.createFromImage(doc, noise(1200, 1200)), 144));
 
@@ -629,6 +660,22 @@ class DownsampleTest {
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 image.setRGB(x, y, palette[(x / 6 + y / 6 * 7) & 0xFF]);
+            }
+        }
+        return image;
+    }
+
+    private static BufferedImage flatBlocks(int width, int height) {
+        int[] palette = new int[16];
+        for (int i = 0; i < palette.length; i++) {
+            palette[i] = (i * 40 + 11) << 16 | (i * 79 + 23) << 8 | (i * 113 + 47);
+        }
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int bx = x / 8;
+                int by = y / 8;
+                image.setRGB(x, y, palette[(bx * 7 + by * 13 + bx * by) & 0xF]);
             }
         }
         return image;

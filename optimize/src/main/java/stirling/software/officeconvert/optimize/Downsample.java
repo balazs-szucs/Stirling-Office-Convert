@@ -338,7 +338,16 @@ final class Downsample {
         }
         boolean lossySource = hasFilter(stream, COSName.DCT_DECODE) || hasFilter(stream, COSName.JPX_DECODE);
         boolean manyColours = colours(decoded) >= MIN_COLOURS_FOR_JPEG;
-        if (!lossySource && !resample && !gray && !manyColours) {
+        // An 8-bit DeviceRGB image with at most 256 exact colours can be
+        // palettised losslessly at its native size. lossless() already builds
+        // that candidate, but the many-colours and photographic gates below
+        // only let it through when the image is resampled, drawn in gray, or
+        // reaches the lossless branch for another reason, so flat-colour
+        // graphics at or below the target DPI stayed 24-bit. The cost and
+        // minimum-saving checks below still decide whether it pays.
+        boolean palettePossible = !toGray && !lossySource && "DeviceRGB".equals(family)
+                && !stream.containsKey(COSName.DECODE) && Palette.exact(decoded) != null;
+        if (!lossySource && !resample && !gray && !manyColours && !palettePossible) {
             return false;
         }
 
@@ -348,7 +357,7 @@ final class Downsample {
         Resized resized = resize(decoded, width, height, grayOut);
         boolean photographic = lossySource
                 || manyColours && (survivesJpeg(resized.image) || resample && survivesJpeg(rawGrayToRgb(decoded)));
-        if (!photographic && !resample && !gray) {
+        if (!photographic && !resample && !gray && !palettePossible) {
             return false;
         }
         float quality = settings == null ? GRAY_QUALITY : settings.quality();
@@ -367,7 +376,7 @@ final class Downsample {
                 options.add(new Encoded(jpx, COSName.JPX_DECODE, null, 8, width, height,
                         grayOut ? Output.GRAY : Output.RGB, null));
             }
-            if (resample && !manyColours) {
+            if ((resample && !manyColours) || palettePossible) {
                 lossless(resized.image, grayOut, false, options);
             }
         } else {
