@@ -481,6 +481,36 @@ class RtfPackageTest {
     }
 
     @Test
+    void bookmarksBecomeBookmarkStartsAndEnds() throws IOException {
+        String b = convert(HEAD + "\\pard See {\\field{\\*\\fldinst PAGEREF _Toc1 \\\\h}{\\fldrslt 9}} and "
+                + "{\\field{\\*\\fldinst HYPERLINK \\\\l \"_Toc1\"}{\\fldrslt jump}}.\\par"
+                + "\\pard {\\*\\bkmkstart _Toc1}Chapter one{\\*\\bkmkend _Toc1}\\par}").body();
+        int start = b.indexOf("<w:bookmarkStart w:id=\"0\" w:name=\"_Toc1\"/>");
+        int text = b.indexOf("Chapter one");
+        int end = b.indexOf("<w:bookmarkEnd w:id=\"0\"/>");
+        assertTrue(start >= 0 && text > start && end > text, b);
+        assertTrue(b.contains("<w:hyperlink w:anchor=\"_Toc1\">"), b);
+        assertTrue(b.contains("<w:fldSimple w:instr=\"PAGEREF _Toc1 \\h\">"), b);
+        assertFalse(b.contains("_Toc1\"/>Chapter"), b);
+    }
+
+    @Test
+    void pagerefWithoutAResultStillEmitsTheField() throws IOException {
+        String b = convert(HEAD + "\\pard Page {\\field{\\*\\fldinst PAGEREF _Toc1}} and "
+                + "{\\field{\\*\\fldinst PAGEREF _Toc1 \\\\h}} of the chapter.\\par}").body();
+        assertTrue(b.contains("<w:fldSimple w:instr=\"PAGEREF _Toc1\">"), b);
+        assertTrue(b.contains("<w:hyperlink w:anchor=\"_Toc1\"><w:fldSimple w:instr=\"PAGEREF _Toc1 \\h\">"), b);
+        assertTrue(b.contains(">_Toc1</w:t>"), b);
+    }
+
+    @Test
+    void pagerefWithAResultKeepsItsResultText() throws IOException {
+        String b = convert(HEAD + "\\pard See {\\field{\\*\\fldinst PAGEREF _Toc1}{\\fldrslt 9}}.\\par}").body();
+        assertTrue(b.contains("<w:fldSimple w:instr=\"PAGEREF _Toc1\">"), b);
+        assertTrue(b.contains(">9<"), b);
+    }
+
+    @Test
     void ignorableDestinationsLeaveNoText() throws IOException {
         Pkg p = convert(HEAD + "{\\*\\themedata 504b0304}{\\*\\datastore 0105}{\\*\\xmlnstbl {\\xmlns1 http://x}}"
                 + "{\\*\\template C:\\\\t.dot}{\\info{\\title The title}{\\author Someone}}{\\*\\unknownthing junk}"

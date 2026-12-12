@@ -16,7 +16,7 @@ final class RtfReader {
 
     private static final Set<String> SKIPPED = Set.of("nonesttables", "pn", "pnseclvl", "xe", "tc", "tcn", "txe",
             "bxe", "rxe", "pxe", "annotation", "atnid", "atnauthor", "atrfstart", "atrfend", "atntime", "atnref",
-            "atndate", "atnicn", "atnparent", "bkmkstart", "bkmkend", "template", "revtbl", "rsidtbl", "xmlnstbl",
+            "atndate", "atnicn", "atnparent", "template", "revtbl", "rsidtbl", "xmlnstbl",
             "datastore", "themedata", "colorschememapping", "latentstyles", "userprops", "docvar", "ftnsep",
             "ftnsepc", "ftncn", "aftnsep", "aftnsepc", "aftncn", "pgdsctbl", "comment", "doccomm", "operator",
             "company", "manager", "category", "hlinkbase", "fchars", "lchars", "protusertbl", "password",
@@ -264,6 +264,8 @@ final class RtfReader {
                     embeds.closeField(done, parent);
                 }
             }
+            case BMKSTART -> content.bookmark(parent, done.text, true);
+            case BMKEND -> content.bookmark(parent, done.text, false);
             case MATH -> {
                 if (parent.dest != Dest.MATH && done.mathNode != null) {
                     content.math(parent, RtfMath.xml(done.mathNode.root));
@@ -572,6 +574,18 @@ final class RtfReader {
                 }
                 g.dest = Dest.NORMAL;
             }
+            case "bkmkstart" -> {
+                if (!content(g.dest)) {
+                    return false;
+                }
+                set(Dest.BMKSTART);
+            }
+            case "bkmkend" -> {
+                if (!content(g.dest)) {
+                    return false;
+                }
+                set(Dest.BMKEND);
+            }
             case "nesttableprops" -> g.nestProps = true;
             case "mmath" -> {
                 if (g.dest != Dest.NORMAL || g.story == null) {
@@ -807,7 +821,7 @@ final class RtfReader {
             case MATH -> RtfMath.text(g.mathNode, s, content.rPr(g));
             case FONTTBL -> defs.fontText(s);
             case FALT -> defs.fontAlt(g, s);
-            case STYLE, INFOTEXT, FLDINST, SN, SV -> {
+            case STYLE, INFOTEXT, FLDINST, SN, SV, BMKSTART, BMKEND -> {
                 if (g.text != null && g.text.length() < 65_536) {
                     g.text.append(s);
                 }

@@ -29,5 +29,7 @@ enum Dest {
     DEFCHP,
     DEFPAP,
     OBJECT,
-    MATH
+    MATH,
+    BMKSTART,
+    BMKEND
 }

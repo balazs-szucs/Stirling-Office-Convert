@@ -3,7 +3,9 @@ package stirling.software.officeconvert.topdf.rtf;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 final class Content {
 
@@ -50,6 +52,10 @@ final class Content {
     private Story unstartedNote;
 
     final List<NoteOut> notes = new ArrayList<>();
+
+    private final Map<String, Integer> bookmarkIds = new HashMap<>();
+
+    private int nextBookmarkId;
 
     final Rels notesRels = new Rels("rId");
 
@@ -121,10 +127,39 @@ final class Content {
     }
 
     void field(Group g, String instr) {
+        field(g, instr, "1", null);
+    }
+
+    void field(Group g, String instr, String cached, String anchor) {
         if (g.story != null) {
-            para(g).raw("<w:fldSimple w:instr=\"" + instr + "\"><w:r>" + props.rPr(g.chp)
-                    + "<w:t>1</w:t></w:r></w:fldSimple>");
+            StringBuilder x = new StringBuilder();
+            if (anchor != null) {
+                x.append("<w:hyperlink w:anchor=\"").append(Xml.attr(anchor)).append("\">");
+            }
+            x.append("<w:fldSimple w:instr=\"").append(Xml.attr(instr)).append("\"><w:r>").append(props.rPr(g.chp))
+                    .append("<w:t xml:space=\"preserve\">");
+            Xml.text(cached, x);
+            x.append("</w:t></w:r></w:fldSimple>");
+            if (anchor != null) {
+                x.append("</w:hyperlink>");
+            }
+            para(g).raw(x.toString());
         }
+    }
+
+    void bookmark(Group parent, StringBuilder nameText, boolean start) {
+        if (parent.story == null || nameText == null || (parent.dest != Dest.NORMAL && parent.dest != Dest.FIELD)) {
+            return;
+        }
+        String name = nameText.toString().strip();
+        if (name.isEmpty()) {
+            return;
+        }
+        int id = bookmarkIds.computeIfAbsent(name, k -> nextBookmarkId++);
+        String xml = start
+                ? "<w:bookmarkStart w:id=\"" + id + "\" w:name=\"" + Xml.attr(name) + "\"/>"
+                : "<w:bookmarkEnd w:id=\"" + id + "\"/>";
+        para(parent).raw(xml);
     }
 
     boolean word(RtfReader r, Group g, String w, int p, boolean has) throws IOException {

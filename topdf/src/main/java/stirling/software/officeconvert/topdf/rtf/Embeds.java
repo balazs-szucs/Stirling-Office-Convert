@@ -118,6 +118,11 @@ final class Embeds {
         String kind = args.get(0).toUpperCase(Locale.ROOT);
         if (kind.equals("PAGE") || kind.equals("NUMPAGES") || kind.equals("SECTIONPAGES")) {
             reader.content().field(parent, kind);
+        } else if (kind.equals("PAGEREF") && args.size() > 1 && !args.get(1).isBlank()) {
+            boolean hyper = args.stream().anyMatch(a -> a.equalsIgnoreCase("\\h"));
+            // Carry the bookmark name as the cached text: a resolved page replaces it downstream,
+            // and a missing bookmark shows the name instead of an empty gap
+            reader.content().field(parent, pagerefInstr(args), args.get(1), hyper ? args.get(1) : null);
         } else if (DateField.dated(kind)) {
             String text = DateField.text(kind, args, doc.times.get("creatim"), doc.times.get("revtim"),
                     doc.times.get("printim"));
@@ -178,10 +183,30 @@ final class Embeds {
             case "PAGE", "NUMPAGES", "SECTIONPAGES", "SECTION" -> {
                 return Wrap.field(kind);
             }
+            case "PAGEREF" -> {
+                if (args.size() < 2 || args.get(1).isBlank()) {
+                    return null;
+                }
+                Wrap f = Wrap.field(pagerefInstr(args));
+                boolean hyper = args.stream().anyMatch(a -> a.equalsIgnoreCase("\\h"));
+                if (hyper) {
+                    Wrap a = Wrap.anchor(args.get(1));
+                    return new Wrap(a.open() + f.open(), f.close() + a.close());
+                }
+                return f;
+            }
             default -> {
                 return null;
             }
         }
+    }
+
+    static String pagerefInstr(List<String> args) {
+        StringBuilder b = new StringBuilder("PAGEREF ").append(args.get(1));
+        for (int i = 2; i < args.size(); i++) {
+            b.append(' ').append(args.get(i));
+        }
+        return b.toString();
     }
 
     static boolean safe(String url) {
