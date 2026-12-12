@@ -42,7 +42,7 @@ final class HtmlInput {
             return false;
         }
         byte[] head = head(source);
-        if (zip(head) || ole2(head)) {
+        if (zip(head) || ole2(head) || pdf(head)) {
             return false;
         }
         return html(requested) || named(source) || sniff(head);
@@ -63,6 +63,22 @@ final class HtmlInput {
 
     private static boolean zip(byte[] head) {
         return head.length >= 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4;
+    }
+
+    /** A PDF signature at the head, after an optional UTF-8 BOM and leading whitespace: like ZIP and OLE2, it
+     * overrides an HTML or Markdown name, so a PDF with HTML hidden after its EOF (or in a %PDF- comment line) is
+     * not read as a page. */
+    private static boolean pdf(byte[] head) {
+        int i = 0;
+        if (head.length >= 3 && (head[0] & 0xFF) == 0xEF && (head[1] & 0xFF) == 0xBB && (head[2] & 0xFF) == 0xBF) {
+            i = 3;
+        }
+        while (i < head.length && (head[i] == ' ' || head[i] == '\t' || head[i] == '\r' || head[i] == '\n'
+                || head[i] == 0x0C)) {
+            i++;
+        }
+        return head.length - i >= 5 && head[i] == '%' && head[i + 1] == 'P' && head[i + 2] == 'D' && head[i + 3] == 'F'
+                && head[i + 4] == '-';
     }
 
     private static boolean ole2(byte[] head) {
@@ -120,6 +136,11 @@ final class HtmlInput {
         if (packaged(source, requested)) {
             return renderPackage(source, requested, sink, options, renderer);
         }
+        if (pdf(head(source)) && (html(requested) || requested == Format.DOCX || named(source)
+                || MarkdownPage.named(source))) {
+            throw new UnsupportedFormatException("The file is a PDF document, not an HTML page: it starts with"
+                    + " %PDF-; convert it as a PDF instead");
+        }
         if (!is(source, requested)) {
             return null;
         }
@@ -136,7 +157,7 @@ final class HtmlInput {
             return false;
         }
         byte[] head = head(source);
-        return !zip(head) && !ole2(head);
+        return !zip(head) && !ole2(head) && !pdf(head);
     }
 
     private static Result renderMarkdown(Path source, OutputStream sink, Options options,
@@ -386,7 +407,30 @@ final class HtmlInput {
     }
 
     static boolean sniff(byte[] head) {
-        String s = new String(head, StandardCharsets.ISO_8859_1).stripLeading().toLowerCase(Locale.ROOT);
+        String s = text(head).stripLeading().toLowerCase(Locale.ROOT);
         return s.startsWith("<!doctype html") || s.startsWith("<html");
+    }
+
+    /** The head decoded by its BOM (or its UTF-16 shape without one, or a UTF-8 BOM), as browsers sniff a page;
+     * otherwise ISO-8859-1, which maps bytes one to one. */
+    private static String text(byte[] head) {
+        if (head.length >= 2 && (head[0] & 0xFF) == 0xFF && (head[1] & 0xFF) == 0xFE) {
+            return withoutBom(new String(head, StandardCharsets.UTF_16LE));
+        }
+        if (head.length >= 2 && (head[0] & 0xFF) == 0xFE && (head[1] & 0xFF) == 0xFF) {
+            return withoutBom(new String(head, StandardCharsets.UTF_16BE));
+        }
+        if (head.length >= 4 && head[0] == '<' && head[1] == 0 && head[3] == 0) {
+            return new String(head, StandardCharsets.UTF_16LE);
+        }
+        if (head.length >= 4 && head[0] == 0 && head[1] == '<' && head[2] == 0) {
+            return new String(head, StandardCharsets.UTF_16BE);
+        }
+        String s = new String(head, StandardCharsets.ISO_8859_1);
+        return s.startsWith("\u00ef\u00bb\u00bf") ? s.substring(3) : s;
+    }
+
+    private static String withoutBom(String s) {
+        return s.startsWith("\ufeff") ? s.substring(1) : s;
     }
 }
