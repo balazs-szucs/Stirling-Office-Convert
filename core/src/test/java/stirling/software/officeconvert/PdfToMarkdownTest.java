@@ -138,6 +138,44 @@ class PdfToMarkdownTest {
     }
 
     @Test
+    void letterRomanAndParenListsBecomeDecimalOrderedLists() throws IOException {
+        Path listPdf = dir.resolve("ordered-labels.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, BOLD, 18, 72, 720, "Ordered Label Shapes");
+                String[][] groups = {
+                    {"a.", "Alpha first item"}, {"b.", "Alpha second item"},
+                    {"i.", "Roman first item"}, {"ii.", "Roman second item"},
+                    {"(1)", "Paren first item"}, {"(2)", "Paren second item"},
+                };
+                float y = 690;
+                for (int i = 0; i < groups.length; i++) {
+                    if (i == 2 || i == 4) {
+                        y -= 12;
+                    }
+                    text(cs, REGULAR, 11, 72, y, groups[i][0]);
+                    text(cs, REGULAR, 11, 90, y, groups[i][1]);
+                    y -= 16;
+                }
+            }
+            doc.save(listPdf.toFile());
+        }
+        Path md = dir.resolve("ordered-labels.md");
+        OfficeConvert.convert(listPdf, md);
+        String out = Files.readString(md, StandardCharsets.UTF_8);
+        assertTrue(out.contains("1. Alpha first item\n2. Alpha second item"), out);
+        assertTrue(out.contains("1. Roman first item\n2. Roman second item"), out);
+        assertTrue(out.contains("1. Paren first item\n2. Paren second item"), out);
+        assertTrue(out.contains("2. Alpha second item\n\n1. Roman first item"), out);
+        assertTrue(out.contains("2. Roman second item\n\n1. Paren first item"), out);
+        assertFalse(out.contains("- a."), out);
+        assertFalse(out.contains("- i."), out);
+        assertFalse(out.contains("- (1)"), out);
+    }
+
+    @Test
     void packageKeepsPicturesAsFiles() throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {

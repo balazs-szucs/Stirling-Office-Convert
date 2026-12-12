@@ -41,7 +41,7 @@ final class MarkdownBlocks {
     private float codeIndent = Float.NaN;
     private float codeChar = 6f;
     private final List<Integer> footnotes = new ArrayList<>();
-    private boolean lastList;
+    private int lastListNumId;
     private boolean first = true;
 
     MarkdownBlocks(Pictures pictures) {
@@ -78,7 +78,8 @@ final class MarkdownBlocks {
             if (heading > 0) {
                 block(sb, "#".repeat(heading) + " " + keepClosingHash(text.strip()), false);
             } else if (p.list != null) {
-                block(sb, indent + MARK + "L" + p.list.numId() + ":" + p.list.level() + MARK + " " + startSafe(text.strip()), true);
+                block(sb, indent + MARK + "L" + p.list.numId() + ":" + p.list.level() + MARK + " " + startSafe(text.strip()),
+                        p.list.numId(), p.list.level());
             } else {
                 block(sb, startSafe(text.strip()), false);
             }
@@ -192,12 +193,17 @@ final class MarkdownBlocks {
     }
 
     private void block(StringBuilder sb, String text, boolean list) {
+        block(sb, text, list ? 1 : 0, list ? 0 : -1);
+    }
+
+    private void block(StringBuilder sb, String text, int numId, int level) {
         if (!first) {
-            sb.append(list && lastList ? "\n" : "\n\n");
+            boolean separate = numId > 0 && level == 0 && lastListNumId > 0 && numId != lastListNumId;
+            sb.append(numId > 0 && lastListNumId > 0 && !separate ? "\n" : "\n\n");
         }
         sb.append(text);
         first = false;
-        lastList = list;
+        lastListNumId = numId;
     }
 
     private String inline(Paragraph p, String lineBreak, boolean inTable, boolean plainWeight) throws IOException {
@@ -444,8 +450,9 @@ final class MarkdownBlocks {
         }
         int colon = key.indexOf(':');
         try {
-            String label = labels.next(Integer.parseInt(key.substring(1, colon)), Integer.parseInt(key.substring(colon + 1)))
-                    .strip();
+            int numId = Integer.parseInt(key.substring(1, colon));
+            int level = Integer.parseInt(key.substring(colon + 1));
+            String label = labels.next(numId, level).strip();
             if (label.isEmpty() || label.equals(BULLET) || label.chars().allMatch(c -> c >= 0xE000 && c <= 0xF8FF)
                     || label.length() == 1 && (!Character.isLetterOrDigit(label.charAt(0)) || label.equals("o"))) {
                 return "-";
@@ -456,9 +463,25 @@ final class MarkdownBlocks {
             if (label.matches("\\d{1,9}")) {
                 return label + ".";
             }
+            String format = labels.format(numId, level);
+            if (format != null && !format.equals("bullet") && !format.equals("none") && orderedLabel(label)) {
+                return Math.max(1, labels.value(numId, level)) + ".";
+            }
             return "- " + escape(label);
         } catch (RuntimeException e) {
             return "-";
         }
+    }
+
+    private static boolean orderedLabel(String label) {
+        String core = label;
+        if (core.length() >= 2 && (core.startsWith("(") && core.endsWith(")")
+                || core.startsWith("[") && core.endsWith("]"))) {
+            core = core.substring(1, core.length() - 1);
+        }
+        if (core.endsWith(".") || core.endsWith(")")) {
+            core = core.substring(0, core.length() - 1);
+        }
+        return core.matches("\\d+(\\.\\d+)*") || core.matches("[A-Za-z]{1,7}");
     }
 }
