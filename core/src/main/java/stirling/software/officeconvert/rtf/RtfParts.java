@@ -133,7 +133,18 @@ final class RtfParts {
     }
 
     static void info(StringBuilder sb, String title, String author) {
+        info(sb, title, author, null);
+    }
+
+    static void info(StringBuilder sb, String title, String author,
+            stirling.software.officeconvert.model.DocMeta meta) {
         LocalDateTime now = LocalDateTime.ofInstant(Timestamps.now(), ZoneOffset.UTC);
+        if (meta != null && !meta.created().isBlank()) {
+            try {
+                now = LocalDateTime.ofInstant(java.time.Instant.parse(meta.created()), ZoneOffset.UTC);
+            } catch (RuntimeException e) {
+            }
+        }
         sb.append("{\\info");
         if (title != null && !title.isBlank()) {
             sb.append("{\\title ");
@@ -143,6 +154,16 @@ final class RtfParts {
         if (author != null && !author.isBlank()) {
             sb.append("{\\author ");
             RtfText.text(sb, author);
+            sb.append('}');
+        }
+        if (meta != null && !meta.subject().isBlank()) {
+            sb.append("{\\subject ");
+            RtfText.text(sb, meta.subject());
+            sb.append('}');
+        }
+        if (meta != null && !meta.keywords().isBlank()) {
+            sb.append("{\\keywords ");
+            RtfText.text(sb, meta.keywords());
             sb.append('}');
         }
         sb.append("{\\creatim\\yr").append(now.getYear()).append("\\mo").append(now.getMonthValue()).append("\\dy")

@@ -22,7 +22,15 @@ import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Calendar;
+import java.util.TreeMap;
+
+import org.apache.pdfbox.pdmodel.PDDocumentInformation;
+
 import stirling.software.officeconvert.UnsupportedFormatException;
+import stirling.software.officeconvert.model.DocMeta;
 import stirling.software.officeconvert.jpx.JpxImageIO;
 import stirling.software.officeconvert.memory.Admission;
 
@@ -82,6 +90,62 @@ public final class PdfFiles {
 
     public static String property(String value) {
         return GlyphCollector.clean(value == null ? null : value.strip());
+    }
+
+    private static final java.util.Set<String> STANDARD_KEYS = java.util.Set.of("title", "author", "subject",
+            "keywords", "creator", "producer", "creationdate", "moddate", "trapped");
+
+    public static DocMeta meta(PDDocumentInformation info) {
+        if (info == null) {
+            return DocMeta.EMPTY;
+        }
+        Map<String, String> custom = new TreeMap<>();
+        try {
+            for (String key : info.getMetadataKeys()) {
+                if (key == null) {
+                    continue;
+                }
+                String name = key.startsWith("/") ? key.substring(1).strip() : key.strip();
+                if (name.isEmpty() || name.length() > 128
+                        || STANDARD_KEYS.contains(name.toLowerCase(java.util.Locale.ROOT))) {
+                    continue;
+                }
+                String value = property(info.getCustomMetadataValue(key));
+                if (value != null && !value.isBlank()) {
+                    custom.put(name, value.length() > 4096 ? value.substring(0, 4096) : value);
+                }
+                if (custom.size() >= 100) {
+                    break;
+                }
+            }
+        } catch (RuntimeException e) {
+        }
+        return new DocMeta(metaValue(() -> info.getTitle()), metaValue(() -> info.getAuthor()),
+                metaValue(() -> info.getSubject()), metaValue(() -> info.getKeywords()),
+                iso(info.getCreationDate()), iso(info.getModificationDate()), custom);
+    }
+
+    private interface MetaText {
+        String get() throws IOException;
+    }
+
+    private static String metaValue(MetaText text) {
+        try {
+            return property(text.get());
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static String iso(Calendar when) {
+        if (when == null) {
+            return "";
+        }
+        try {
+            return Instant.ofEpochMilli(when.getTimeInMillis()).truncatedTo(ChronoUnit.SECONDS).toString();
+        } catch (RuntimeException e) {
+            return "";
+        }
     }
 
     public static int pageCount(Path pdf, String password) {

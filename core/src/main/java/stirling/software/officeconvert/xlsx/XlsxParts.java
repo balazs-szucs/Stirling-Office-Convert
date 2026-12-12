@@ -81,14 +81,22 @@ final class XlsxParts {
     }
 
     static String core(String title, String author) {
+        return core(title, author, null);
+    }
+
+    static String core(String title, String author, stirling.software.officeconvert.model.DocMeta meta) {
         String now = Timestamps.now().toString();
+        String created = meta != null && !meta.created().isBlank() ? meta.created() : now;
+        String modified = meta != null && !meta.modified().isBlank() ? meta.modified() : now;
         return HEAD + "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\""
                 + " xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\""
                 + " xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">"
                 + (title == null || title.isBlank() ? "" : "<dc:title>" + SheetXml.escape(title) + "</dc:title>")
                 + (author == null || author.isBlank() ? "" : "<dc:creator>" + SheetXml.escape(author) + "</dc:creator>")
-                + "<dcterms:created xsi:type=\"dcterms:W3CDTF\">" + now + "</dcterms:created>"
-                + "<dcterms:modified xsi:type=\"dcterms:W3CDTF\">" + now + "</dcterms:modified>"
+                + (meta == null || meta.subject().isBlank() ? "" : "<dc:subject>" + SheetXml.escape(meta.subject()) + "</dc:subject>")
+                + (meta == null || meta.keywords().isBlank() ? "" : "<cp:keywords>" + SheetXml.escape(meta.keywords()) + "</cp:keywords>")
+                + "<dcterms:created xsi:type=\"dcterms:W3CDTF\">" + created + "</dcterms:created>"
+                + "<dcterms:modified xsi:type=\"dcterms:W3CDTF\">" + modified + "</dcterms:modified>"
                 + "</cp:coreProperties>";
     }
 

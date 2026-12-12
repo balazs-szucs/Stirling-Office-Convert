@@ -21,6 +21,7 @@ import stirling.software.officeconvert.layout.PageLayout;
 import stirling.software.officeconvert.layout.ParaDraft;
 import stirling.software.officeconvert.layout.Polls;
 import stirling.software.officeconvert.model.Block;
+import stirling.software.officeconvert.model.DocMeta;
 import stirling.software.officeconvert.model.Inline;
 import stirling.software.officeconvert.model.Numbering;
 import stirling.software.officeconvert.model.Paragraph.Align;
@@ -53,6 +54,7 @@ public final class DocumentBuilder {
     private Carry carry;
     private int pageCount;
     private String pageBookmark;
+    private DocMeta meta;
     private PageLayout pageLayout;
     private final PageFloats floats = new PageFloats();
     private final Set<PageLayout.Item> placedEarly = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -826,6 +828,10 @@ public final class DocumentBuilder {
         emit(carrier);
     }
 
+    public void metadata(DocMeta meta) {
+        this.meta = meta;
+    }
+
     public void finish(String title, String author) throws IOException {
         flushCarry();
         notes.finish();
@@ -846,6 +852,7 @@ public final class DocumentBuilder {
             sink.block(pending);
             pending = null;
         }
+        sink.meta(meta != null ? meta : new DocMeta(title, author));
         sink.finish(section, null, numbering, styles, title, author);
     }
 

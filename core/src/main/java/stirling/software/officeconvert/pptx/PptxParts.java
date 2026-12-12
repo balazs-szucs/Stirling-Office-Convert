@@ -219,15 +219,23 @@ final class PptxParts {
     }
 
     static String core(String title, String author) {
+        return core(title, author, null);
+    }
+
+    static String core(String title, String author, stirling.software.officeconvert.model.DocMeta meta) {
         String now = Timestamps.now().toString();
+        String created = meta != null && !meta.created().isBlank() ? meta.created() : now;
+        String modified = meta != null && !meta.modified().isBlank() ? meta.modified() : now;
         return Ooxml.HEADER
                 + "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\""
                 + " xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\""
                 + " xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">"
                 + (title == null || title.isBlank() ? "" : "<dc:title>" + Ooxml.esc(title) + "</dc:title>")
                 + (author == null || author.isBlank() ? "" : "<dc:creator>" + Ooxml.esc(author) + "</dc:creator>")
-                + "<dcterms:created xsi:type=\"dcterms:W3CDTF\">" + now + "</dcterms:created>"
-                + "<dcterms:modified xsi:type=\"dcterms:W3CDTF\">" + now + "</dcterms:modified>"
+                + (meta == null || meta.subject().isBlank() ? "" : "<dc:subject>" + Ooxml.esc(meta.subject()) + "</dc:subject>")
+                + (meta == null || meta.keywords().isBlank() ? "" : "<cp:keywords>" + Ooxml.esc(meta.keywords()) + "</cp:keywords>")
+                + "<dcterms:created xsi:type=\"dcterms:W3CDTF\">" + created + "</dcterms:created>"
+                + "<dcterms:modified xsi:type=\"dcterms:W3CDTF\">" + modified + "</dcterms:modified>"
                 + "</cp:coreProperties>";
     }
 }

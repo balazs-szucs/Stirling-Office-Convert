@@ -44,6 +44,13 @@ public final class DocxWriter implements DocSink, Closeable {
 
     private static final long MEDIA_MEMORY_LIMIT = 4L * 1024 * 1024;
 
+    private stirling.software.officeconvert.model.DocMeta meta;
+
+    @Override
+    public void meta(stirling.software.officeconvert.model.DocMeta meta) {
+        this.meta = meta;
+    }
+
     private final ZipOutputStream zip;
     private final Writer out;
     private final Map<Object, Picture.MediaRef> mediaByKey = new HashMap<>();
@@ -195,15 +202,21 @@ public final class DocxWriter implements DocSink, Closeable {
             ZipParts.picture(zip, "word/media/" + m[0], m[1] instanceof byte[] b ? b : spill.read((SpillFile.Block) m[1]));
         }
         entry("word/_rels/document.xml.rels", PackageParts.documentRels(hasNumbering, hasFootnotes(), partRels, ctx));
-        entry("[Content_Types].xml", PackageParts.contentTypes(hasNumbering, hasFootnotes(), partRels, !embeds.isEmpty()));
+        boolean customProps = meta != null && !meta.custom().isEmpty();
+        entry("[Content_Types].xml", PackageParts.contentTypes(hasNumbering, hasFootnotes(), partRels, !embeds.isEmpty(),
+                customProps));
         entry("_rels/.rels",
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                         + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
                         + "<Relationship Id=\"rId1\" Type=\"" + PackageParts.REL + "officeDocument\" Target=\"word/document.xml\"/>"
                         + "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/>"
                         + "<Relationship Id=\"rId3\" Type=\"" + PackageParts.REL + "extended-properties\" Target=\"docProps/app.xml\"/>"
+                        + (customProps ? "<Relationship Id=\"rId4\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/custom-properties\" Target=\"docProps/custom.xml\"/>" : "")
                         + "</Relationships>");
-        entry("docProps/core.xml", PackageParts.core(title, author));
+        entry("docProps/core.xml", PackageParts.core(title, author, meta));
+        if (customProps) {
+            entry("docProps/custom.xml", PackageParts.custom(meta));
+        }
         entry("docProps/app.xml",
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                         + "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\">"

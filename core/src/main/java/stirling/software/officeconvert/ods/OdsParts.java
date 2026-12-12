@@ -56,14 +56,39 @@ final class OdsParts {
     }
 
     static String meta(String title, String author) {
+        return meta(title, author, null);
+    }
+
+    static String meta(String title, String author, stirling.software.officeconvert.model.DocMeta meta) {
         String now = Timestamps.now().toString();
-        return HEAD + "<office:document-meta" + NS + " office:version=\"1.3\"><office:meta>"
-                + "<meta:generator>Stirling-PDF</meta:generator>"
-                + (title == null || title.isBlank() ? "" : "<dc:title>" + SheetXml.escape(title) + "</dc:title>")
-                + (author == null || author.isBlank() ? ""
-                        : "<meta:initial-creator>" + SheetXml.escape(author) + "</meta:initial-creator>")
-                + "<meta:creation-date>" + now.substring(0, now.length() - 1) + "</meta:creation-date>"
-                + "</office:meta></office:document-meta>";
+        String created = meta != null && !meta.created().isBlank() ? stripZ(meta.created())
+                : now.substring(0, now.length() - 1);
+        String modified = meta != null && !meta.modified().isBlank() ? stripZ(meta.modified()) : created;
+        StringBuilder sb = new StringBuilder(HEAD + "<office:document-meta" + NS + " office:version=\"1.3\"><office:meta>"
+                + "<meta:generator>Stirling-PDF</meta:generator>");
+        if (title != null && !title.isBlank()) {
+            sb.append("<dc:title>").append(SheetXml.escape(title)).append("</dc:title>");
+        }
+        if (author != null && !author.isBlank()) {
+            sb.append("<meta:initial-creator>").append(SheetXml.escape(author)).append("</meta:initial-creator>");
+        }
+        if (meta != null && !meta.subject().isBlank()) {
+            sb.append("<dc:subject>").append(SheetXml.escape(meta.subject())).append("</dc:subject>");
+        }
+        if (meta != null) {
+            for (String keyword : meta.keywordList()) {
+                sb.append("<meta:keyword>").append(SheetXml.escape(keyword)).append("</meta:keyword>");
+            }
+            meta.custom().forEach((name, value) -> sb.append("<meta:user-defined meta:name=\"")
+                    .append(SheetXml.escape(name)).append("\">").append(SheetXml.escape(value))
+                    .append("</meta:user-defined>"));
+        }
+        return sb.append("<meta:creation-date>").append(created).append("</meta:creation-date><dc:date>")
+                .append(modified).append("</dc:date></office:meta></office:document-meta>").toString();
+    }
+
+    private static String stripZ(String iso) {
+        return iso.endsWith("Z") ? iso.substring(0, iso.length() - 1) : iso;
     }
 
     static String settings(List<String[]> frozen) {

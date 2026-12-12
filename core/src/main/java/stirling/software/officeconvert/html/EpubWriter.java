@@ -47,6 +47,13 @@ import stirling.software.officeconvert.sink.ZipParts;
 
 public final class EpubWriter implements DocSink, Closeable {
 
+    private stirling.software.officeconvert.model.DocMeta meta;
+
+    @Override
+    public void meta(stirling.software.officeconvert.model.DocMeta meta) {
+        this.meta = meta;
+    }
+
     private static final int CHAPTER_CHARS = 150_000;
 
     private static final String BULLET = "\u2022";
@@ -584,6 +591,14 @@ public final class EpubWriter implements DocSink, Closeable {
                 .append("<dc:language>").append(language).append("</dc:language>\n");
         if (author != null && !author.isBlank()) {
             sb.append("<dc:creator>").append(escaped(author.strip())).append("</dc:creator>\n");
+        }
+        if (meta != null && !meta.subject().isBlank()) {
+            sb.append("<dc:subject>").append(escaped(meta.subject().strip())).append("</dc:subject>\n");
+        }
+        if (meta != null) {
+            for (String keyword : meta.keywordList()) {
+                sb.append("<dc:subject>").append(escaped(keyword)).append("</dc:subject>\n");
+            }
         }
         sb.append("<meta property=\"dcterms:modified\">")
                 .append(Timestamps.now().toString()).append("</meta>\n")

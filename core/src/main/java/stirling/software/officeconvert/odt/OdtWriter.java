@@ -37,6 +37,13 @@ import stirling.software.officeconvert.sink.ZipParts;
 
 public final class OdtWriter implements DocSink, Closeable {
 
+    private stirling.software.officeconvert.model.DocMeta meta;
+
+    @Override
+    public void meta(stirling.software.officeconvert.model.DocMeta meta) {
+        this.meta = meta;
+    }
+
     private final boolean flat;
     private final OutputStream out;
     private final ZipOutputStream zip;
@@ -295,7 +302,7 @@ public final class OdtWriter implements DocSink, Closeable {
             Writer w = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8), 1 << 16);
             StringBuilder head = new StringBuilder(OdtXml.HEAD).append("<office:document").append(OdtXml.NS)
                     .append(" office:mimetype=\"").append(OdtParts.MIME).append("\">");
-            OdtParts.meta(head, title, author);
+            OdtParts.meta(head, title, author, meta);
             OdtParts.settings(head);
             OdtStyles.fontFaces(head, fonts);
             head.append(common).append("<office:automatic-styles>");
@@ -334,7 +341,7 @@ public final class OdtWriter implements DocSink, Closeable {
                 .append("</office:master-styles></office:document-styles>");
         entry("styles.xml", st.toString());
         StringBuilder meta = new StringBuilder(OdtXml.HEAD).append("<office:document-meta").append(OdtXml.NS).append('>');
-        OdtParts.meta(meta, title, author);
+        OdtParts.meta(meta, title, author, this.meta);
         entry("meta.xml", meta.append("</office:document-meta>").toString());
         StringBuilder settings = new StringBuilder(OdtXml.HEAD).append("<office:document-settings").append(OdtXml.NS).append('>');
         OdtParts.settings(settings);

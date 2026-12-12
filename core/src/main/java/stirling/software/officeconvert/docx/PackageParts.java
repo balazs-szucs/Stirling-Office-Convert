@@ -7,6 +7,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import stirling.software.officeconvert.build.DocSink.HeaderFooterSet;
+import stirling.software.officeconvert.model.DocMeta;
 import stirling.software.officeconvert.extract.FontNames;
 import stirling.software.officeconvert.sink.Timestamps;
 
@@ -131,6 +132,11 @@ final class PackageParts {
     }
 
     static String contentTypes(boolean numbering, boolean footnotes, Map<String, String> partRels, boolean fonts) {
+        return contentTypes(numbering, footnotes, partRels, fonts, false);
+    }
+
+    static String contentTypes(boolean numbering, boolean footnotes, Map<String, String> partRels, boolean fonts,
+            boolean customProps) {
         StringBuilder sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                 + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
                 + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
@@ -143,7 +149,8 @@ final class PackageParts {
                 + "<Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>"
                 + "<Override PartName=\"/word/fontTable.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml\"/>"
                 + "<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>"
-                + "<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>");
+                + "<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>"
+                + (customProps ? "<Override PartName=\"/docProps/custom.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.custom-properties+xml\"/>" : ""));
         if (numbering) {
             sb.append("<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>");
         }
@@ -173,15 +180,46 @@ final class PackageParts {
     }
 
     static String core(String title, String author) {
+        return core(title, author, null);
+    }
+
+    static String core(String title, String author, DocMeta meta) {
         String now = Timestamps.now().toString();
-        return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
-                + "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\""
-                + " xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\""
-                + " xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">"
-                + (title == null || title.isBlank() ? "" : "<dc:title>" + Xml.esc(title) + "</dc:title>")
-                + (author == null || author.isBlank() ? "" : "<dc:creator>" + Xml.esc(author) + "</dc:creator>")
-                + "<dcterms:created xsi:type=\"dcterms:W3CDTF\">" + now + "</dcterms:created>"
-                + "<dcterms:modified xsi:type=\"dcterms:W3CDTF\">" + now + "</dcterms:modified>"
-                + "</cp:coreProperties>";
+        String created = meta != null && !meta.created().isBlank() ? meta.created() : now;
+        String modified = meta != null && !meta.modified().isBlank() ? meta.modified() : now;
+        StringBuilder sb = new StringBuilder();
+        sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
+                .append("<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\"")
+                .append(" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\"")
+                .append(" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">");
+        if (title != null && !title.isBlank()) {
+            sb.append("<dc:title>").append(Xml.esc(title)).append("</dc:title>");
+        }
+        if (author != null && !author.isBlank()) {
+            sb.append("<dc:creator>").append(Xml.esc(author)).append("</dc:creator>");
+        }
+        if (meta != null && !meta.subject().isBlank()) {
+            sb.append("<dc:subject>").append(Xml.esc(meta.subject())).append("</dc:subject>");
+        }
+        if (meta != null && !meta.keywords().isBlank()) {
+            sb.append("<cp:keywords>").append(Xml.esc(meta.keywords())).append("</cp:keywords>");
+        }
+        sb.append("<dcterms:created xsi:type=\"dcterms:W3CDTF\">").append(created).append("</dcterms:created>")
+                .append("<dcterms:modified xsi:type=\"dcterms:W3CDTF\">").append(modified).append("</dcterms:modified>")
+                .append("</cp:coreProperties>");
+        return sb.toString();
+    }
+
+    static String custom(DocMeta meta) {
+        StringBuilder sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+                + "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/custom-properties\""
+                + " xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\">");
+        int pid = 2;
+        for (Map.Entry<String, String> e : meta.custom().entrySet()) {
+            sb.append("<property fmtid=\"{D5CDD505-2E9C-101B-9397-08002B2CF9AE}\" pid=\"").append(pid++)
+                    .append("\" name=\"").append(Xml.esc(e.getKey())).append("\"><vt:lpwstr>")
+                    .append(Xml.esc(e.getValue())).append("</vt:lpwstr></property>");
+        }
+        return sb.append("</Properties>").toString();
     }
 }

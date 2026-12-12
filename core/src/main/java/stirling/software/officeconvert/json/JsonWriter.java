@@ -30,6 +30,13 @@ public final class JsonWriter implements DocSink, Closeable {
 
     public static final int VERSION = 1;
 
+    private stirling.software.officeconvert.model.DocMeta meta;
+
+    @Override
+    public void meta(stirling.software.officeconvert.model.DocMeta meta) {
+        this.meta = meta;
+    }
+
     private final Writer out;
     private final MediaStore media;
     private final Map<Integer, List<Paragraph>> notes = new TreeMap<>();
@@ -83,6 +90,32 @@ public final class JsonWriter implements DocSink, Closeable {
         }
         if (author != null && !author.isBlank()) {
             Json.string(sb.append(",\"author\":"), author);
+        }
+        if (meta != null && !meta.subject().isBlank()) {
+            Json.string(sb.append(",\"subject\":"), meta.subject());
+        }
+        if (meta != null && !meta.keywords().isBlank()) {
+            Json.string(sb.append(",\"keywords\":"), meta.keywords());
+        }
+        if (meta != null && !meta.created().isBlank()) {
+            Json.string(sb.append(",\"created\":"), meta.created());
+        }
+        if (meta != null && !meta.modified().isBlank()) {
+            Json.string(sb.append(",\"modified\":"), meta.modified());
+        }
+        if (meta != null && !meta.custom().isEmpty()) {
+            sb.append(",\"custom\":{");
+            boolean firstCustom = true;
+            for (java.util.Map.Entry<String, String> e : meta.custom().entrySet()) {
+                if (!firstCustom) {
+                    sb.append(',');
+                }
+                firstCustom = false;
+                Json.string(sb, e.getKey());
+                sb.append(':');
+                Json.string(sb, e.getValue());
+            }
+            sb.append('}');
         }
         if (last != null) {
             ModelJson.section(sb.append(",\"page\":"), last);

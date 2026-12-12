@@ -35,6 +35,13 @@ import stirling.software.officeconvert.sink.SpillBuffer;
 /** One self-contained HTML5 file: pictures are data URIs, there are no scripts and nothing is fetched. */
 public final class HtmlWriter implements DocSink, Closeable {
 
+    private stirling.software.officeconvert.model.DocMeta meta;
+
+    @Override
+    public void meta(stirling.software.officeconvert.model.DocMeta meta) {
+        this.meta = meta;
+    }
+
     private static final String BULLET = "\u2022";
     private static final Set<String> PAGE_WORDS = Set.of("page", "pages", "pg", "p", "of", "seite", "von", "sur",
             "página", "pagina", "de", "di", "blz", "blad", "van", "strona", "z", "sida", "av", "side", "af", "s",
@@ -242,7 +249,7 @@ public final class HtmlWriter implements DocSink, Closeable {
             fonts.faces(faces);
         }
         Writer w = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8), 1 << 16);
-        w.write(head(sections, styles, title, author, faces));
+        w.write(head(sections, styles, title, author, faces, meta));
         w.write(top.toString().replaceAll("\0[^\0]*\0", ""));
         this.numbering = numbering == null ? new Numbering() : numbering;
         ListLabels labels = new ListLabels(this.numbering);
@@ -331,7 +338,7 @@ public final class HtmlWriter implements DocSink, Closeable {
     }
 
     private static String head(List<Section> sections, StyleSheet styles, String title, String author,
-            CharSequence faces) {
+            CharSequence faces, stirling.software.officeconvert.model.DocMeta meta) {
         Section page = sections.get(0);
         StringBuilder sb = new StringBuilder(2048);
         sb.append("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n")
@@ -342,6 +349,16 @@ public final class HtmlWriter implements DocSink, Closeable {
         if (author != null && !author.isBlank()) {
             sb.append("<meta name=\"author\" content=\"");
             HtmlText.escape(sb, author);
+            sb.append("\">\n");
+        }
+        if (meta != null && !meta.subject().isBlank()) {
+            sb.append("<meta name=\"subject\" content=\"");
+            HtmlText.escape(sb, meta.subject());
+            sb.append("\">\n");
+        }
+        if (meta != null && !meta.keywords().isBlank()) {
+            sb.append("<meta name=\"keywords\" content=\"");
+            HtmlText.escape(sb, meta.keywords());
             sb.append("\">\n");
         }
         float width = page.pageWidth;

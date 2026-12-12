@@ -91,6 +91,18 @@ public final class JsonModel {
             sink.footnote(note.integer("id", 1, 1, 1_000_000), paragraphs(note.list("paragraphs")));
         }
         JsonIn page = doc.obj("page");
+        java.util.Map<String, String> custom = new java.util.TreeMap<>();
+        JsonIn customIn = doc.obj("custom");
+        if (customIn != null && customIn.raw() instanceof Map<?, ?> fields) {
+            for (Map.Entry<?, ?> e : fields.entrySet()) {
+                if (e.getKey() instanceof String name && e.getValue() instanceof String value && !value.isBlank()) {
+                    custom.put(name, value);
+                }
+            }
+        }
+        sink.meta(new stirling.software.officeconvert.model.DocMeta(doc.str("title", null), doc.str("author", null),
+                doc.str("subject", null), doc.str("keywords", null), doc.str("created", null),
+                doc.str("modified", null), custom));
         sink.finish(page == null ? defaultPage() : section(page), null, numbering, styles, doc.str("title", null),
                 doc.str("author", null));
     }

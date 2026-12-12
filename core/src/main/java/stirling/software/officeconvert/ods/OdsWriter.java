@@ -41,6 +41,13 @@ public final class OdsWriter implements WorkbookSink {
 
     private record SheetInfo(String name, int frozen) {}
 
+    private stirling.software.officeconvert.model.DocMeta meta;
+
+    @Override
+    public void meta(stirling.software.officeconvert.model.DocMeta meta) {
+        this.meta = meta;
+    }
+
     private final ZipOutputStream zip;
     private final OdsStyles styles = new OdsStyles();
     private final SpillBuffer body = new SpillBuffer(8L << 20);
@@ -353,7 +360,7 @@ public final class OdsWriter implements WorkbookSink {
         zip.write(OdsParts.contentTail(namedRanges).getBytes(StandardCharsets.UTF_8));
         zip.closeEntry();
         entry("styles.xml", OdsParts.styles(styles.pageLayouts(), styles.masterPages()));
-        entry("meta.xml", OdsParts.meta(title, author));
+        entry("meta.xml", OdsParts.meta(title, author, meta));
         entry("settings.xml", OdsParts.settings(sheets.stream().map(s -> new String[] {s.name(),
             Integer.toString(s.frozen())}).toList()));
         entry("META-INF/manifest.xml", OdsParts.manifest());

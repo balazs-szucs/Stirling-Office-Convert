@@ -38,12 +38,37 @@ final class OdpParts {
     }
 
     static String meta(String title, String author, String now) {
-        return Odf.HEADER + "<office:document-meta" + Odf.NAMESPACES + "><office:meta>"
-                + "<meta:generator>Stirling-PDF</meta:generator>"
-                + (title == null || title.isBlank() ? "" : "<dc:title>" + Odf.esc(title) + "</dc:title>")
-                + (author == null || author.isBlank() ? "" : "<meta:initial-creator>" + Odf.esc(author) + "</meta:initial-creator>")
-                + "<meta:creation-date>" + now + "</meta:creation-date><dc:date>" + now + "</dc:date>"
-                + "</office:meta></office:document-meta>";
+        return meta(title, author, now, null);
+    }
+
+    static String meta(String title, String author, String now,
+            stirling.software.officeconvert.model.DocMeta meta) {
+        String created = meta != null && !meta.created().isBlank() ? stripZ(meta.created()) : now;
+        String modified = meta != null && !meta.modified().isBlank() ? stripZ(meta.modified()) : now;
+        StringBuilder sb = new StringBuilder(Odf.HEADER + "<office:document-meta" + Odf.NAMESPACES + "><office:meta>"
+                + "<meta:generator>Stirling-PDF</meta:generator>");
+        if (title != null && !title.isBlank()) {
+            sb.append("<dc:title>").append(Odf.esc(title)).append("</dc:title>");
+        }
+        if (author != null && !author.isBlank()) {
+            sb.append("<meta:initial-creator>").append(Odf.esc(author)).append("</meta:initial-creator>");
+        }
+        if (meta != null && !meta.subject().isBlank()) {
+            sb.append("<dc:subject>").append(Odf.esc(meta.subject())).append("</dc:subject>");
+        }
+        if (meta != null) {
+            for (String keyword : meta.keywordList()) {
+                sb.append("<meta:keyword>").append(Odf.esc(keyword)).append("</meta:keyword>");
+            }
+            meta.custom().forEach((name, value) -> sb.append("<meta:user-defined meta:name=\"")
+                    .append(Odf.esc(name)).append("\">").append(Odf.esc(value)).append("</meta:user-defined>"));
+        }
+        return sb.append("<meta:creation-date>").append(created).append("</meta:creation-date><dc:date>")
+                .append(modified).append("</dc:date></office:meta></office:document-meta>").toString();
+    }
+
+    private static String stripZ(String iso) {
+        return iso.endsWith("Z") ? iso.substring(0, iso.length() - 1) : iso;
     }
 
     static String manifest(List<String[]> pictures) {

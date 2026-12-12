@@ -112,8 +112,15 @@ final class OdtParts {
     }
 
     static void meta(StringBuilder sb, String title, String author) {
+        meta(sb, title, author, null);
+    }
+
+    static void meta(StringBuilder sb, String title, String author,
+            stirling.software.officeconvert.model.DocMeta meta) {
         String now = Timestamps.now().toString();
         now = now.endsWith("Z") ? now.substring(0, now.length() - 1) : now;
+        String created = meta != null && !meta.created().isBlank() ? stripZ(meta.created()) : now;
+        String modified = meta != null && !meta.modified().isBlank() ? stripZ(meta.modified()) : now;
         sb.append("<office:meta><meta:generator>Stirling-PDF</meta:generator>");
         if (title != null && !title.isBlank()) {
             sb.append("<dc:title>").append(OdtXml.esc(title)).append("</dc:title>");
@@ -123,8 +130,23 @@ final class OdtParts {
             sb.append("<meta:initial-creator>").append(a).append("</meta:initial-creator><dc:creator>").append(a)
                     .append("</dc:creator>");
         }
-        sb.append("<meta:creation-date>").append(now).append("</meta:creation-date><dc:date>").append(now)
+        if (meta != null && !meta.subject().isBlank()) {
+            sb.append("<dc:subject>").append(OdtXml.esc(meta.subject())).append("</dc:subject>");
+        }
+        if (meta != null) {
+            for (String keyword : meta.keywordList()) {
+                sb.append("<meta:keyword>").append(OdtXml.esc(keyword)).append("</meta:keyword>");
+            }
+            meta.custom().forEach((name, value) -> sb.append("<meta:user-defined meta:name=\"")
+                    .append(OdtXml.esc(name)).append("\">").append(OdtXml.esc(value))
+                    .append("</meta:user-defined>"));
+        }
+        sb.append("<meta:creation-date>").append(created).append("</meta:creation-date><dc:date>").append(modified)
                 .append("</dc:date></office:meta>");
+    }
+
+    private static String stripZ(String iso) {
+        return iso.endsWith("Z") ? iso.substring(0, iso.length() - 1) : iso;
     }
 
     static void settings(StringBuilder sb) {
