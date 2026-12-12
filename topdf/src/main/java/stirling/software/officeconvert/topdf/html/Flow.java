@@ -950,7 +950,7 @@ final class Flow {
             box(e, d, look, frame, depth, fill, top, bottom, absolutes);
             return;
         }
-        boolean avoid = !inCell && BoxCss.avoidsBreaks(d);
+        boolean avoid = !inCell && BoxCss.avoidsBreaks(d, inColumns);
         avoiding += avoid ? 1 : 0;
         Positioned.Hung hung = null;
         if (!absolutes.isEmpty()) {
@@ -985,6 +985,9 @@ final class Flow {
         }
         if (BoxCss.isPageBreak(d.get("break-before"))) {
             pendingBreak = true;
+        }
+        if (!inCell && BoxCss.avoidsBreakBefore(d, inColumns)) {
+            keepLastWithNext();
         }
         Block before = lastBlock();
         int emittedBefore = emitted;
@@ -1104,6 +1107,9 @@ final class Flow {
         }
         if (BoxCss.isPageBreak(d.get("break-after"))) {
             pendingBreak = true;
+        }
+        if (!inCell && BoxCss.avoidsBreakAfter(d, inColumns)) {
+            keepLastWithNext();
         }
         avoiding -= avoid ? 1 : 0;
         if (avoiding == 0) {
@@ -1233,6 +1239,12 @@ final class Flow {
             }
             held.clear();
             outrun = true;
+        }
+    }
+
+    private void keepLastWithNext() {
+        if (lastBlock() instanceof Paragraph p) {
+            p.keepNext = true;
         }
     }
 
@@ -2259,6 +2271,9 @@ final class Flow {
         margin(BoxCss.length(d.get("margin-top"), em, frame.width()));
         if (BoxCss.isPageBreak(d.get("break-before"))) {
             pendingBreak = true;
+        }
+        if (!inCell && BoxCss.avoidsBreakBefore(d, inColumns)) {
+            keepLastWithNext();
         }
         Table t = ctx.tables().table(e, d, look, frame, legacy, depth);
         if (t == null) {

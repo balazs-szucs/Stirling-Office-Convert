@@ -387,6 +387,42 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void aBlockWithBreakAfterAvoidStaysWithTheParagraphAfterIt() throws IOException {
+        String head = "<html><head><style>@page{margin:72pt}p{margin:0;font-size:12pt;line-height:14pt}</style>"
+                + "</head><body>";
+        int room = (int) lay(head + "<p>line</p>".repeat(80) + "</body></html>").words().stream()
+                .filter(w -> w.page() == 1).count();
+        for (String style : new String[] {"break-after:avoid", "page-break-after:avoid", "break-after:avoid-page"}) {
+            for (int filler = room - 4; filler < room; filler++) {
+                String html = head + "<p>line</p>".repeat(filler) + "<p style='" + style
+                        + "'>Label</p><p>first<br>second<br>third<br>fourth</p></body></html>";
+                Laid l = lay(html);
+                assertEquals(l.word("first").page(), l.word("Label").page(),
+                        "with " + style + " and " + filler + " of " + room + " lines filled");
+            }
+        }
+    }
+
+    @Test
+    void aBlockWithBreakBeforeAvoidStaysWithTheParagraphBeforeIt() throws IOException {
+        String head = "<html><head><style>@page{margin:72pt}p{margin:0;font-size:12pt;line-height:14pt}</style>"
+                + "</head><body>";
+        int room = (int) lay(head + "<p>line</p>".repeat(80) + "</body></html>").words().stream()
+                .filter(w -> w.page() == 1).count();
+        for (String style : new String[] {"break-before:avoid", "page-break-before:avoid",
+                "break-before:avoid-page"}) {
+            for (int filler = room - 4; filler < room; filler++) {
+                String html = head + "<p>line</p>".repeat(filler)
+                        + "<p>Prevline</p><p style='" + style + "'>Label</p>"
+                        + "<p>first<br>second<br>third<br>fourth</p></body></html>";
+                Laid l = lay(html);
+                assertEquals(l.word("Label").page(), l.word("Prevline").page(),
+                        "with " + style + " and " + filler + " of " + room + " lines filled");
+            }
+        }
+    }
+
+    @Test
     void aBlockThatAvoidsBreaksButOutrunsAPageTakesNoMorePagesThanWithout() throws IOException {
         StringBuilder paras = new StringBuilder();
         for (int i = 0; i < 300; i++) {
