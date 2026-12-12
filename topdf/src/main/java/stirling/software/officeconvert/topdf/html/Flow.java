@@ -29,8 +29,7 @@ import stirling.software.officeconvert.model.Table;
 import stirling.software.officeconvert.sink.Links;
 import stirling.software.officeconvert.topdf.docx.BlockFlow;
 
-/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space
- * before the next paragraph, and padding and nesting add up to its indents. */
+/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds. */
 final class Flow {
 
     // Compiled once: String.matches compiles its pattern again on every call, once per element here
@@ -946,7 +945,9 @@ final class Flow {
             plan = null;
         }
         boolean tall = !absolutes.isEmpty() && BoxCss.height(d, look) > 0 && e.selectFirst("table") == null;
-        if (plan == null && (tall || boxed(e, tag, d, fill, paddedCell)) && !ctx.holdsRow(e, look, inner.width())) {
+        // a fieldset is a bordered box by definition, even when its controls lay out as a row
+        if (plan == null && (tall || boxed(e, tag, d, fill, paddedCell))
+                && (tag.equals("fieldset") || !ctx.holdsRow(e, look, inner.width()))) {
             box(e, d, look, frame, depth, fill, top, bottom, absolutes);
             return;
         }
@@ -1385,7 +1386,8 @@ final class Flow {
         cell.bottom = HtmlTables.border(d, "bottom", 0);
         cell.left = HtmlTables.border(d, "left", 0);
         cell.right = HtmlTables.border(d, "right", 0);
-        Flow inner = new Flow(ctx, cell::add, true);
+        // a fieldset's controls may lay out as rows inside its border, which a plain cell forbids
+        Flow inner = new Flow(ctx, cell::add, !e.normalName().equals("fieldset"));
         inner.pad(Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width())));
         ctx.enterCell();
         try {

@@ -36,6 +36,30 @@ class HtmlLayoutTest {
     @TempDir
     Path dir;
 
+    // A bordered fieldset keeps its border even when the controls inside lay out as a grid row
+    @Test
+    void fieldsetBorderSurvivesRowChildren() throws IOException {
+        Laid laid = lay("<style>fieldset{border:2px solid #333333;padding:10px}"
+                + ".g{display:grid;grid-template-columns:1fr 1fr}</style>"
+                + "<fieldset><legend>Credentials</legend><div class=g><p>alpha</p><p>beta</p></div></fieldset>");
+        Word alpha = laid.word("alpha");
+        Word beta = laid.word("beta");
+        laid.word("Credentials");
+        assertEquals(alpha.top(), beta.top(), 1f, laid.text());
+        int legendTop = Math.round(laid.word("Credentials").top());
+        int darkestRow = 0;
+        for (int y = legendTop - 24; y < legendTop - 1; y++) {
+            int dark = 0;
+            for (int x = Math.round(alpha.left()) - 30; x < Math.round(beta.right()) + 30; x++) {
+                if ((laid.first().getRGB(x, y) & 0xFFFFFF) < 0x888888) {
+                    dark++;
+                }
+            }
+            darkestRow = Math.max(darkestRow, dark);
+        }
+        assertTrue(darkestRow > 200, "fieldset top border line above the legend, darkest row: " + darkestRow);
+    }
+
     record Word(String text, int page, float left, float right, float top) {}
 
     record Laid(int pages, String text, List<Word> words, float pageWidth, BufferedImage first) {
