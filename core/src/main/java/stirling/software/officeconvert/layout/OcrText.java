@@ -87,7 +87,20 @@ public final class OcrText {
     private static int printing(List<Glyph> glyphs) {
         int n = 0;
         for (Glyph g : glyphs) {
-            n += g.isSpace() ? 0 : 1;
+            n += printing(g);
+        }
+        return n;
+    }
+
+    private static int printing(Glyph g) {
+        int n = 0;
+        String text = g.text;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (!Character.isWhitespace(cp) && cp != 0xA0) {
+                n++;
+            }
+            i += Character.charCount(cp);
         }
         return n;
     }

@@ -1,5 +1,6 @@
 package stirling.software.officeconvert;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.image.BufferedImage;
@@ -15,6 +16,8 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.common.PDStream;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -57,6 +60,38 @@ class ActualTextTest {
             doc.save(pdf.toFile());
         }
         assertTrue(textOf(pdf).contains("Inline replacement"), textOf(pdf));
+    }
+
+    @Test
+    void structureTreeActualTextReplacesInvisibleGlyphs() throws Exception {
+        String content =
+                """
+                BT /F1 12 Tf 1 0 0 1 72 50 Tm (Pg1) Tj ET
+                /Span <</MCID 0>> BDC BT /F1 12 Tf 3 Tr 1 0 0 1 72 700 Tm (Garblee wrongg textt) Tj ET EMC
+                """;
+        Path pdf = dir.resolve("invisible-actual.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            doc.addPage(page);
+            PDResources resources = new PDResources();
+            resources.put(COSName.getPDFName("F1"), new PDType1Font(Standard14Fonts.FontName.HELVETICA));
+            page.setResources(resources);
+            PDStream stream = new PDStream(doc);
+            try (java.io.OutputStream out = stream.createOutputStream()) {
+                out.write(content.getBytes(StandardCharsets.US_ASCII));
+            }
+            page.setContents(stream);
+            COSDictionary root = new COSDictionary();
+            root.setItem(COSName.TYPE, COSName.STRUCT_TREE_ROOT);
+            COSArray elems = new COSArray();
+            elems.add(elem(doc, "Correct replacement sentence here.", 0));
+            root.setItem(COSName.K, elems);
+            doc.getDocumentCatalog().getCOSObject().setItem(COSName.STRUCT_TREE_ROOT, root);
+            doc.save(pdf.toFile());
+        }
+        String text = textOf(pdf);
+        assertTrue(text.contains("Correct replacement sentence here."), text);
+        assertFalse(text.contains("Garblee"), text);
     }
 
     private String textOf(Path pdf) throws Exception {
