@@ -27,6 +27,9 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.interactive.action.PDActionGoTo;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
@@ -253,5 +256,152 @@ class PdfToEpubTest {
         }
         String tablet = part("OEBPS/styles/book.css");
         assertTrue(tablet.contains(".s-Heading1{font-family:'Arial', 'Liberation Sans', 'Arimo', sans-serif;font-size:24pt;"), tablet);
+    }
+
+    private void linkTo(PDPage from, org.apache.pdfbox.pdmodel.PDPage target, float x, float y) throws IOException {
+        PDAnnotationLink link = new PDAnnotationLink();
+        link.setRectangle(new org.apache.pdfbox.pdmodel.common.PDRectangle(x, y, x + 64, y + 20));
+        PDPageXYZDestination dest = new PDPageXYZDestination();
+        dest.setPage(target);
+        PDActionGoTo goTo = new PDActionGoTo();
+        goTo.setDestination(dest);
+        link.setAction(goTo);
+        from.getAnnotations().add(link);
+    }
+
+    private Path linkedPdf(String name, boolean imageOnlyTarget) throws IOException {
+        Path pdf = dir.resolve(name);
+        try (PDDocument doc = new PDDocument()) {
+            PDPage[] pages = new PDPage[imageOnlyTarget ? 2 : 3];
+            for (int i = 0; i < pages.length; i++) {
+                pages[i] = new PDPage(PDRectangle.LETTER);
+                doc.addPage(pages[i]);
+            }
+            try (PDPageContentStream cs = new PDPageContentStream(doc, pages[0])) {
+                text(cs, BOLD, 24, 72, 700, "Start");
+                text(cs, REGULAR, 12, 72, 660, "Go to the appendix for details.");
+            }
+            linkTo(pages[0], pages[pages.length - 1], 118, 655);
+            if (imageOnlyTarget) {
+                BufferedImage img = new BufferedImage(200, 120, BufferedImage.TYPE_INT_RGB);
+                Graphics2D g = img.createGraphics();
+                g.setColor(Color.ORANGE);
+                g.fillRect(0, 0, 200, 120);
+                g.dispose();
+                try (PDPageContentStream cs = new PDPageContentStream(doc, pages[1])) {
+                    cs.drawImage(LosslessFactory.createFromImage(doc, img), 72, 400, 300, 180);
+                }
+            } else {
+                for (int i = 1; i < pages.length; i++) {
+                    try (PDPageContentStream cs = new PDPageContentStream(doc, pages[i])) {
+                        text(cs, BOLD, 24, 72, 700, i == 1 ? "Middle" : "Appendix");
+                        text(cs, REGULAR, 12, 72, 660, "Body text on page " + (i + 1) + ".");
+                    }
+                }
+            }
+            doc.save(pdf.toFile());
+        }
+        return pdf;
+    }
+
+    private static Map<String, String> epubParts(Path pdf, OfficeConvert.Settings settings) throws IOException {
+        Path epub = pdf.resolveSibling(pdf.getFileName() + ".epub");
+        OfficeConvert.convert(pdf, epub, settings);
+        Map<String, String> out = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                out.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        return out;
+    }
+
+    private static void assertNoDanglingFragments(Map<String, String> parts) {
+        Map<String, java.util.Set<String>> ids = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : parts.entrySet()) {
+            if (!e.getKey().endsWith(".xhtml")) {
+                continue;
+            }
+            java.util.Set<String> found = new java.util.HashSet<>();
+            Matcher m = Pattern.compile(" id=\"([^\"]+)\"").matcher(e.getValue());
+            while (m.find()) {
+                found.add(m.group(1));
+            }
+            ids.put(e.getKey(), found);
+        }
+        for (Map.Entry<String, String> e : parts.entrySet()) {
+            if (!e.getKey().endsWith(".xhtml")) {
+                continue;
+            }
+            Matcher m = Pattern.compile("href=\"([^\"]*)\"").matcher(e.getValue());
+            while (m.find()) {
+                String href = m.group(1);
+                int hash = href.indexOf('#');
+                if (hash < 0) {
+                    continue;
+                }
+                String file = href.substring(0, hash).replace("%20", " ");
+                String frag = href.substring(hash + 1);
+                if (frag.isEmpty()) {
+                    continue;
+                }
+                String target = file.isEmpty() ? e.getKey()
+                        : java.nio.file.Paths.get(e.getKey()).resolveSibling(file).normalize()
+                                .toString().replace('\\', '/');
+                java.util.Set<String> inTarget = ids.get(target);
+                assertTrue(inTarget != null && inTarget.contains(frag),
+                        "dangling fragment " + href + " in " + e.getKey());
+            }
+        }
+    }
+
+    @Test
+    void linkToAnExcludedPageLeavesNoDanglingFragment() throws IOException {
+        Map<String, String> book = epubParts(linkedPdf("range.pdf", false),
+                OfficeConvert.Settings.defaults().pages(1, 2));
+        assertTrue(book.get("OEBPS/text/ch1.xhtml").contains("appendix"), book.get("OEBPS/text/ch1.xhtml"));
+        assertFalse(book.get("OEBPS/text/ch1.xhtml").contains("_Pg3"), book.get("OEBPS/text/ch1.xhtml"));
+        assertNoDanglingFragments(book);
+    }
+
+    @Test
+    void mixedLinksKeepTheConvertedTargetAndDropTheExcludedOne() throws IOException {
+        Path pdf = dir.resolve("mixed.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage[] pages = new PDPage[3];
+            for (int i = 0; i < pages.length; i++) {
+                pages[i] = new PDPage(PDRectangle.LETTER);
+                doc.addPage(pages[i]);
+            }
+            try (PDPageContentStream cs = new PDPageContentStream(doc, pages[0])) {
+                text(cs, BOLD, 24, 72, 700, "Start");
+                text(cs, REGULAR, 12, 72, 640, "See the middle part.");
+                text(cs, REGULAR, 12, 72, 610, "See the appendix end.");
+            }
+            linkTo(pages[0], pages[1], 118, 635);
+            linkTo(pages[0], pages[2], 118, 605);
+            for (int i = 1; i < pages.length; i++) {
+                try (PDPageContentStream cs = new PDPageContentStream(doc, pages[i])) {
+                    text(cs, BOLD, 24, 72, 700, i == 1 ? "Middle" : "Appendix");
+                    text(cs, REGULAR, 12, 72, 660, "Body text on page " + (i + 1) + ".");
+                }
+            }
+            doc.save(pdf.toFile());
+        }
+        Map<String, String> book = epubParts(pdf, OfficeConvert.Settings.defaults().pages(1, 2));
+        String first = book.get("OEBPS/text/ch1.xhtml");
+        assertTrue(first.contains("#_Pg2"), first);
+        assertFalse(first.contains("_Pg3"), first);
+        assertNoDanglingFragments(book);
+    }
+
+    @Test
+    void linkToAConvertedPageStillResolves() throws IOException {
+        Map<String, String> book = epubParts(linkedPdf("full.pdf", false),
+                OfficeConvert.Settings.defaults());
+        assertNoDanglingFragments(book);
+        String all = String.join("\n", book.values());
+        assertTrue(all.contains("id=\"_Pg3\""), all);
+        assertTrue(all.contains("#_Pg3"), all);
     }
 }

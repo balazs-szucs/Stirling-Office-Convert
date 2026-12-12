@@ -202,7 +202,7 @@ public final class EpubWriter implements DocSink, Closeable {
             idFile.putIfAbsent(ids.group(1), file);
         }
         html = LOCAL_LINK.matcher(html).replaceAll(m -> Matcher.quoteReplacement(
-                "href=\"\0A" + m.group(1) + "\0\""));
+                "\0A" + m.group(1) + "\0"));
         body.append(html);
         chapterChars += html.length();
     }
@@ -299,11 +299,14 @@ public final class EpubWriter implements DocSink, Closeable {
         if (key.startsWith("A")) {
             String id = key.substring(1);
             String target = idFile.get(id);
+            if (target == null) {
+                return "";
+            }
             String here = chapters.get(current[0]).file();
-            String prefix = target == null || target.equals(here) ? "" : target.substring(target.indexOf('/') + 1);
-            StringBuilder sb = new StringBuilder(prefix).append('#');
+            String prefix = target.equals(here) ? "" : target.substring(target.indexOf('/') + 1);
+            StringBuilder sb = new StringBuilder("href=\"").append(prefix).append('#');
             HtmlText.escape(sb, id);
-            return sb.toString();
+            return sb.append('"').toString();
         }
         return label(labels, key);
     }
@@ -330,7 +333,7 @@ public final class EpubWriter implements DocSink, Closeable {
                 blocks.paragraph(inner, p);
             }
             sb.append(LOCAL_LINK.matcher(xhtml(inner.toString())).replaceAll(m -> Matcher.quoteReplacement(
-                    "href=\"\0A" + m.group(1) + "\0\""))).append("</aside>\n");
+                    "\0A" + m.group(1) + "\0"))).append("</aside>\n");
         }
         sb.append("</section>\n</body>\n</html>\n");
         String text = sb.toString();
@@ -341,8 +344,12 @@ public final class EpubWriter implements DocSink, Closeable {
             String value;
             if (key.startsWith("A")) {
                 String target = idFile.get(key.substring(1));
-                String rel = target == null || target.equals(file) ? "" : target.substring(target.indexOf('/') + 1);
-                value = rel + "#" + key.substring(1);
+                if (target == null) {
+                    value = "";
+                } else {
+                    String rel = target.equals(file) ? "" : target.substring(target.indexOf('/') + 1);
+                    value = "href=\"" + rel + "#" + key.substring(1) + "\"";
+                }
             } else {
                 value = label(labels, key);
             }
