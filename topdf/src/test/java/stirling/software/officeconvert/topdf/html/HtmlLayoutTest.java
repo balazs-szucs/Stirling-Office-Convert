@@ -372,6 +372,95 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void aBoxedDivHonoursBreakBeforeAndBreakAfter() throws IOException {
+        String head = "<html><head><style>@page{size:A4;margin:36pt}body{margin:0}</style></head><body>";
+        String boxed = "background:#bfb;border:2px solid #008000;padding:10px";
+        Laid before = lay(head + "<p>One</p><div style='break-before:page;" + boxed + "'>Two</div>"
+                + "<p>Three</p></body></html>");
+        assertEquals(2, before.pages());
+        assertEquals(1, before.word("One").page());
+        assertEquals(2, before.word("Two").page());
+        assertEquals(0, greenPixels(before.first()));
+        try (PDDocument doc = Loader.loadPDF(dir.resolve("page.pdf").toFile())) {
+            BufferedImage second = new PDFRenderer(doc).renderImage(1, 1f);
+            assertTrue(greenPixels(second) > 10, "border should paint on page 2");
+        }
+        Laid after = lay(head + "<div style='break-after:page;" + boxed + "'>One</div>"
+                + "<p>Two</p></body></html>");
+        assertEquals(2, after.pages());
+        assertEquals(1, after.word("One").page());
+        assertEquals(2, after.word("Two").page());
+        Laid plain = lay(head + "<p>One</p><div style='page-break-before:always;" + boxed
+                + "'>Two</div></body></html>");
+        assertEquals(2, plain.pages());
+        assertEquals(2, plain.word("Two").page());
+        Laid columns = lay(head + "<p>One</p><div style='break-before:page;columns:2'>ColA words here "
+                + "and more words to wrap around in columns indeed yes indeed</div></body></html>");
+        assertEquals(2, columns.pages());
+        assertEquals(2, columns.word("ColA").page());
+    }
+
+    @Test
+    void aBoxedDivInFlowBreaksOnceWithBreakBeforeAndAfter() throws IOException {
+        String head = "<html><head><style>@page{size:A4;margin:36pt}body{margin:0}</style></head><body>";
+        String boxed = "background:#bfb;border:2px solid #008000;padding:10px";
+        // combined sequence in one flow (ported exp case, exact pages): the two breaks must not stack into a blank page
+        Laid combined = lay(head + "<p>Firstpage</p>"
+                + "<div style='break-before:page;" + boxed + "'>Boxedbreak</div><p>Afterbreak</p>"
+                + "<div style='break-after:page;" + boxed + "'>Boxedafter</div><p>Lastpage</p></body></html>");
+        assertEquals(3, combined.pages(), combined.words().toString());
+        assertEquals(1, combined.word("Firstpage").page());
+        assertEquals(2, combined.word("Boxedbreak").page());
+        assertEquals(2, combined.word("Afterbreak").page());
+        assertEquals(2, combined.word("Boxedafter").page());
+        assertEquals(3, combined.word("Lastpage").page());
+        // boxed divs inside a plain contained flow: single break each, no blank page
+        Laid nested = lay(head + "<div><p>One</p>"
+                + "<div style='break-before:page;" + boxed + "'>Two</div><p>Three</p>"
+                + "<div style='break-after:page;" + boxed + "'>Four</div><p>Five</p></div></body></html>");
+        assertEquals(3, nested.pages(), nested.words().toString());
+        assertEquals(1, nested.word("One").page());
+        assertEquals(2, nested.word("Two").page());
+        assertEquals(2, nested.word("Three").page());
+        assertEquals(2, nested.word("Four").page());
+        assertEquals(3, nested.word("Five").page());
+        // adjacent break-after + break-before at one boundary coalesce to a single break
+        Laid adjacent = lay(head + "<p>One</p>"
+                + "<div style='break-after:page;" + boxed + "'>Two</div>"
+                + "<div style='break-before:page;" + boxed + "'>Three</div><p>Four</p></body></html>");
+        assertEquals(2, adjacent.pages(), adjacent.words().toString());
+        assertEquals(1, adjacent.word("Two").page());
+        assertEquals(2, adjacent.word("Three").page());
+        assertEquals(2, adjacent.word("Four").page());
+        // empty boxed div: its break lands on the next content, still once (exp empty-cell lane)
+        Laid emptyBefore = lay(head + "<p>One</p><div style='break-before:page;" + boxed + "'></div>"
+                + "<p>Two</p></body></html>");
+        assertEquals(2, emptyBefore.pages(), emptyBefore.words().toString());
+        assertEquals(2, emptyBefore.word("Two").page());
+        Laid emptyAfter = lay(head + "<p>One</p><div style='break-after:page;" + boxed + "'></div>"
+                + "<p>Two</p></body></html>");
+        assertEquals(2, emptyAfter.pages(), emptyAfter.words().toString());
+        assertEquals(1, emptyAfter.word("One").page());
+        assertEquals(2, emptyAfter.word("Two").page());
+    }
+
+    private static int greenPixels(BufferedImage img) {
+        int green = 0;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int rgb = img.getRGB(x, y);
+                int r = rgb >> 16 & 0xFF;
+                int g = rgb >> 8 & 0xFF;
+                int b = rgb & 0xFF;
+                if (g > 100 && r < 80 && b < 80) {
+                    green++;
+                }
+            }
+        }
+        return green;
+    }
+
+    @Test
     void aBoldLabelStaysWithTheParagraphItIntroduces() throws IOException {
         String head = "<html><head><style>@page{margin:72pt}p{margin:0;font-size:12pt;line-height:14pt}</style>"
                 + "</head><body>";
