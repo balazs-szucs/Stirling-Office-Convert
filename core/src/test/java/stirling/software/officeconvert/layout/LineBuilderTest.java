@@ -137,6 +137,40 @@ class LineBuilderTest {
     }
 
     @Test
+    void keepsShortTrackedRunsWhole() {
+        List<Glyph> glyphs = new ArrayList<>();
+        placeTracked(glyphs, "AVW", 72, 100, 2f);
+
+        List<Line> lines = LineBuilder.build(glyphs);
+
+        assertEquals(1, lines.size());
+        assertEquals("AVW", lines.get(0).text());
+    }
+
+    @Test
+    void keepsRealSpacesInShortTrackedRuns() {
+        List<Glyph> glyphs = new ArrayList<>();
+        placeTracked(glyphs, "A B", 72, 100, 2f);
+
+        List<Line> lines = LineBuilder.build(glyphs);
+
+        assertEquals("A B", lines.get(0).text());
+    }
+
+    @Test
+    void keepsCharSpacedPairWhole() {
+        List<Glyph> glyphs = new ArrayList<>();
+        glyphs.add(new Glyph("A", 72, 10, 104, 20, 15, 5, FontInfo.DEFAULT, 0, 0, 5, false, false));
+        glyphs.add(new Glyph("B", 87, 10, 104, 20, 15, 5, FontInfo.DEFAULT, 0, 1, 5, false, false));
+        glyphs.get(0).tracking = 5f;
+
+        List<Line> lines = LineBuilder.build(glyphs);
+
+        assertEquals(1, lines.size());
+        assertEquals("AB", lines.get(0).text());
+    }
+
+    @Test
     void marksRaisedSmallGlyphsAsSuperscript() {
         List<Glyph> glyphs = new ArrayList<>();
         place(glyphs, "E=mc", 72, 100, 10);

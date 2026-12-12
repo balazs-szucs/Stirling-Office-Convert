@@ -26,6 +26,8 @@ public final class Glyph {
 
     public float hscale = 1f;
 
+    public float tracking;
+
     public boolean upright;
 
     public boolean invisible;
@@ -34,7 +36,6 @@ public final class Glyph {
 
     public String math;
 
-    // Ink centre below the baseline for TeX math glyphs that hang from it (big delimiters, radicals).
     public float hang = Float.NaN;
 
     public Glyph(
@@ -77,6 +78,7 @@ public final class Glyph {
         g.footnote = footnote;
         g.vertAlign = vertAlign;
         g.hscale = hscale;
+        g.tracking = tracking;
         g.invisible = invisible;
         g.icon = icon == null ? null : new IconShape(icon.scaled(k), icon.rgb(), icon.key() + "|" + k);
         g.math = math;
