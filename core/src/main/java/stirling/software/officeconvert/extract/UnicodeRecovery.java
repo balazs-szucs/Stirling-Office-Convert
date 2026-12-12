@@ -116,6 +116,13 @@ final class UnicodeRecovery {
         return lookup == null ? null : lookup::text;
     }
 
+    /** Whether the program text comes from a cmap the font itself carries, as opposed
+     * to glyph names or the standard glyph order, which are inferences about the font. */
+    static boolean programFromCmap(PDFont font) {
+        Lookup lookup = Lookup.of(font);
+        return lookup != null && lookup.cmap() != null;
+    }
+
     static Map<Integer, String> programText(PDType0Font font, int codes) {
         Lookup lookup = Lookup.of(font);
         Map<Integer, String> out = new java.util.TreeMap<>();
@@ -282,12 +289,32 @@ final class UnicodeRecovery {
         }
 
         private static boolean standardOrder(TrueTypeFont ttf) throws IOException {
-            if (ttf.getNumberOfGlyphs() < WGL4Names.NUMBER_OF_MAC_GLYPHS || ttf.getGlyph() == null) {
+            // Subsetters such as dvipdfmx truncate the program at the highest used glyph
+            // (a Latin page can keep fewer than the 258 WGL4 glyphs) and zero the glyphs
+            // they drop, space included, while preserving the standard order and glyph
+            // indices. The anchors are therefore ink, not advance: glyph 3 blank (space),
+            // glyph 36 inked ('A'), glyph 68 inked ('a') when the program reaches it.
+            // A program whose early order is not the standard one keeps its unused slots
+            // blank too, which leaves 'A' inkless and fails here.
+            int glyphs = ttf.getNumberOfGlyphs();
+            if (glyphs <= 36 || ttf.getGlyph() == null) {
                 return false;
             }
             GlyphData space = ttf.getGlyph().getGlyph(3);
-            float em = ttf.getAdvanceWidth(3) / (float) ttf.getUnitsPerEm();
-            return (space == null || space.getNumberOfContours() == 0) && em > 0.2f && em < 0.45f;
+            if (space == null || space.getNumberOfContours() != 0) {
+                return false;
+            }
+            GlyphData capital = ttf.getGlyph().getGlyph(36);
+            if (capital == null || capital.getNumberOfContours() == 0) {
+                return false;
+            }
+            if (glyphs > 68) {
+                GlyphData small = ttf.getGlyph().getGlyph(68);
+                if (small == null || small.getNumberOfContours() == 0) {
+                    return false;
+                }
+            }
+            return true;
         }
     }
 }

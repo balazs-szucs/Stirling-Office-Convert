@@ -126,6 +126,18 @@ final class TextPositions {
         if (unicode == null) {
             unicode = LigatureNames.text(font, code, GLYPHS);
         }
+        if (unicode != null && UnicodeRecovery.privateUse(unicode) && font instanceof PDType0Font) {
+            // A private-use destination carries no portable meaning, so for a composite
+            // font it is treated like a missing map entry: the drawn outline is read
+            // instead, and only a confident non-private-use reading replaces it. The
+            // shape pool is consulted with the font program's own names where it has
+            // any, so this mainly serves subset shapes whose programs hold no usable
+            // names (bare-CFF CIDFontType0), which no map repair can reach.
+            String shaped = unmapped.text(font, code, trm);
+            if (shaped != null && !UnicodeRecovery.privateUse(shaped)) {
+                unicode = shaped;
+            }
+        }
         if (unicode == null) {
             unicode = unmapped.text(font, code, trm);
             float along = (float) Math.hypot(trm.getScaleX(), trm.getShearY());

@@ -99,7 +99,7 @@ final class TextMaps {
     }
 
     private static void seed(PDDocument doc, COSBase ref, COSDictionary dict) {
-        if (!COSName.TYPE0.equals(dict.getCOSName(COSName.SUBTYPE)) || dict.containsKey(COSName.TO_UNICODE)) {
+        if (!COSName.TYPE0.equals(dict.getCOSName(COSName.SUBTYPE))) {
             return;
         }
         COSName encoding = dict.getCOSName(COSName.ENCODING);
@@ -112,8 +112,14 @@ final class TextMaps {
                     || cid.getTrueTypeFont() == null) {
                 return;
             }
-            Map<Integer, String> text = UnicodeRecovery.programText(t0, codes(cid));
-            if (text.isEmpty()) {
+            Map<Integer, String> program = UnicodeRecovery.programText(t0, codes(cid));
+            if (program.isEmpty()) {
+                return;
+            }
+            Map<Integer, String> text = dict.containsKey(COSName.TO_UNICODE)
+                    ? repaired(t0, program, codes(cid))
+                    : program;
+            if (text == null || text.isEmpty()) {
                 return;
             }
             COSStream map = doc.getDocument().createCOSStream();
@@ -127,6 +133,92 @@ final class TextMaps {
         } catch (IOException | RuntimeException e) {
             LOG.debug("No text map read from the font program", e);
         }
+    }
+
+    /**
+     * A present {@code /ToUnicode} is normally trusted, but some producers (XeLaTeX/xdvipdfmx
+     * pipelines in particular) ship one that maps the Latin range to private-use, control or
+     * systematically shifted code points while the embedded program still knows the glyphs.
+     * Entries with unusable destinations (private-use, control, replacement) are traded
+     * for the program's text. Wholesale replacement needs stronger evidence, graded by
+     * where the program text came from: a cmap carried by the font condemns a map that
+     * disagrees on half the shared codes, while inferred names condemn only a map that
+     * disagrees almost everywhere inside the ASCII core of the standard order. Codes the
+     * program cannot name (for example CJK glyphs past the standard Latin order) always
+     * keep their existing destination.
+     */
+    private static Map<Integer, String> repaired(PDType0Font t0, Map<Integer, String> program, int codes)
+            throws IOException {
+        // Read the map from its stream rather than through the font object: a font
+        // created or cached earlier may carry a map generated at load time, not the
+        // stream now declared. If the stream cannot be read, the existing map is left
+        // untouched: replacing a map we cannot see with program guesses would lose
+        // every code the program cannot name.
+        COSBase tu = t0.getCOSObject().getDictionaryObject(COSName.TO_UNICODE);
+        if (!(tu instanceof COSStream stream)) {
+            return null;
+        }
+        org.apache.fontbox.cmap.CMap existing;
+        try (java.io.InputStream in = stream.createInputStream()) {
+            existing = new org.apache.fontbox.cmap.CMapParser().parse(
+                    new org.apache.pdfbox.io.RandomAccessReadBuffer(in.readAllBytes()));
+        } catch (RuntimeException e) {
+            LOG.debug("Existing text map left as it is", e);
+            return null;
+        }
+        Map<Integer, String> merged = new java.util.TreeMap<>();
+        for (int code = 1; code < codes; code++) {
+            String dest = existing.toUnicode(code);
+            if (dest != null && !dest.isEmpty()) {
+                merged.put(code, dest);
+            }
+        }
+        int overlap = 0;
+        int agree = 0;
+        boolean coreOrder = true;
+        Map<Integer, String> fixes = new java.util.TreeMap<>();
+        for (Map.Entry<Integer, String> e : program.entrySet()) {
+            String dest = merged.get(e.getKey());
+            if (dest == null) {
+                continue;
+            }
+            overlap++;
+            if (dest.equals(e.getValue())) {
+                agree++;
+            } else if (unusable(dest)) {
+                fixes.put(e.getKey(), e.getValue());
+            }
+            if (coreOrder) {
+                int gid = t0.codeToGID(e.getKey());
+                coreOrder = gid > 0 && gid < 128;
+            }
+        }
+        // Wholesale replacement needs wholesale evidence. A cmap inside the program is
+        // the font's own statement, so disagreement on half the shared codes condemns
+        // the map. Glyph names and the standard order are inferences: fonts whose order
+        // merely looks standard past the ASCII core, and identity maps written over
+        // Unicode codes, both disagree with them while being right, so there the map is
+        // condemned only by near-total disagreement inside that core.
+        boolean systematic = UnicodeRecovery.programFromCmap(t0)
+                ? overlap >= 8 && agree * 2 < overlap
+                : overlap >= 16 && agree * 10 <= overlap && coreOrder;
+        if (systematic) {
+            merged.putAll(program);
+            return merged;
+        }
+        if (fixes.isEmpty()) {
+            return null;
+        }
+        merged.putAll(fixes);
+        return merged;
+    }
+
+    private static boolean unusable(String dest) {
+        if (dest.isEmpty() || dest.indexOf('\uFFFD') >= 0 || UnicodeRecovery.privateUse(dest)) {
+            return true;
+        }
+        int cp = dest.codePointAt(0);
+        return Character.isISOControl(cp) && cp != '\t';
     }
 
     private static int codes(PDCIDFontType2 cid) throws IOException {
