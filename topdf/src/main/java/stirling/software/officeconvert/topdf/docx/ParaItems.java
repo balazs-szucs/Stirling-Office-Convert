@@ -264,7 +264,10 @@ final class ParaItems {
                 part.rtl = (part.level & 1) == 1;
                 part.shaped = part.emoji != null || part.look.face().shapeable()
                         && (FontFace.needsShaping(part.text) || part.rtl && !part.text.isBlank());
-                out.add(part);
+                // Bidi-control-only runs draw nothing.
+                if (!part.text.codePoints().allMatch(FontFace::bidiControl)) {
+                    out.add(part);
+                }
                 from = k;
             }
         }

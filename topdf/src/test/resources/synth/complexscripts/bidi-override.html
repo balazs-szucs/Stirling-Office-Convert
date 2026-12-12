@@ -1,0 +1,9 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>bidi override</title></head><body>
+<p>B1 plain hebrew in ltr: ABC אבג DEF 123</p>
+<p>B2 bdo rtl latin: X<bdo dir="rtl">ABC 123</bdo>Y</p>
+<p>B3 bdo rtl hebrew: X<bdo dir="rtl">אבג ABC</bdo>Y</p>
+<p>B4 css override: X<span style="unicode-bidi:bidi-override;direction:rtl">ABC 123 אבג</span>Y</p>
+<p>B5 embed rtl: A <span style="unicode-bidi:embed;direction:rtl">אבג B 12</span> C</p>
+<p>B6 plaintext: A <span style="unicode-bidi:plaintext">אבג 123 B</span> C</p>
+</body></html>
