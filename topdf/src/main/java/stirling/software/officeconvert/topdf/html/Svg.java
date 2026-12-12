@@ -5,6 +5,10 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.LinearGradientPaint;
+import java.awt.MultipleGradientPaint;
+import java.awt.Paint;
+import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
@@ -18,10 +22,13 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import javax.imageio.ImageIO;
 import javax.imageio.stream.ImageOutputStream;
@@ -29,9 +36,6 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 import org.jsoup.nodes.Element;
 
-/** A small SVG painter for the icons, logos and simple charts web pages draw inline: shapes, paths, groups,
- * transforms and same-document {@code <use>}. Nothing outside the document is ever read: external references,
- * images, scripts, foreign objects and filters are left out. Work and size are bounded. */
 final class Svg {
 
     static final int MAX_ELEMENTS = 20_000;
@@ -173,13 +177,24 @@ final class Svg {
         return t;
     }
 
-    private record Style(Color fill, Color stroke, float strokeWidth, float opacity, boolean evenOdd, int color,
-            float fontSize, String fontFamily, boolean bold, String anchor) {
+    private record PaintSpec(Color solid, String gradientId, String gradientFallback, float opacity,
+            int currentColor) {
+
+        static final PaintSpec NONE = new PaintSpec(null, null, null, 1, 0);
+
+        boolean isNone() {
+            return solid == null && gradientId == null;
+        }
+    }
+
+    private record Style(PaintSpec fill, PaintSpec stroke, float strokeWidth, float opacity, boolean evenOdd,
+            int color, float fontSize, String fontFamily, boolean bold, String anchor) {
 
         static final String INHERITED_FAMILY = "SansSerif";
 
         static Style initial(int color) {
-            return new Style(Color.BLACK, null, 1, 1, false, color, 16, INHERITED_FAMILY, false, "start");
+            return new Style(new PaintSpec(Color.BLACK, null, null, 1, color), PaintSpec.NONE, 1, 1, false, color,
+                    16, INHERITED_FAMILY, false, "start");
         }
     }
 
@@ -270,7 +285,7 @@ final class Svg {
     private void text(Graphics2D g, Element e, Style style) {
         String text = e.text().strip();
         charge(text.length());
-        if (text.isEmpty() || style.fill() == null || spent()) {
+        if (text.isEmpty() || style.fill().isNone() || spent()) {
             return;
         }
         Font font = new Font(Look.family(style.fontFamily()) == null ? "SansSerif" : Look.family(style.fontFamily()),
@@ -289,7 +304,12 @@ final class Svg {
         if (label(g, text, x + width * anchorShare(style.anchor()), y, style, width)) {
             return;
         }
-        g.setColor(style.fill());
+        float size = Math.max(1f, style.fontSize());
+        Paint paint = resolve(style.fill(), new Rectangle2D.Float(x, y - size, Math.max(1f, width), size));
+        if (paint == null) {
+            return;
+        }
+        g.setPaint(paint);
         g.drawString(text, x, y);
     }
 
@@ -311,9 +331,10 @@ final class Svg {
 
     private boolean label(Graphics2D g, String text, float x, float y, Style style, float width) {
         AffineTransform t = g.getTransform();
+        Color solid = style.fill().solid();
         if (labels == null || labels.size() >= MAX_LABELS || Math.abs(t.getShearX()) > 1e-6
                 || Math.abs(t.getShearY()) > 1e-6 || t.getScaleX() <= 0 || t.getScaleY() <= 0
-                || Math.abs(t.getScaleX() / t.getScaleY() - 1) > 0.02 || style.fill().getAlpha() < 128
+                || Math.abs(t.getScaleX() / t.getScaleY() - 1) > 0.02 || solid == null || solid.getAlpha() < 128
                 || g.getComposite() instanceof AlphaComposite a && a.getAlpha() < 0.5f) {
             return false;
         }
@@ -321,7 +342,7 @@ final class Svg {
         float scale = (float) t.getScaleY() * pointsPerPixel;
         String family = style.fontFamily().equals(Style.INHERITED_FAMILY) ? null : style.fontFamily();
         labels.add(new Label(text, (float) at.getX() * pointsPerPixel, (float) at.getY() * pointsPerPixel,
-                style.fontSize() * scale, style.fill().getRGB() & 0xFFFFFF, style.bold(), family, style.anchor(),
+                style.fontSize() * scale, solid.getRGB() & 0xFFFFFF, style.bold(), family, style.anchor(),
                 width * (float) t.getScaleX() * pointsPerPixel));
         return true;
     }
@@ -347,15 +368,23 @@ final class Svg {
         Rectangle2D box = g.getTransform().createTransformedShape(shape.getBounds2D()).getBounds2D();
         charge((long) Math.min(canvas, Math.max(1, box.getWidth() * box.getHeight())) / 16 + 1);
         drawn++;
-        if (style.fill() != null) {
-            if (shape instanceof Path2D p) {
-                p.setWindingRule(style.evenOdd() ? Path2D.WIND_EVEN_ODD : Path2D.WIND_NON_ZERO);
+        Rectangle2D local = shape.getBounds2D();
+        if (!style.fill().isNone()) {
+            Paint paint = resolve(style.fill(), local);
+            if (paint != null) {
+                if (shape instanceof Path2D p) {
+                    p.setWindingRule(style.evenOdd() ? Path2D.WIND_EVEN_ODD : Path2D.WIND_NON_ZERO);
+                }
+                g.setPaint(paint);
+                g.fill(shape);
             }
-            g.setColor(style.fill());
-            g.fill(shape);
         }
-        if (style.stroke() != null && style.strokeWidth() > 0) {
-            g.setColor(style.stroke());
+        if (!style.stroke().isNone() && style.strokeWidth() > 0) {
+            Paint paint = resolve(style.stroke(), local);
+            if (paint == null) {
+                return;
+            }
+            g.setPaint(paint);
             g.setStroke(new BasicStroke(Math.min(style.strokeWidth(), 1000), BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
             g.draw(shape);
         }
@@ -428,8 +457,9 @@ final class Svg {
         if (c != null && c >= 0) {
             color = c;
         }
-        Color fill = paint(props.get("fill"), p.fill(), color, number(props.get("fill-opacity"), 1f));
-        Color stroke = paint(props.get("stroke"), p.stroke(), color, number(props.get("stroke-opacity"), 1f));
+        PaintSpec fill = paintSpec(props.get("fill"), p.fill(), color, number(props.get("fill-opacity"), 1f));
+        PaintSpec stroke = paintSpec(props.get("stroke"), p.stroke(), color,
+                number(props.get("stroke-opacity"), 1f));
         float width = props.containsKey("stroke-width") ? number(props.get("stroke-width").replace("px", ""), 1)
                 : p.strokeWidth();
         boolean evenOdd = props.containsKey("fill-rule") ? "evenodd".equals(props.get("fill-rule")) : p.evenOdd();
@@ -441,23 +471,322 @@ final class Svg {
                 weight.equals("bold") || weight.matches("[6-9]00"), props.getOrDefault("text-anchor", p.anchor()));
     }
 
-    private static Color paint(String v, Color inherited, int currentColor, float opacity) {
+    private static PaintSpec paintSpec(String v, PaintSpec inherited, int currentColor, float opacity) {
         if (v == null || v.equals("inherit")) {
-            return withOpacity(inherited, opacity);
+            return inheritSpec(inherited, opacity, currentColor);
         }
-        String s = v.toLowerCase(Locale.ROOT);
-        if (s.equals("none") || s.startsWith("url(")) {
-            // gradients and patterns are referenced by url(#id); a flat middle grey stands in better than nothing
-            return s.equals("none") ? null : withOpacity(new Color(0x808080), opacity);
+        String s = v.strip().toLowerCase(Locale.ROOT);
+        if (s.equals("none")) {
+            return PaintSpec.NONE;
+        }
+        if (s.startsWith("url(")) {
+            int close = s.indexOf(')');
+            if (close < 0) {
+                return inheritSpec(inherited, opacity, currentColor);
+            }
+            String inside = s.substring(4, close).strip();
+            if (inside.length() >= 2 && (inside.startsWith("\"") && inside.endsWith("\"")
+                    || inside.startsWith("'") && inside.endsWith("'"))) {
+                inside = inside.substring(1, inside.length() - 1).strip();
+            }
+            String id = inside.startsWith("#") ? inside.substring(1).strip() : "";
+            String fallback = s.substring(close + 1).strip();
+            return new PaintSpec(null, id, fallback.isEmpty() ? null : fallback, opacity, currentColor);
         }
         if (s.equals("currentcolor")) {
-            return withOpacity(new Color(currentColor), opacity);
+            return new PaintSpec(withOpacity(new Color(currentColor), opacity), null, null, opacity, currentColor);
         }
-        Integer c = Css.color(s);
+        Integer c = Css.color(SvgDraw.percentAlpha(s));
         if (c == null) {
-            return withOpacity(inherited, opacity);
+            return inheritSpec(inherited, opacity, currentColor);
         }
-        return c < 0 ? null : withOpacity(new Color(c), opacity);
+        return c < 0 ? PaintSpec.NONE
+                : new PaintSpec(withOpacity(new Color(c), opacity), null, null, opacity, currentColor);
+    }
+
+    private static PaintSpec inheritSpec(PaintSpec inherited, float opacity, int currentColor) {
+        if (inherited == null || inherited.isNone()) {
+            return PaintSpec.NONE;
+        }
+        if (inherited.solid() != null) {
+            return new PaintSpec(withOpacity(inherited.solid(), opacity), null, null, opacity, currentColor);
+        }
+        return new PaintSpec(null, inherited.gradientId(), inherited.gradientFallback(), opacity, currentColor);
+    }
+
+    private Paint resolve(PaintSpec spec, Rectangle2D box) {
+        if (spec == null || spec.isNone()) {
+            return null;
+        }
+        if (spec.solid() != null) {
+            return spec.solid();
+        }
+        String id = spec.gradientId();
+        Element el = id == null || id.isEmpty() ? null : ids.get(id);
+        if (el != null && isGradient(el)) {
+            Paint paint = gradient(el, box, spec.opacity());
+            if (paint != null) {
+                return paint;
+            }
+        } else if (el != null) {
+            String fallback = spec.gradientFallback();
+            if (fallback != null && !fallback.toLowerCase(Locale.ROOT).startsWith("url(")) {
+                return solidFallback(fallback, spec);
+            }
+            return withOpacity(new Color(0x808080), spec.opacity());
+        }
+        String fallback = spec.gradientFallback();
+        if (fallback == null || fallback.toLowerCase(Locale.ROOT).startsWith("url(")) {
+            return null;
+        }
+        return solidFallback(fallback, spec);
+    }
+
+    private static Color solidFallback(String fallback, PaintSpec spec) {
+        String s = fallback.strip().toLowerCase(Locale.ROOT);
+        if (s.equals("none")) {
+            return null;
+        }
+        if (s.equals("currentcolor")) {
+            return withOpacity(new Color(spec.currentColor()), spec.opacity());
+        }
+        Integer c = Css.color(SvgDraw.percentAlpha(s));
+        return c == null || c < 0 ? null : withOpacity(new Color(c), spec.opacity());
+    }
+
+    private static boolean isGradient(Element el) {
+        String tag = localTag(el);
+        return tag.equals("lineargradient") || tag.equals("radialgradient");
+    }
+
+    private static String localTag(Element el) {
+        String tag = el.normalName();
+        int colon = tag.indexOf(':');
+        return colon >= 0 ? tag.substring(colon + 1) : tag;
+    }
+
+    private Paint gradient(Element el, Rectangle2D box, float opacity) {
+        try {
+            List<Element> stops = gradientStops(el);
+            if (stops.isEmpty()) {
+                return null;
+            }
+            float[] fractions = new float[stops.size()];
+            Color[] colors = new Color[stops.size()];
+            float prev = 0;
+            for (int i = 0; i < stops.size(); i++) {
+                Element stop = stops.get(i);
+                Map<String, String> style = stop.hasAttr("style") ? Css.declarations(stop.attr("style"))
+                        : Map.of();
+                String colorValue = style.getOrDefault("stop-color",
+                        stop.hasAttr("stop-color") ? stop.attr("stop-color") : null);
+                String opacityValue = style.getOrDefault("stop-opacity",
+                        stop.hasAttr("stop-opacity") ? stop.attr("stop-opacity") : null);
+                float offset = clamp01(stopOffset(stop.hasAttr("offset") ? stop.attr("offset") : null));
+                offset = Math.max(prev, offset);
+                prev = offset;
+                fractions[i] = offset;
+                colors[i] = stopColor(colorValue, opacityValue, opacity);
+            }
+            if (colors.length == 1) {
+                return colors[0];
+            }
+            boolean obb = !"userspaceonuse".equalsIgnoreCase(
+                    blankTo(gradAttr(el, "gradientUnits"), "objectBoundingBox").strip());
+            if (obb && (!(box.getWidth() > 0) || !(box.getHeight() > 0))) {
+                return null;
+            }
+            AffineTransform parsed = transform(blankTo(gradAttr(el, "gradientTransform"), ""));
+            AffineTransform gt = parsed == null ? new AffineTransform() : parsed;
+            MultipleGradientPaint.CycleMethod cycle = cycleMethod(gradAttr(el, "spreadMethod"));
+            if (localTag(el).equals("radialgradient")) {
+                float bw = obb ? (float) box.getWidth() : viewportW;
+                float bh = obb ? (float) box.getHeight() : viewportH;
+                float bd = obb ? (float) Math.sqrt((box.getWidth() * box.getWidth()
+                        + box.getHeight() * box.getHeight()) / 2) : diagonalViewport();
+                float x0 = obb ? (float) box.getMinX() : 0;
+                float y0 = obb ? (float) box.getMinY() : 0;
+                float cx = x0 + gradValue(gradAttr(el, "cx"), 0.5f, bw, viewportW, obb);
+                float cy = y0 + gradValue(gradAttr(el, "cy"), 0.5f, bh, viewportH, obb);
+                float r = gradValue(gradAttr(el, "r"), 0.5f, bd, diagonalViewport(), obb);
+                String fxRaw = gradAttr(el, "fx");
+                String fyRaw = gradAttr(el, "fy");
+                float fx = fxRaw == null ? cx : x0 + gradValue(fxRaw, 0.5f, bw, viewportW, obb);
+                float fy = fyRaw == null ? cy : y0 + gradValue(fyRaw, 0.5f, bh, viewportH, obb);
+                if (!(r > 0) || !Float.isFinite(r)) {
+                    return colors[colors.length - 1];
+                }
+                float[] fr = strictFractions(fractions);
+                try {
+                    return new RadialGradientPaint(new Point2D.Float(cx, cy), r, new Point2D.Float(fx, fy), fr,
+                            colors, cycle, MultipleGradientPaint.ColorSpaceType.SRGB, gt);
+                } catch (IllegalArgumentException e) {
+                    return new RadialGradientPaint(new Point2D.Float(cx, cy), r, new Point2D.Float(cx, cy), fr,
+                            colors, cycle, MultipleGradientPaint.ColorSpaceType.SRGB, gt);
+                }
+            }
+            float bw = obb ? (float) box.getWidth() : viewportW;
+            float bh = obb ? (float) box.getHeight() : viewportH;
+            float x0 = obb ? (float) box.getMinX() : 0;
+            float y0 = obb ? (float) box.getMinY() : 0;
+            Point2D.Float p1 = new Point2D.Float(x0 + gradValue(gradAttr(el, "x1"), 0, bw, viewportW, obb),
+                    y0 + gradValue(gradAttr(el, "y1"), 0, bh, viewportH, obb));
+            Point2D.Float p2 = new Point2D.Float(x0 + gradValue(gradAttr(el, "x2"), 1, bw, viewportW, obb),
+                    y0 + gradValue(gradAttr(el, "y2"), 0, bh, viewportH, obb));
+            if (p1.equals(p2)) {
+                return colors[colors.length - 1];
+            }
+            float[] fr = strictFractions(fractions);
+            return new LinearGradientPaint(p1, p2, fr, colors, cycle,
+                    MultipleGradientPaint.ColorSpaceType.SRGB, gt);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private float diagonalViewport() {
+        double w = viewportW > 0 ? viewportW : 1;
+        double h = viewportH > 0 ? viewportH : 1;
+        return (float) Math.sqrt((w * w + h * h) / 2);
+    }
+
+    private static String blankTo(String v, String fallback) {
+        return v == null || v.isBlank() ? fallback : v;
+    }
+
+    private static float clamp01(float v) {
+        return Float.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
+    }
+
+    private static float stopOffset(String v) {
+        if (v == null || v.isBlank()) {
+            return 0;
+        }
+        String s = v.strip();
+        return s.endsWith("%") ? number(s.substring(0, s.length() - 1), 0) / 100 : number(s, 0);
+    }
+
+    private static Color stopColor(String colorValue, String opacityValue, float opacity) {
+        float stopOpacity = opacityValue == null ? 1 : clamp01(stopOffset(opacityValue));
+        if (colorValue == null || colorValue.isBlank()) {
+            return new Color(0, 0, 0, Math.round(255 * stopOpacity * clamp01(opacity)));
+        }
+        String s = SvgDraw.percentAlpha(colorValue.strip());
+        if (s.equalsIgnoreCase("transparent")) {
+            return new Color(0, 0, 0, 0);
+        }
+        Integer rgb = Css.color(s);
+        float alpha = Css.alpha(s) * stopOpacity * clamp01(opacity);
+        if (rgb == null) {
+            return new Color(0, 0, 0, Math.round(255 * Math.max(0, Math.min(1, alpha))));
+        }
+        if (rgb < 0) {
+            return new Color(0, 0, 0, 0);
+        }
+        return new Color((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF,
+                Math.round(255 * Math.max(0, Math.min(1, alpha))));
+    }
+
+    private static float gradValue(String raw, float fallback, float obbBase, float userBase, boolean obb) {
+        if (raw == null || raw.isBlank()) {
+            return obb ? fallback * obbBase : fallback;
+        }
+        String s = raw.strip().toLowerCase(Locale.ROOT).replace("px", "");
+        if (s.endsWith("%")) {
+            float pct = number(s.substring(0, s.length() - 1), Float.NaN);
+            if (!Float.isFinite(pct)) {
+                return obb ? fallback * obbBase : fallback;
+            }
+            return pct / 100 * (obb ? obbBase : userBase);
+        }
+        float v = number(s, Float.NaN);
+        if (!Float.isFinite(v)) {
+            return obb ? fallback * obbBase : fallback;
+        }
+        return obb ? v * obbBase : v;
+    }
+
+    private static MultipleGradientPaint.CycleMethod cycleMethod(String v) {
+        if (v == null) {
+            return MultipleGradientPaint.CycleMethod.NO_CYCLE;
+        }
+        return switch (v.strip().toLowerCase(Locale.ROOT)) {
+            case "repeat" -> MultipleGradientPaint.CycleMethod.REPEAT;
+            case "reflect" -> MultipleGradientPaint.CycleMethod.REFLECT;
+            default -> MultipleGradientPaint.CycleMethod.NO_CYCLE;
+        };
+    }
+
+    private static float[] strictFractions(float[] fractions) {
+        float[] out = fractions.clone();
+        for (int i = 1; i < out.length; i++) {
+            if (out[i] <= out[i - 1]) {
+                out[i] = Math.min(1f, out[i - 1] + 0.0001f);
+            }
+        }
+        if (out.length > 1 && out[out.length - 1] > 1f) {
+            out[out.length - 1] = 1f;
+        }
+        return out;
+    }
+
+    private String gradAttr(Element el, String name) {
+        Set<Element> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Element cur = el;
+        String lower = name.toLowerCase(Locale.ROOT);
+        while (cur != null && seen.add(cur)) {
+            String v = attrAnyCase(cur, name, lower);
+            if (v != null) {
+                return v;
+            }
+            cur = hrefTarget(cur);
+        }
+        return null;
+    }
+
+    private static String attrAnyCase(Element el, String name, String lower) {
+        if (el.hasAttr(lower)) {
+            return el.attr(lower);
+        }
+        if (!name.equals(lower) && el.hasAttr(name)) {
+            return el.attr(name);
+        }
+        return null;
+    }
+
+    private List<Element> gradientStops(Element el) {
+        Set<Element> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Element cur = el;
+        while (cur != null && seen.add(cur)) {
+            List<Element> stops = new ArrayList<>();
+            for (Element child : cur.children()) {
+                if (localTag(child).equals("stop")) {
+                    stops.add(child);
+                    if (stops.size() >= 4096) {
+                        break;
+                    }
+                }
+            }
+            if (!stops.isEmpty()) {
+                return stops;
+            }
+            cur = hrefTarget(cur);
+        }
+        return List.of();
+    }
+
+    private Element hrefTarget(Element el) {
+        String href = null;
+        if (el.hasAttr("href")) {
+            href = el.attr("href");
+        } else if (el.hasAttr("xlink:href")) {
+            href = el.attr("xlink:href");
+        }
+        if (href == null || !href.strip().startsWith("#")) {
+            return null;
+        }
+        Element target = ids.get(href.strip().substring(1));
+        return target != null && isGradient(target) ? target : null;
     }
 
     private static Color withOpacity(Color c, float opacity) {
