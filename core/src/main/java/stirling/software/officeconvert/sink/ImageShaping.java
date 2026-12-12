@@ -4,7 +4,6 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Iterator;
@@ -14,7 +13,6 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
-import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 import stirling.software.officeconvert.build.RgbPixels;
@@ -37,8 +35,7 @@ final class ImageShaping {
     }
 
     static Result apply(byte[] bytes, Picture pic, boolean lossless) throws IOException {
-        // Memory-cached streams keep document bytes out of ImageIO's temp-file cache; read closes its input
-        BufferedImage img = ImageIO.read(new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes)));
+        BufferedImage img = MediaDecode.read(bytes);
         if (img == null) {
             return null;
         }

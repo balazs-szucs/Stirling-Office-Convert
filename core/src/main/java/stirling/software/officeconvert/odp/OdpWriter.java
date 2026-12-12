@@ -3,7 +3,6 @@ package stirling.software.officeconvert.odp;
 import java.awt.image.BufferedImage;
 import java.io.BufferedOutputStream;
 import java.io.BufferedWriter;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -23,13 +22,13 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.ImageOutputStream;
-import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 import stirling.software.officeconvert.Pictures;
 import stirling.software.officeconvert.model.Picture;
 import stirling.software.officeconvert.model.Scripts;
 import stirling.software.officeconvert.sink.KeepOpen;
+import stirling.software.officeconvert.sink.MediaDecode;
 import stirling.software.officeconvert.sink.SpillFile;
 import stirling.software.officeconvert.sink.Timestamps;
 import stirling.software.officeconvert.sink.ZipParts;
@@ -120,7 +119,7 @@ public final class OdpWriter implements SlideSink {
         }
         Object data = mediaData.get(pic.media.name());
         byte[] bytes = data instanceof byte[] b ? b : spill.read((SpillFile.Block) data);
-        BufferedImage img = ImageIO.read(new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes)));
+        BufferedImage img = MediaDecode.read(bytes);
         if (img == null) {
             return pic.media.name();
         }
