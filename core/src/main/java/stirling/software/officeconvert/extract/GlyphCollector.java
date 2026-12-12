@@ -120,7 +120,6 @@ final class GlyphCollector extends PDFStreamEngine {
     }
 
     private final FontResolver fonts;
-    // The TeX maths name test is a regex, so it runs once per resolved font rather than per glyph
     private FontInfo texChecked;
     private boolean texMath;
     private COSDictionary scaledFont;
@@ -563,7 +562,7 @@ final class GlyphCollector extends PDFStreamEngine {
     private void revealClipText(List<RawGlyph> glyphs) {
         for (int i = 0; i < glyphs.size(); i++) {
             RawGlyph r = glyphs.get(i);
-            if (r.invisible() && clips.painted(r.glyph())) {
+            if (clips.painted(r.glyph())) {
                 Glyph g = recoloured(r.glyph(), clips.colour(r.glyph()));
                 glyphs.set(i, new RawGlyph(g, r.direction(), false, r.originX(), r.originY()));
             }
@@ -919,7 +918,7 @@ final class GlyphCollector extends PDFStreamEngine {
         } else if (BARS.contains(unicode)) {
             bars.add(g);
         }
-        if (mode == RenderingMode.NEITHER_CLIP) {
+        if (mode.isClip()) {
             clips.clip(g);
         }
         Matrix tm = tp.getTextMatrix();
@@ -1100,7 +1099,6 @@ final class GlyphCollector extends PDFStreamEngine {
         return tone >= 0 ? tone : PdfColours.toRgb(colour, 0);
     }
 
-    // Glyphs run in one font, so its scale and metrics are kept for the next glyph instead of looked up again
     private float fontScale(PDFont font) {
         COSDictionary key = font == null ? null : font.getCOSObject();
         if (key == null || key != scaledFont) {

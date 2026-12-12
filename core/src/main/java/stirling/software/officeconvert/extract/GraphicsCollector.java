@@ -60,7 +60,6 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
 
     private static final int MAX_IMAGES = 10_000;
 
-    // Layout compares rules and fills pairwise, so past this further shapes are drawn as pictures, like paths past the point budget.
     private static final int MAX_PAGE_SEGMENTS = 50_000;
 
     private static final int DOT_POINTS = 5;
@@ -342,11 +341,10 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
             Matrix textRenderingMatrix, PDType3Font font, int code, Vector displacement) {
     }
 
-    // Glyphs draw nothing here, except text set at an angle, which is drawn as outlines
     @Override
     protected void showText(byte[] string) throws IOException {
         RenderingMode mode = getGraphicsState().getTextState().getRenderingMode();
-        if (mode == RenderingMode.NEITHER_CLIP) {
+        if (mode.isClip()) {
             clipsText = true;
         }
         if (slantAsArt && mode.isFill() && SkewedText.skewed(renderingMatrix())) {

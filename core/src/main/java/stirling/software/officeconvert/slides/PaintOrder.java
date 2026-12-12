@@ -763,7 +763,6 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
 
     private Rectangle2D clipBounds() {
         List<Path2D> paths = getGraphicsState().getCurrentClippingPaths();
-        // PDFBox appends immutable paths and copies the list when a saved graphics state needs its own clip.
         if (paths == clipPaths && paths.size() == clipPathCount) {
             return cachedClipBounds;
         }
@@ -968,7 +967,6 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
         mark(Kind.IMAGE, ctm.createTransformedShape(new Rectangle2D.Double(0, 0, 1, 1)).getBounds2D(), alpha, opaque);
     }
 
-    // Reused for every glyph's slant test rather than copied from the display transform each time
     private final AffineTransform glyphToDisplay = new AffineTransform();
 
     @Override
@@ -977,8 +975,10 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
             return;
         }
         RenderingMode mode = getGraphicsState().getTextState().getRenderingMode();
+        if (mode.isClip()) {
+            clipsText = true;
+        }
         if (mode == RenderingMode.NEITHER || mode == RenderingMode.NEITHER_CLIP) {
-            clipsText |= mode == RenderingMode.NEITHER_CLIP;
             return;
         }
         AffineTransform trm = textRenderingMatrix.createAffineTransform();
@@ -990,7 +990,6 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
         mark(kind, glyphBounds(trm, w, glyphCorners));
     }
 
-    /** Bounds of the glyph-advance rectangle in user space; overwrites eight scratch entries. */
     static Rectangle2D glyphBounds(AffineTransform transform, double advance, double[] scratch) {
         scratch[0] = 0;
         scratch[1] = -0.2;
