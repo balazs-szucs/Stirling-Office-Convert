@@ -12,7 +12,7 @@ final class VerticalText {
 
     private VerticalText() {}
 
-    static void lift(List<Glyph> glyphs, List<Glyph> rotated) {
+    static void lift(List<Glyph> glyphs, List<Glyph> rotated, float pageHeight) {
         List<List<Glyph>> columns = new ArrayList<>();
         List<Glyph> run = new ArrayList<>();
         for (Glyph g : glyphs) {
@@ -26,11 +26,14 @@ final class VerticalText {
         }
         columns.add(run);
         List<Glyph> lifted = new ArrayList<>();
+        List<List<Glyph>> kept = new ArrayList<>();
         List<Glyph> previous = null;
         for (List<Glyph> column : columns) {
-            boolean kept = column.size() >= MIN_COLUMN || !column.isEmpty() && previous != null && nextColumn(previous, column);
-            if (kept) {
+            boolean keptColumn =
+                    column.size() >= MIN_COLUMN || !column.isEmpty() && previous != null && nextColumn(previous, column);
+            if (keptColumn) {
                 lifted.addAll(column);
+                kept.add(column);
                 previous = column;
             } else if (!column.isEmpty()) {
                 previous = null;
@@ -39,12 +42,25 @@ final class VerticalText {
         if (lifted.isEmpty()) {
             return;
         }
+        boolean leftToRight = leftToRight(kept, lifted);
         Set<Glyph> gone = Collections.newSetFromMap(new IdentityHashMap<>());
         gone.addAll(lifted);
         glyphs.removeIf(gone::contains);
         for (Glyph g : lifted) {
-            rotated.add(turned(g));
+            rotated.add(turned(g, leftToRight, pageHeight));
         }
+    }
+
+    private static boolean leftToRight(List<List<Glyph>> kept, List<Glyph> lifted) {
+        if (kept.size() > 1) {
+            return kept.getLast().getFirst().x > kept.getFirst().getFirst().x;
+        }
+        return lifted.stream().anyMatch(VerticalText::mongolian);
+    }
+
+    private static boolean mongolian(Glyph g) {
+        return !g.text.isEmpty()
+                && Character.UnicodeScript.of(g.text.codePointAt(0)) == Character.UnicodeScript.MONGOLIAN;
     }
 
     private static boolean follows(Glyph prev, Glyph g) {
@@ -73,7 +89,8 @@ final class VerticalText {
         }
         Character.UnicodeScript s = Character.UnicodeScript.of(cp);
         if (s == Character.UnicodeScript.HAN || s == Character.UnicodeScript.HIRAGANA
-                || s == Character.UnicodeScript.KATAKANA || s == Character.UnicodeScript.HANGUL) {
+                || s == Character.UnicodeScript.KATAKANA || s == Character.UnicodeScript.HANGUL
+                || s == Character.UnicodeScript.MONGOLIAN) {
             return true;
         }
         Character.UnicodeBlock b = Character.UnicodeBlock.of(cp);
@@ -82,11 +99,13 @@ final class VerticalText {
                 || b == Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS && cp < 0xFF61;
     }
 
-    private static Glyph turned(Glyph g) {
+    private static Glyph turned(Glyph g, boolean leftToRight, float pageHeight) {
         float across = Math.max(0.01f, g.ascent + g.descent);
-        Glyph r = new Glyph(g.text, g.x + g.width * g.descent / across, g.size, g.baseline - 0.88f * g.size, g.size,
+        float baseline =
+                leftToRight ? pageHeight - g.baseline + 0.88f * g.size : g.baseline - 0.88f * g.size;
+        Glyph r = new Glyph(g.text, g.x + g.width * g.descent / across, g.size, baseline, g.size,
                 g.ascent, g.descent, g.font, g.rgb, g.seq, g.spaceWidth, g.bold, g.italic);
-        r.vertAlign = 270;
+        r.vertAlign = leftToRight ? 90 : 270;
         r.upright = true;
         r.underline = g.underline;
         r.strike = g.strike;

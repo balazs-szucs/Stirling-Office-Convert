@@ -489,6 +489,45 @@ class WorldScriptsTest {
     }
 
     @Test
+    void mongolianStackedColumnsBecomeLeftToRightVerticalText() throws Exception {
+        String[] columns = {"\u1820\u1820\u1822\u1823\u1820\u1825", "\u1826\u1820\u1828\u1820\u1829\u1820",
+                "\u182A\u1820\u182B\u1820\u182C\u182E"};
+        List<Text> texts = new java.util.ArrayList<>();
+        texts.add(Text.line("Heading", false, 100));
+        for (int i = 0; i < columns.length; i++) {
+            texts.add(Text.column(columns[i], 352 + 16 * i, 200, 12));
+        }
+        byte[] pdf = WorldPdfs.mapped(texts);
+        String body = parts(convert(pdf, OfficeConvert.Format.DOCX)).get("word/document.xml");
+        assertTrue(body.contains("vert=\"mongolianVert\""), "left-to-right vertical text box");
+        assertTrue(body.contains(columns[0]) && body.contains(columns[1]) && body.contains(columns[2]),
+                "Mongolian column glyphs stay together");
+        assertTrue(body.indexOf(columns[0]) < body.indexOf(columns[1])
+                && body.indexOf(columns[1]) < body.indexOf(columns[2]), "columns read left to right");
+        String slide = parts(convert(pdf, OfficeConvert.Format.PPTX)).get("ppt/slides/slide1.xml");
+        assertTrue(slide.contains("<a:bodyPr vert=\"mongolianVert\""), "upright vertical slide text");
+        String odt = parts(convert(pdf, OfficeConvert.Format.ODT)).get("content.xml");
+        assertTrue(odt.contains("style:writing-mode=\"tb-lr\""), "left-to-right vertical ODT frame");
+    }
+
+    @Test
+    void verticalLrEastAsianColumnsReadLeftToRight() throws Exception {
+        String[] columns = {"\u4EBA\u4EBA\u751F\u800C\u81EA", "\u7531\uFF0C\u5728\u5C0A\u4E25\u548C",
+                "\u6743\u5229\u4E0A\u4E00\u5F8B\u5E73"};
+        List<Text> texts = new java.util.ArrayList<>();
+        texts.add(Text.line("Heading", false, 100));
+        for (int i = 0; i < columns.length; i++) {
+            texts.add(Text.column(columns[i], 352 + 24 * i, 200, 12));
+        }
+        byte[] pdf = WorldPdfs.mapped(texts);
+        String body = parts(convert(pdf, OfficeConvert.Format.DOCX)).get("word/document.xml");
+        assertTrue(body.contains(columns[0]) && body.contains(columns[1]) && body.contains(columns[2]),
+                "East Asian column glyphs stay together");
+        assertTrue(body.indexOf(columns[0]) < body.indexOf(columns[1])
+                && body.indexOf(columns[1]) < body.indexOf(columns[2]), "columns read left to right");
+    }
+
+    @Test
     void verticalBoxesSitInTheTextWhereTheyAppearOnThePage() throws Exception {
         String above = "\u7B2C\u4E00\u6761\u4EBA\u4EBA\u751F\u800C\u81EA\u7531\u3002";
         String[] cells = {"\u7B2C\u4E00\u6761", "\u4EBA\u4EBA\u751F\u800C", "\u7B2C\u4E8C\u6761", "\u4EBA\u4EBA\u6709\u8CC7"};

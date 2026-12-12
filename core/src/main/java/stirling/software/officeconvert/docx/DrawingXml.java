@@ -119,7 +119,7 @@ final class DrawingXml {
         for (Paragraph p : t.paragraphs()) {
             body.paragraph(sb, p, false);
         }
-        sb.append("</w:txbxContent></wps:txbx><wps:bodyPr rot=\"0\" vert=\"").append(t.upright() ? "eaVert" : vert(t.direction()))
+        sb.append("</w:txbxContent></wps:txbx><wps:bodyPr rot=\"0\" vert=\"").append(uprightVert(t))
                 .append("\" wrap=\"square\" lIns=\"")
                 .append(Xml.emu(t.insetLeft())).append("\" tIns=\"0\" rIns=\"").append(Xml.emu(t.insetRight()))
                 .append("\" bIns=\"0\" anchor=\"t\" anchorCtr=\"0\">").append(t.grow() ? "<a:spAutoFit/>" : "<a:noAutofit/>")
@@ -176,6 +176,13 @@ final class DrawingXml {
     private static String corner(float radius, float width, float height) {
         long adj = Math.min(50000, Math.round(radius / Math.max(1f, Math.min(width, height)) * 100000));
         return "<a:avLst><a:gd name=\"adj\" fmla=\"val " + adj + "\"/></a:avLst>";
+    }
+
+    private static String uprightVert(Inline.TextBox t) {
+        if (!t.upright()) {
+            return vert(t.direction());
+        }
+        return Math.floorMod(t.direction(), 360) == 90 ? "mongolianVert" : "eaVert";
     }
 
     private static String vert(int direction) {

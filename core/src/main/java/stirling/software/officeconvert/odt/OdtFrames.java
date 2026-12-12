@@ -83,7 +83,11 @@ final class OdtFrames {
         boolean line = t.lineRgb() >= 0 && t.lineWidth() > 0;
         g.append(" fo:border=\"").append(line ? OdtXml.pt(t.lineWidth()) + " solid " + OdtXml.colour(t.lineRgb()) : "none")
                 .append("\" draw:textarea-vertical-align=\"top\" style:shadow=\"none\"")
-                .append(t.upright() ? " style:writing-mode=\"tb-rl\"/>" : "/>");
+                .append(t.upright()
+                        ? " style:writing-mode=\""
+                                + (Math.floorMod(t.direction(), 360) == 90 ? "tb-lr" : "tb-rl")
+                                + "\"/>"
+                        : "/>");
         String style = styles.get("graphic", "Frame", g.toString());
         boolean quarter = direction == 90 || direction == 270;
         float w = Math.max(1, quarter ? t.height() : t.width());
