@@ -306,6 +306,15 @@ class MarkdownToPdfTest {
     }
 
     @Test
+    void tabSeparatedMathInfoIsNotCodeInPdf() throws IOException {
+        try (PDDocument doc = convert(write("mathtab.md", "```math\tfoo\nx^2\n```\n"), OPTIONS)) {
+            String text = new PDFTextStripper().getText(doc);
+            assertFalse(text.contains("x^2"), text);
+            assertTrue(text.contains("x2"), text);
+        }
+    }
+
+    @Test
     void anOfficePackageNamedMarkdownIsNotReadAsText() throws IOException {
         Path file = dir.resolve("letter.md");
         Files.write(file, Fixtures.docx("Word body text"));

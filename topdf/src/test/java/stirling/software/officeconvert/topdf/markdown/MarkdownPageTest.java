@@ -281,4 +281,60 @@ class MarkdownPageTest {
     void runsOfDollarsStayText() {
         assertTrue(body("Costs $$$ and $x$\n").contains("$$$"));
     }
+
+    @Test
+    void tabSeparatedInfoStringUsesFirstWordAsLanguage() {
+        String backtick = body("```ruby\tstartline=3\nx\n```\n");
+        assertTrue(backtick.contains("<code class=\"language-ruby\">x"), backtick);
+        assertFalse(backtick.contains("startline"), backtick);
+        String tilde = body("~~~ruby\tstartline=3\nx\n~~~\n");
+        assertTrue(tilde.contains("<code class=\"language-ruby\">x"), tilde);
+        String trimmed = body("```  \t ruby \t \nx\n```\n");
+        assertTrue(trimmed.contains("<code class=\"language-ruby\">x"), trimmed);
+    }
+
+    @Test
+    void tabAfterMathInInfoStringStillTypesetsMath() {
+        String html = body("```math\tfoo\nx^2\n```\n\n~~~math\tfoo\ny^2\n~~~\n");
+        assertTrue(html.contains("<div class=\"math display\"><i>x</i><sup>2</sup></div>"), html);
+        assertTrue(html.contains("<div class=\"math display\"><i>y</i><sup>2</sup></div>"), html);
+        assertFalse(html.contains("language-math"), html);
+    }
+
+    @Test
+    void openingIndentStripsTabIndentationByColumns() {
+        String two = body("  ```\n\taaa\n  aaa\n  ```\n");
+        assertTrue(two.contains("<code>  aaa\naaa\n</code>"), two);
+        String spaceTab = body("  ```\n \taaa\n  ```\n");
+        assertTrue(spaceTab.contains("<code>  aaa\n</code>"), spaceTab);
+        String one = body(" ```\n\taaa\n ```\n");
+        assertTrue(one.contains("<code>   aaa\n</code>"), one);
+        String three = body("   ```\n\taaa\n\t aaa\n   ```\n");
+        assertTrue(three.contains("<code> aaa\n  aaa\n</code>"), three);
+        String quotedSpace = body("> \t```\n> \taaa\n> \t```\n");
+        assertTrue(quotedSpace.contains("<code>aaa\n</code>"), quotedSpace);
+        String quotedTab = body(">\t```\n>\taaa\n>\t```\n");
+        assertTrue(quotedTab.contains("<code>aaa\n</code>"), quotedTab);
+        assertTrue(body("```\n\taaa\n```\n").contains("<code>\taaa\n</code>"));
+        String quotedContent = body("> ```\n>\taaa\n> ```\n");
+        assertTrue(quotedContent.contains("<code>  aaa\n</code>"), quotedContent);
+    }
+
+    @Test
+    void fencedCodeEdgeCasesFollowTheSpec() {
+        assertTrue(body("``` aa ```\nfoo\n").contains("<p><code>aa</code>\nfoo</p>"));
+        assertTrue(body("~~~ aa ``` ~~~\nfoo\n~~~\n").contains("<code class=\"language-aa\">foo\n</code>"));
+        assertTrue(body("````\naaa\n```\n``````\n").contains("<code>aaa\n```\n</code>"));
+        assertTrue(body("~~~~\naaa\n~~~\n~~~~\n").contains("<code>aaa\n~~~\n</code>"));
+        assertTrue(body("```\n``` aaa\n```\n").contains("<code>``` aaa\n</code>"));
+        assertTrue(body("```\naaa\n    ```\n").contains("<code>aaa\n    ```\n</code>"));
+        assertTrue(body("```\naaa").contains("<code>aaa\n</code>"));
+        String quoted = body("> ```\n> aaa\n\nbbb\n");
+        assertTrue(quoted.contains("<code>aaa\n</code>"), quoted);
+        assertTrue(quoted.contains("<p>bbb</p>"), quoted);
+        String indented = body("   ```\n   aaa\n    aaa\n  aaa\n   ```\n");
+        assertTrue(indented.contains("<code>aaa\n aaa\naaa\n</code>"), indented);
+        String tilde = body("~~~~    ruby startline=3 $%@#$\nx\n~~~~~~~\n");
+        assertTrue(tilde.contains("<code class=\"language-ruby\">x\n</code>"), tilde);
+    }
 }

@@ -25,6 +25,7 @@ import org.commonmark.ext.task.list.items.TaskListItemMarker;
 import org.commonmark.node.AbstractVisitor;
 import org.commonmark.node.BlockQuote;
 import org.commonmark.node.Code;
+import org.commonmark.node.FencedCodeBlock;
 import org.commonmark.node.HardLineBreak;
 import org.commonmark.node.Heading;
 import org.commonmark.node.Image;
@@ -53,7 +54,8 @@ public final class MarkdownPage {
 
     private static final Parser PARSER = Parser.builder().postProcessor(new Flatten()).extensions(EXTENSIONS)
             .customInlineContentParserFactory(new MathParsers.Inline())
-            .customBlockParserFactory(new MathParsers.Blocks()).postProcessor(new GitHubBlocks())
+            .customBlockParserFactory(new MathParsers.Blocks()).customBlockParserFactory(new Fences.Factory())
+            .postProcessor(new GitHubBlocks())
             .postProcessor(new Autolinks())
             .maxOpenBlockParsers(MAX_NESTING).maxInlineNesting(Flatten.MAX_INLINE_DEPTH).build();
 
@@ -195,6 +197,7 @@ public final class MarkdownPage {
                         && p.getFirstChild() instanceof TaskListItemMarker -> attributes.put("class", "task-list-item");
                 case BlockQuote quote when headed(quote) -> attributes.put("class", "headed");
                 case Image image when attributes.getOrDefault("alt", "").isEmpty() -> attributes.remove("alt");
+                case FencedCodeBlock code when "code".equals(tagName) -> language(code, attributes);
                 default -> { }
             }
             if (node instanceof Paragraph || node instanceof Heading || node instanceof ListItem
@@ -203,6 +206,15 @@ public final class MarkdownPage {
                 if (from != null && rightToLeft(from)) {
                     attributes.put("dir", "rtl");
                 }
+            }
+        }
+
+        private static void language(FencedCodeBlock code, Map<String, String> attributes) {
+            String word = firstWord(code.getInfo());
+            if (word.isEmpty()) {
+                attributes.remove("class");
+            } else {
+                attributes.put("class", "language-" + word);
             }
         }
 
@@ -242,6 +254,22 @@ public final class MarkdownPage {
             }
             return false;
         }
+    }
+
+    /** The first word of an info string, after trimming leading spaces and tabs. */
+    static String firstWord(String info) {
+        if (info == null) {
+            return "";
+        }
+        int start = 0;
+        while (start < info.length() && (info.charAt(start) == ' ' || info.charAt(start) == '\t')) {
+            start++;
+        }
+        int end = start;
+        while (end < info.length() && info.charAt(end) != ' ' && info.charAt(end) != '\t') {
+            end++;
+        }
+        return info.substring(start, end);
     }
 
     static String slug(String text) {
