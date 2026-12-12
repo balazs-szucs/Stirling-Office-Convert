@@ -60,7 +60,8 @@ final class HtmlTables {
 
     Table table(Element table, Map<String, String> d, Look look, Flow.Frame frame, Paragraph.Align legacy, int depth)
             throws IOException {
-        Elements rows = table.select(ROW_QUERY);
+        List<Element> rows = new ArrayList<>(table.select(ROW_QUERY));
+        rows.removeIf(tr -> groupGone(tr, look));
         if (rows.isEmpty()) {
             return null;
         }
@@ -78,11 +79,16 @@ final class HtmlTables {
         }
         Table t = new Table();
         int columns = 0;
+        // Collapsed rows stay empty; display:none rows leave the grid.
+        boolean[] omitted = new boolean[rowCount];
         for (int r = 0; r < rowCount; r++) {
             Element tr = rows.get(r);
             Map<String, String> rowDecl = ctx.declared(tr, look);
+            if (gone(tr, rowDecl)) {
+                omitted[r] = true;
+                continue;
+            }
             if (hidden(tr, rowDecl, look)) {
-                // a row the page hides keeps its place in the grid but shows nothing
                 t.rows.add(new Table.Row());
                 continue;
             }
@@ -154,8 +160,12 @@ final class HtmlTables {
         }
         float width = widths(t, table, d, look, frame, grid, columns);
         Integer tableFill = Css.color(d.get("background-color"));
+        int outRow = 0;
         for (int r = 0; r < rowCount; r++) {
-            Table.Row row = t.rows.get(r);
+            if (omitted[r]) {
+                continue;
+            }
+            Table.Row row = t.rows.get(outRow++);
             int col = 0;
             for (Map.Entry<Integer, Slot> e : grid.get(r).entrySet()) {
                 while (col < e.getKey()) {
@@ -189,8 +199,27 @@ final class HtmlTables {
     private static final float MAX_SPACER_ROW = 90;
 
     private static boolean hidden(Element e, Map<String, String> d, Look look) {
-        return e.hasAttr("hidden") || "none".equalsIgnoreCase(d.getOrDefault("display", "").strip())
-                || "collapse".equalsIgnoreCase(d.getOrDefault("visibility", "").strip()) || Hidden.visually(d, look.size);
+        return gone(e, d) || "collapse".equalsIgnoreCase(d.getOrDefault("visibility", "").strip())
+                || Hidden.visually(d, look.size);
+    }
+
+    /** display:none or hidden: no box, leaves the grid. */
+    private static boolean gone(Element e, Map<String, String> d) {
+        return e.hasAttr("hidden") || "none".equalsIgnoreCase(d.getOrDefault("display", "").strip());
+    }
+
+    private boolean groupGone(Element tr, Look look) {
+        Element group = tr.parent();
+        return group != null && Set.of("thead", "tbody", "tfoot").contains(group.normalName())
+                && gone(group, ctx.declared(group, look));
+    }
+
+    private boolean colGone(Element col, Look look) {
+        if (gone(col, ctx.declared(col, look))) {
+            return true;
+        }
+        Element group = col.parent();
+        return group != null && group.normalName().equals("colgroup") && gone(group, ctx.declared(group, look));
     }
 
     private void contents(Slot s, Table t, float room, int depth) throws IOException {
@@ -328,6 +357,9 @@ final class HtmlTables {
         float[] unwrapped = new float[columns];
         Elements cols = table.select(COL_QUERY);
         for (int c = 0; c < Math.min(columns, cols.size()); c++) {
+            if (colGone(cols.get(c), look)) {
+                continue;
+            }
             Float w = width(ctx.declared(cols.get(c), look).get("width"), look, given == null ? room : given);
             fixed[c] = w == null ? 0 : w;
         }

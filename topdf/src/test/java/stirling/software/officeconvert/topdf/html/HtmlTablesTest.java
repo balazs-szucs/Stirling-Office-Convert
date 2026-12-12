@@ -298,6 +298,72 @@ class HtmlTablesTest {
         assertTrue(t.columnWidths.get(0) < 200, t.columnWidths.toString());
     }
 
+    private static String tableText(Table t) {
+        StringBuilder sb = new StringBuilder();
+        for (Table.Row row : t.rows) {
+            for (Table.Cell cell : row.cells) {
+                for (Paragraph p : cell.paragraphs) {
+                    for (Inline i : p.inlines) {
+                        if (i instanceof Inline.Text text) {
+                            sb.append(text.text()).append(' ');
+                        }
+                    }
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    @Test
+    void aRowInAHiddenRowGroupIsNotPrinted() throws IOException {
+        Table body = table("<table border=1><tbody style='display:none'><tr><td>HIDDEN</td></tr></tbody>"
+                + "<tbody><tr><td>VISIBLE</td></tr></tbody></table>");
+        assertNotNull(body);
+        assertEquals(1, body.rows.size());
+        assertTrue(tableText(body).contains("VISIBLE"), tableText(body));
+        assertFalse(tableText(body).contains("HIDDEN"), tableText(body));
+
+        Table head = table("<table border=1><thead style='display:none'><tr><td>HIDDEN</td></tr></thead>"
+                + "<tbody><tr><td>VISIBLE</td></tr></tbody></table>");
+        assertNotNull(head);
+        assertEquals(1, head.rows.size());
+        assertFalse(tableText(head).contains("HIDDEN"), tableText(head));
+    }
+
+    @Test
+    void aDisplayNoneRowLeavesTheGridButACollapsedRowKeepsItsPlace() throws IOException {
+        Table gone = table("<table border=1><tr><td>R1</td></tr><tr style='display:none'><td>HIDDEN</td></tr>"
+                + "<tr><td>R2</td></tr></table>");
+        assertNotNull(gone);
+        assertEquals(2, gone.rows.size());
+        assertFalse(tableText(gone).contains("HIDDEN"), tableText(gone));
+
+        Table collapsed = table("<table border=1><tr><td>R1</td></tr><tr style='visibility:collapse'><td>HIDDEN</td></tr>"
+                + "<tr><td>R2</td></tr></table>");
+        assertNotNull(collapsed);
+        assertEquals(3, collapsed.rows.size());
+        assertFalse(tableText(collapsed).contains("HIDDEN"), tableText(collapsed));
+
+        Table cell = table("<table><tr><td>A</td><td style='display:none'>HIDDEN</td><td>C</td></tr></table>");
+        assertNotNull(cell);
+        assertEquals(2, cell.rows.get(0).cells.size());
+        assertTrue(tableText(cell).contains("C"), tableText(cell));
+        assertFalse(tableText(cell).contains("HIDDEN"), tableText(cell));
+    }
+
+    @Test
+    void aHiddenColgroupGivesNoFixedWidth() throws IOException {
+        Table hidden = table("<table><colgroup style='display:none'><col style='width:200px'><col></colgroup>"
+                + "<tr><td>aa</td><td>bb</td></tr></table>");
+        assertNotNull(hidden);
+        assertTrue(hidden.columnWidths.get(0) < 100, hidden.columnWidths.toString());
+
+        Table shown = table("<table><colgroup><col style='width:200px'><col></colgroup>"
+                + "<tr><td>aa</td><td>bb</td></tr></table>");
+        assertNotNull(shown);
+        assertTrue(shown.columnWidths.get(0) >= 100, shown.columnWidths.toString());
+    }
+
     @Test
     void aHyphenBeforeANoBreakSpaceIsNotABreak() {
         assertTrue(HtmlTables.hyphenBreak("abc-def", 3));
