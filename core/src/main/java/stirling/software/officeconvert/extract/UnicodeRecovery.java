@@ -92,6 +92,15 @@ final class UnicodeRecovery {
             if (!drawn.isEmpty()) {
                 return drawn;
             }
+            if (Character.isISOControl(unicode.codePointAt(0))) {
+                // Identity-fallback artifact (e.g. an empty or invalid ToUnicode
+                // CMap on a subset font): the code carries no text, so read the
+                // drawn glyph from the font program instead.
+                String found = lookup.text(code);
+                if (found != null) {
+                    return found;
+                }
+            }
             return !Character.isWhitespace(unicode.codePointAt(0)) && lookup.blank(code) ? " " : unicode;
         }
         String found = lookup.text(code);

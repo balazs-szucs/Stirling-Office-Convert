@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.extract;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -32,6 +33,22 @@ class PartialTextMapTest {
     }
 
     @Test
+    void anEmptyTextMapStillYieldsTheDrawnGlyphs() throws IOException {
+        List<Glyph> glyphs = glyphs(null);
+        assertTrue(glyphs.stream().anyMatch(g -> "a".equals(g.text)),
+                "glyphs: " + glyphs.stream().map(g -> g.text).toList());
+    }
+
+    @Test
+    void anEmptyTextMapDoesNotLoseControlRangeGlyphs() throws IOException {
+        // LiberationSans glyph 4 is 'exclam': with an empty text map its identity
+        // fallback is U+0004, a control character that must not swallow the glyph.
+        List<Glyph> glyphs = glyphs(null, "0004");
+        assertTrue(glyphs.stream().anyMatch(g -> "!".equals(g.text)),
+                "glyphs: " + glyphs.stream().map(g -> g.text).toList());
+    }
+
+    @Test
     void aJoiningScriptFontLeavesItsUnmappedGlyphsOut() throws IOException {
         List<Glyph> glyphs = glyphs("0628");
         assertEquals(1, glyphs.size());
@@ -39,6 +56,10 @@ class PartialTextMapTest {
     }
 
     private static List<Glyph> glyphs(String mapped) throws IOException {
+        return glyphs(mapped, null);
+    }
+
+    private static List<Glyph> glyphs(String mapped, String onlyCode) throws IOException {
         try (PDDocument document = new PDDocument()) {
             PDPage page = new PDPage(PDRectangle.LETTER);
             document.addPage(page);
@@ -51,9 +72,11 @@ class PartialTextMapTest {
             int a = ttf.getUnicodeCmapLookup().getGlyphId('a');
             int h = unencoded(ttf);
             String code = String.format("%04X", a);
+            String entries = mapped == null ? "0 beginbfchar endbfchar "
+                    : "1 beginbfchar <" + code + "> <" + mapped + "> endbfchar ";
             String map = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapType 2 def /CMapName /P def "
-                    + "1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfchar <" + code + "> <" + mapped + "> "
-                    + "endbfchar endcmap CMapName currentdict /CMap defineresource pop end end";
+                    + "1 begincodespacerange <0000> <FFFF> endcodespacerange " + entries
+                    + "endcmap CMapName currentdict /CMap defineresource pop end end";
             COSStream stream = document.getDocument().createCOSStream();
             try (OutputStream out = stream.createOutputStream()) {
                 out.write(map.getBytes(StandardCharsets.US_ASCII));
@@ -63,8 +86,9 @@ class PartialTextMapTest {
             resources.put(COSName.getPDFName("F1"), new PDType0Font(font.getCOSObject()));
             page.setResources(resources);
             PDStream content = new PDStream(document);
+            String shown = onlyCode != null ? onlyCode : code + HexFormat.of().toHexDigits((short) h);
             try (OutputStream out = content.createOutputStream()) {
-                out.write(("BT /F1 30 Tf 72 600 Td <" + code + HexFormat.of().toHexDigits((short) h) + "> Tj ET")
+                out.write(("BT /F1 30 Tf 72 600 Td <" + shown + "> Tj ET")
                         .getBytes(StandardCharsets.US_ASCII));
             }
             page.setContents(content);
