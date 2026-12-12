@@ -609,6 +609,8 @@ public final class Main {
                         + " bundled Liberation Sans. Fonts whose licence forbids embedding are not used."
                         + System.lineSeparator()
                         + "--pictures lossless keeps every pixel without JPEG compression; compact, the default, is smaller."
+                        + " --option=value works as well as --option value and -ovalue as well as -o value; -- ends the"
+                        + " options, so a file whose name starts with - can be given after it."
                         + System.lineSeparator()
                         + "An .epub or .azw3 book starts a chapter at each top-level heading unless --no-chapters is given;"
                         + " --device kindle sizes its text relative to the reader's own font setting, tablet (the default)"

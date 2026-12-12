@@ -57,6 +57,22 @@ record Args(
 
     static final float DEFAULT_IMAGE_QUALITY = 0.75f;
 
+    private static final Set<String> VALUE_OPTIONS = Set.of("--output", "--pages", "--dpi", "--password",
+            "--format", "--timeout", "--max-pages", "--fonts", "--font-map", "--font-width", "--sheets",
+            "--table-filter", "--pdfa", "--line-art", "--threshold", "--edge-level", "--window", "--sauvola-k",
+            "--codec", "--effort", "--image-dpi", "--image-quality", "--pictures", "--device",
+            "--attachment-limit", "--zoom");
+
+    private static final Set<String> OPTIONS = Set.of("-o", "-h", "-q", "--help", "--no-tables",
+            "--picture-fallback", "--no-system-fonts", "--ink-colour", "--ink-color", "--optimize",
+            "--keep-private-data", "--grayscale", "--no-chapters", "--quiet", "--overwrite", "--allow-packages",
+            "--toc", "--page-numbers", "--attach-files", "--allow-local-files", "--allow-network",
+            "--follow-redirects", "--allow-cookies", "--allow-private-addresses", "--fetch-linked", "--output",
+            "--pages", "--dpi", "--password", "--format", "--timeout", "--max-pages", "--fonts", "--font-map",
+            "--font-width", "--sheets", "--table-filter", "--pdfa", "--line-art", "--threshold", "--edge-level",
+            "--window", "--sauvola-k", "--codec", "--effort", "--image-dpi", "--image-quality", "--pictures",
+            "--device", "--attachment-limit", "--zoom");
+
     boolean asksForPdf() {
         return formatGiven && OutputFormat.PDF.equals(format);
     }
@@ -66,6 +82,9 @@ record Args(
     }
 
     static Args parse(String[] args) throws Usage {
+        Usage.Expanded expanded = Usage.expand(args, VALUE_OPTIONS);
+        args = expanded.args();
+        Set<Integer> literal = expanded.literalValues();
         List<Path> inputs = new ArrayList<>();
         List<String> urls = new ArrayList<>();
         WebAssets.Access web = WebAssets.Access.none();
@@ -100,65 +119,74 @@ record Args(
         boolean grayscale = false;
         boolean attachFiles = false;
         OfficeToPdf.MailAttachments attachLimits = OfficeToPdf.MailAttachments.defaults();
+        boolean positional = false;
         for (int i = 0; i < args.length; i++) {
             String a = args[i];
+            if (!positional && a.equals("--")) {
+                positional = true;
+                continue;
+            }
+            if (positional) {
+                inputs.add(path(a));
+                continue;
+            }
             switch (a) {
-                case "-o", "--output" -> output = path(value(args, ++i, a));
+                case "-o", "--output" -> output = path(value(args, ++i, a, OPTIONS, literal));
                 case "--pages" -> {
-                    int[] range = pages(value(args, ++i, a));
+                    int[] range = pages(value(args, ++i, a, OPTIONS, literal));
                     first = range[0];
                     last = range[1];
                     pagesGiven = true;
                 }
                 case "--no-tables" -> tables = false;
-                case "--dpi" -> dpi = number(value(args, ++i, a), a);
-                case "--password" -> password = value(args, ++i, a);
+                case "--dpi" -> dpi = number(value(args, ++i, a, OPTIONS, literal), a);
+                case "--password" -> password = value(args, ++i, a, OPTIONS, literal);
                 case "--picture-fallback" -> pictureFallback = true;
                 case "--format" -> {
-                    format = OutputFormat.known(value(args, ++i, a).toLowerCase(Locale.ROOT).replaceFirst("^\\.", ""));
+                    format = OutputFormat.known(value(args, ++i, a, OPTIONS, literal).toLowerCase(Locale.ROOT).replaceFirst("^\\.", ""));
                     formatGiven = true;
                 }
-                case "--timeout" -> office = office.timeout(Duration.ofMillis((long) Math.ceil(seconds(value(args, ++i, a),
+                case "--timeout" -> office = office.timeout(Duration.ofMillis((long) Math.ceil(seconds(value(args, ++i, a, OPTIONS, literal),
                         a) * 1000)));
-                case "--max-pages" -> office = office.maxPages(count(value(args, ++i, a), a));
-                case "--fonts" -> fontDirs.add(folder(value(args, ++i, a), a));
+                case "--max-pages" -> office = office.maxPages(count(value(args, ++i, a, OPTIONS, literal), a));
+                case "--fonts" -> fontDirs.add(folder(value(args, ++i, a, OPTIONS, literal), a));
                 case "--font-map" -> {
-                    String[] pair = pair(value(args, ++i, a), a);
+                    String[] pair = pair(value(args, ++i, a, OPTIONS, literal), a);
                     fontSet.substitute(pair[0], pair[1]);
                 }
                 case "--font-width" -> {
-                    String[] pair = pair(value(args, ++i, a), a);
+                    String[] pair = pair(value(args, ++i, a, OPTIONS, literal), a);
                     fontSet.widthScale(pair[0], number(pair[1], a));
                 }
                 case "--no-system-fonts" -> fontSet.systemFonts(false);
-                case "--sheets" -> sheets = sheets(value(args, ++i, a));
-                case "--table-filter" -> tableFilter = tableFilter(value(args, ++i, a));
+                case "--sheets" -> sheets = sheets(value(args, ++i, a, OPTIONS, literal));
+                case "--table-filter" -> tableFilter = tableFilter(value(args, ++i, a, OPTIONS, literal));
                 case "--pdfa" -> {
-                    pdfaLevel = level(value(args, ++i, a));
+                    pdfaLevel = level(value(args, ++i, a, OPTIONS, literal));
                     rewrites.add(Mode.PDFA);
                 }
                 case "--line-art" -> {
-                    lineArt = lineArt.method(lineArtMethod(value(args, ++i, a)));
+                    lineArt = lineArt.method(lineArtMethod(value(args, ++i, a, OPTIONS, literal)));
                     rewrites.add(Mode.LINE_ART);
                 }
                 case "--threshold" -> {
-                    lineArt = lineArt.threshold(number(value(args, ++i, a), a));
+                    lineArt = lineArt.threshold(number(value(args, ++i, a, OPTIONS, literal), a));
                     lineArtTuned = true;
                 }
                 case "--edge-level" -> {
-                    lineArt = lineArt.edgeLevel(count(value(args, ++i, a), a));
+                    lineArt = lineArt.edgeLevel(count(value(args, ++i, a, OPTIONS, literal), a));
                     lineArtTuned = true;
                 }
                 case "--window" -> {
-                    lineArt = lineArt.window(count(value(args, ++i, a), a));
+                    lineArt = lineArt.window(count(value(args, ++i, a, OPTIONS, literal), a));
                     lineArtTuned = true;
                 }
                 case "--sauvola-k" -> {
-                    lineArt = lineArt.k(number(value(args, ++i, a), a));
+                    lineArt = lineArt.k(number(value(args, ++i, a, OPTIONS, literal), a));
                     lineArtTuned = true;
                 }
                 case "--codec" -> {
-                    lineArt = lineArt.codec(codec(value(args, ++i, a)));
+                    lineArt = lineArt.codec(codec(value(args, ++i, a, OPTIONS, literal)));
                     lineArtTuned = true;
                 }
                 case "--ink-colour", "--ink-color" -> {
@@ -166,23 +194,23 @@ record Args(
                     lineArtTuned = true;
                 }
                 case "--optimize" -> rewrites.add(Mode.OPTIMIZE);
-                case "--effort" -> effort = effort(value(args, ++i, a));
+                case "--effort" -> effort = effort(value(args, ++i, a, OPTIONS, literal));
                 case "--keep-private-data" -> keepPrivateData = true;
-                case "--image-dpi" -> imageDpi = imageDpi(value(args, ++i, a));
-                case "--image-quality" -> imageQuality = imageQuality(value(args, ++i, a));
+                case "--image-dpi" -> imageDpi = imageDpi(value(args, ++i, a, OPTIONS, literal));
+                case "--image-quality" -> imageQuality = imageQuality(value(args, ++i, a, OPTIONS, literal));
                 case "--grayscale" -> grayscale = true;
-                case "--pictures" -> pictures = pictures(value(args, ++i, a));
+                case "--pictures" -> pictures = pictures(value(args, ++i, a, OPTIONS, literal));
                 case "--no-chapters" -> ebook = ebook.chapters(false);
-                case "--device" -> ebook = ebook.device(device(value(args, ++i, a)));
+                case "--device" -> ebook = ebook.device(device(value(args, ++i, a, OPTIONS, literal)));
                 case "-q", "--quiet" -> quiet = true;
                 case "--overwrite" -> overwrite = true;
                 case "--allow-packages" -> office = office.allowPackages(true);
                 case "--toc" -> office = office.tableOfContents(true);
                 case "--page-numbers" -> office = office.pageNumbers(true);
                 case "--attach-files" -> attachFiles = true;
-                case "--attachment-limit" -> attachLimits = attachmentLimit(value(args, ++i, a), a);
+                case "--attachment-limit" -> attachLimits = attachmentLimit(value(args, ++i, a, OPTIONS, literal), a);
                 case "--zoom" -> {
-                    float zoom = number(value(args, ++i, a), a);
+                    float zoom = number(value(args, ++i, a, OPTIONS, literal), a);
                     if (!(zoom >= OfficeToPdf.Options.MIN_ZOOM && zoom <= OfficeToPdf.Options.MAX_ZOOM)) {
                         throw new Usage("--zoom is from " + OfficeToPdf.Options.MIN_ZOOM + " to "
                                 + OfficeToPdf.Options.MAX_ZOOM + ", not '" + args[i] + "'");
