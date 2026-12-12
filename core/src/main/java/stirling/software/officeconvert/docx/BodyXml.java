@@ -151,8 +151,19 @@ final class BodyXml {
             case JUSTIFY -> "both";
             default -> p.bidi ? "right" : "left";
         };
-        if (jc != null) {
-            sb.append("<w:jc w:val=\"").append(jc).append("\"/>");
+        String last = p.lastAlign == null ? null : switch (p.lastAlign) {
+            case CENTER -> "center";
+            case RIGHT -> p.bidi ? "left" : "right";
+            case JUSTIFY -> "both";
+            default -> p.bidi ? "right" : "left";
+        };
+        String jcVal = jc != null ? jc : last;
+        if (jcVal != null) {
+            sb.append("<w:jc w:val=\"").append(jcVal).append('"');
+            if (last != null) {
+                sb.append(" so:last=\"").append(last).append('"');
+            }
+            sb.append("/>");
         }
         if (p.markStyle != null) {
             StringBuilder rpr = new StringBuilder();

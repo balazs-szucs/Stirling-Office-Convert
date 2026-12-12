@@ -15,6 +15,7 @@ final class ParaProps {
 
     String styleId;
     String jc;
+    String lastJc;
     Float indLeft;
     Float indRight;
     Float indFirst;
@@ -65,6 +66,7 @@ final class ParaProps {
             return;
         }
         jc = o.jc != null ? o.jc : jc;
+        lastJc = o.lastJc != null ? o.lastJc : lastJc;
         indLeft = o.indLeft != null ? o.indLeft : indLeft;
         indRight = o.indRight != null ? o.indRight : indRight;
         indFirst = o.indFirst != null ? o.indFirst : indFirst;
@@ -144,7 +146,10 @@ final class ParaProps {
         for (XEl k : pPr.kids) {
             switch (k.name) {
                 case "w:pStyle" -> styleId = k.val();
-                case "w:jc" -> jc = k.val();
+                case "w:jc" -> {
+                    jc = k.val();
+                    lastJc = k.attr("so:last");
+                }
                 case "w:ind" -> indent(k);
                 case "w:spacing" -> spacing(k);
                 case "w:contextualSpacing" -> contextualSpacing = Ooxml.on(k);
