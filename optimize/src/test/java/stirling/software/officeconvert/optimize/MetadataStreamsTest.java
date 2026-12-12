@@ -1,10 +1,13 @@
 package stirling.software.officeconvert.optimize;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 import org.apache.pdfbox.Loader;
@@ -47,6 +50,46 @@ class MetadataStreamsTest {
             assertNull(catalogMetadata(doc).getDictionaryObject(COSName.FILTER));
             assertNull(pageMetadata(doc).getDictionaryObject(COSName.FILTER));
         }
+    }
+
+    @Test
+    void largeCatalogMetadataIsCompressedWhenTheSavingIsSubstantial() throws Exception {
+        String filler = "<rdf:Description rdf:about=\"\" xmlns:x=\"urn:x\"><x:a>value</x:a></rdf:Description>";
+        String catalogXmp = largeXmp("", filler.repeat(400));
+        Path in = dir.resolve("large-in.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            doc.addPage(new PDPage());
+            doc.getDocumentCatalog().getCOSObject().setItem(COSName.METADATA, metadata(doc, catalogXmp));
+            doc.save(in.toFile());
+        }
+        Path out = dir.resolve("large-out.pdf");
+        PdfOptimizer.optimize(in, out, PdfOptimizer.Options.defaults().alwaysRewrite(true));
+
+        assertTrue(Files.size(out) < Files.size(in), "compressed output must be smaller than the input");
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            COSStream md = catalogMetadata(doc);
+            assertEquals(COSName.FLATE_DECODE, md.getDictionaryObject(COSName.FILTER));
+            byte[] decoded;
+            try (var stream = md.createInputStream()) {
+                decoded = stream.readAllBytes();
+            }
+            assertArrayEquals(catalogXmp.getBytes(StandardCharsets.UTF_8), decoded);
+        }
+    }
+
+    @Test
+    void largeCatalogMetadataOfAPdfAStaysUnfiltered() throws Exception {
+        String filler = "<rdf:Description rdf:about=\"\" xmlns:x=\"urn:x\"><x:a>value</x:a></rdf:Description>";
+        String pdfa = "<pdfaid:part>2</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance>";
+        Path out = optimize(largeXmp(pdfa, filler.repeat(400)), false);
+
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertNull(catalogMetadata(doc).getDictionaryObject(COSName.FILTER));
+        }
+    }
+
+    private static String largeXmp(String pdfa, String filler) {
+        return xmp(pdfa).replace("</x:xmpmeta>", filler + "</x:xmpmeta>");
     }
 
     private Path optimize(String catalogXmp, boolean pageXmp) throws Exception {
