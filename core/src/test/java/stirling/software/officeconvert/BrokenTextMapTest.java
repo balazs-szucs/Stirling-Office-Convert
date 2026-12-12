@@ -135,6 +135,56 @@ class BrokenTextMapTest {
     }
 
     @Test
+    void compositeFontWithCorrectTextMapAndShuffledCmapKeepsItsText() throws Exception {
+        String line = "Lifebuoy Lights shine brightly over calm water.";
+        Path saved = dir.resolve("abbyy-like.pdf");
+        try (PDDocument doc = new PDDocument(); InputStream ttf = PDTrueTypeFont.class.getResourceAsStream(FONT)) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            doc.addPage(page);
+            PDType0Font font = PDType0Font.load(doc, ttf, false);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(font, 14);
+                cs.newLineAtOffset(72, 720);
+                cs.showText(line);
+                cs.endText();
+            }
+            doc.save(saved.toFile());
+        }
+        Path pdf = dir.resolve("abbyy-shuffled.pdf");
+        try (PDDocument doc = org.apache.pdfbox.Loader.loadPDF(saved.toFile())) {
+            for (COSName name : doc.getPage(0).getResources().getFontNames()) {
+                PDType0Font font = (PDType0Font) doc.getPage(0).getResources().getFont(name);
+                var file = font.getDescendantFont().getFontDescriptor().getFontFile2();
+                byte[] program;
+                try (InputStream in = file.createInputStream()) {
+                    program = in.readAllBytes();
+                }
+                TrueTypeFont original = new TTFParser().parse(new RandomAccessReadBuffer(program));
+                StringBuilder distinct = new StringBuilder();
+                for (char c : line.toCharArray()) {
+                    if (distinct.indexOf(String.valueOf(c)) < 0) {
+                        distinct.append(c);
+                    }
+                }
+                int[] gids = new int[distinct.length()];
+                for (int i = 0; i < distinct.length(); i++) {
+                    char next = distinct.charAt((i + 1) % distinct.length());
+                    gids[i] = original.getUnicodeCmapLookup().getGlyphId(next);
+                }
+                try (OutputStream out = file.getCOSObject().createOutputStream(COSName.FLATE_DECODE)) {
+                    out.write(withCmap(program, distinct.toString(), gids));
+                }
+            }
+            doc.save(pdf.toFile());
+        }
+        Path txt = dir.resolve("abbyy-shuffled.txt");
+        PdfToText.convert(pdf, txt, PdfToDocx.Options.defaults());
+        String text = Files.readString(txt, StandardCharsets.UTF_8);
+        assertTrue(text.contains(line), text);
+    }
+
+    @Test
     void textMapThatNamesTheDrawnGlyphsWinsOverAShuffledFontCmap() throws Exception {
         String drawn = "Some text";
         String codes = "!\"#$ %$&%";
