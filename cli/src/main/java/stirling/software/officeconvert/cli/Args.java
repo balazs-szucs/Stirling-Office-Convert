@@ -52,6 +52,7 @@ record Args(
         boolean keepPrivateData,
         PdfOptimizer.Images images,
         boolean grayscale,
+        PdfOptimizer.InkReduction inkReduction,
         boolean quiet,
         boolean overwrite) {
 
@@ -98,6 +99,8 @@ record Args(
         Integer imageDpi = null;
         Float imageQuality = null;
         boolean grayscale = false;
+        Float inkGcr = null;
+        Float inkLimit = null;
         boolean attachFiles = false;
         OfficeToPdf.MailAttachments attachLimits = OfficeToPdf.MailAttachments.defaults();
         for (int i = 0; i < args.length; i++) {
@@ -171,6 +174,8 @@ record Args(
                 case "--image-dpi" -> imageDpi = imageDpi(value(args, ++i, a));
                 case "--image-quality" -> imageQuality = imageQuality(value(args, ++i, a));
                 case "--grayscale" -> grayscale = true;
+                case "--ink-gcr" -> inkGcr = inkGcr(value(args, ++i, a), a);
+                case "--ink-limit" -> inkLimit = inkLimit(value(args, ++i, a), a);
                 case "--pictures" -> pictures = pictures(value(args, ++i, a));
                 case "--no-chapters" -> ebook = ebook.chapters(false);
                 case "--device" -> ebook = ebook.device(device(value(args, ++i, a)));
@@ -221,11 +226,14 @@ record Args(
         }
         PdfOptimizer.Images images = imageDpi == null ? null
                 : new PdfOptimizer.Images(imageDpi, imageQuality == null ? DEFAULT_IMAGE_QUALITY : imageQuality);
+        PdfOptimizer.InkReduction inkReduction = inkGcr == null && inkLimit == null ? null
+                : new PdfOptimizer.InkReduction(inkGcr == null ? 0 : inkGcr, inkLimit == null ? 4 : inkLimit);
         FontSet fonts = fontSet.directories(fontDirs).build();
         office = office.fonts(fonts).password(password);
         return new Args(List.copyOf(inputs), List.copyOf(urls), output, format, formatGiven, first, last, pagesGiven, tables,
                 pictureFallback, dpi, password, pictures, sheets, tableFilter, ebook, office, fonts, web, localFiles, Set.copyOf(rewrites),
-                pdfaLevel, lineArt, lineArtTuned, effort, keepPrivateData, images, grayscale, quiet, overwrite);
+                pdfaLevel, lineArt, lineArtTuned, effort, keepPrivateData, images, grayscale, inkReduction, quiet,
+                overwrite);
     }
 
     static int[] pages(String s) throws Usage {
@@ -365,6 +373,32 @@ record Args(
             throw new Usage("--image-quality is above 0 and at most 1, not '" + s + "'");
         }
         return quality;
+    }
+
+    private static float inkGcr(String s, String option) throws Usage {
+        float strength;
+        try {
+            strength = Float.parseFloat(s.strip());
+        } catch (NumberFormatException e) {
+            strength = Float.NaN;
+        }
+        if (!(strength >= 0 && strength <= 1)) {
+            throw new Usage(option + " is a GCR strength from 0 to 1, not '" + s + "'");
+        }
+        return strength;
+    }
+
+    private static float inkLimit(String s, String option) throws Usage {
+        float limit;
+        try {
+            limit = Float.parseFloat(s.strip());
+        } catch (NumberFormatException e) {
+            limit = Float.NaN;
+        }
+        if (!(limit > 0 && limit <= 4)) {
+            throw new Usage(option + " is a total ink limit above 0 and at most 4, not '" + s + "'");
+        }
+        return limit;
     }
 
     private static PdfOptimizer.Effort effort(String s) throws Usage {

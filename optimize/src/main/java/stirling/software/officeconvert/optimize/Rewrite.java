@@ -132,9 +132,10 @@ final class Rewrite {
             if (index.kind(root) != Index.DICT) {
                 throw new IOException("The PDF has no document catalog");
             }
-            if ((options.images() != null || options.grayscale()) && encryption == null) {
+            if ((options.images() != null || options.grayscale() || options.inkReduction() != null)
+                    && encryption == null) {
                 r.lossy(doc, order, warnings);
-            } else if (options.images() != null || options.grayscale()) {
+            } else if (options.images() != null || options.grayscale() || options.inkReduction() != null) {
                 warnings.add("The PDF is encrypted, so its images and colours were kept as they are");
             }
             List<String> repairs = new ArrayList<>();
@@ -281,6 +282,15 @@ final class Rewrite {
             if (gray.unconverted() > 0) {
                 warnings.add(gray.unconverted() == 1 ? "1 colour could not be converted to gray and was kept"
                         : gray.unconverted() + " colours could not be converted to gray and were kept");
+            }
+        }
+        if (options.inkReduction() != null) {
+            CmykInk.Applied ink = CmykInk.apply(doc, fresh, options.inkReduction());
+            changed.addAll(ink.changed());
+            if (ink.unconverted() > 0) {
+                warnings.add(ink.unconverted() == 1
+                        ? "1 DeviceCMYK colour could not be reduced and was kept"
+                        : ink.unconverted() + " DeviceCMYK colours could not be reduced and were kept");
             }
         }
         Downsample.Applied applied = Downsample.apply(doc, options.images(), options.grayscale(), images, fresh);

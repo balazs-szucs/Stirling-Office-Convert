@@ -45,8 +45,29 @@ public final class PdfOptimizer {
         }
     }
 
+    /**
+     * DeviceCMYK ink reduction for print: grey component replacement plus a
+     * total-ink limit. Only DeviceCMYK colours are touched; Separation,
+     * DeviceN and ICCBased colours (spots) are preserved exactly.
+     *
+     * @param gcrStrength grey component replacement strength, 0 (none) to 1 (full)
+     * @param totalInkLimit maximum sum C+M+Y+K, above 0 and at most 4
+     */
+    public record InkReduction(float gcrStrength, float totalInkLimit) {
+
+        public InkReduction {
+            if (!(gcrStrength >= 0 && gcrStrength <= 1)) {
+                throw new IllegalArgumentException("The GCR strength must be from 0 to 1, was " + gcrStrength);
+            }
+            if (!(totalInkLimit > 0 && totalInkLimit <= 4)) {
+                throw new IllegalArgumentException(
+                        "The total ink limit must be above 0 and at most 4, was " + totalInkLimit);
+            }
+        }
+    }
+
     public record Options(String password, Duration timeout, Effort effort, boolean keepPrivateData,
-            boolean alwaysRewrite, Images images, boolean grayscale) {
+            boolean alwaysRewrite, Images images, boolean grayscale, InkReduction inkReduction) {
 
         public Options {
             Objects.requireNonNull(timeout, "timeout");
@@ -57,42 +78,53 @@ public final class PdfOptimizer {
         }
 
         public static Options defaults() {
-            return new Options(null, Duration.ofMinutes(5), Effort.DEFAULT, false, false, null, false);
+            return new Options(null, Duration.ofMinutes(5), Effort.DEFAULT, false, false, null, false, null);
         }
 
         public Options password(String secret) {
-            return new Options(secret, timeout, effort, keepPrivateData, alwaysRewrite, images, grayscale);
+            return new Options(secret, timeout, effort, keepPrivateData, alwaysRewrite, images, grayscale,
+                    inkReduction);
         }
 
         public Options timeout(Duration limit) {
-            return new Options(password, limit, effort, keepPrivateData, alwaysRewrite, images, grayscale);
+            return new Options(password, limit, effort, keepPrivateData, alwaysRewrite, images, grayscale,
+                    inkReduction);
         }
 
         public Options effort(Effort level) {
-            return new Options(password, timeout, level, keepPrivateData, alwaysRewrite, images, grayscale);
+            return new Options(password, timeout, level, keepPrivateData, alwaysRewrite, images, grayscale,
+                    inkReduction);
         }
 
         public Options keepPrivateData(boolean keep) {
-            return new Options(password, timeout, effort, keep, alwaysRewrite, images, grayscale);
+            return new Options(password, timeout, effort, keep, alwaysRewrite, images, grayscale, inkReduction);
         }
 
         public Options alwaysRewrite(boolean always) {
-            return new Options(password, timeout, effort, keepPrivateData, always, images, grayscale);
+            return new Options(password, timeout, effort, keepPrivateData, always, images, grayscale,
+                    inkReduction);
         }
 
         public Options grayscale(boolean gray) {
-            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, images, gray);
+            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, images, gray,
+                    inkReduction);
         }
 
         public Options images(Images lossy) {
-            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, lossy, grayscale);
+            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, lossy, grayscale,
+                    inkReduction);
+        }
+
+        public Options inkReduction(InkReduction reduction) {
+            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, images, grayscale,
+                    reduction);
         }
 
         @Override
         public String toString() {
             return "Options[password=" + (password == null ? "none" : "given") + ", timeout=" + timeout + ", effort="
                     + effort + ", keepPrivateData=" + keepPrivateData + ", alwaysRewrite=" + alwaysRewrite
-                    + ", images=" + images + ", grayscale=" + grayscale + "]";
+                    + ", images=" + images + ", grayscale=" + grayscale + ", inkReduction=" + inkReduction + "]";
         }
     }
 
@@ -171,7 +203,8 @@ public final class PdfOptimizer {
                 return result;
             }
             if (!result.rewritten()
-                    || !options.alwaysRewrite() && !options.grayscale() && result.outputBytes() >= size) {
+                    || !options.alwaysRewrite() && !options.grayscale() && options.inkReduction() == null
+                            && result.outputBytes() >= size) {
                 Files.copy(in, part, StandardCopyOption.REPLACE_EXISTING);
                 result = new Result(size, size, false, result.objects(), result.mergedObjects(),
                         result.recodedStreams(), result.warnings());

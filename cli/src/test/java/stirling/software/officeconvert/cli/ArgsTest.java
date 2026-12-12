@@ -49,6 +49,28 @@ class ArgsTest {
     }
 
     @Test
+    void inkOptionsMakeOptimizationReduceCmykInk() throws Usage {
+        assertNull(Args.parse(new String[] {"in.pdf", "--optimize"}).inkReduction());
+        assertEquals(new stirling.software.officeconvert.optimize.PdfOptimizer.InkReduction(0.8f, 3f),
+                Args.parse(new String[] {"in.pdf", "--optimize", "--ink-gcr", "0.8", "--ink-limit", "3"})
+                        .inkReduction());
+        assertEquals(new stirling.software.officeconvert.optimize.PdfOptimizer.InkReduction(0.5f, 4f),
+                Args.parse(new String[] {"in.pdf", "--optimize", "--ink-gcr", "0.5"}).inkReduction());
+        assertEquals(new stirling.software.officeconvert.optimize.PdfOptimizer.InkReduction(0f, 2.5f),
+                Args.parse(new String[] {"in.pdf", "--optimize", "--ink-limit", "2.5"}).inkReduction());
+    }
+
+    @Test
+    void badInkOptions() {
+        assertEquals("--ink-gcr is a GCR strength from 0 to 1, not '1.5'", assertThrows(Usage.class,
+                () -> Args.parse(new String[] {"in.pdf", "--optimize", "--ink-gcr", "1.5"})).getMessage());
+        assertEquals("--ink-limit is a total ink limit above 0 and at most 4, not '0'", assertThrows(Usage.class,
+                () -> Args.parse(new String[] {"in.pdf", "--optimize", "--ink-limit", "0"})).getMessage());
+        assertEquals("--ink-limit is a total ink limit above 0 and at most 4, not '5'", assertThrows(Usage.class,
+                () -> Args.parse(new String[] {"in.pdf", "--optimize", "--ink-limit", "5"})).getMessage());
+    }
+
+    @Test
     void badImageOptions() {
         assertEquals("--image-dpi is a resolution from 1 to 2400, not '0'", assertThrows(Usage.class,
                 () -> Args.parse(new String[] {"in.pdf", "--optimize", "--image-dpi", "0"})).getMessage());
