@@ -165,17 +165,24 @@ public final class DocxWriter implements DocSink, Closeable {
 
         Map<String, String> partRels = new LinkedHashMap<>();
         HeaderFooterSet hf = running;
+        List<RenderedPart> headerParts = new ArrayList<>();
         if (hf != null) {
-            writeHeaderPart("header", "default", hf.header(), partRels);
-            writeHeaderPart("footer", "default", hf.footer(), partRels);
-            writeHeaderPart("header", "even", hf.evenHeader(), partRels);
-            writeHeaderPart("footer", "even", hf.evenFooter(), partRels);
+            renderHeaderPart("header", "default", hf.header(), partRels, headerParts);
+            renderHeaderPart("footer", "default", hf.footer(), partRels, headerParts);
+            renderHeaderPart("header", "even", hf.evenHeader(), partRels, headerParts);
+            renderHeaderPart("footer", "even", hf.evenFooter(), partRels, headerParts);
             if (hf.titlePage()) {
-                writeHeaderPart("header", "first", hf.firstHeader().isEmpty() ? List.of(new Paragraph())
-                        : hf.firstHeader(), partRels);
-                writeHeaderPart("footer", "first", hf.firstFooter().isEmpty() ? List.of(new Paragraph())
-                        : hf.firstFooter(), partRels);
+                renderHeaderPart("header", "first", hf.firstHeader().isEmpty() ? List.of(new Paragraph())
+                        : hf.firstHeader(), partRels, headerParts);
+                renderHeaderPart("footer", "first", hf.firstFooter().isEmpty() ? List.of(new Paragraph())
+                        : hf.firstFooter(), partRels, headerParts);
             }
+        }
+        // Header rendering may assign image/link rel ids, so the one reverse index is built
+        // only now that every subpart is rendered and the maps are final.
+        PackageParts.RelIndex relIndex = PackageParts.relIndex(ctx);
+        for (RenderedPart part : headerParts) {
+            subPart(part.name(), part.xml(), relIndex);
         }
         boolean hasNumbering = numbering != null && !numbering.isEmpty();
         if (hasNumbering) {
@@ -184,7 +191,7 @@ public final class DocxWriter implements DocSink, Closeable {
         if (hasFootnotes()) {
             String sep = "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:separator/></w:r></w:p></w:footnote>"
                     + "<w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>";
-            subPart("word/footnotes.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:footnotes " + NS + ">" + sep + footnotes + "</w:footnotes>");
+            subPart("word/footnotes.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:footnotes " + NS + ">" + sep + footnotes + "</w:footnotes>", relIndex);
         }
         entry("word/styles.xml", StylesPart.xml(styleSheet, ctx.exactSizes));
         Map<String, String> embeds = embedFonts();
@@ -249,8 +256,10 @@ public final class DocxWriter implements DocSink, Closeable {
 
     private static final List<String> EMBED_KINDS = List.of("Regular", "Bold", "Italic", "BoldItalic");
 
-    private void writeHeaderPart(String kind, String type, List<Paragraph> content, Map<String, String> partRels)
-            throws IOException {
+    private record RenderedPart(String name, String xml) {}
+
+    private void renderHeaderPart(String kind, String type, List<Paragraph> content, Map<String, String> partRels,
+            List<RenderedPart> parts) {
         String relId = ctx.headerRelIds.get(kind + "|" + type);
         if (relId == null || content == null || content.isEmpty()) {
             return;
@@ -263,13 +272,13 @@ public final class DocxWriter implements DocSink, Closeable {
             body.paragraph(sb, p, false);
         }
         sb.append("</w:").append(kind.equals("header") ? "hdr" : "ftr").append('>');
-        subPart("word/" + name, sb.toString());
+        parts.add(new RenderedPart("word/" + name, sb.toString()));
         partRels.put(relId, kind + "|" + name);
     }
 
-    private void subPart(String name, String xml) throws IOException {
+    private void subPart(String name, String xml, PackageParts.RelIndex relIndex) throws IOException {
         entry(name, xml);
-        String rels = PackageParts.subPartRels(xml, ctx);
+        String rels = PackageParts.subPartRels(xml, relIndex);
         if (rels != null) {
             int slash = name.lastIndexOf('/');
             entry(name.substring(0, slash) + "/_rels/" + name.substring(slash + 1) + ".rels", rels);

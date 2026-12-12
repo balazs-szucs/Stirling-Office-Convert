@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.docx;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -72,25 +73,43 @@ final class PackageParts {
 
     private static final Pattern REL_ID = Pattern.compile("r:(?:id|embed)=\"(rId\\d+)\"");
 
+    // One reverse pass over the final link/image maps: rel id to its Relationship element(s),
+    // hyperlink entries before image entries, as a per-id scan of both maps used to emit.
+    static final class RelIndex {
+        private final Map<String, String> byRelId;
+
+        private RelIndex(Map<String, String> byRelId) {
+            this.byRelId = byRelId;
+        }
+    }
+
+    static RelIndex relIndex(PartContext ctx) {
+        Map<String, String> byRelId = new HashMap<>();
+        ctx.linkRels.forEach((url, rel) -> byRelId.merge(rel,
+                "<Relationship Id=\"" + rel + "\" Type=\"" + REL + "hyperlink\" Target=\"" + Xml.esc(url)
+                        + "\" TargetMode=\"External\"/>",
+                String::concat));
+        ctx.imageRels.forEach((name, rel) -> byRelId.merge(rel,
+                "<Relationship Id=\"" + rel + "\" Type=\"" + REL + "image\" Target=\"media/" + name + "\"/>",
+                String::concat));
+        return new RelIndex(byRelId);
+    }
+
     static String subPartRels(String xml, PartContext ctx) {
+        return subPartRels(xml, relIndex(ctx));
+    }
+
+    static String subPartRels(String xml, RelIndex index) {
         StringBuilder sb = new StringBuilder();
         Matcher m = REL_ID.matcher(xml);
         Set<String> seen = new HashSet<>();
         while (m.find()) {
             String id = m.group(1);
             if (seen.add(id)) {
-                ctx.linkRels.forEach((url, rel) -> {
-                    if (rel.equals(id)) {
-                        sb.append("<Relationship Id=\"").append(id).append("\" Type=\"").append(REL)
-                                .append("hyperlink\" Target=\"").append(Xml.esc(url)).append("\" TargetMode=\"External\"/>");
-                    }
-                });
-                ctx.imageRels.forEach((name, rel) -> {
-                    if (rel.equals(id)) {
-                        sb.append("<Relationship Id=\"").append(id).append("\" Type=\"").append(REL)
-                                .append("image\" Target=\"media/").append(name).append("\"/>");
-                    }
-                });
+                String entry = index.byRelId.get(id);
+                if (entry != null) {
+                    sb.append(entry);
+                }
             }
         }
         return sb.isEmpty() ? null : "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
