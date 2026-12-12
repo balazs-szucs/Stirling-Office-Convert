@@ -254,11 +254,23 @@ final class PageSvg extends PDFGraphicsStreamEngine {
     public void showForm(PDFormXObject form) throws IOException {
         if (budget.form() && !hidden.hidden(form) && depth < 64) {
             depth++;
+            int layerDepth = hidden.depth();
             try {
                 super.showForm(form);
             } finally {
                 depth--;
+                hidden.restore(layerDepth);
             }
+        }
+    }
+
+    @Override
+    public void showAnnotation(PDAnnotation annotation) throws IOException {
+        int layerDepth = hidden.depth();
+        try {
+            super.showAnnotation(annotation);
+        } finally {
+            hidden.restore(layerDepth);
         }
     }
 
@@ -275,10 +287,12 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         boolean isolated = group.getGroup() != null && group.getGroup().isIsolated();
         if (alpha >= 1 && mask == null && blend == null && !isolated) {
             depth++;
+            int layerDepth = hidden.depth();
             try {
                 super.showTransparencyGroup(group);
             } finally {
                 depth--;
+                hidden.restore(layerDepth);
             }
             return;
         }
@@ -307,10 +321,12 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         sb.append(">\n");
         out.levels.push(new Level(gs.getCurrentClippingPaths().size()));
         depth++;
+        int layerDepth = hidden.depth();
         try {
             super.showTransparencyGroup(group);
         } finally {
             depth--;
+            hidden.restore(layerDepth);
             flushText();
             closeLevel(out);
             out.sb.append("</g>").append(outer).append('\n');
@@ -475,10 +491,13 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             return maskIds.get(key);
         }
         String id = null;
+        int layerDepth = hidden.depth();
         try {
             id = buildMask(mask);
         } catch (IOException | RuntimeException e) {
             id = null;
+        } finally {
+            hidden.restore(layerDepth);
         }
         maskIds.put(key, id);
         return id;
@@ -1694,10 +1713,12 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             flushText();
             if (depth < MAX_DEPTH) {
                 depth++;
+                int layerDepth = hidden.depth();
                 try {
                     super.showType3Glyph(trm, font, code, displacement);
                 } finally {
                     depth--;
+                    hidden.restore(layerDepth);
                 }
             }
             flushText();

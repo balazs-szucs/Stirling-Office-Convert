@@ -120,7 +120,6 @@ final class GlyphCollector extends PDFStreamEngine {
     }
 
     private final FontResolver fonts;
-    // The TeX maths name test is a regex, so it runs once per resolved font rather than per glyph
     private FontInfo texChecked;
     private boolean texMath;
     private COSDictionary scaledFont;
@@ -297,10 +296,12 @@ final class GlyphCollector extends PDFStreamEngine {
         } else if (budget.form()) {
             int mark = clips.mark();
             int level = clips.level();
+            int layerDepth = hiddenContent.depth();
             try {
                 runner.showForm(form);
             } finally {
                 clips.leave(mark, level);
+                hiddenContent.restore(layerDepth);
             }
         }
     }
@@ -310,7 +311,23 @@ final class GlyphCollector extends PDFStreamEngine {
         if (hiddenContent.hidden(form)) {
             skippedHidden();
         } else if (budget.form()) {
-            super.showTransparencyGroup(form);
+            int layerDepth = hiddenContent.depth();
+            try {
+                super.showTransparencyGroup(form);
+            } finally {
+                hiddenContent.restore(layerDepth);
+            }
+        }
+    }
+
+    @Override
+    protected void showType3Glyph(Matrix textRenderingMatrix, PDType3Font font, int code, Vector displacement)
+            throws IOException {
+        int layerDepth = hiddenContent.depth();
+        try {
+            super.showType3Glyph(textRenderingMatrix, font, code, displacement);
+        } finally {
+            hiddenContent.restore(layerDepth);
         }
     }
 
@@ -329,10 +346,12 @@ final class GlyphCollector extends PDFStreamEngine {
     protected void processAnnotation(PDAnnotation annotation, PDAppearanceStream appearance) throws IOException {
         int mark = clips.mark();
         int level = clips.level();
+        int layerDepth = hiddenContent.depth();
         try {
             runner.processAnnotation(annotation, appearance);
         } finally {
             clips.leave(mark, level);
+            hiddenContent.restore(layerDepth);
         }
     }
 
@@ -1100,7 +1119,6 @@ final class GlyphCollector extends PDFStreamEngine {
         return tone >= 0 ? tone : PdfColours.toRgb(colour, 0);
     }
 
-    // Glyphs run in one font, so its scale and metrics are kept for the next glyph instead of looked up again
     private float fontScale(PDFont font) {
         COSDictionary key = font == null ? null : font.getCOSObject();
         if (key == null || key != scaledFont) {

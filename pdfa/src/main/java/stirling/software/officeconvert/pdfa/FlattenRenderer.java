@@ -31,7 +31,6 @@ final class FlattenRenderer extends GuardedRenderer {
 
     private Drawer drawer;
 
-
     FlattenRenderer(PDDocument doc) throws IOException {
         super(doc, "flattening transparency");
     }
@@ -55,7 +54,7 @@ final class FlattenRenderer extends GuardedRenderer {
 
     @Override
     protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
-        drawer = new Drawer(parameters);
+        drawer = new Drawer(parameters, document);
         return drawer;
     }
 
@@ -63,11 +62,10 @@ final class FlattenRenderer extends GuardedRenderer {
 
         private final Set<COSStream> groups = Collections.newSetFromMap(new IdentityHashMap<>());
 
-        // A form may be both a group and the soft mask applied to it, which is not a loop.
         private final Set<COSStream> masks = Collections.newSetFromMap(new IdentityHashMap<>());
 
-        Drawer(PageDrawerParameters parameters) throws IOException {
-            super(parameters, "flattening transparency");
+        Drawer(PageDrawerParameters parameters, PDDocument document) throws IOException {
+            super(parameters, "flattening transparency", document);
         }
 
         @Override
@@ -127,7 +125,6 @@ final class FlattenRenderer extends GuardedRenderer {
 
         @Override
         public void endPath() {
-            // A clip path is applied here, and intersecting a huge one is as slow as filling it.
             drawable();
             super.endPath();
         }

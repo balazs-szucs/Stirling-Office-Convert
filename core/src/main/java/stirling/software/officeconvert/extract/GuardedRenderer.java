@@ -28,6 +28,7 @@ import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.rendering.PageDrawer;
@@ -65,7 +66,7 @@ public class GuardedRenderer extends PDFRenderer {
 
     @Override
     protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
-        return new Drawer(parameters, pass);
+        return new Drawer(parameters, pass, document);
     }
 
     public static class Drawer extends PageDrawer {
@@ -77,6 +78,7 @@ public class GuardedRenderer extends PDFRenderer {
         private static final Set<String> PAINTS = Set.of("sh", "f", "F", "f*", "B", "B*", "b", "b*", "S", "s");
 
         private final OperatorBudget budget;
+        private final HiddenContent hidden;
         private int annotations;
         private int type3;
         private int patterns;
@@ -86,22 +88,44 @@ public class GuardedRenderer extends PDFRenderer {
         private Object[] replay;
 
         public Drawer(PageDrawerParameters parameters, String pass) throws IOException {
-            this(parameters, pass, OperatorBudget.MAX_FORMS, null);
+            this(parameters, pass, OperatorBudget.MAX_FORMS, null, null);
+        }
+
+        public Drawer(PageDrawerParameters parameters, String pass, PDDocument document) throws IOException {
+            this(parameters, pass, OperatorBudget.MAX_FORMS, null, document);
         }
 
         public Drawer(PageDrawerParameters parameters, String pass, PageTokens pageTokens) throws IOException {
-            this(parameters, pass, OperatorBudget.MAX_FORMS, pageTokens);
+            this(parameters, pass, OperatorBudget.MAX_FORMS, pageTokens, null);
+        }
+
+        public Drawer(PageDrawerParameters parameters, String pass, PageTokens pageTokens, PDDocument document)
+                throws IOException {
+            this(parameters, pass, OperatorBudget.MAX_FORMS, pageTokens, document);
         }
 
         Drawer(PageDrawerParameters parameters, String pass, int maxForms) throws IOException {
-            this(parameters, pass, maxForms, null);
+            this(parameters, pass, maxForms, null, null);
         }
 
-        private Drawer(PageDrawerParameters parameters, String pass, int maxForms, PageTokens pageTokens)
-                throws IOException {
+        private Drawer(PageDrawerParameters parameters, String pass, int maxForms, PageTokens pageTokens,
+                PDDocument document) throws IOException {
             super(parameters);
             budget = new OperatorBudget(pass, maxForms);
+            hidden = HiddenContent.of(document);
             this.pageTokens = pageTokens;
+        }
+
+        private void restoreHidden(int mark) {
+            int excess = hidden.depth() - mark;
+            if (excess <= 0) {
+                hidden.restore(mark);
+                return;
+            }
+            hidden.restore(mark);
+            for (int i = 0; i < excess; i++) {
+                endMarkedContentSequence();
+            }
         }
 
         @Override
@@ -128,7 +152,6 @@ public class GuardedRenderer extends PDFRenderer {
             }
         }
 
-        // True for the stand-in operator that replays the page's recorded content in place
         public boolean replays(Operator operator) {
             return replay != null && PageTokens.REPLAY.equals(operator.getName());
         }
@@ -161,10 +184,12 @@ public class GuardedRenderer extends PDFRenderer {
                 return super.getPaint(color);
             }
             patterns++;
+            int layerDepth = hidden.depth();
             try {
                 return super.getPaint(color);
             } finally {
                 patterns--;
+                restoreHidden(layerDepth);
             }
         }
 
@@ -178,6 +203,7 @@ public class GuardedRenderer extends PDFRenderer {
                 left = true;
                 return;
             }
+            hidden.operator(operator.getName(), operands, getResources());
             if (!PAINTS.contains(operator.getName())) {
                 super.processOperator(operator, operands);
                 return;
@@ -193,7 +219,12 @@ public class GuardedRenderer extends PDFRenderer {
         @Override
         public void showForm(PDFormXObject form) throws IOException {
             if (budget.form()) {
-                super.showForm(form);
+                int layerDepth = hidden.depth();
+                try {
+                    super.showForm(form);
+                } finally {
+                    restoreHidden(layerDepth);
+                }
             } else {
                 left = true;
             }
@@ -202,9 +233,24 @@ public class GuardedRenderer extends PDFRenderer {
         @Override
         public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
             if (budget.form()) {
-                super.showTransparencyGroup(form);
+                int layerDepth = hidden.depth();
+                try {
+                    super.showTransparencyGroup(form);
+                } finally {
+                    restoreHidden(layerDepth);
+                }
             } else {
                 left = true;
+            }
+        }
+
+        @Override
+        protected void processAnnotation(PDAnnotation annotation, PDAppearanceStream appearance) throws IOException {
+            int layerDepth = hidden.depth();
+            try {
+                super.processAnnotation(annotation, appearance);
+            } finally {
+                restoreHidden(layerDepth);
             }
         }
 
@@ -279,10 +325,12 @@ public class GuardedRenderer extends PDFRenderer {
                 return;
             }
             type3++;
+            int layerDepth = hidden.depth();
             try {
                 super.showType3Glyph(textRenderingMatrix, font, code, displacement);
             } finally {
                 type3--;
+                restoreHidden(layerDepth);
             }
         }
     }
