@@ -88,6 +88,35 @@ class CssTest {
         assertFalse(Media.matches("(prefers-color-scheme: dark)", VIEWPORT));
         assertFalse(Media.matches("(hover: hover)", VIEWPORT));
         assertFalse(Media.matches("(some-future-feature)", VIEWPORT));
+        // Chrome prints at 300dpi: resolution features are judged against that, not always true
+        assertTrue(Media.matches("(min-resolution: 2dppx)", VIEWPORT));
+        assertTrue(Media.matches("(min-resolution: 192dpi)", VIEWPORT));
+        assertTrue(Media.matches("(min-resolution: 300dpi)", VIEWPORT));
+        assertFalse(Media.matches("(min-resolution: 301dpi)", VIEWPORT));
+        assertFalse(Media.matches("(min-resolution: 4dppx)", VIEWPORT));
+        assertFalse(Media.matches("(max-resolution: 1dppx)", VIEWPORT));
+        assertTrue(Media.matches("(max-resolution: 400dpi)", VIEWPORT));
+        assertTrue(Media.matches("(resolution: 300dpi)", VIEWPORT));
+        assertTrue(Media.matches("(resolution: 3.125dppx)", VIEWPORT));
+        assertFalse(Media.matches("(resolution: 96dpi)", VIEWPORT));
+        assertFalse(Media.matches("(resolution: 1dppx)", VIEWPORT));
+        assertTrue(Media.matches("(min-resolution: 2x)", VIEWPORT));
+        assertTrue(Media.matches("(min-resolution: 75dpcm)", VIEWPORT));
+        assertFalse(Media.matches("(max-resolution: 38dpcm)", VIEWPORT));
+        assertTrue(Media.matches("(resolution >= 2dppx)", VIEWPORT));
+        assertFalse(Media.matches("(resolution <= 1dppx)", VIEWPORT));
+        assertTrue(Media.matches("(resolution = 300dpi)", VIEWPORT));
+        assertTrue(Media.matches("(resolution >= 96dpi) and (min-resolution: 300dpi)", VIEWPORT));
+        assertTrue(Media.matches("not (min-resolution: 4dppx)", VIEWPORT));
+        assertTrue(Media.matches("(resolution)", VIEWPORT));
+        assertFalse(Media.matches("(min-resolution)", VIEWPORT));
+        assertFalse(Media.matches("(min-resolution: banana)", VIEWPORT));
+        assertTrue(Media.matches("(-webkit-min-device-pixel-ratio: 2)", VIEWPORT));
+        assertTrue(Media.matches("(-webkit-min-device-pixel-ratio: 3.125)", VIEWPORT));
+        assertFalse(Media.matches("(-webkit-min-device-pixel-ratio: 4)", VIEWPORT));
+        assertFalse(Media.matches("(-webkit-max-device-pixel-ratio: 1)", VIEWPORT));
+        assertTrue(Media.matches("(-webkit-device-pixel-ratio: 3.125)", VIEWPORT));
+        assertFalse(Media.matches("(min-device-pixel-ratio: 2)", VIEWPORT));
     }
 
     @Test

@@ -19,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -227,6 +228,69 @@ class HtmlAssetsTest {
         Pdf pdf = convert(page, options());
         assertEquals(0, pdf.images());
         assertTrue(pdf.result().warnings().contains(HtmlImages.NOT_FETCHED), pdf.result().warnings().toString());
+    }
+
+    private static String dataUri(byte[] pngBytes) {
+        return "data:image/png;base64," + Base64.getEncoder().encodeToString(pngBytes);
+    }
+
+    private static String drawnImageSize(Path pdf) throws IOException {
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            for (PDPage page : doc.getPages()) {
+                for (var n : page.getResources().getXObjectNames()) {
+                    if (page.getResources().getXObject(n) instanceof PDImageXObject img) {
+                        return img.getWidth() + "x" + img.getHeight();
+                    }
+                }
+            }
+        }
+        return "none";
+    }
+
+    @Test
+    void srcsetOnlyDataUriDrawsItsDensestCandidate() throws IOException {
+        String red = dataUri(png(100, 50, Color.RED));
+        String green = dataUri(png(200, 100, Color.GREEN));
+        String blue = dataUri(png(400, 200, Color.BLUE));
+        // a data: comma is part of the URL run, not a candidate separator
+        assertEquals(red, HtmlImages.firstCandidate(red + " 1x, " + green + " 2x"));
+        assertEquals(blue, HtmlImages.bestCandidate(red + " 1x, " + green + " 2x, " + blue + " 3x"));
+        assertEquals(blue, HtmlImages.bestCandidate(red + " 100w, " + blue + " 400w, " + green + " 200w"));
+        assertEquals(blue, HtmlImages.bestCandidate(blue + " 2x, " + green + " 1x, " + red + " 0.5x"));
+        Path page = Files.write(dir.resolve("srcset.html"),
+                utf8("<img srcset='" + red + " 1x, " + green + " 2x, " + blue + " 3x'>"));
+        Pdf pdf = convert(page, options());
+        assertEquals(1, pdf.images(), pdf.result().warnings().toString());
+        assertEquals("400x200", drawnImageSize(dir.resolve("srcset.html.pdf")));
+    }
+
+    @Test
+    void srcIsNotDrawnOverASoundSrcsetButStaysTheFallback() throws IOException {
+        String red = dataUri(png(100, 50, Color.RED));
+        String green = dataUri(png(200, 100, Color.GREEN));
+        String blue = dataUri(png(400, 200, Color.BLUE));
+        Path page = Files.write(dir.resolve("src-over.html"),
+                utf8("<img style='width:200px' src='" + red + "' sizes='200px' srcset='"
+                        + green + " 200w, " + blue + " 400w'>"));
+        Pdf pdf = convert(page, options());
+        assertEquals(1, pdf.images(), pdf.result().warnings().toString());
+        assertEquals("400x200", drawnImageSize(dir.resolve("src-over.html.pdf")));
+        Path broken = Files.write(dir.resolve("src-fallback.html"),
+                utf8("<img src='" + red + "' srcset='" + green + " banana'>"));
+        Pdf fellBack = convert(broken, options());
+        assertEquals(1, fellBack.images(), fellBack.result().warnings().toString());
+        assertEquals("100x50", drawnImageSize(dir.resolve("src-fallback.html.pdf")));
+    }
+
+    @Test
+    void linkedSrcsetPicksTheWidestCandidate() throws IOException {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("index.html", utf8("<img srcset='small.png 100w, large.png 400w' sizes='200px'>"));
+        entries.put("small.png", png(100, 50, Color.RED));
+        entries.put("large.png", png(400, 200, Color.BLUE));
+        Pdf pdf = convert(zip("srcset.zip", entries), packages());
+        assertEquals(1, pdf.images(), pdf.result().warnings().toString());
+        assertEquals("400x200", drawnImageSize(dir.resolve("srcset.zip.pdf")));
     }
 
     @Test

@@ -68,8 +68,16 @@ final class HtmlImages {
 
     Picture picture(Element img, Map<String, String> d, Look look, float maxWidth, float maxHeight) throws IOException {
         String src = img.attr("src").strip();
-        if (src.isEmpty()) {
-            src = firstCandidate(img.attr("srcset"));
+        String srcset = img.attr("srcset");
+        if (!srcset.isBlank()) {
+            // A printed page is read at any zoom, so the densest candidate is the one to embed;
+            // a src placeholder at 1x would print blurry at the size the page shows it
+            String best = bestCandidate(srcset);
+            if (!best.isEmpty()) {
+                src = best;
+            } else if (src.isEmpty()) {
+                src = firstCandidate(srcset);
+            }
         }
         if (src.regionMatches(true, 0, "data:image/svg", 0, 14)) {
             return svgImage(src, img, d, look, maxWidth, maxHeight);
@@ -354,15 +362,128 @@ final class HtmlImages {
     }
 
     static String firstCandidate(String srcset) {
-        String s = srcset.strip();
-        if (s.isEmpty()) {
-            return "";
+        int i = skipSeparators(srcset, 0);
+        int end = urlEnd(srcset, i);
+        return srcset.substring(i, end);
+    }
+
+    // The densest candidate's URL, or "" when the srcset has none or does not parse cleanly.
+    // Candidates follow the HTML splitting loop: the URL is the run to the next whitespace
+    // (a data: comma stays inside it), trailing commas on the run are the separator.
+    static String bestCandidate(String srcset) {
+        String bestW = "";
+        long widest = 0;
+        String bestX = "";
+        float densest = 0;
+        int i = 0;
+        int count = 0;
+        while (true) {
+            i = skipSeparators(srcset, i);
+            if (i >= srcset.length()) {
+                break;
+            }
+            if (++count > 1_000) {
+                return "";
+            }
+            int runEnd = i;
+            while (runEnd < srcset.length() && !Character.isWhitespace(srcset.charAt(runEnd))) {
+                runEnd++;
+            }
+            int end = runEnd;
+            while (end > i && srcset.charAt(end - 1) == ',') {
+                end--;
+            }
+            String url = srcset.substring(i, end);
+            if (url.isEmpty()) {
+                return "";
+            }
+            boolean separated = end < runEnd;
+            i = runEnd;
+            long w = 0;
+            float x = 0;
+            while (!separated) {
+                while (i < srcset.length() && Character.isWhitespace(srcset.charAt(i))) {
+                    i++;
+                }
+                if (i >= srcset.length() || srcset.charAt(i) == ',') {
+                    break;
+                }
+                int start = i;
+                while (i < srcset.length() && !Character.isWhitespace(srcset.charAt(i))
+                        && srcset.charAt(i) != ',') {
+                    i++;
+                }
+                String token = srcset.substring(start, i);
+                if (w == 0 && x == 0 && token.endsWith("w")) {
+                    w = descriptorWidth(token);
+                    if (w <= 0) {
+                        return "";
+                    }
+                } else if (w == 0 && x == 0 && token.endsWith("x")) {
+                    x = descriptorDensity(token);
+                    if (!(x > 0)) {
+                        return "";
+                    }
+                } else {
+                    return "";
+                }
+            }
+            if (w > widest) {
+                widest = w;
+                bestW = url;
+            }
+            float density = x > 0 ? x : 1f;
+            if (density > densest) {
+                densest = density;
+                bestX = url;
+            }
         }
-        int end = 0;
-        while (end < s.length() && !Character.isWhitespace(s.charAt(end)) && s.charAt(end) != ',') {
+        return !bestW.isEmpty() ? bestW : bestX;
+    }
+
+    private static int skipSeparators(String s, int i) {
+        while (i < s.length() && (Character.isWhitespace(s.charAt(i)) || s.charAt(i) == ',')) {
+            i++;
+        }
+        return i;
+    }
+
+    // End of the URL run starting at i, stripped of any trailing separator commas
+    private static int urlEnd(String s, int i) {
+        int end = i;
+        while (end < s.length() && !Character.isWhitespace(s.charAt(end))) {
             end++;
         }
-        return s.substring(0, end);
+        while (end > i && s.charAt(end - 1) == ',') {
+            end--;
+        }
+        return end;
+    }
+
+    private static long descriptorWidth(String token) {
+        String digits = token.substring(0, token.length() - 1);
+        if (digits.isEmpty()) {
+            return 0;
+        }
+        for (int i = 0; i < digits.length(); i++) {
+            if (!Character.isDigit(digits.charAt(i))) {
+                return 0;
+            }
+        }
+        try {
+            return Long.parseLong(digits);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private static float descriptorDensity(String token) {
+        try {
+            float n = Float.parseFloat(token.substring(0, token.length() - 1));
+            return n >= 0 && Float.isFinite(n) ? n : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     private static Element parseSvg(String src) {
