@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.build;
 
+import java.awt.Paint;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.GeneralPath;
 import java.awt.geom.Path2D;
@@ -12,6 +13,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.state.PDTextState;
@@ -25,6 +27,7 @@ import org.apache.pdfbox.util.Matrix;
 import stirling.software.officeconvert.extract.SkewedText;
 import org.apache.pdfbox.util.Vector;
 
+import stirling.software.officeconvert.extract.DeviceCmykMask;
 import stirling.software.officeconvert.extract.GuardedRenderer;
 import stirling.software.officeconvert.extract.PageTokens;
 import stirling.software.officeconvert.extract.RgbGroup;
@@ -54,7 +57,6 @@ final class FigureRenderer extends PDFRenderer {
 
     private boolean slanted;
 
-    // Flow documents draw slanted text as artwork, so text-free renders still paint it.
     FigureRenderer withSlantedText(boolean on) {
         slanted = on;
         return this;
@@ -70,6 +72,7 @@ final class FigureRenderer extends PDFRenderer {
         return new GuardedRenderer.Drawer(parameters, "rendering a figure", tokens) {
             private boolean painting;
             private int masks;
+            private boolean cmykMask;
 
             @Override
             public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
@@ -79,11 +82,27 @@ final class FigureRenderer extends PDFRenderer {
             @Override
             protected void processSoftMask(PDTransparencyGroup group) throws IOException {
                 masks++;
+                boolean previous = cmykMask;
+                if (DeviceCmykMask.deviceCmyk(group)) {
+                    cmykMask = true;
+                }
                 try {
                     super.processSoftMask(group);
                 } finally {
                     masks--;
+                    cmykMask = previous;
                 }
+            }
+
+            @Override
+            protected Paint getPaint(PDColor colour) throws IOException {
+                if (cmykMask) {
+                    Paint grey = DeviceCmykMask.luminosityGrey(colour);
+                    if (grey != null) {
+                        return grey;
+                    }
+                }
+                return super.getPaint(colour);
             }
 
             @Override

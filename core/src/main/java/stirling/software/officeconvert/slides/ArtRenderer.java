@@ -19,6 +19,7 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
@@ -31,6 +32,7 @@ import org.apache.pdfbox.rendering.PageDrawerParameters;
 import org.apache.pdfbox.util.Matrix;
 import org.apache.pdfbox.util.Vector;
 
+import stirling.software.officeconvert.extract.DeviceCmykMask;
 import stirling.software.officeconvert.extract.GuardedRenderer;
 import stirling.software.officeconvert.extract.HiddenContent;
 import stirling.software.officeconvert.extract.PageTokens;
@@ -120,6 +122,7 @@ final class ArtRenderer extends PDFRenderer {
         private int order;
         private int group;
         private int nested;
+        private boolean cmykMask;
 
         Drawer(PageDrawerParameters parameters) throws IOException {
             super(parameters, "drawing slide art", tokens);
@@ -182,7 +185,26 @@ final class ArtRenderer extends PDFRenderer {
 
         @Override
         protected void processSoftMask(PDTransparencyGroup group) throws IOException {
-            paint(() -> super.processSoftMask(group));
+            boolean previous = cmykMask;
+            if (DeviceCmykMask.deviceCmyk(group)) {
+                cmykMask = true;
+            }
+            try {
+                paint(() -> super.processSoftMask(group));
+            } finally {
+                cmykMask = previous;
+            }
+        }
+
+        @Override
+        protected java.awt.Paint getPaint(PDColor colour) throws IOException {
+            if (cmykMask) {
+                java.awt.Paint grey = DeviceCmykMask.luminosityGrey(colour);
+                if (grey != null) {
+                    return grey;
+                }
+            }
+            return super.getPaint(colour);
         }
 
         @Override

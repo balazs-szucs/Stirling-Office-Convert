@@ -73,6 +73,47 @@ class SoftMaskTest {
         assertWord(pdf);
     }
 
+    @Test
+    void aFillUnderACmykLuminosityMaskIsDrawnHalfSeeThroughInWord() throws Exception {
+        assertExactWord(masked("fill-cmyk.pdf", COSName.DEVICECMYK, FILL, "0 0 0 0.5 k 0 0 300 300 re f"));
+    }
+
+    @Test
+    void aFillUnderACmykLuminosityMaskIsDrawnHalfSeeThroughInPowerPoint() throws Exception {
+        assertExactSlides(masked("fill-cmyk.pdf", COSName.DEVICECMYK, FILL, "0 0 0 0.5 k 0 0 300 300 re f"));
+    }
+
+    private void assertExactWord(Path pdf) throws IOException {
+        Path docx = dir.resolve("exact.docx");
+        PdfToDocx.convert(pdf, docx, PdfToDocx.Options.defaults());
+        assertExactBlended(docx, "word/");
+    }
+
+    private void assertExactSlides(Path pdf) throws IOException {
+        Path pptx = dir.resolve("exact.pptx");
+        PdfToPptx.convert(pdf, pptx, PdfToPptx.Options.defaults());
+        assertExactBlended(pptx, "ppt/");
+    }
+
+    private static void assertExactBlended(Path office, String root) throws IOException {
+        try (ZipFile zip = new ZipFile(office.toFile())) {
+            List<Color> centres = new ArrayList<>();
+            StringBuilder xml = new StringBuilder();
+            for (ZipEntry e : zip.stream().toList()) {
+                if (e.getName().startsWith(root + "media/")) {
+                    BufferedImage img = ImageIO.read(zip.getInputStream(e));
+                    centres.add(new Color(img.getRGB(img.getWidth() / 2, img.getHeight() / 2), true));
+                } else if (e.getName().endsWith(".xml")) {
+                    xml.append(new String(zip.getInputStream(e).readAllBytes(), StandardCharsets.UTF_8));
+                }
+            }
+            assertTrue(centres.stream().anyMatch(c -> Math.abs(c.getRed() - 128) <= 3
+                            && c.getGreen() <= 3 && Math.abs(c.getBlue() - 128) <= 3),
+                    "pictures " + centres);
+            assertFalse(xml.toString().contains("<a:srgbClr val=\"0000FF\"/>"), "the blue is not drawn unmasked");
+        }
+    }
+
     private void assertWord(Path pdf) throws IOException {
         Path docx = dir.resolve("out.docx");
         PdfToDocx.convert(pdf, docx, PdfToDocx.Options.defaults());
@@ -108,6 +149,10 @@ class SoftMaskTest {
     }
 
     private Path masked(String name, COSName maskSpace, String content) throws IOException {
+        return masked(name, maskSpace, content, "0.5 g 0 0 300 300 re f");
+    }
+
+    private Path masked(String name, COSName maskSpace, String content, String maskContent) throws IOException {
         Path pdf = dir.resolve(name);
         try (PDDocument doc = new PDDocument()) {
             PDPage page = new PDPage(new PDRectangle(300, 300));
@@ -129,7 +174,7 @@ class SoftMaskTest {
             group.setItem(COSName.CS, maskSpace);
             maskShape.getCOSObject().setItem(COSName.GROUP, group);
             try (OutputStream out = maskShape.getContentStream().createOutputStream()) {
-                out.write("0.5 g 0 0 300 300 re f".getBytes(StandardCharsets.US_ASCII));
+                out.write(maskContent.getBytes(StandardCharsets.US_ASCII));
             }
             COSDictionary mask = new COSDictionary();
             mask.setItem(COSName.TYPE, COSName.MASK);

@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.html;
 
+import java.awt.Paint;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -35,6 +36,8 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
+import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.action.PDAction;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
@@ -49,6 +52,7 @@ import org.apache.pdfbox.util.Matrix;
 import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.build.RgbPixels;
+import stirling.software.officeconvert.extract.DeviceCmykMask;
 import stirling.software.officeconvert.extract.GuardedRenderer;
 import stirling.software.officeconvert.extract.PdfColours;
 import stirling.software.officeconvert.memory.Admission;
@@ -156,7 +160,7 @@ public final class FixedHtml {
         OutputStream out = new KeepOpen(target);
         Writer w = new OutputStreamWriter(out, StandardCharsets.UTF_8);
         w.write(head(doc, options));
-        GuardedRenderer renderer = options.text() == Text.LIVE ? new WithoutText(doc) : new GuardedRenderer(doc, PASS);
+        GuardedRenderer renderer = new WithoutText(doc, options.text() == Text.LIVE);
         renderer.setSubsamplingAllowed(true);
         Fonts fonts = new Fonts(options.text() == Text.LIVE ? options.fonts() : null);
         Set<String> sizes = new HashSet<>();
@@ -588,17 +592,47 @@ public final class FixedHtml {
 
     private static final class WithoutText extends GuardedRenderer {
 
-        WithoutText(PDDocument doc) throws IOException {
+        private final boolean textFree;
+
+        WithoutText(PDDocument doc, boolean textFree) throws IOException {
             super(doc, PASS);
+            this.textFree = textFree;
         }
 
         @Override
         protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
             return new GuardedRenderer.Drawer(parameters, PASS) {
+                private boolean cmykMask;
+
+                @Override
+                protected void processSoftMask(PDTransparencyGroup group) throws IOException {
+                    boolean previous = cmykMask;
+                    if (DeviceCmykMask.deviceCmyk(group)) {
+                        cmykMask = true;
+                    }
+                    try {
+                        super.processSoftMask(group);
+                    } finally {
+                        cmykMask = previous;
+                    }
+                }
+
+                @Override
+                protected Paint getPaint(PDColor colour) throws IOException {
+                    if (cmykMask) {
+                        Paint grey = DeviceCmykMask.luminosityGrey(colour);
+                        if (grey != null) {
+                            return grey;
+                        }
+                    }
+                    return super.getPaint(colour);
+                }
+
                 @Override
                 protected void showFontGlyph(Matrix matrix, PDFont font, int code, Vector displacement)
                         throws IOException {
-                    if (inPattern() || getGraphicsState().getTextState().getRenderingMode().isClip() || font.toUnicode(code) == null) {
+                    if (!textFree || inPattern() || getGraphicsState().getTextState().getRenderingMode().isClip()
+                            || font.toUnicode(code) == null) {
                         super.showFontGlyph(matrix, font, code, displacement);
                     }
                 }
@@ -606,7 +640,8 @@ public final class FixedHtml {
                 @Override
                 protected void showType3Glyph(Matrix matrix, PDType3Font font, int code, Vector displacement)
                         throws IOException {
-                    if (inPattern() || getGraphicsState().getTextState().getRenderingMode().isClip() || font.toUnicode(code) == null) {
+                    if (!textFree || inPattern() || getGraphicsState().getTextState().getRenderingMode().isClip()
+                            || font.toUnicode(code) == null) {
                         super.showType3Glyph(matrix, font, code, displacement);
                     }
                 }
