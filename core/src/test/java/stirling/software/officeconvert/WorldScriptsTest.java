@@ -489,6 +489,32 @@ class WorldScriptsTest {
     }
 
     @Test
+    void verticalRubySplitColumnStaysVerticalText() throws Exception {
+        // Gloss run interrupts the base column in stream order; its head must stay vertical.
+        List<Text> texts = new java.util.ArrayList<>(List.of(Text.line("\u7E26\u66F8\u304D\u306E\u4F8B\u3067\u3059", false, 100)));
+        texts.add(Text.column("\u6771\u4EAC", 400, 200, 12));
+        texts.add(Text.column("\u3068\u3046\u304D\u3087\u3046", 412, 200, 6));
+        texts.add(Text.column("\u306F\u65E5\u672C", 400, 224, 12));
+        String body = parts(convert(WorldPdfs.mapped(texts), OfficeConvert.Format.DOCX)).get("word/document.xml");
+        assertTrue(body.contains("vert=\"eaVert\""), "ruby-split column stays vertical text");
+        assertTrue(body.contains("\u6771\u4EAC\u306F\u65E5\u672C"), "base column reads as one run: " + body);
+        assertTrue(body.contains("\u3068\u3046\u304D\u3087\u3046"), "gloss kept");
+    }
+
+    @Test
+    void tateChuYokoHalvesStayVerticalText() throws Exception {
+        // Horizontal digits interrupt the column in stream order; both halves stay vertical.
+        List<Text> texts = new java.util.ArrayList<>(List.of(Text.line("\u7E26\u66F8\u304D\u306E\u4F8B\u3067\u3059", false, 100)));
+        texts.add(Text.column("\u897F\u66A6", 300, 200, 12));
+        texts.add(Text.line("2026", false, 224).at(300, 10, 40));
+        texts.add(Text.column("\u5E74\u3067\u3059", 300, 236, 12));
+        String body = parts(convert(WorldPdfs.mapped(texts), OfficeConvert.Format.DOCX)).get("word/document.xml");
+        assertTrue(body.contains("vert=\"eaVert\""), "tate-chu-yoko halves stay vertical text");
+        assertTrue(body.contains("\u897F\u66A6 \u5E74\u3067\u3059"), "both halves in one vertical box: " + body);
+        assertTrue(body.contains(">2026<"), "tate-chu-yoko digits kept");
+    }
+
+    @Test
     void verticalBoxesSitInTheTextWhereTheyAppearOnThePage() throws Exception {
         String above = "\u7B2C\u4E00\u6761\u4EBA\u4EBA\u751F\u800C\u81EA\u7531\u3002";
         String[] cells = {"\u7B2C\u4E00\u6761", "\u4EBA\u4EBA\u751F\u800C", "\u7B2C\u4E8C\u6761", "\u4EBA\u4EBA\u6709\u8CC7"};

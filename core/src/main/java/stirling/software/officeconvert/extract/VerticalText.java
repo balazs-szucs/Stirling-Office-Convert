@@ -25,15 +25,27 @@ final class VerticalText {
             }
         }
         columns.add(run);
-        List<Glyph> lifted = new ArrayList<>();
+        boolean[] kept = new boolean[columns.size()];
         List<Glyph> previous = null;
-        for (List<Glyph> column : columns) {
-            boolean kept = column.size() >= MIN_COLUMN || !column.isEmpty() && previous != null && nextColumn(previous, column);
-            if (kept) {
-                lifted.addAll(column);
+        for (int i = 0; i < columns.size(); i++) {
+            List<Glyph> column = columns.get(i);
+            kept[i] = column.size() >= MIN_COLUMN || !column.isEmpty() && previous != null && nextColumn(previous, column);
+            if (kept[i]) {
                 previous = column;
             } else if (!column.isEmpty()) {
                 previous = null;
+            }
+        }
+        // Short stack interrupted by a gloss or horizontal run, resumed at same x, stays one column.
+        for (int i = 0; i < columns.size(); i++) {
+            if (!kept[i] && columns.get(i).size() >= 2 && continues(columns, kept, i)) {
+                kept[i] = true;
+            }
+        }
+        List<Glyph> lifted = new ArrayList<>();
+        for (int i = 0; i < columns.size(); i++) {
+            if (kept[i]) {
+                lifted.addAll(columns.get(i));
             }
         }
         if (lifted.isEmpty()) {
@@ -45,6 +57,25 @@ final class VerticalText {
         for (Glyph g : lifted) {
             rotated.add(turned(g));
         }
+    }
+
+    private static boolean continues(List<List<Glyph>> columns, boolean[] kept, int index) {
+        List<Glyph> column = columns.get(index);
+        Glyph first = column.getFirst();
+        Glyph last = column.getLast();
+        for (int j = 0; j < columns.size(); j++) {
+            if (j == index || !kept[j] || columns.get(j).isEmpty()) {
+                continue;
+            }
+            List<Glyph> other = columns.get(j);
+            Glyph anchor = j < index ? other.getLast() : other.getFirst();
+            float gap = j < index ? first.baseline - anchor.baseline : anchor.baseline - last.baseline;
+            if (gap > 0 && gap < 3f * last.size && Math.abs(anchor.x - last.x) < 0.1f * last.size
+                    && Math.abs(anchor.size - last.size) <= 0.1f * last.size) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean follows(Glyph prev, Glyph g) {
