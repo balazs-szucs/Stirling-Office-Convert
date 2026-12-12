@@ -452,6 +452,44 @@ class PositionedTest {
     }
 
     @Test
+    void individualTransformPropertiesComposeBeforeTheTransformList() {
+        Transform t = Transform.of(Map.of("translate", "20pt 10pt", "rotate", "90deg", "scale", "2 3",
+                "transform", "translateX(5pt)"), 12, 100, 40);
+        assertEquals(90, t.rotation(), 0.01f);
+        assertEquals(2, t.scaleX(), 0.01f);
+        assertEquals(3, t.scaleY(), 0.01f);
+        assertEquals(20, t.dx(), 0.01f);
+        assertEquals(20, t.dy(), 0.01f);
+        Transform x = Transform.of(Map.of("rotate", "x 55deg"), 12, 100, 40);
+        assertEquals(0, x.rotation(), 0.01f);
+        assertEquals(1, x.scaleX(), 0.01f);
+        assertEquals(Math.cos(Math.toRadians(55)), x.scaleY(), 0.01f);
+        assertTrue(Transform.of(Map.of("translate", "none", "scale", "none"), 12, 100, 40).none());
+        assertTrue(Positioned.contains(Map.of("rotate", "30deg")));
+        assertFalse(Positioned.contains(Map.of("rotate", "none")));
+    }
+
+    @Test
+    void anIndividualTranslateMovesItsBlockButNotTheNext() throws IOException {
+        Pdf moved = html("indiv.html", "<html><body><p>Above</p><p style=\"translate:60pt 0pt\">Shifted</p>"
+                + "<p>Below</p></body></html>");
+        Pdf still = html("plain.html", "<html><body><p>Above</p><p>Shifted</p><p>Below</p></body></html>");
+        assertEquals(still.first("Shifted").x() + 60, moved.first("Shifted").x(), 2);
+        assertEquals(still.first("Below").y(), moved.first("Below").y(), 2);
+        assertEquals(still.first("Shifted").y(), moved.first("Shifted").y(), 2);
+    }
+
+    @Test
+    void anIndividualRotateTurnsItsBlock() throws IOException {
+        Pdf p = html("indiv-rot.html", "<html><head><style>body{font-size:12pt;line-height:14pt}p{margin:0}</style>"
+                + "</head><body><p>Before</p>"
+                + "<div style=\"width:200pt;height:40pt;rotate:90deg\">Turned</div><p>After</p></body></html>");
+        Word turned = p.first("Turned");
+        assertNotNull(turned, p.words().toString());
+        assertEquals(270, turned.dir(), 1);
+    }
+
+    @Test
     void theBackgroundShorthandKeepsItsPictureAndItsLayout() {
         Map<String, String> d = Css.declarations(
                 "background: #f8fafc url('logo.png') no-repeat right 10px top 10px / 120px auto");

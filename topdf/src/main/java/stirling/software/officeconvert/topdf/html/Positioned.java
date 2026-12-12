@@ -42,8 +42,13 @@ final class Positioned {
         if (p.equals("relative") || p.equals("absolute") || p.equals("fixed") || p.equals("sticky")) {
             return true;
         }
-        String t = d.get("transform");
-        return t != null && !t.strip().equalsIgnoreCase("none") && !t.isBlank();
+        for (String prop : new String[] {"transform", "translate", "rotate", "scale"}) {
+            String t = d.get(prop);
+            if (t != null && !t.strip().equalsIgnoreCase("none") && !t.strip().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static boolean placedVertically(Map<String, String> d) {
@@ -204,7 +209,7 @@ final class Positioned {
         } else {
             y = mT;
         }
-        Transform t = Transform.of(d.get("transform"), em, w, h);
+        Transform t = Transform.of(d, em, w, h);
         float sw = w * t.scaleX();
         float sh = h * t.scaleY();
         x += (w - sw) / 2 + t.dx();
@@ -275,7 +280,7 @@ final class Positioned {
         } else {
             y = inFlow ? 0 : mT;
         }
-        Transform t = Transform.of(d.get("transform"), look.size, w, h);
+        Transform t = Transform.of(d, look.size, w, h);
         float sw = w * t.scaleX();
         float sh = h * t.scaleY();
         x += (w - sw) / 2 + t.dx();

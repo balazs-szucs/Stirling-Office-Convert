@@ -616,7 +616,7 @@ final class Flow {
             case "br" -> inline(new Inline.Break(), look);
             case "img" -> image(e, d, look, frame);
             case "svg" -> {
-                if (onOwnLine(e, d, look) && Transform.of(d.get("transform"), look.size, 0, 0).shiftOnly()) {
+                if (onOwnLine(e, d, look) && Transform.of(d, look.size, 0, 0).shiftOnly()) {
                     HtmlImages.Labelled drawn = ctx.images().labelledSvg(e, d, look, frame.width(), pictureRoom());
                     if (drawn != null) {
                         labelled(drawn, d, look, frame);
@@ -877,7 +877,7 @@ final class Flow {
         flush();
         frame = page(d.get("page"), frame);
         float em = look.size;
-        Transform turn = forceInline > 0 ? Transform.NONE : Transform.of(d.get("transform"), em, frame.width(), 0);
+        Transform turn = forceInline > 0 ? Transform.NONE : Transform.of(d, em, frame.width(), 0);
         if (!turn.shiftOnly() && ctx.positions()) {
             lifted(e, d, look, frame, depth);
             return;
@@ -2319,7 +2319,7 @@ final class Flow {
         float bottom = BoxCss.length(d.get("margin-bottom"), em, frame.width());
         Positioned.Placed p = Positioned.lay(ctx, new Positioned.Item(e, d, look), frame.width(), Float.NaN, true,
                 depth);
-        Transform t = Transform.of(d.get("transform"), em, p.width(), p.height());
+        Transform t = Transform.of(d, em, p.width(), p.height());
         float roomHeight = p.height() / Math.max(0.05f, t.scaleY());
         margin(top);
         Paragraph hold = anchorParagraph(columned(Positioned.moved(p.drawings(), originX() + frame.left(), pendingSpace,
