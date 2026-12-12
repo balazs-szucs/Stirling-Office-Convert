@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+@page { margin: 36pt; }
+body { font-family: Arial, sans-serif; font-size: 28pt; margin: 0; }
+/* 1: :where() alone matches, in red */
+:where(#w1) { color: red; }
+/* 2: :where() adds 0, so the type selector wins: blue */
+:where(#w2) { color: red; }
+p.t2 { color: blue; }
+/* 3: :is() takes its most specific argument (0,1,0), so p.a (0,1,1) wins: blue */
+:is(.a3,.b3) { color: red; }
+p.a3 { color: blue; }
+/* 4: :not() takes its most specific argument; red (0,1,1) first, blue (0,1,1) later wins on order: blue */
+p:not(.a4,.b4) { color: red; }
+p.c4 { color: blue; }
+</style></head><body>
+<p id="w1">WhereAloneAa</p>
+<p id="w2" class="t2">WhereZeroAa</p>
+<p class="a3">IsMaxAaBb</p>
+<p class="c4">NotMaxAaBb</p>
+</body></html>
