@@ -117,6 +117,7 @@ final class KeyedPdfParser extends PDFParser {
         if (COSName.XREF.equals(dic.getItem(COSName.TYPE)) && BrotliStreams.uses(stream)) {
             decodeBrotli(stream);
         }
+        CMapRepair.repair(stream);
         return stream;
     }
 
@@ -127,6 +128,9 @@ final class KeyedPdfParser extends PDFParser {
         if (object instanceof COSStream stream && BrotliStreams.uses(stream)
                 && (allStreams || BrotliStreams.structural(stream))) {
             decodeBrotli(stream);
+        }
+        if (object instanceof COSStream stream) {
+            CMapRepair.repair(stream);
         }
         return object;
     }
