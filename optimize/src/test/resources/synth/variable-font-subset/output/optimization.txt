@@ -1,0 +1,5 @@
+input  program tables: [FFTM, GDEF, GPOS, GSUB, HVAR, OS/2, cmap, cvt , fpgm, fvar, gasp, glyf, gvar, head, hhea, hmtx, kern, loca, maxp, name, post, prep]
+input  program bytes:  410804
+output program tables: [FFTM, GDEF, GPOS, GSUB, HVAR, OS/2, cmap, cvt , fpgm, fvar, gasp, glyf, gvar, head, hhea, hmtx, kern, loca, maxp, name, post, prep]
+output program bytes:  410804
+variation tables kept: true

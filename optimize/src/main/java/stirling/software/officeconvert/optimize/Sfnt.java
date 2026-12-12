@@ -27,6 +27,9 @@ final class Sfnt {
 
     private static final Set<String> LOOKUP = Set.of("cmap", "OS/2");
 
+    // Variation glyphs live in gvar/HVAR, not in the default outlines subset() keeps, so hollowing a variable font would
+    private static final Set<String> VARIABLE = Set.of("fvar", "gvar", "HVAR", "MVAR", "avar", "cvar");
+
     private static final int MAX_COMPONENT_DEPTH = 64;
 
     private static final int TRUE = 0x74727565;
@@ -100,6 +103,11 @@ final class Sfnt {
         List<Table> tables = tables(font);
         if (tables == null || !glyphsInside(font, tables)) {
             return null;
+        }
+        for (Table t : tables) {
+            if (VARIABLE.contains(t.tag)) {
+                return null;
+            }
         }
         Table head = find(tables, "head");
         Table maxp = find(tables, "maxp");

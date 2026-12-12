@@ -181,6 +181,32 @@ class SfntTest {
     }
 
     @Test
+    void aSubsetRefusesVariableFontsButTidyKeepsTheirVariationTables() throws Exception {
+        Map<String, byte[]> tables = tables(liberation());
+        tables.remove("DSIG");
+        tables.remove("meta");
+        BitSet used = new BitSet();
+        used.set(0, 11);
+
+        byte[] variable = font(new LinkedHashMap<>(tables) {{
+            put("fvar", new byte[20]);
+            put("gvar", new byte[8]);
+            put("HVAR", new byte[16]);
+        }}, 0);
+        assertNull(Sfnt.subset(variable, used, true),
+                "hollowing a variable font would freeze it at the default instance");
+
+        byte[] tidied = Sfnt.tidy(withLeftovers(variable));
+        assertNotNull(tidied);
+        Map<String, byte[]> kept = tables(tidied);
+        assertTrue(kept.containsKey("fvar") && kept.containsKey("gvar") && kept.containsKey("HVAR"),
+                "tidy rewrites only the directory, so variation tables survive");
+
+        assertNotNull(Sfnt.subset(font(tables, 0), used, true),
+                "the same program without variation tables still subsets");
+    }
+
+    @Test
     void aSubsetRefusesLocaOffsetsThatRunBackwards() {
         int glyphs = 32_766;
         ByteBuffer loca = ByteBuffer.allocate((glyphs + 1) * 2);
