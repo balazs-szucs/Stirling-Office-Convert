@@ -25,9 +25,11 @@ import org.commonmark.ext.task.list.items.TaskListItemMarker;
 import org.commonmark.node.AbstractVisitor;
 import org.commonmark.node.BlockQuote;
 import org.commonmark.node.Code;
+import org.commonmark.node.CustomNode;
 import org.commonmark.node.HardLineBreak;
 import org.commonmark.node.Heading;
 import org.commonmark.node.Image;
+import org.commonmark.node.Link;
 import org.commonmark.node.ListBlock;
 import org.commonmark.node.ListItem;
 import org.commonmark.node.Node;
@@ -160,6 +162,20 @@ public final class MarkdownPage {
             }
 
             @Override
+            public void visit(Image image) {
+                // Rendered plain text has no image text: the alt attribute is not a text node.
+            }
+
+            @Override
+            public void visit(CustomNode custom) {
+                if (custom instanceof MathSpan span) {
+                    b.append(span.tex());
+                } else {
+                    visitChildren(custom);
+                }
+            }
+
+            @Override
             public void visit(SoftLineBreak softLineBreak) {
                 b.append(' ');
             }
@@ -189,6 +205,10 @@ public final class MarkdownPage {
         public void setAttributes(Node node, String tagName, Map<String, String> attributes) {
             switch (node) {
                 case Heading heading when heading.getLastChild() instanceof HeadingId id -> attributes.put("id", id.id());
+                // A pure fragment keeps the slug verbatim so it matches the heading id byte for byte;
+                // percent-encoding it (the renderer's default for URLs) only obscures the match.
+                case Link link when link.getDestination() != null && link.getDestination().startsWith("#") ->
+                    attributes.put("href", link.getDestination());
                 case ListItem item when item.getFirstChild() instanceof TaskListItemMarker ->
                     attributes.put("class", "task-list-item");
                 case ListItem item when item.getFirstChild() instanceof Paragraph p
@@ -242,19 +262,6 @@ public final class MarkdownPage {
             }
             return false;
         }
-    }
-
-    static String slug(String text) {
-        StringBuilder b = new StringBuilder(text.length());
-        text.toLowerCase(Locale.ROOT).codePoints().forEach(cp -> {
-            if (cp == ' ' || cp == '-') {
-                b.append('-');
-            } else if (cp == '_' || Character.isLetterOrDigit(cp) || Character.getType(cp) == Character.NON_SPACING_MARK
-                    || Character.getType(cp) == Character.COMBINING_SPACING_MARK) {
-                b.appendCodePoint(cp);
-            }
-        });
-        return b.toString();
     }
 
     private static final class Blocks implements NodeRenderer {

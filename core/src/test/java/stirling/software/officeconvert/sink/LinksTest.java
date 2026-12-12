@@ -5,7 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.Test;
 
+import stirling.software.officeconvert.model.Inline;
+
 class LinksTest {
+
+    @Test
+    void unicodeFragmentLinksStayInternal() {
+        assertEquals("#安装-指南", Links.target(new Inline.Text("x", null, "#安装-指南", -1)));
+        assertEquals("#café", Links.target(new Inline.Text("x", null, "#café", -1)));
+        assertEquals("#a_安装-指南", Links.target(new Inline.Text("x", null, "#a_安装-指南", -1)));
+    }
 
     @Test
     void schemesThatRunOrReachFilesAreDropped() {

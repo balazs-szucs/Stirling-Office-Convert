@@ -248,8 +248,6 @@ final class Flow {
 
     static final int MAX_STACKED_FLOATS = 8;
 
-    private static final Pattern NOT_ANCHOR = Pattern.compile("[^A-Za-z0-9_.:-]");
-
     static final int MAX_BESIDE_BLOCKS = 32;
 
     private FloatRun besideFloat(Element e, Look look, Frame frame) {
@@ -854,9 +852,64 @@ final class Flow {
         }
     }
 
+    /**
+     * The bookmark name for an element id (and for a {@code #fragment} link to it): the id itself,
+     * with characters a bookmark name cannot carry replaced by {@code _}. Unicode letters, marks and
+     * numbers stay, so distinct CJK or accented ids keep distinct names instead of collapsing onto
+     * one run of underscores. When the name had to be sanitised or shortened, a hash of the whole id
+     * is appended, so ids that differ only past the limit, or only in replaced characters, still
+     * resolve to their own targets. Both sides (target and link) compute the same name.
+     */
     static String anchorName(String id) {
-        String clean = NOT_ANCHOR.matcher(id).replaceAll("_");
-        return "a_" + (clean.length() > 190 ? clean.substring(0, 190) : clean);
+        StringBuilder clean = new StringBuilder(id.length());
+        boolean changed = false;
+        for (int i = 0; i < id.length(); ) {
+            int cp = id.codePointAt(i);
+            i += Character.charCount(cp);
+            if (anchorChar(cp)) {
+                clean.appendCodePoint(cp);
+            } else {
+                clean.append('_');
+                changed = true;
+            }
+        }
+        String name = clean.toString();
+        int limit = 180;
+        boolean truncated = name.length() > limit;
+        if (truncated) {
+            int cut = limit;
+            while (cut > 0 && Character.isHighSurrogate(name.charAt(cut - 1))) {
+                cut--;
+            }
+            name = name.substring(0, cut);
+        }
+        return "a_" + name + (changed || truncated ? "-" + Long.toHexString(fnv(id)) : "");
+    }
+
+    private static boolean anchorChar(int cp) {
+        if (cp >= '0' && cp <= '9' || cp >= 'A' && cp <= 'Z' || cp >= 'a' && cp <= 'z'
+                || cp == '_' || cp == '.' || cp == ':' || cp == '-') {
+            return true;
+        }
+        return switch (Character.getType(cp)) {
+            case Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER,
+                    Character.MODIFIER_LETTER, Character.OTHER_LETTER, Character.NON_SPACING_MARK,
+                    Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK, Character.DECIMAL_DIGIT_NUMBER,
+                    Character.LETTER_NUMBER, Character.CONNECTOR_PUNCTUATION -> true;
+            default -> Character.isAlphabetic(cp);
+        };
+    }
+
+    private static long fnv(String s) {
+        long hash = 0xcbf29ce484222325L;
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            i += Character.charCount(cp);
+            hash ^= cp;
+            hash *= 0x100000001b3L;
+        }
+        hash ^= hash >>> 33;
+        return hash;
     }
 
     private void anchor(Element e, Look look, Frame frame, int depth) throws IOException {

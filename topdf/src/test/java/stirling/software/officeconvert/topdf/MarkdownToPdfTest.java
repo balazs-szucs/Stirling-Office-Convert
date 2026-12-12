@@ -247,6 +247,33 @@ class MarkdownToPdfTest {
         }
     }
 
+    @Test
+    void cjkHeadingLinksLandOnTheirOwnHeadings() throws IOException {
+        String md = "[one](#中文标题甲) [two](#英文标题乙)\n\n## 中文标题甲\n\n" + "Filler text line.\n\n".repeat(12)
+                + "## 英文标题乙\n\nEnd.\n";
+        try (PDDocument doc = convert(write("cjk.md", md), OPTIONS)) {
+            List<Integer> tops = new ArrayList<>();
+            for (PDPage page : doc.getPages()) {
+                for (PDAnnotation a : page.getAnnotations()) {
+                    if (a instanceof PDAnnotationLink link && !(link.getAction() instanceof PDActionURI)) {
+                        PDDestination d = link.getDestination();
+                        if (d == null && link.getAction() instanceof PDActionGoTo go) {
+                            d = go.getDestination();
+                        }
+                        assertTrue(d instanceof PDPageXYZDestination, String.valueOf(d));
+                        tops.add(((PDPageXYZDestination) d).getTop());
+                    }
+                }
+            }
+            assertEquals(2, tops.size(), tops.toString());
+            float one = top(doc, "中文标题甲");
+            float two = top(doc, "英文标题乙");
+            assertTrue(Math.abs(one - two) > 30, one + " vs " + two);
+            assertTrue(tops.stream().anyMatch(t -> Math.abs(t - one) < 30), tops + " vs " + one);
+            assertTrue(tops.stream().anyMatch(t -> Math.abs(t - two) < 30), tops + " vs " + two);
+        }
+    }
+
     private static float top(PDDocument doc, String text) throws IOException {
         float height = doc.getPage(0).getMediaBox().getHeight();
         float[] y = {-1};

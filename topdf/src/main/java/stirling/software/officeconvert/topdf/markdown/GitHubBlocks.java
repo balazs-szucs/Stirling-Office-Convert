@@ -2,7 +2,6 @@ package stirling.software.officeconvert.topdf.markdown;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -100,27 +99,20 @@ final class GitHubBlocks implements PostProcessor {
     }
 
     private static void ids(List<Heading> headings) {
-        Set<String> used = new HashSet<>();
+        // Sequential, in document order: an explicit {#id} registers at its own position, so a later
+        // duplicate (explicit or generated) gains the suffix instead of the earlier heading losing it.
+        Map<String, Integer> occurrences = new HashMap<>();
         for (Heading h : headings) {
             if (h.getLastChild() instanceof HeadingId id) {
-                used.add(id.id());
+                String unique = HeadingId.unique(id.id(), occurrences, false);
+                if (!unique.equals(id.id())) {
+                    id.setId(unique);
+                }
+            } else {
+                String base = HeadingId.slug(MarkdownPage.text(h));
+                boolean reserved = base.startsWith("fn-") || base.startsWith("fnref-");
+                h.appendChild(new HeadingId(HeadingId.unique(base, occurrences, reserved)));
             }
-        }
-        Map<String, Integer> next = new HashMap<>();
-        for (Heading h : headings) {
-            if (h.getLastChild() instanceof HeadingId) {
-                continue;
-            }
-            String base = MarkdownPage.slug(MarkdownPage.text(h));
-            int n = next.getOrDefault(base, 0);
-            String id = n == 0 ? base : base + "-" + n;
-            boolean reserved = base.startsWith("fn-") || base.startsWith("fnref-");
-            while (id.isEmpty() || used.contains(id) || reserved && id.equals(base)) {
-                id = base + "-" + ++n;
-            }
-            next.put(base, n + 1);
-            used.add(id);
-            h.appendChild(new HeadingId(id));
         }
     }
 

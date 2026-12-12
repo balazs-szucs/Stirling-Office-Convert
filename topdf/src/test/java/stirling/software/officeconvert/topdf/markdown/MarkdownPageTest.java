@@ -281,4 +281,42 @@ class MarkdownPageTest {
     void runsOfDollarsStayText() {
         assertTrue(body("Costs $$$ and $x$\n").contains("$$$"));
     }
+
+    @Test
+    void slugsFollowGitHubSluggerAcrossUnicodeClasses() {
+        String html = body("# Hello, World!\n# Café & Bar: Baz?\n# Foo‿bar ＿x\n# Ⅻ Roman Ⓐ\n"
+                + "# e\u20DD key 1\uFE0F\u20E3\n# a\u170Db\n# x² + ½\n# 🚀 Launch\n# İstanbul\n# Σίσυφος Σ\n");
+        for (String id : new String[] {"hello-world", "café--bar-baz", "foo‿bar-＿x", "ⅻ-roman-ⓐ",
+                "e\u20DD-key-1\uFE0F\u20E3", "ab", "x--", "-launch", "i̇stanbul", "σίσυφος-σ"}) {
+            assertTrue(html.contains("id=\"" + id + "\""), id + " in " + html);
+        }
+    }
+
+    @Test
+    void headingSlugsUseRenderedText() {
+        String html = body("# A *b* `c d` [link text](https://x.example) <b>bold</b> ![alt words](pic.png) $x^2$ end\n");
+        assertTrue(html.contains("id=\"a-b-c-d-link-text-bold--x2-end\""), html);
+    }
+
+    @Test
+    void emptyAndDuplicateSlugsFollowGitHubOrder() {
+        String html = body("# !!!\n# ???\n# !!!\n# Intro\n# Intro {#intro}\n# Intro\n# A {#x}\n# B {#x}\n");
+        assertTrue(html.contains("<h1 id=\"\">"), html);
+        assertTrue(html.contains("<h1 id=\"-1\">"), html);
+        assertTrue(html.contains("<h1 id=\"-2\">"), html);
+        assertTrue(html.contains("<h1 id=\"intro\">"), html);
+        assertTrue(html.contains("<h1 id=\"intro-1\">"), html);
+        assertTrue(html.contains("<h1 id=\"intro-2\">"), html);
+        assertEquals(1, html.split("id=\"x\"", -1).length - 1, html);
+        assertTrue(html.contains("id=\"x-1\""), html);
+    }
+
+    @Test
+    void fragmentLinksKeepTheSlugVerbatim() {
+        String html = body("[go](#café-au-lait) [zh](#安装-指南)\n\n## Café au lait\n\n## 安装 指南\n");
+        assertTrue(html.contains("href=\"#café-au-lait\""), html);
+        assertTrue(html.contains("href=\"#安装-指南\""), html);
+        assertTrue(html.contains("id=\"café-au-lait\""), html);
+        assertTrue(html.contains("id=\"安装-指南\""), html);
+    }
 }

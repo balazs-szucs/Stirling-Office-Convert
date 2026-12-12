@@ -14,7 +14,9 @@ public final class Links {
 
     private static final Set<String> MAIL_FIELDS = Set.of("to", "cc", "bcc", "subject", "body");
 
-    private static final Pattern INTERNAL = Pattern.compile("#[A-Za-z_][A-Za-z0-9_.:-]{0,199}");
+    // A fragment to a heading slug or bookmark: unicode letters/marks/numbers are legal slug
+    // characters and must survive to the sinks, not just ASCII.
+    private static final Pattern INTERNAL = Pattern.compile("#[\\p{L}_][\\p{L}\\p{M}\\p{N}_.:-]{0,399}");
 
     private static final char[] HEX = "0123456789ABCDEF".toCharArray();
 
