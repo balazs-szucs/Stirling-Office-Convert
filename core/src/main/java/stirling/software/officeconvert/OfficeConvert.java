@@ -36,6 +36,7 @@ public final class OfficeConvert {
         HTML,
         JSON,
         MARKDOWN,
+        LATEX,
         EPUB,
         AZW3,
         PPTX,
@@ -55,7 +56,7 @@ public final class OfficeConvert {
                         + ": Word 97-2003 .doc output is not supported; use .docx or .rtf");
             }
             throw new IllegalArgumentException("No output format for " + file.getFileName()
-                    + ": use .docx, .odt, .fodt, .xml, .rtf, .txt, .html, .htm, .json, .md, .epub, .azw3, .pptx, .odp, .xlsx, .ods or .csv");
+                    + ": use .docx, .odt, .fodt, .xml, .rtf, .txt, .html, .htm, .json, .md, .tex, .epub, .azw3, .pptx, .odp, .xlsx, .ods or .csv");
         }
 
         public static boolean supports(Path file) {
@@ -74,6 +75,7 @@ public final class OfficeConvert {
                 case "html", "htm" -> HTML;
                 case "json" -> JSON;
                 case "md", "markdown" -> MARKDOWN;
+                case "tex", "latex" -> LATEX;
                 case "epub" -> EPUB;
                 case "azw3" -> AZW3;
                 case "pptx" -> PPTX;
@@ -279,6 +281,7 @@ public final class OfficeConvert {
                 case HTML -> PdfToHtml.convert(pdf, out, settings.document());
                 case JSON -> PdfToJson.convert(pdf, out, settings.document());
                 case MARKDOWN -> PdfToMarkdown.convert(pdf, out, settings.document());
+                case LATEX -> PdfToLatex.convert(pdf, out, settings.document());
                 case EPUB -> PdfToEpub.convert(pdf, out, settings.document(), settings.ebook());
                 case AZW3 -> PdfToAzw3.convert(pdf, out, settings.document(), settings.ebook());
                 case PPTX -> PdfToPptx.convert(pdf, out, settings.slides());
@@ -335,6 +338,7 @@ public final class OfficeConvert {
             case HTML -> PdfToHtml.convert(pdf, out, settings.document());
             case JSON -> PdfToJson.convert(pdf, out, settings.document());
             case MARKDOWN -> PdfToMarkdown.convert(pdf, out, settings.document());
+            case LATEX -> PdfToLatex.convert(pdf, out, settings.document());
             case EPUB -> PdfToEpub.convert(pdf, out, settings.document(), settings.ebook());
             case AZW3 -> PdfToAzw3.convert(pdf, out, settings.document(), settings.ebook());
             case PPTX -> PdfToPptx.convert(pdf, out, settings.slides());

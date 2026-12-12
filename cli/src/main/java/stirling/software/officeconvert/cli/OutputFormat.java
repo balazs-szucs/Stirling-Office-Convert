@@ -11,6 +11,7 @@ import stirling.software.officeconvert.PdfToDocx;
 import stirling.software.officeconvert.PdfToEpub;
 import stirling.software.officeconvert.PdfToHtml;
 import stirling.software.officeconvert.PdfToJson;
+import stirling.software.officeconvert.PdfToLatex;
 import stirling.software.officeconvert.PdfToMarkdown;
 import stirling.software.officeconvert.PdfToOdp;
 import stirling.software.officeconvert.PdfToOdt;
@@ -32,6 +33,7 @@ enum OutputFormat {
     HTML((pdf, target, s) -> PdfToHtml.convert(pdf, target, s.document())),
     JSON((pdf, target, s) -> PdfToJson.convert(pdf, target, s.document())),
     MD((pdf, target, s) -> PdfToMarkdown.convert(pdf, target, s.document())),
+    TEX((pdf, target, s) -> PdfToLatex.convert(pdf, target, s.document())),
     EPUB((pdf, target, s) -> PdfToEpub.convert(pdf, target, s.document(), s.ebook())),
     AZW3((pdf, target, s) -> PdfToAzw3.convert(pdf, target, s.document(), s.ebook())),
     PPTX((pdf, target, s) -> PdfToPptx.convert(pdf, target, s.slides())),
