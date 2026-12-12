@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html><head><style>
+@page { size: 1000px 600px; margin: 0; }
+.bar { display: none; }
+@media (orientation: landscape) { .land { display: block; } }
+@media (orientation: portrait) { .port { display: block; } }
+@media (max-height: 700px) { .short { display: block; } }
+@media (min-height: 701px) { .tall { display: block; } }
+@media (height <= 700px) { .rangeh { display: block; } }
+</style></head><body>
+<div class="bar land">LANDONLY</div>
+<div class="bar port">PORTONLY</div>
+<div class="bar short">SHORTONLY</div>
+<div class="bar tall">TALLONLY</div>
+<div class="bar rangeh">RANGEHONLY</div>
+<p>FirstPara</p>
+<p style="margin-top:50vh">SecondPara</p>
+</body></html>

@@ -18,6 +18,11 @@ final class Media {
     private Media() {}
 
     static boolean matches(String query, float viewportPx) {
+        return matches(query, viewportPx, Float.NaN);
+    }
+
+    /** {@code viewportHeightPx} is the page's text height in CSS pixels; NaN keeps the width-only answers. */
+    static boolean matches(String query, float viewportPx, float viewportHeightPx) {
         String q = query.strip().toLowerCase(Locale.ROOT);
         if (q.isEmpty()) {
             return true;
@@ -25,14 +30,14 @@ final class Media {
         // Past the limit only the media type is judged, so a long screen query still stays out
         boolean features = q.length() <= MAX_QUERY_CHARS;
         for (String one : Css.splitTopLevel(q, ',')) {
-            if (one(one.strip(), viewportPx, features)) {
+            if (one(one.strip(), viewportPx, viewportHeightPx, features)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean one(String q, float viewportPx, boolean features) {
+    private static boolean one(String q, float viewportPx, float viewportHeightPx, boolean features) {
         boolean not = q.startsWith("not ");
         String rest = q;
         if (not) {
@@ -47,38 +52,45 @@ final class Media {
         }
         Matcher r = RANGE.matcher(rest);
         while (r.find()) {
-            result &= range(r.group(1), r.group(2), r.group(3), viewportPx);
+            result &= range(r.group(1), r.group(2), r.group(3), viewportPx, viewportHeightPx);
         }
         Matcher f = FEATURE.matcher(RANGE.matcher(rest).replaceAll(""));
         while (f.find()) {
-            result &= feature(f.group(1), f.group(2) == null ? "" : f.group(2).strip(), viewportPx);
+            result &= feature(f.group(1), f.group(2) == null ? "" : f.group(2).strip(), viewportPx, viewportHeightPx);
         }
         return not != result;
     }
 
-    private static boolean range(String name, String op, String value, float viewportPx) {
+    private static boolean range(String name, String op, String value, float viewportPx, float viewportHeightPx) {
         Float px = px(value);
-        if (px == null || !"width".equals(name)) {
-            return "height".equals(name);
+        float basis = "height".equals(name) ? viewportHeightPx : viewportPx;
+        if (px == null || Float.isNaN(basis)) {
+            return "height".equals(name) && Float.isNaN(viewportHeightPx);
         }
         return switch (op) {
-            case "<=" -> viewportPx <= px;
-            case ">=" -> viewportPx >= px;
-            case "<" -> viewportPx < px;
-            case ">" -> viewportPx > px;
-            default -> Math.abs(viewportPx - px) < 0.5f;
+            case "<=" -> basis <= px;
+            case ">=" -> basis >= px;
+            case "<" -> basis < px;
+            case ">" -> basis > px;
+            default -> Math.abs(basis - px) < 0.5f;
         };
     }
 
-    private static boolean feature(String name, String value, float viewportPx) {
+    private static boolean feature(String name, String value, float viewportPx, float viewportHeightPx) {
+        if ("orientation".equals(name)) {
+            boolean portrait = Float.isNaN(viewportHeightPx) || viewportHeightPx >= viewportPx;
+            return "portrait".equals(value) ? portrait : "landscape".equals(value) && !portrait;
+        }
         Float px = px(value);
         return switch (name) {
             case "min-width" -> px != null && viewportPx >= px;
             case "max-width" -> px != null && viewportPx <= px;
             case "width" -> px != null && Math.abs(viewportPx - px) < 0.5f;
-            case "min-height", "max-height", "height", "min-resolution", "max-resolution", "resolution", "min-color",
-                    "color" -> true;
-            case "orientation" -> "portrait".equals(value);
+            case "min-height" -> Float.isNaN(viewportHeightPx) || px != null && viewportHeightPx >= px;
+            case "max-height" -> Float.isNaN(viewportHeightPx) || px != null && viewportHeightPx <= px;
+            case "height" -> Float.isNaN(viewportHeightPx)
+                    || px != null && Math.abs(viewportHeightPx - px) < 0.5f;
+            case "min-resolution", "max-resolution", "resolution", "min-color", "color" -> true;
             case "prefers-color-scheme" -> "light".equals(value);
             case "prefers-reduced-motion", "prefers-contrast" -> "no-preference".equals(value);
             case "hover", "any-hover", "pointer", "any-pointer", "scripting" -> "none".equals(value);

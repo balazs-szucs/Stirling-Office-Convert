@@ -80,14 +80,18 @@ final class Cascade {
 
     /** {@code viewportPx} is the width media queries see, the page's text width in CSS pixels. */
     Cascade(Document doc, float viewportPx) {
-        this(doc, viewportPx, new Linked(null));
+        this(doc, viewportPx, Float.NaN, new Linked(null));
     }
 
     Cascade(Document doc, float viewportPx, Linked linked) {
+        this(doc, viewportPx, Float.NaN, linked);
+    }
+
+    Cascade(Document doc, float viewportPx, float viewportHeightPx, Linked linked) {
         this.doc = doc;
         List<Css.Rule> rules = new ArrayList<>();
         for (Element sheet : doc.select("style, link")) {
-            if (!Media.matches(sheet.attr("media"), viewportPx)) {
+            if (!Media.matches(sheet.attr("media"), viewportPx, viewportHeightPx)) {
                 continue;
             }
             int before = rules.size();
@@ -95,14 +99,16 @@ final class Cascade {
             if (sheet.normalName().equals("style")) {
                 String text = budgeted(sheet.data());
                 if (text != null) {
-                    Css.rules(imported(text, linked.base(), linked, viewportPx, 0), rules, viewportPx);
+                    Css.rules(imported(text, linked.base(), linked, viewportPx, viewportHeightPx, 0), rules,
+                            viewportPx, viewportHeightPx);
                 }
             } else if (stylesheet(sheet) && !linked.none()) {
                 String ref = linked.resolve(linked.base(), sheet.attr("href"));
                 String text = sheet(ref, linked);
                 if (text != null) {
                     base = ref;
-                    Css.rules(imported(text, ref, linked, viewportPx, 0), rules, viewportPx);
+                    Css.rules(imported(text, ref, linked, viewportPx, viewportHeightPx, 0), rules, viewportPx,
+                            viewportHeightPx);
                 }
             }
             for (int k = before; k < rules.size(); k++) {
@@ -247,7 +253,8 @@ final class Cascade {
 
     private static final Pattern CHARSET = Pattern.compile("@charset\\s*\"[^\"]*\"\\s*;", Pattern.CASE_INSENSITIVE);
 
-    private String imported(String sheet, String base, Linked linked, float viewportPx, int depth) {
+    private String imported(String sheet, String base, Linked linked, float viewportPx, float viewportHeightPx,
+            int depth) {
         if (linked.none() || !sheet.toLowerCase(Locale.ROOT).contains("@import")) {
             return sheet;
         }
@@ -276,12 +283,13 @@ final class Cascade {
                 target = m.group(g);
             }
             String media = m.group(6).strip();
-            if (depth >= MAX_IMPORT_DEPTH || !Media.matches(media, viewportPx)) {
+            if (depth >= MAX_IMPORT_DEPTH || !Media.matches(media, viewportPx, viewportHeightPx)) {
                 continue;
             }
             String text = sheet(linked.resolve(base, target), linked);
             if (text != null) {
-                out.append(imported(text, linked.resolve(base, target), linked, viewportPx, depth + 1)).append('\n');
+                out.append(imported(text, linked.resolve(base, target), linked, viewportPx, viewportHeightPx,
+                        depth + 1)).append('\n');
             }
         }
         return out.append(s, i, s.length()).toString();
