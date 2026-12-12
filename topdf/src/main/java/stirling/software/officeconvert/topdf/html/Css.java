@@ -9,9 +9,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Just enough CSS: rules from a style sheet, declarations, lengths and colours. Nothing is fetched here: a
- * background's url() is kept as {@code background-url} for the caller to resolve, and @import and @font-face are
- * dropped. */
+/** Just enough CSS: rules from a style sheet, declarations, lengths and colours. */
 final class Css {
 
     static final int MAX_RULES = 200_000;
@@ -370,6 +368,7 @@ final class Css {
                     out.put("list-style-type", token);
                 }
             }
+            case "-webkit-background-clip" -> out.put("background-clip", value);
             case "text-decoration-line" -> out.put("text-decoration", value);
             case "page-break-before" -> out.put("break-before", "always".equalsIgnoreCase(value) ? "page" : value);
             case "page-break-after" -> out.put("break-after", "always".equalsIgnoreCase(value) ? "page" : value);
@@ -469,7 +468,7 @@ final class Css {
         return at < 0 ? Integer.MAX_VALUE : at;
     }
 
-    private static String firstStop(String gradient) {
+    static String firstStop(String gradient) {
         int open = gradient.indexOf('(');
         int close = gradient.lastIndexOf(')');
         if (open < 0 || close <= open) {

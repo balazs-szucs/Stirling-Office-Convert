@@ -23,9 +23,7 @@ import org.jsoup.select.QueryParser;
 
 import stirling.software.officeconvert.topdf.io.InterruptibleChars;
 
-/** The declarations each element gets from the document's style sheets, then its own style attribute. Rules are
- * indexed by the id, class or tag their last step needs, as browsers do, so an element is only tested against rules
- * that can match it. */
+/** The declarations each element gets from the document's style sheets, then its own style attribute. */
 final class Cascade {
 
     // Selector work past this much for one document stops matching, each test weighed by cost(selector): the rest
@@ -881,6 +879,7 @@ final class Cascade {
             Map<String, String> out = new HashMap<>();
             put(out, own, false);
             put(out, own, true);
+            clipText(out);
             return out;
         }
         Map<String, String> out = new HashMap<>();
@@ -900,7 +899,33 @@ final class Cascade {
             }
         }
         put(out, inline, true);
+        clipText(out);
         return out;
+    }
+
+    // background-clip:text paints the background only inside the glyphs, which this converter cannot clip to; leaving the
+    static void clipText(Map<String, String> out) {
+        String clip = out.get("background-clip");
+        if (clip == null || !"text".equalsIgnoreCase(clip.strip())) {
+            return;
+        }
+        Integer fill = Css.color(out.get("-webkit-text-fill-color"));
+        if (fill != null && fill >= 0) {
+            out.put("color", Css.hex(fill));
+        } else {
+            Integer col = Css.color(out.get("color"));
+            String gradient = out.get("background-gradient");
+            if ((fill != null && fill < 0 || col == null || col < 0) && gradient != null) {
+                Integer first = Css.color(Css.firstStop(gradient));
+                if (first != null && first >= 0) {
+                    out.put("color", Css.hex(first));
+                }
+            }
+        }
+        out.remove("background-color");
+        out.remove("background-gradient");
+        out.remove("background-image");
+        out.remove("background-url");
     }
 
     private static final int MAX_STYLES = 20_000;
