@@ -1452,6 +1452,20 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void fontSizeAdjustDoesNotCompoundOnANestedEmOrPercentSize() throws IOException {
+        String family = "font-family:Verdana;font-size:32px;font-size-adjust:0.35";
+        Laid adjusted = lay("<div style='" + family + "'>NestedHgx</div>");
+        float adjustedWidth = adjusted.word("NestedHgx").right() - adjusted.word("NestedHgx").left();
+        for (String size : List.of("1em", "100%")) {
+            Laid nested = lay("<div style='" + family + "'><span style='font-size:" + size
+                    + "'>NestedHgx</span></div>");
+            float nestedWidth = nested.word("NestedHgx").right() - nested.word("NestedHgx").left();
+            assertEquals(adjustedWidth, nestedWidth, adjustedWidth * 0.03f,
+                    size + " nested width " + nestedWidth + " vs adjusted " + adjustedWidth);
+        }
+    }
+
+    @Test
     void fontSizesBetweenHalfPointsKeepTheirSize() throws IOException {
         Laid l = lay("<p style=\"font-family:TestSans;font-size:9.35pt\">exactsizeexactsize</p>"
                 + "<p style=\"font-family:TestSans;font-size:9.5pt\">exactsizeexactsize</p>", testFonts());

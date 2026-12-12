@@ -29,6 +29,9 @@ final class Look {
 
     String font = generic("serif");
     float size = ROOT_SIZE;
+    // the computed size before this element's own font-size-adjust: em and % sizes of
+    // children count in it, so the adjustment is applied once, never compounded
+    float baseSize = ROOT_SIZE;
     boolean bold;
     boolean italic;
     boolean underline;
@@ -52,6 +55,8 @@ final class Look {
     Vars.Scope vars = Vars.Scope.root();
     // the keyword size in px the font size still follows (medium = 16), or 0 once a length sets it
     float keywordPx = 16;
+    // font-size-adjust ratio, or -1.
+    float sizeAdjust = -1;
     // the family is the bare generic monospace, which browsers set at 13px where the keyword says 16
     boolean monoOnly;
     float opacity = 1;
@@ -66,6 +71,7 @@ final class Look {
         Look l = new Look();
         l.font = font;
         l.size = size;
+        l.baseSize = baseSize;
         l.bold = bold;
         l.italic = italic;
         l.underline = underline;
@@ -94,6 +100,7 @@ final class Look {
         l.legacyAlign = legacyAlign;
         l.vars = vars;
         l.keywordPx = keywordPx;
+        l.sizeAdjust = sizeAdjust;
         l.monoOnly = monoOnly;
         l.opacity = opacity;
         return l;
@@ -131,17 +138,29 @@ final class Look {
         }
         if ((v = d.get("font-size")) != null) {
             l.keywordPx = keywordPx(v, keywordPx);
-            l.size = Math.max(1f, Math.min(400f, fontSize(v, size)));
+            l.size = Math.max(1f, Math.min(400f, fontSize(v, baseSize)));
+            l.baseSize = l.size;
         }
         boolean resized = l.monoOnly != monoOnly || d.containsKey("font-size");
         if (l.keywordPx > 0 && resized) {
             l.size = l.keywordPx * 0.75f * (l.monoOnly ? 13f / 16f : 1f);
+            l.baseSize = l.size;
         }
         if ((v = d.get("font-weight")) != null) {
             l.bold = weight(v, bold);
         }
         if ((v = d.get("font-style")) != null) {
             l.italic = !v.toLowerCase(Locale.ROOT).startsWith("normal");
+        }
+        if ((v = d.get("font-size-adjust")) != null) {
+            l.sizeAdjust = sizeAdjust(v, sizeAdjust);
+        }
+        if (l.sizeAdjust > 0 && d.containsKey("font-size")) {
+            float aspect = Glyphs.xAspect(l.font, l.bold, l.italic);
+            if (aspect > 0) {
+                // from the unadjusted computed size: a parent's adjustment is not applied a second time
+                l.size = Math.max(1f, Math.min(400f, l.baseSize * l.sizeAdjust / aspect));
+            }
         }
         if ((v = d.get("font-variant")) != null) {
             l.smallCaps = v.toLowerCase(Locale.ROOT).contains("small-caps");
@@ -245,6 +264,24 @@ final class Look {
             case "normal", "lighter" -> false;
             default -> WEIGHT.matcher(t).matches() ? Integer.parseInt(t) >= 600 : parent;
         };
+    }
+
+    // Parse font-size-adjust.
+    private static float sizeAdjust(String v, float inherited) {
+        String t = v.strip().toLowerCase(Locale.ROOT);
+        if (t.equals("none") || t.equals("from-font") || t.equals("initial")) {
+            return -1;
+        }
+        if (t.equals("inherit") || t.equals("unset")) {
+            return inherited;
+        }
+        try {
+            float f = t.endsWith("%") ? Float.parseFloat(t.substring(0, t.length() - 1)) / 100f
+                    : Float.parseFloat(t);
+            return Float.isFinite(f) && f > 0 ? Math.max(0.01f, Math.min(10f, f)) : inherited;
+        } catch (NumberFormatException e) {
+            return inherited;
+        }
     }
 
     private static Paragraph.Align align(String v, Paragraph.Align parent) {

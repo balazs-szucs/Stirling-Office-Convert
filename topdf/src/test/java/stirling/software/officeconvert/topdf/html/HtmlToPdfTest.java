@@ -12,7 +12,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 
 import javax.imageio.ImageIO;
 
@@ -24,6 +26,7 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -76,6 +79,55 @@ class HtmlToPdfTest {
                 + "<span style='font-size:32px'>Wide</span>Label</td><td>"
                 + "Some other words that can wrap normally within their column</td></tr></table>");
         assertTrue(pdf.text().lines().anyMatch(line -> line.replace(" ", "").contains("WideLabel")), pdf.text());
+    }
+
+    @Test
+    void fontSizeAdjustScalesTheUsedSizeByTheFontsXHeight() throws IOException {
+        java.util.function.Function<String, String> div = adjust -> "<div style='font-family:Verdana;font-size:32px"
+                + adjust + "'>AdjustHgx</div>";
+        String html = "<html><body>" + div.apply("") + div.apply(";font-size-adjust:0.5")
+                + div.apply(";font-size-adjust:0.35") + div.apply("") + "</body></html>";
+        Path in = Files.writeString(dir.resolve("adjust.html"), html, StandardCharsets.UTF_8);
+        Path out = dir.resolve("adjust.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        List<Float> widths = new ArrayList<>();
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            PDFTextStripper stripper = new PDFTextStripper() {
+                float first = -1;
+                float last;
+                float top = Float.NaN;
+
+                @Override
+                protected void writeString(String text, List<TextPosition> positions) throws IOException {
+                    for (TextPosition p : positions) {
+                        if (p.getUnicode().isBlank()) {
+                            continue;
+                        }
+                        if (Float.isNaN(top) || Math.abs(p.getYDirAdj() - top) > 2) {
+                            if (first >= 0) {
+                                widths.add(last - first);
+                            }
+                            first = -1;
+                            top = p.getYDirAdj();
+                        }
+                        if (first < 0) {
+                            first = p.getXDirAdj();
+                        }
+                        last = p.getXDirAdj() + p.getWidthDirAdj();
+                    }
+                    super.writeString(text, positions);
+                }
+            };
+            stripper.setSortByPosition(true);
+            stripper.getText(doc);
+        }
+        var face = stirling.software.officeconvert.topdf.font.FontLibrary.system().find("Verdana", false, false);
+        float aspect = face.metrics().xHeight() / (float) face.unitsPerEm();
+        assertTrue(widths.size() >= 3, widths.toString());
+        assertEquals(0.5f / aspect, widths.get(1) / widths.get(0), 0.03f,
+                widths + " x-height aspect " + aspect);
+        assertEquals(0.35f / aspect, widths.get(2) / widths.get(0), 0.03f,
+                widths + " x-height aspect " + aspect);
     }
 
     @Test
