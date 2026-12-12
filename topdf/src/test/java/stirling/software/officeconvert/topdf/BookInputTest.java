@@ -56,7 +56,7 @@ class BookInputTest {
         };
         String html = EpubBook.assemble(files, List.of("a.xhtml"), null, null, null).html();
         int reset = html.indexOf("<style>body{margin:0}</style>");
-        assertTrue(reset >= 0 && reset < html.indexOf("<link"), html);
+        assertTrue(reset >= 0 && reset < html.indexOf(".calibre{margin:0 5pt}"), html);
     }
 
     @Test

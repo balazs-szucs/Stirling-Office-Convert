@@ -51,6 +51,134 @@ final class EpubBook {
         }
     }
 
+    private record SheetLink(String sheet, String media) {}
+
+    private record Part(String text, SheetLink link) {}
+
+    private static boolean isStylesheet(String rel) {
+        for (String token : rel.strip().split("\\s+")) {
+            if (token.equalsIgnoreCase("stylesheet")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean insideSvg(Element el) {
+        for (Element p = el.parent(); p != null; p = p.parent()) {
+            if (p.normalName().equals("svg")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A screen-only sheet must not reach the printed page: keep its media query around the scoped copy. */
+    static String wrapMedia(String css, String media) {
+        String m = media == null ? "" : media.strip();
+        if (m.isEmpty() || m.chars().anyMatch(c -> c == '{' || c == '}' || c == '<' || c == '>')) {
+            return css;
+        }
+        return "@media " + m + "{" + css + "}";
+    }
+
+    static boolean printish(String media) {
+        if (media == null || media.isBlank()) {
+            return true;
+        }
+        for (String one : media.split(",")) {
+            String t = one.strip().toLowerCase(Locale.ROOT);
+            if (t.startsWith("only ")) {
+                t = t.substring(5).strip();
+            }
+            if (t.equals("all") || t.equals("print") || t.startsWith("print ") || t.startsWith("print(")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final Pattern IMPORT = Pattern.compile(
+            "@import\\s+(?:url\\(\\s*([\"']?)([^\"')]+)\\1\\s*\\)|([\"'])([^\"']+)\\3)\\s*([^;{]*);",
+            Pattern.CASE_INSENSITIVE);
+
+    /** Splices each imported sheet in where the @import stands, rebased to the sheet it came from. */
+    static String expandImports(String css, String sheet, HtmlAssets files, int depth, Set<String> stack)
+            throws IOException {
+        if (depth > 4) {
+            return css;
+        }
+        css = withoutComments(css);
+        Matcher m = IMPORT.matcher(css);
+        StringBuilder out = new StringBuilder(css.length());
+        while (m.find()) {
+            OfficeToPdf.stopIfInterrupted();
+            String ref = (m.group(2) != null ? m.group(2) : m.group(4)).strip();
+            String media = m.group(5) == null ? "" : m.group(5).strip();
+            String replacement = "";
+            String path = resolve(sheet, ref);
+            if (path != null && stack.add(path)) {
+                byte[] bytes = files.read(path);
+                if (bytes != null) {
+                    String inner = expandImports(new String(bytes, StandardCharsets.UTF_8), path, files, depth + 1,
+                            stack);
+                    inner = packageUrls(inner, path);
+                    replacement = media.isEmpty() ? inner + "\n" : wrapMedia(inner, media) + "\n";
+                }
+                stack.remove(path);
+            }
+            m.appendReplacement(out, Matcher.quoteReplacement(replacement));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+
+    /** The book's own unnamed (or simply named) @page blocks, which scoping must not drop with the chapters. */
+    static List<String> pageRules(String css) {
+        String s = withoutComments(css);
+        List<String> out = new ArrayList<>();
+        int depth = 0;
+        int i = 0;
+        while (i < s.length()) {
+            char c = s.charAt(i);
+            if (c == '{') {
+                depth++;
+                i++;
+            } else if (c == '}') {
+                depth = Math.max(0, depth - 1);
+                i++;
+            } else if (depth == 0 && c == '@' && s.regionMatches(true, i, "@page", 0, 5)
+                    && (i == 0 || !ident(s.charAt(i - 1))) && (i + 5 >= s.length() || !ident(s.charAt(i + 5)))) {
+                int open = s.indexOf('{', i + 5);
+                if (open < 0) {
+                    break;
+                }
+                String prelude = s.substring(i + 5, open).strip();
+                int level = 0;
+                int close = open;
+                for (; close < s.length(); close++) {
+                    char d = s.charAt(close);
+                    if (d == '{') {
+                        level++;
+                    } else if (d == '}' && --level == 0) {
+                        break;
+                    }
+                }
+                if (close < s.length() && (prelude.isEmpty() || prelude.matches("[A-Za-z_][A-Za-z0-9_-]*"))) {
+                    out.add(s.substring(i, close + 1));
+                }
+                i = Math.min(close, s.length()) + 1;
+            } else {
+                i++;
+            }
+        }
+        return out;
+    }
+
+    private static boolean ident(char c) {
+        return Character.isLetterOrDigit(c) || c == '-' || c == '_';
+    }
+
     static final int MAX_FONT_FACES = 64;
 
     private static final Pattern FONT_FACE = Pattern.compile("@font-face\\s*\\{([^}]{0,4000})}", Pattern.CASE_INSENSITIVE);
@@ -101,6 +229,10 @@ final class EpubBook {
         List<String> chapters = new ArrayList<>();
         Set<String> folded = new HashSet<>();
         for (Element ref : opf.select("spine > itemref, opf|spine > opf|itemref")) {
+            // linear="no" items (the navigation document, cover variants) are not part of the reading order
+            if ("no".equalsIgnoreCase(ref.attr("linear").strip())) {
+                continue;
+            }
             Element item = manifest.get(ref.attr("idref"));
             OfficeToPdf.stopIfInterrupted();
             if (item == null) {
@@ -136,9 +268,10 @@ final class EpubBook {
         for (int i = 0; i < chapters.size(); i++) {
             chapterOf.put(chapters.get(i), i);
         }
-        Map<String, List<Integer>> linkedBy = new LinkedHashMap<>();
-        int linking = 0;
-        StringBuilder styles = new StringBuilder();
+        Map<SheetLink, List<Integer>> linkedBy = new LinkedHashMap<>();
+        List<List<Part>> stylesByChapter = new ArrayList<>();
+        Set<String> pageBlocks = new LinkedHashSet<>();
+        long embeddedChars = 0;
         StringBuilder body = new StringBuilder();
         Map<String, String> fonts = new LinkedHashMap<>();
         boolean coverShown = false;
@@ -152,29 +285,42 @@ final class EpubBook {
                 throw new IOException("The eBook chapter " + path + " is missing or exceeds the asset size limit");
             }
             Document doc = Jsoup.parse(xhtmlAsHtml(markup(bytes)), "");
-            List<Element> links = doc.select("link[rel~=(?i)stylesheet][href]");
-            if (!links.isEmpty()) {
-                linking++;
-            }
-            for (Element link : links) {
-                String sheet = resolve(path, link.attr("href"));
-                if (sheet != null) {
-                    List<Integer> by = linkedBy.computeIfAbsent(sheet, k -> new ArrayList<>());
-                    if (!by.contains(i)) {
-                        by.add(i);
+            // Style sheets and embedded styles apply in the order the chapter declares them, as in a browser
+            List<Part> parts = new ArrayList<>();
+            stylesByChapter.add(parts);
+            for (Element el : doc.getAllElements()) {
+                if (insideSvg(el)) {
+                    continue;
+                }
+                if (el.normalName().equals("style")) {
+                    String css = el.data();
+                    fontFaces(css, path, fonts);
+                    if (embeddedChars + body.length() + css.length() > MAX_BOOK_CHARS) {
+                        throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
+                    }
+                    String expanded = expandImports(css, path, files, 0, new HashSet<>(Set.of(path)));
+                    String rebased = packageUrls(expanded, path);
+                    if (printish(el.attr("media"))) {
+                        pageBlocks.addAll(pageRules(rebased));
+                    }
+                    String scopedText = scoped(wrapMedia(rebased, el.attr("media")), i, 0);
+                    embeddedChars += scopedText.length();
+                    parts.add(new Part(scopedText, null));
+                } else if (el.normalName().equals("link") && el.hasAttr("href") && isStylesheet(el.attr("rel"))) {
+                    String sheet = resolve(path, el.attr("href"));
+                    if (sheet != null) {
+                        SheetLink key = new SheetLink(sheet, el.attr("media").strip());
+                        List<Integer> by = linkedBy.computeIfAbsent(key, k -> new ArrayList<>());
+                        if (!by.contains(i)) {
+                            by.add(i);
+                        }
+                        parts.add(new Part(null, key));
                     }
                 }
             }
-            for (Element style : doc.select("style")) {
-                fontFaces(style.data(), path, fonts);
-                if (styles.length() + body.length() + style.data().length() > MAX_BOOK_CHARS) {
-                    throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
-                }
-                styles.append(scoped(style.data(), i, 0)).append('\n');
-            }
             Element b = doc.body();
             unwrapSvgPictures(b);
-            rewrite(b, path, i, chapterOf);
+            rewrite(b, path, i, chapterOf, files);
             if (cover != null && b.select("img[src], image").stream()
                     .anyMatch(e -> ("/" + cover).equals(e.attr("src")) || ("/" + cover).equals(e.attr("href"))
                             || ("/" + cover).equals(e.attr("xlink:href")))) {
@@ -201,28 +347,48 @@ final class EpubBook {
                 body.append(" style=\"").append(escape(style)).append('"');
             }
             String chapterHtml = b.html();
-            if (styles.length() + body.length() + chapterHtml.length() > MAX_BOOK_CHARS) {
+            if (embeddedChars + body.length() + chapterHtml.length() > MAX_BOOK_CHARS) {
                 throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
             }
             body.append('>').append(chapterHtml).append("</section>\n");
         }
-        Set<String> sheets = new LinkedHashSet<>();
+        Map<SheetLink, String> inlineText = new HashMap<>();
+        List<SheetLink> kept = new ArrayList<>();
         long inlined = 0;
-        for (Map.Entry<String, List<Integer>> e : linkedBy.entrySet()) {
-            byte[] read = fonts.size() < MAX_FONT_FACES || e.getValue().size() < linking ? files.read(e.getKey()) : null;
+        for (Map.Entry<SheetLink, List<Integer>> e : linkedBy.entrySet()) {
+            SheetLink key = e.getKey();
+            byte[] read = files.read(key.sheet());
             if (read != null) {
-                fontFaces(new String(read, StandardCharsets.UTF_8), e.getKey(), fonts);
+                fontFaces(new String(read, StandardCharsets.UTF_8), key.sheet(), fonts);
             }
-            byte[] css = e.getValue().size() < linking ? read : null;
-            long cost = css == null ? 0 : (long) css.length * e.getValue().size();
-            if (css == null || inlined + cost > MAX_SCOPED_SHEET_CHARS) {
-                sheets.add(e.getKey());
+            long cost = read == null ? 0 : (long) read.length * e.getValue().size();
+            if (read == null || inlined + cost > MAX_SCOPED_SHEET_CHARS) {
+                kept.add(key);
                 continue;
             }
             inlined += cost;
-            String text = packageUrls(new String(css, StandardCharsets.UTF_8), e.getKey());
-            for (int chapter : e.getValue()) {
-                styles.append(scoped(text, chapter, 0)).append('\n');
+            String expanded = expandImports(new String(read, StandardCharsets.UTF_8), key.sheet(), files, 0,
+                    new HashSet<>(Set.of(key.sheet())));
+            String rebased = packageUrls(expanded, key.sheet());
+            inlineText.put(key, rebased);
+            if (printish(key.media())) {
+                pageBlocks.addAll(pageRules(rebased));
+            }
+        }
+        StringBuilder styles = new StringBuilder();
+        for (int i = 0; i < stylesByChapter.size(); i++) {
+            for (Part part : stylesByChapter.get(i)) {
+                if (part.link() == null) {
+                    styles.append(part.text()).append('\n');
+                } else {
+                    String text = inlineText.get(part.link());
+                    if (text != null) {
+                        styles.append(scoped(wrapMedia(text, part.link().media()), i, 0)).append('\n');
+                        if (styles.length() > MAX_BOOK_CHARS) {
+                            throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
+                        }
+                    }
+                }
             }
         }
         StringBuilder html = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
@@ -233,11 +399,19 @@ final class EpubBook {
             html.append("<meta name=\"author\" content=\"").append(escape(author)).append("\">");
         }
         html.append("<style>body{margin:0}</style>");
-        for (String sheet : sheets) {
-            html.append("<link rel=\"stylesheet\" href=\"/").append(escape(sheet)).append("\">");
+        for (SheetLink sheet : kept) {
+            html.append("<link rel=\"stylesheet\" href=\"/").append(escape(sheet.sheet())).append('"');
+            if (!sheet.media().isBlank()) {
+                html.append(" media=\"").append(escape(sheet.media())).append('"');
+            }
+            html.append('>');
         }
         if (!styles.isEmpty()) {
             html.append("<style>").append(styles.toString().replace("</style", "<\\/style")).append("</style>");
+        }
+        if (!pageBlocks.isEmpty()) {
+            html.append("<style>").append(String.join("\n", pageBlocks).replace("</style", "<\\/style"))
+                    .append("</style>");
         }
         html.append("<style>@page{").append(HtmlDocument.BOOK_PAGE).append(":1}</style>");
         html.append("</head><body>");
@@ -665,7 +839,8 @@ final class EpubBook {
         return out.toString();
     }
 
-    private static final Pattern ROOT_STEP = Pattern.compile("^(?:html\\s*>?\\s*)?body(?![A-Za-z0-9_-])|^html(?![A-Za-z0-9_-])");
+    private static final Pattern ROOT_STEP = Pattern.compile(
+            "^(?:html\\s*>?\\s*)?body(?![A-Za-z0-9_-])|^html(?![A-Za-z0-9_-])|^:root(?![A-Za-z0-9_-])");
 
     private static final Pattern ID_STEP = Pattern.compile("#([A-Za-z_][A-Za-z0-9_-]*)");
 
@@ -700,7 +875,8 @@ final class EpubBook {
         return out.toString();
     }
 
-    private static void rewrite(Element body, String chapterPath, int chapter, Map<String, Integer> chapterOf) {
+    private static void rewrite(Element body, String chapterPath, int chapter, Map<String, Integer> chapterOf,
+            HtmlAssets files) throws IOException {
         for (Element e : body.select("[id]")) {
             e.attr("id", "epub-c" + chapter + "-" + e.id());
         }
@@ -713,8 +889,22 @@ final class EpubBook {
             packageAbsolute(img, "src", chapterPath);
         }
         for (Element img : body.select("img[srcset]")) {
+            String src = img.attr("src");
+            boolean usable = img.hasAttr("src")
+                    && (!src.startsWith("/") || files.read(src.substring(1)) != null);
+            if (!usable) {
+                String candidate = firstSrcsetCandidate(img.attr("srcset"));
+                if (!candidate.isEmpty() && !candidate.regionMatches(true, 0, "data:", 0, 5)) {
+                    img.attr("src", candidate);
+                    packageAbsolute(img, "src", chapterPath);
+                }
+            }
             img.removeAttr("srcset");
         }
+        for (Element e : body.select("[style]")) {
+            rebaseStyleUrls(e, chapterPath);
+        }
+        rebaseStyleUrls(body, chapterPath);
         for (Element image : body.select("image")) {
             for (String attr : new String[] {"href", "xlink:href"}) {
                 if (image.hasAttr(attr)) {
@@ -741,6 +931,22 @@ final class EpubBook {
             } else {
                 a.attr("href", "#epub-c" + other + "-" + href.substring(hash + 1));
             }
+        }
+    }
+
+    private static String firstSrcsetCandidate(String srcset) {
+        String s = srcset.strip();
+        int end = 0;
+        while (end < s.length() && !Character.isWhitespace(s.charAt(end)) && s.charAt(end) != ',') {
+            end++;
+        }
+        return s.substring(0, end);
+    }
+
+    private static void rebaseStyleUrls(Element e, String chapterPath) {
+        String style = e.attr("style");
+        if (!style.isEmpty() && style.toLowerCase(Locale.ROOT).contains("url(")) {
+            e.attr("style", packageUrls(style, chapterPath));
         }
     }
 

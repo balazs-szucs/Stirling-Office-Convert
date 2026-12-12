@@ -513,6 +513,8 @@ class EpubToPdfTest {
         assertEquals("", EpubBook.scoped("@page{margin:0}", 1, 0));
         assertEquals("#epub-c2 #epub-c2-intro p{a:b}\n", EpubBook.scoped("#intro p{a:b}", 2, 0));
         assertEquals("#epub-c1 p{a:b}\n", EpubBook.scoped("/* note */p{a:b}/* open", 1, 0));
+        assertEquals("#epub-c1{--x:1}\n", EpubBook.scoped(":root{--x:1}", 1, 0));
+        assertEquals("#epub-c1 .y{a:b}\n", EpubBook.scoped(":root .y{a:b}", 1, 0));
     }
 
     @Test
@@ -580,6 +582,193 @@ class EpubToPdfTest {
         try (HtmlPackage pkg = HtmlPackage.open(input)) {
             IOException error = assertThrows(IOException.class, () -> EpubBook.read(pkg));
             assertTrue(error.getMessage().contains("5000 chapters"), error.getMessage());
+        }
+    }
+
+    @Test
+    void nonLinearSpineItemsAreNotReadAsChapters() throws IOException {
+        Map<String, byte[]> e = baseBook();
+        e.put("OEBPS/content.opf", utf8(opf(
+                "<item id='c2' href='two.xhtml' media-type='application/xhtml+xml'/>"
+                        + "<item id='nav' href='nav.xhtml' media-type='application/xhtml+xml' properties='nav'/>"
+                        + "<item id='c1' href='one.xhtml' media-type='application/xhtml+xml'/>",
+                "<itemref idref='c1'/><itemref idref='nav' linear='no'/><itemref idref='c2'/>")));
+        e.put("OEBPS/one.xhtml", utf8(chapter("", "<h1>AlphaChapter</h1><p>ONESENTENCE.</p>")));
+        e.put("OEBPS/nav.xhtml", utf8(chapter("", "<nav epub:type='toc'><ol>"
+                + "<li><a href='one.xhtml'>NavLabelAlpha</a></li><li><a href='two.xhtml'>NavLabelBeta</a></li>"
+                + "</ol></nav>")));
+        e.put("OEBPS/two.xhtml", utf8(chapter("", "<h1>BetaChapter</h1><p>TWOSENTENCE.</p>")));
+        Path out = dir.resolve("nonlinear.pdf");
+        OfficeToPdf.convert(epub("nonlinear.epub", e), out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.indexOf("AlphaChapter") >= 0 && text.indexOf("BetaChapter") > text.indexOf("AlphaChapter"), text);
+            assertFalse(text.contains("NavLabelAlpha"), text);
+            assertFalse(text.contains("NavLabelBeta"), text);
+        }
+    }
+
+    private Map<String, byte[]> baseBook() {
+        Map<String, byte[]> e = new LinkedHashMap<>();
+        e.put("META-INF/container.xml", utf8("<?xml version=\"1.0\"?><container version=\"1.0\" "
+                + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
+                + "<rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>"
+                + "</rootfiles></container>"));
+        return e;
+    }
+
+    private static String opf(String manifest, String spine) {
+        return "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\">"
+                + "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>Probe</dc:title></metadata>"
+                + "<manifest>" + manifest + "</manifest><spine>" + spine + "</spine></package>";
+    }
+
+    @Test
+    void stylesheetOrderAndMediaApplyAsPrinted() throws IOException {
+        Map<String, byte[]> e = baseBook();
+        e.put("OEBPS/content.opf", utf8(opf(
+                "<item id='c1' href='one.xhtml' media-type='application/xhtml+xml'/>"
+                        + "<item id='c2' href='two.xhtml' media-type='application/xhtml+xml'/>"
+                        + "<item id='shared' href='shared.css' media-type='text/css'/>"
+                        + "<item id='screen' href='screen.css' media-type='text/css'/>"
+                        + "<item id='print' href='print.css' media-type='text/css'/>",
+                "<itemref idref='c1'/><itemref idref='c2'/>")));
+        e.put("OEBPS/shared.css", utf8(".casc{display:block}"));
+        e.put("OEBPS/screen.css", utf8(".scrT{display:none}"));
+        e.put("OEBPS/print.css", utf8(".prtT{display:none}"));
+        e.put("OEBPS/one.xhtml", utf8(chapter(
+                "<style>.casc{display:none}</style><link rel='stylesheet' href='shared.css'/>"
+                        + "<link rel='stylesheet' media='screen' href='screen.css'/>",
+                "<p class='casc'>CASC1TOKEN later sheet wins in chapter one</p><p class='scrT'>SCRTOKEN screen sheet</p>")));
+        e.put("OEBPS/two.xhtml", utf8(chapter(
+                "<link rel='stylesheet' href='shared.css'/><style>.casc{display:none}</style>"
+                        + "<link rel='stylesheet' media='print' href='print.css'/>",
+                "<p class='casc'>CASC2TOKEN later style wins in chapter two</p><p class='prtT'>PRTTOKEN print sheet</p>")));
+        Path out = dir.resolve("order.pdf");
+        OfficeToPdf.convert(epub("order.epub", e), out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("CASC1TOKEN"), text);
+            assertFalse(text.contains("CASC2TOKEN"), text);
+            assertTrue(text.contains("SCRTOKEN"), text);
+            assertFalse(text.contains("PRTTOKEN"), text);
+        }
+    }
+
+    @Test
+    void importedSheetsApplyWhereTheyAreImported() throws IOException {
+        Map<String, byte[]> e = baseBook();
+        e.put("OEBPS/content.opf", utf8(opf(
+                "<item id='c1' href='one.xhtml' media-type='application/xhtml+xml'/>"
+                        + "<item id='c2' href='two.xhtml' media-type='application/xhtml+xml'/>"
+                        + "<item id='main' href='styles/main.css' media-type='text/css'/>"
+                        + "<item id='imp' href='styles/imp.css' media-type='text/css'/>"
+                        + "<item id='other' href='styles/other.css' media-type='text/css'/>",
+                "<itemref idref='c1'/><itemref idref='c2'/>")));
+        e.put("OEBPS/styles/main.css", utf8("@import 'imp.css'; .main{color:red}"));
+        e.put("OEBPS/styles/imp.css", utf8(".imp{display:none}"));
+        e.put("OEBPS/styles/other.css", utf8(".other{color:red}"));
+        e.put("OEBPS/one.xhtml", utf8(chapter("<link rel='stylesheet' href='styles/main.css'/>",
+                "<p class='imp'>IMPTOKEN imported sheet hides this</p><p>ALWAYS.</p>")));
+        e.put("OEBPS/two.xhtml", utf8(chapter("<link rel='stylesheet' href='styles/other.css'/>",
+                "<h1>Second</h1><p class='other'>OTHER.</p>")));
+        Path out = dir.resolve("imported.pdf");
+        OfficeToPdf.convert(epub("imported.epub", e), out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertFalse(text.contains("IMPTOKEN"), text);
+            assertTrue(text.contains("ALWAYS"), text);
+        }
+        Map<String, byte[]> e2 = baseBook();
+        e2.put("OEBPS/content.opf", utf8(opf(
+                "<item id='c1' href='text/one.xhtml' media-type='application/xhtml+xml'/>",
+                "<itemref idref='c1'/>")));
+        e2.put("OEBPS/text/imp2.css", utf8(".imp2{display:none}"));
+        e2.put("OEBPS/text/one.xhtml", utf8(chapter("<style>@import 'imp2.css';</style>",
+                "<p class='imp2'>IMP2TOKEN embedded import hides this</p><p>ALWAYS.</p>")));
+        Path out2 = dir.resolve("imported2.pdf");
+        OfficeToPdf.convert(epub("imported2.epub", e2), out2, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out2.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertFalse(text.contains("IMP2TOKEN"), text);
+        }
+    }
+
+    @Test
+    void embeddedPageRuleSizesAFixedLayoutBook() throws IOException {
+        Map<String, byte[]> e = baseBook();
+        e.put("OEBPS/content.opf", utf8(opf(
+                "<item id='c1' href='one.xhtml' media-type='application/xhtml+xml'/>",
+                "<itemref idref='c1'/>")));
+        e.put("OEBPS/one.xhtml", utf8(chapter("<style>@page{size:80mm 160mm;margin:5pt}</style>",
+                "<h1>FixedHead</h1><p>FIXEDTOKEN embedded page.</p>")));
+        Path out = dir.resolve("fixed.pdf");
+        OfficeToPdf.convert(epub("fixed.epub", e), out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(227, doc.getPage(0).getMediaBox().getWidth(), 1);
+            assertTrue(pageText(doc, 1).contains("FIXEDTOKEN"));
+        }
+    }
+
+    @Test
+    void embeddedAndInlineBackgroundsResolveInsideTheBook() throws IOException {
+        Map<String, byte[]> e = baseBook();
+        e.put("OEBPS/content.opf", utf8(opf(
+                "<item id='c1' href='text/one.xhtml' media-type='application/xhtml+xml'/>",
+                "<itemref idref='c1'/>")));
+        e.put("OEBPS/text/one.xhtml", utf8(chapter(
+                "<style>.bg1{background:url(../images/green.png);width:60px;height:80px}</style>",
+                "<div class='bg1'>First background</div>"
+                        + "<div style='background:url(../images/blue.png);width:60px;height:80px'>Second background</div>")));
+        e.put("OEBPS/images/green.png", png(Color.GREEN));
+        e.put("OEBPS/images/blue.png", png(Color.BLUE));
+        Path out = dir.resolve("backgrounds.pdf");
+        OfficeToPdf.convert(epub("backgrounds.epub", e), out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertTrue(colorPixels(doc, 0, true) > 100, "embedded style background");
+            assertTrue(colorPixels(doc, 0, false) > 100, "inline style background");
+        }
+    }
+
+    private static int colorPixels(PDDocument doc, int page, boolean green) throws IOException {
+        BufferedImage img = new org.apache.pdfbox.rendering.PDFRenderer(doc).renderImage(page, 0.5f);
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int rgb = img.getRGB(x, y);
+                int r = rgb >> 16 & 0xFF;
+                int g = rgb >> 8 & 0xFF;
+                int b = rgb & 0xFF;
+                if (green ? g > 150 && r < 80 && b < 80 : b > 150 && r < 80 && g < 80) {
+                    n++;
+                }
+            }
+        }
+        return n;
+    }
+
+    @Test
+    void onlyTopLevelPageRulesAreLifted() {
+        List<String> rules = EpubBook.pageRules(
+                "@page{size:80mm 160mm} @media print{@page{size:1mm 1mm}} p{a:b} @page wide{margin:0}");
+        assertEquals(2, rules.size(), rules.toString());
+        assertEquals("@page{size:80mm 160mm}", rules.get(0));
+        assertEquals("@page wide{margin:0}", rules.get(1));
+    }
+
+    @Test
+    void srcsetSuppliesThePictureWhenSrcIsAbsentFromTheBook() throws IOException {
+        Map<String, byte[]> e = baseBook();
+        e.put("OEBPS/content.opf", utf8(opf(
+                "<item id='c1' href='text/one.xhtml' media-type='application/xhtml+xml'/>",
+                "<itemref idref='c1'/>")));
+        e.put("OEBPS/text/one.xhtml", utf8(chapter("",
+                "<h1>PicHead</h1><p><img src='missing.png' srcset='../images/real.png 1x' alt='pic'/></p>")));
+        e.put("OEBPS/images/real.png", png(Color.BLUE));
+        Path out = dir.resolve("srcset.pdf");
+        OfficeToPdf.convert(epub("srcset.epub", e), out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(1, images(doc.getPage(0)));
         }
     }
 
