@@ -116,6 +116,18 @@ class MarkdownToPdfTest {
     }
 
     @Test
+    void mathSurvivesToPdfAsRenderedText() throws IOException {
+        String md = "Costs $5 and $10 and $x$ end\n\n$$\n\\frac{1}{2}\n$$ trailing words\n\n$$ \\sqrt[3]{y}\n$$\n";
+        try (PDDocument doc = convert(write("math.md", md), OPTIONS)) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("trailing words"), text);
+            assertTrue(text.contains("1/2"), text);
+            assertTrue(text.contains("$5"), text);
+            assertFalse(text.contains("$$"), text);
+        }
+    }
+
+    @Test
     void headingsBecomeBookmarksAndLinksStay() throws IOException {
         try (PDDocument doc = convert(write("guide.md", DOC), OPTIONS)) {
             assertEquals(List.of("0:Widget", "1:Setup", "2:Deep dive"), outline(doc));

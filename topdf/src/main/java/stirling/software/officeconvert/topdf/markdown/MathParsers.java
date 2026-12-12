@@ -87,6 +87,9 @@ final class MathParsers {
             Position to = sc.position();
             int m = sc.matchMultiple('$');
             steps[0] += m;
+            if (m > n) {
+                return ParsedInline.none();
+            }
             if (m != n) {
                 continue;
             }
@@ -97,11 +100,22 @@ final class MathParsers {
             char after = sc.peek();
             if (n == 1 && (Character.isWhitespace(tex.charAt(tex.length() - 1)) || Character.isLetterOrDigit(after)
                     || after == '_')) {
-                continue;
+                return ParsedInline.none();
             }
             return ParsedInline.of(new MathSpan(tex.strip(), n == 2), sc.position());
         }
         return ParsedInline.none();
+    }
+
+    private static int unescaped(String s, String needle) {
+        for (int k = 0; k + needle.length() <= s.length(); k++) {
+            if (s.charAt(k) == '\\') {
+                k++;
+            } else if (s.startsWith(needle, k)) {
+                return k;
+            }
+        }
+        return -1;
     }
 
     static final class Blocks implements BlockParserFactory {
@@ -113,18 +127,27 @@ final class MathParsers {
             }
             CharSequence line = state.getLine().getContent();
             int i = state.getNextNonSpaceIndex();
-            if (i + 1 >= line.length() || line.charAt(i) != '$' || line.charAt(i + 1) != '$') {
+            if (i + 1 >= line.length() || line.charAt(i) != '$' || line.charAt(i + 1) != '$'
+                    || i + 2 < line.length() && line.charAt(i + 2) == '$') {
                 return BlockStart.none();
             }
-            String rest = line.subSequence(i + 2, line.length()).toString().strip();
+            String restRaw = line.subSequence(i + 2, line.length()).toString();
+            String rest = restRaw.strip();
             DisplayParser parser = new DisplayParser();
             if (!rest.isEmpty()) {
-                if (!rest.endsWith("$$") || rest.length() < 3 || rest.indexOf("$$") != rest.length() - 2) {
-                    return BlockStart.none();
+                int close = unescaped(restRaw, "$$");
+                if (close >= 0) {
+                    String before = restRaw.substring(0, close);
+                    String after = restRaw.substring(close + 2);
+                    if (before.isBlank() || !after.isBlank()) {
+                        return BlockStart.none();
+                    }
+                    parser.text.append(before.strip());
+                    parser.closed = true;
+                    parser.block.closed(true);
+                } else {
+                    parser.line(rest);
                 }
-                parser.text.append(rest, 0, rest.length() - 2);
-                parser.closed = true;
-                parser.block.closed(true);
             }
             return BlockStart.of(parser).atIndex(line.length());
         }
@@ -150,11 +173,16 @@ final class MathParsers {
             }
             CharSequence line = state.getLine().getContent();
             String rest = line.subSequence(state.getIndex(), line.length()).toString();
-            String stripped = rest.strip();
-            if (stripped.endsWith("$$")) {
-                line(stripped.substring(0, stripped.length() - 2));
+            int close = unescaped(rest, "$$");
+            if (close >= 0) {
+                line(rest.substring(0, close));
                 closed = true;
                 block.closed(true);
+                String after = rest.substring(close + 2);
+                if (after.isBlank()) {
+                    return BlockContinue.finished();
+                }
+                block.trailing(after.strip());
                 return BlockContinue.finished();
             }
             return BlockContinue.atIndex(state.getIndex());
@@ -162,7 +190,9 @@ final class MathParsers {
 
         @Override
         public void addLine(SourceLine line) {
-            line(line.getContent().toString());
+            if (!closed) {
+                line(line.getContent().toString());
+            }
         }
 
         private void line(String s) {

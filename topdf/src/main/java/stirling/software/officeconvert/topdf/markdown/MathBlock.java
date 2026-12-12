@@ -8,6 +8,8 @@ final class MathBlock extends CustomBlock {
 
     private boolean closed;
 
+    private String trailing = "";
+
     MathBlock(String tex, boolean closed) {
         this.tex = tex;
         this.closed = closed;
@@ -27,5 +29,13 @@ final class MathBlock extends CustomBlock {
 
     void closed(boolean closed) {
         this.closed = closed;
+    }
+
+    String trailing() {
+        return trailing;
+    }
+
+    void trailing(String trailing) {
+        this.trailing = trailing;
     }
 }

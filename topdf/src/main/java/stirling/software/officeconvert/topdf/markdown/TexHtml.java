@@ -38,6 +38,7 @@ final class TexHtml {
             Map.entry("varnothing", "∅"), Map.entry("forall", "∀"), Map.entry("exists", "∃"), Map.entry("nexists", "∄"),
             Map.entry("partial", "∂"), Map.entry("nabla", "∇"), Map.entry("infty", "∞"), Map.entry("aleph", "ℵ"),
             Map.entry("hbar", "ℏ"), Map.entry("ell", "ℓ"), Map.entry("Re", "ℜ"), Map.entry("Im", "ℑ"),
+            Map.entry("imath", "ı"), Map.entry("jmath", "ȷ"),
             Map.entry("angle", "∠"), Map.entry("perp", "⊥"), Map.entry("parallel", "∥"), Map.entry("mid", "∣"),
             Map.entry("to", "→"), Map.entry("rightarrow", "→"), Map.entry("leftarrow", "←"), Map.entry("gets", "←"),
             Map.entry("leftrightarrow", "↔"), Map.entry("Rightarrow", "⇒"), Map.entry("Leftarrow", "⇐"),
@@ -309,8 +310,15 @@ final class TexHtml {
             case "frac", "dfrac", "tfrac", "cfrac" -> {
                 String num = argument(depth);
                 String den = argument(depth);
-                out.append(wrap(num)).append('/').append(wrap(den));
+                if (den.replaceAll("<[^>]*>", "").isBlank()) {
+                    out.append(wrap(num));
+                } else if (num.replaceAll("<[^>]*>", "").isBlank()) {
+                    out.append(wrap(den));
+                } else {
+                    out.append(wrap(num)).append('/').append(wrap(den));
+                }
             }
+            case "pmod" -> out.append("(mod ").append(argument(depth)).append(')');
             case "binom" -> {
                 String n = argument(depth);
                 String k = argument(depth);
@@ -318,15 +326,25 @@ final class TexHtml {
             }
             case "sqrt" -> {
                 String index = "";
+                String root = "√";
                 if (i < s.length() && s.charAt(i) == '[') {
-                    int close = s.indexOf(']', i);
-                    if (close > 0) {
-                        index = "<sup>" + escape(s.substring(i + 1, close)) + "</sup>";
+                    int close = bracketEnd(i);
+                    if (close >= 0) {
+                        String raw = s.substring(i + 1, close);
                         i = close + 1;
+                        if (raw.strip().equals("3")) {
+                            root = "∛";
+                        } else if (raw.strip().equals("4")) {
+                            root = "∜";
+                        } else if (!raw.isBlank()) {
+                            TexHtml t = new TexHtml(raw, false);
+                            StringBuilder b = new StringBuilder();
+                            t.sequence(b, depth + 1, false);
+                            index = "<sup>" + b + "</sup>";
+                        }
                     }
                 }
-                String root = index.equals("<sup>3</sup>") ? "∛" : index.equals("<sup>4</sup>") ? "∜" : index + "√";
-                out.append(root).append(wrap(argument(depth)));
+                out.append(index).append(root).append(wrap(argument(depth)));
             }
             case "text", "textrm", "textnormal", "mathrm", "operatorname", "mbox", "textup", "mathsf", "textsf" ->
                 out.append("<span class=\"up\">").append(escape(rawArgument())).append("</span>");
@@ -364,6 +382,26 @@ final class TexHtml {
             case "not" -> out.append('̸');
             default -> out.append(escape("\\" + name));
         }
+    }
+
+    private int bracketEnd(int open) {
+        int braces = 0;
+        int brackets = 0;
+        for (int k = open + 1; k < s.length(); k++) {
+            char c = s.charAt(k);
+            if (c == '\\') {
+                k++;
+            } else if (c == '{') {
+                braces++;
+            } else if (c == '}') {
+                braces = Math.max(0, braces - 1);
+            } else if (braces == 0 && c == '[') {
+                brackets++;
+            } else if (braces == 0 && c == ']' && brackets-- == 0) {
+                return k;
+            }
+        }
+        return -1;
     }
 
     private void skipSpacing() {

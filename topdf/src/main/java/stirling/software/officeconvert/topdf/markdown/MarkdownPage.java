@@ -168,6 +168,17 @@ public final class MarkdownPage {
             public void visit(HardLineBreak hardLineBreak) {
                 b.append(' ');
             }
+
+            @Override
+            public void visitChildren(Node parent) {
+                if (parent instanceof MathSpan span) {
+                    b.append(span.tex());
+                } else if (parent instanceof MathBlock block) {
+                    b.append(block.tex());
+                } else {
+                    super.visitChildren(parent);
+                }
+            }
         });
         return b.toString();
     }
@@ -293,6 +304,17 @@ public final class MarkdownPage {
                 context.getWriter().line();
                 context.getWriter().raw("<div class=\"math display\">" + TexHtml.html(block.tex(), true) + "</div>");
                 context.getWriter().line();
+                if (!block.trailing().isBlank()) {
+                    try {
+                        Node fragment = parse(block.trailing());
+                        for (Node child = fragment.getFirstChild(); child != null; child = child.getNext()) {
+                            context.render(child);
+                        }
+                    } catch (RuntimeException e) {
+                        context.getWriter().raw("<p>" + TexHtml.escape(block.trailing()) + "</p>");
+                        context.getWriter().line();
+                    }
+                }
             } else if (node instanceof MathSpan span) {
                 context.getWriter().raw((span.display() ? "<span class=\"math display\">" : "<span class=\"math\">")
                         + TexHtml.html(span.tex()) + "</span>");
