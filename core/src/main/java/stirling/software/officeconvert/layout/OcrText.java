@@ -22,7 +22,33 @@ public final class OcrText {
 
     public static List<Glyph> pageGlyphs(PageData page) {
         if (!dominates(page)) {
-            return page.glyphs();
+            List<Glyph> hidden = glyphs(page.hidden());
+            if (hidden.isEmpty() || page.glyphs().isEmpty()) {
+                return page.glyphs();
+            }
+            Grid visible = new Grid(page.glyphs());
+            List<Glyph> out = new ArrayList<>(page.glyphs());
+            List<Glyph> kept = new ArrayList<>();
+            for (Glyph g : hidden) {
+                if (!g.isSpace() && !visible.covers(g.centreX(), g.baseline - g.size * 0.35f)) {
+                    kept.add(g);
+                }
+            }
+            if (kept.isEmpty()) {
+                return page.glyphs();
+            }
+            out.addAll(kept);
+            for (Glyph g : hidden) {
+                if (g.isSpace()) {
+                    for (Glyph k : kept) {
+                        if (Math.abs(k.baseline - g.baseline) <= Math.max(1f, 0.4f * g.size)) {
+                            out.add(g);
+                            break;
+                        }
+                    }
+                }
+            }
+            return out;
         }
         List<Glyph> out = glyphs(page.hidden());
         Grid hidden = new Grid(page.hidden());
