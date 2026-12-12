@@ -36,6 +36,16 @@ class HtmlLayoutTest {
     @TempDir
     Path dir;
 
+    @Test
+    void widthMediaQueriesMeasureThePageNotTheTextColumn() throws IOException {
+        Laid laid = lay("<style>@page { size: A4; margin: 72pt; }"
+                + "@media (max-width: 700px){p{display:none}}</style><p>desktop text</p>");
+        assertTrue(laid.text().contains("desktop text"), laid.text());
+        Laid narrow = lay("<style>@page { size: A4; margin: 72pt; }"
+                + "@media (max-width: 800px){p{display:none}}</style><p>desktop text</p>");
+        assertFalse(narrow.text().contains("desktop text"), narrow.text());
+    }
+
     record Word(String text, int page, float left, float right, float top) {}
 
     record Laid(int pages, String text, List<Word> words, float pageWidth, BufferedImage first) {
