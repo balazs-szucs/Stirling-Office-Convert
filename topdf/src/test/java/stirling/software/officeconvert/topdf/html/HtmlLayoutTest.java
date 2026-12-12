@@ -543,6 +543,22 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void aBoxedElementHonoursBreakBeforeAndAfter() throws IOException {
+        Laid l = lay("""
+                <html><head><style>body{margin:0}.card{background:#dde;padding:10px;border:1px solid #333}</style></head>
+                <body><p>Firstpage words</p>
+                <div class=card style="break-before:page">Boxedbreak</div><p>Afterbreak words</p>
+                <div class=card style="break-after:page">Boxedafter</div><p>Lastpage words</p></body></html>""");
+        int first = l.word("Firstpage").page();
+        int boxed = l.word("Boxedbreak").page();
+        int afterBreak = l.word("Boxedafter").page();
+        int last = l.word("Lastpage").page();
+        assertTrue(boxed > first, "break-before puts the boxed card on a new page: " + l.words());
+        assertEquals(boxed, l.word("Afterbreak").page(), "the text after it stays with the card");
+        assertTrue(last > afterBreak, "break-after puts the last words on a new page: " + l.words());
+    }
+
+    @Test
     void tablesNestedPastTheLimitStillShowAllTheirText() throws IOException {
         StringBuilder html = new StringBuilder("<html><body>");
         int levels = 14;

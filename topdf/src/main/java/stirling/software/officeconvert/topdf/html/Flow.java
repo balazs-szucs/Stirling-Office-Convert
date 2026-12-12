@@ -1410,6 +1410,9 @@ final class Flow {
         boolean hangs = !behind.isEmpty() || !hung.top().isEmpty() || !hung.bottom().isEmpty();
         boolean drawn = cell.shading >= 0 || cell.top.visible() || cell.bottom.visible();
         if (cell.empty() && !hangs && (tall == null || tall < 1 || !drawn)) {
+            if (BoxCss.isPageBreak(d.get("break-before")) || BoxCss.isPageBreak(d.get("break-after"))) {
+                pendingBreak = true;
+            }
             margin(top + bottom);
             return;
         }
@@ -1495,10 +1498,14 @@ final class Flow {
         if (pendingSpace > 0) {
             spacer(pendingSpace, frame);
         }
-        breakBefore(t, pendingBreak && !sectionStarted, frame);
+        // a boxed element never reaches contained()'s break handling, so its own breaks apply here
+        breakBefore(t, (pendingBreak || BoxCss.isPageBreak(d.get("break-before"))) && !sectionStarted, frame);
         sectionStarted = false;
         ctx.count();
         emit(t);
+        if (BoxCss.isPageBreak(d.get("break-after"))) {
+            pendingBreak = true;
+        }
         space(bottom);
     }
 
@@ -2327,12 +2334,16 @@ final class Flow {
         hold.lineHeight = Math.max(1, Math.min(roomHeight, ctx.pageRoom()));
         hold.spaceBefore = Math.min(pendingSpace, 400);
         hold.keepNext = false;
-        hold.pageBreakBefore = pendingBreak && !inCell && !sectionStarted;
+        hold.pageBreakBefore = (pendingBreak || BoxCss.isPageBreak(d.get("break-before")))
+                && !inCell && !sectionStarted;
         pendingBreak = false;
         sectionStarted = false;
         space(0);
         ctx.count();
         emit(hold);
+        if (BoxCss.isPageBreak(d.get("break-after"))) {
+            pendingBreak = true;
+        }
         space(bottom);
     }
 
