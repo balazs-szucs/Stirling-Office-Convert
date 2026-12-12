@@ -36,7 +36,7 @@ class HtmlLayoutTest {
     @TempDir
     Path dir;
 
-    record Word(String text, int page, float left, float right, float top) {}
+    record Word(String text, int page, float left, float right, float top, float size) {}
 
     record Laid(int pages, String text, List<Word> words, float pageWidth, BufferedImage first) {
 
@@ -83,7 +83,8 @@ class HtmlLayoutTest {
                     run.forEach(p -> sb.append(p.getUnicode()));
                     TextPosition last = run.getLast();
                     words.add(new Word(sb.toString(), getCurrentPageNo(), run.getFirst().getXDirAdj(),
-                            last.getXDirAdj() + last.getWidthDirAdj(), run.getFirst().getYDirAdj()));
+                            last.getXDirAdj() + last.getWidthDirAdj(), run.getFirst().getYDirAdj(),
+                            run.getFirst().getFontSizeInPt()));
                 }
             };
             String text = stripper.getText(doc);
@@ -1449,6 +1450,60 @@ class HtmlLayoutTest {
         for (int i = 1; i < tops.size(); i++) {
             assertEquals(22.5f, tops.get(i) - tops.get(i - 1), 0.6f, tops.toString());
         }
+    }
+
+    private static int pixels(BufferedImage image, java.util.function.Predicate<int[]> test) {
+        int found = 0;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int rgb = image.getRGB(x, y);
+                if (test.test(new int[] {rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF})) {
+                    found++;
+                }
+            }
+        }
+        return found;
+    }
+
+    private static Word firstLaid(Laid laid, String prefix) {
+        return laid.words().stream().filter(w -> w.text().startsWith(prefix)).findFirst()
+                .orElseThrow(() -> new AssertionError(prefix + " not found in " + laid.words()));
+    }
+
+    @Test
+    void firstLetterTakesItsOwnSizeAndColour() throws IOException {
+        Laid l = lay("<style>p::first-letter{font-size:36pt;color:#cc0000;font-weight:bold}</style>"
+                + "<p>Hello drop cap world and more words here</p>");
+        Word first = firstLaid(l, "H");
+        Word rest = firstLaid(l, "world");
+        assertTrue(first.size() > 2 * rest.size(),
+                "first=" + first + " rest=" + rest + " all=" + l.words());
+        int red = pixels(l.first(), c -> c[0] > 150 && c[1] < 100 && c[2] < 100);
+        assertTrue(red > 50, "red pixels=" + red);
+        assertTrue(l.text().contains("Hello"), l.text());
+    }
+
+    @Test
+    void firstLetterIncludesLeadingPunctuation() throws IOException {
+        Laid l = lay("<style>p::first-letter{font-size:36pt;color:#0000cc}</style>"
+                + "<p>\u201cHello quoted world begins here</p>");
+        Word quoted = l.words().stream().filter(w -> w.text().startsWith("\u201c")).findFirst()
+                .orElseThrow(() -> new AssertionError("quote not found in " + l.words()));
+        Word rest = firstLaid(l, "world");
+        assertTrue(quoted.size() > 2 * rest.size(),
+                "quoted=" + quoted + " rest=" + rest + " all=" + l.words());
+        int blue = pixels(l.first(), c -> c[2] > 150 && c[0] < 100 && c[1] < 100);
+        assertTrue(blue > 50, "blue pixels=" + blue);
+    }
+
+    @Test
+    void firstLetterDescendsToTheFirstInlineText() throws IOException {
+        Laid l = lay("<style>p::first-letter{font-size:36pt;color:#cc0000}</style>"
+                + "<p><span><b>Hello nested world here</b></span> tail</p>");
+        Word first = firstLaid(l, "H");
+        Word rest = firstLaid(l, "world");
+        assertTrue(first.size() > 2 * rest.size(),
+                "first=" + first + " rest=" + rest + " all=" + l.words());
     }
 
     @Test

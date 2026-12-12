@@ -2,6 +2,7 @@ package stirling.software.officeconvert.topdf.html;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
@@ -16,6 +17,7 @@ import java.util.Set;
 
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.nodes.Node;
 import org.jsoup.nodes.TextNode;
 import org.jsoup.select.Evaluator;
 
@@ -59,8 +61,10 @@ final class Generated {
 
     static Result apply(Document doc, Cascade cascade, Map<String, Integer> pages) {
         List<Rule> rules = cascade.pseudoRules();
+        List<Rule> letters = new ArrayList<>(cascade.firstLetterRules());
+        letters.sort(Comparator.comparingInt(Rule::specificity).thenComparingInt(Rule::order));
         boolean strings = cascade.setsStrings();
-        if (rules.isEmpty() && !strings || doc.body() == null) {
+        if (rules.isEmpty() && letters.isEmpty() && !strings || doc.body() == null) {
             return Result.NONE;
         }
         List<Rule> sorted = new ArrayList<>(rules);
@@ -85,12 +89,14 @@ final class Generated {
                 walk.exit(stack.pop());
             }
         }
-        if (walk.pending.isEmpty() && walk.marks.isEmpty()) {
+        if (walk.pending.isEmpty() && walk.marks.isEmpty() && letters.isEmpty()) {
             return new Result(walk.targets, Map.of(), Map.of(), walk.droppedStrings);
         }
+        // every match is settled before the DOM changes, so inserted spans cannot move :first-child and the like
         for (Element e : doc.getAllElements()) {
             cascade.match(e);
         }
+        List<Letter> letterTargets = letters.isEmpty() ? List.of() : firstLetters(doc, letters, walk.pending);
         for (Pending p : walk.pending) {
             Map<String, String> own = new HashMap<>(p.declarations());
             own.remove("content");
@@ -102,7 +108,139 @@ final class Generated {
                 p.element().appendChild(p.span());
             }
         }
+        for (Letter letter : letterTargets) {
+            wrapFirstLetter(letter, cascade);
+        }
         return new Result(walk.targets, walk.marks, walk.stringValues, walk.droppedStrings);
+    }
+
+    private record Letter(Element element, Map<String, String> declarations) {}
+
+    private record Split(TextNode node, int start, int end) {}
+
+    // ::first-letter targets, matched on the untouched document; elements with ::before content are left alone, as styling
+    private static List<Letter> firstLetters(Document doc, List<Rule> rules, List<Pending> pending) {
+        Set<Element> generated = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Pending p : pending) {
+            if (p.first()) {
+                generated.add(p.element());
+            }
+        }
+        List<Letter> targets = new ArrayList<>();
+        long work = 0;
+        for (Element e : doc.getAllElements()) {
+            if (targets.size() >= MAX_BOXES || work > MAX_WORK) {
+                break;
+            }
+            if (e == doc.body() || EMPTY.contains(e.normalName()) || e.hasAttr("data-oc-generated")
+                    || generated.contains(e)) {
+                continue;
+            }
+            Map<String, String> merged = null;
+            for (Rule r : rules) {
+                work++;
+                boolean hit;
+                try {
+                    hit = r.evaluator().matches(doc, e);
+                } catch (RuntimeException ex) {
+                    hit = false;
+                }
+                if (hit) {
+                    merged = merged(merged, r.declarations());
+                }
+            }
+            if (merged != null) {
+                targets.add(new Letter(e, merged));
+            }
+        }
+        return targets;
+    }
+
+    private static void wrapFirstLetter(Letter letter, Cascade cascade) {
+        Split split = firstSplit(letter.element(), cascade);
+        if (split == null) {
+            return;
+        }
+        String whole = split.node().getWholeText();
+        Element span = new Element("span").attr("data-oc-first-letter", "1");
+        span.appendChild(new TextNode(whole.substring(split.start(), split.end())));
+        Map<String, String> own = new HashMap<>(letter.declarations());
+        own.remove("content");
+        own.remove(Css.IMPORTANT_MARK + "content");
+        cascade.generated(span, own);
+        split.node().after(span);
+        if (split.end() < whole.length()) {
+            span.after(new TextNode(whole.substring(split.end())));
+        }
+        split.node().text(whole.substring(0, split.start()));
+    }
+
+    // The first text run of {@code root}, descending inline elements only: a nested block keeps its own first letter, and
+    private static Split firstSplit(Element root, Cascade cascade) {
+        Deque<Node> todo = new ArrayDeque<>();
+        List<Node> kids = root.childNodes();
+        for (int i = kids.size() - 1; i >= 0; i--) {
+            todo.addFirst(kids.get(i));
+        }
+        int seen = 0;
+        while (!todo.isEmpty() && seen++ < 10_000) {
+            Node n = todo.pollFirst();
+            if (n instanceof TextNode t) {
+                Split split = letterRun(t);
+                if (split != null) {
+                    return split;
+                }
+                if (!t.getWholeText().isBlank()) {
+                    return null;
+                }
+                continue;
+            }
+            if (!(n instanceof Element c)) {
+                continue;
+            }
+            if (c.hasAttr("data-oc-generated") || c.hasAttr("data-oc-first-letter")) {
+                // an earlier target (or ::before) already took this text run
+                return null;
+            }
+            String tag = c.normalName();
+            if (EMPTY.contains(tag) || Flow.SKIPPED.contains(tag) || c.hasAttr("hidden")) {
+                return null;
+            }
+            String display = cascade.declared(c).getOrDefault("display", Flow.BLOCKS.contains(tag) ? "block" : "inline")
+                    .strip().toLowerCase(Locale.ROOT);
+            if (display.equals("none")) {
+                continue;
+            }
+            if (!display.startsWith("inline") && !display.equals("contents")) {
+                return null;
+            }
+            List<Node> inner = c.childNodes();
+            for (int i = inner.size() - 1; i >= 0; i--) {
+                todo.addFirst(inner.get(i));
+            }
+        }
+        return null;
+    }
+
+    // Leading punctuation travels with the letter, as in CSS; a digit or other non-letter first breaks the run
+    private static Split letterRun(TextNode t) {
+        String s = t.getWholeText();
+        int i = 0;
+        while (i < s.length() && Character.isWhitespace(s.charAt(i))) {
+            i++;
+        }
+        int start = i;
+        while (i < s.length()) {
+            int cp = s.codePointAt(i);
+            if (Character.isLetter(cp)) {
+                return new Split(t, start, i + Character.charCount(cp));
+            }
+            if (Character.isDigit(cp) || Character.isWhitespace(cp)) {
+                return null;
+            }
+            i += Character.charCount(cp);
+        }
+        return null;
     }
 
     private static final class Walk {
