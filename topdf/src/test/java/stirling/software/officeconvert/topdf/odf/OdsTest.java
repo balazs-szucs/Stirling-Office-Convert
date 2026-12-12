@@ -428,4 +428,125 @@ class OdsTest {
         assertTrue(styles.contains("[&lt;&gt;0]"), styles);
         assertFalse(styles.contains("!="), styles);
     }
+
+    private int pages(Path in) throws IOException {
+        Path pdf = dir.resolve("pages.pdf");
+        OfficeToPdf.convert(in, pdf);
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            return doc.getNumberOfPages();
+        }
+    }
+
+    private static String dataRow(String text) {
+        return "<table:table-row><table:table-cell office:value-type=\"string\"><text:p>" + text
+                + "</text:p></table:table-cell></table:table-row>";
+    }
+
+    @Test
+    void blankPagesBetweenSpreadsheetRowsAreLeftOut() throws IOException {
+        String table = "<table:table table:name=\"S\">" + dataRow("BEFORE")
+                + "<table:table-row table:number-rows-repeated=\"1000\"><table:table-cell/></table:table-row>"
+                + dataRow("AFTER") + "</table:table>";
+        Path p = ods("", table, null);
+        assertEquals(2, pages(p), "Calc leaves out the blank pages but keeps AFTER on the last page");
+        String text = pdfText(p);
+        assertTrue(text.contains("BEFORE") && text.contains("AFTER"), text);
+    }
+
+    @Test
+    void blankPagesBetweenComplexScriptSpreadsheetRowsAreLeftOut() throws IOException {
+        String table = "<table:table table:name=\"S\">" + dataRow("BEFORE\u6f22")
+                + "<table:table-row table:number-rows-repeated=\"1000\"><table:table-cell/></table:table-row>"
+                + dataRow("AFTER") + "</table:table>";
+        assertEquals(2, pages(ods("", table, null)));
+    }
+
+    @Test
+    void aHugeHiddenRepeatTakesNoSpaceAndDoesNotPaginate() throws IOException {
+        String table = "<table:table table:name=\"S\">" + dataRow("BEFORE")
+                + "<table:table-row table:visibility=\"collapse\" table:number-rows-repeated=\"1048574\">"
+                + "<table:table-cell/></table:table-row>" + dataRow("AFTER") + "</table:table>";
+        Path p = ods("", table, null);
+        String sheet = OdfFixtures.rewrite(p).get("xl/worksheets/sheet1.xml");
+        assertTrue(sheet.contains("hidden=\"1\""), sheet);
+        assertEquals(1, pages(p));
+        String text = pdfText(p);
+        assertTrue(text.contains("BEFORE") && text.contains("AFTER"), text);
+    }
+
+    @Test
+    void styledRepeatedRowsKeepTheirPlace() throws IOException {
+        String table = "<table:table table:name=\"S\">" + dataRow("BEFORE")
+                + "<table:table-row table:number-rows-repeated=\"300\">"
+                + "<table:table-cell table:style-name=\"ce3\"/></table:table-row>" + dataRow("AFTER")
+                + "</table:table>";
+        String sheet = OdfFixtures.rewrite(ods(NUMBER_STYLES, table, null)).get("xl/worksheets/sheet1.xml");
+        assertEquals(302, sheet.split("<row ").length - 1, sheet);
+        assertTrue(sheet.contains("<c r=\"A302\""), sheet);
+    }
+
+    @Test
+    void customHeightRepeatedRowsKeepTheirHeight() throws IOException {
+        String auto = "<style:style style:name=\"roH\" style:family=\"table-row\">"
+                + "<style:table-row-properties style:row-height=\"0.5in\" style:use-optimal-row-height=\"false\"/>"
+                + "</style:style>";
+        String table = "<table:table table:name=\"S\">" + dataRow("BEFORE")
+                + "<table:table-row table:style-name=\"roH\" table:number-rows-repeated=\"300\">"
+                + "<table:table-cell/></table:table-row>" + dataRow("AFTER") + "</table:table>";
+        Path p = ods(auto, table, null);
+        String sheet = OdfFixtures.rewrite(p).get("xl/worksheets/sheet1.xml");
+        assertEquals(300, sheet.split("customHeight=\"1\"").length - 1, sheet);
+        assertEquals(2, pages(p), "the custom-height blank pages are left out, AFTER stays on the last page");
+    }
+
+    @Test
+    void fractionsPaddedIntegersAndQuartersFollowCalc() throws IOException {
+        String auto = "<number:number-style style:name=\"FR0\"><number:fraction number:min-integer-digits=\"0\""
+                + " number:min-numerator-digits=\"1\" number:min-denominator-digits=\"1\"/></number:number-style>"
+                + "<number:number-style style:name=\"FR2\"><number:fraction number:min-integer-digits=\"2\""
+                + " number:min-numerator-digits=\"1\" number:min-denominator-digits=\"1\"/></number:number-style>"
+                + "<number:date-style style:name=\"QS\"><number:quarter/></number:date-style>"
+                + "<number:date-style style:name=\"QL\"><number:quarter number:style=\"long\"/></number:date-style>"
+                + "<style:style style:name=\"c0\" style:family=\"table-cell\" style:data-style-name=\"FR0\"/>"
+                + "<style:style style:name=\"c2\" style:family=\"table-cell\" style:data-style-name=\"FR2\"/>"
+                + "<style:style style:name=\"c3\" style:family=\"table-cell\" style:data-style-name=\"QS\"/>"
+                + "<style:style style:name=\"c4\" style:family=\"table-cell\" style:data-style-name=\"QL\"/>";
+        String table = "<table:table table:name=\"S\">"
+                + "<table:table-row><table:table-cell table:style-name=\"c0\" office:value-type=\"float\""
+                + " office:value=\"2.5\"/></table:table-row>"
+                + "<table:table-row><table:table-cell table:style-name=\"c2\" office:value-type=\"float\""
+                + " office:value=\"2.5\"/></table:table-row>"
+                + "<table:table-row><table:table-cell table:style-name=\"c3\" office:value-type=\"date\""
+                + " office:date-value=\"2024-05-01\"/></table:table-row>"
+                + "<table:table-row><table:table-cell table:style-name=\"c4\" office:value-type=\"date\""
+                + " office:date-value=\"2024-05-01\"/></table:table-row></table:table>";
+        Path p = ods(auto, table, null);
+        String styles = OdfFixtures.rewrite(p).get("xl/styles.xml");
+        assertTrue(styles.contains("formatCode=\"# ?/?\""), styles);
+        assertTrue(styles.contains("formatCode=\"00 ?/?\""), styles);
+        String text = pdfText(p);
+        assertTrue(text.contains("2 1/2") && text.contains("02 1/2"), text);
+        assertTrue(text.contains("Q2") && text.contains("2nd quarter"), text);
+    }
+
+    @Test
+    void aParentStylesNumberFormatIsNotInherited() throws IOException {
+        String auto = "<number:number-style style:name=\"PCT\"><number:number number:decimal-places=\"1\""
+                + " number:min-decimal-places=\"1\" number:min-integer-digits=\"1\"/><number:text>%</number:text>"
+                + "</number:number-style>"
+                + "<style:style style:name=\"par\" style:family=\"table-cell\" style:data-style-name=\"PCT\"/>"
+                + "<style:style style:name=\"chi\" style:family=\"table-cell\" style:parent-style-name=\"par\">"
+                + "<style:table-cell-properties fo:background-color=\"#ffff00\"/></style:style>"
+                + "<style:style style:name=\"dir\" style:family=\"table-cell\" style:parent-style-name=\"par\""
+                + " style:data-style-name=\"PCT\"/>";
+        String cell = "<table:table-cell table:style-name=\"%s\" office:value-type=\"float\""
+                + " office:value=\"0.5\"><text:p>cached</text:p></table:table-cell>";
+        String table = "<table:table table:name=\"S\">"
+                + "<table:table-row>" + String.format(cell, "par") + "</table:table-row>"
+                + "<table:table-row>" + String.format(cell, "chi") + "</table:table-row>"
+                + "<table:table-row>" + String.format(cell, "dir") + "</table:table-row></table:table>";
+        String text = pdfText(ods(auto, table, null));
+        assertEquals(2, text.split("0\\.5%", -1).length - 1, text);
+        assertTrue(text.contains("0.5"), text);
+    }
 }

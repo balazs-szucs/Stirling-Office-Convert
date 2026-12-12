@@ -160,9 +160,8 @@ final class OdsWriter {
             String rid = rels.add("worksheet", "worksheets/sheet1.xml");
             book.append("<sheet name=\"").append(name).append("\" sheetId=\"1\" r:id=\"").append(rid).append("\"/>");
         }
-        if (!complexScript) {
-            book.insert(head, "<fileVersion appName=\"OpenDocument\"/>");
-        }
+        book.insert(head, "<fileVersion appName=\""
+                + (complexScript ? "OpenDocumentComplex" : "OpenDocument") + "\"/>");
         book.append("</sheets>");
         if (!names.isEmpty()) {
             book.append("<definedNames>").append(names).append("</definedNames>");

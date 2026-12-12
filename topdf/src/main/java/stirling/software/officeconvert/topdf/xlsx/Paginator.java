@@ -46,6 +46,8 @@ final class Paginator {
 
     private boolean wholeArea;
 
+    private boolean skipBlankPages;
+
     private long blankPagesLeftOut;
 
     Paginator(Grid grid, PageSetup setup, CellRangeAddress titleRows, CellRangeAddress titleCols, int[] rowBreaks,
@@ -77,6 +79,11 @@ final class Paginator {
 
     Paginator wholeArea(boolean whole) {
         this.wholeArea = whole;
+        return this;
+    }
+
+    Paginator skipBlankPages(boolean skip) {
+        this.skipBlankPages = skip;
         return this;
     }
 
@@ -181,7 +188,7 @@ final class Paginator {
         boolean[] cut = new boolean[1];
         long[] previous = {-1};
         long all = (long) rowSpans.size() * colSpans.size();
-        if (wholeArea && all <= MAX_FILLED_PAGES) {
+        if (wholeArea && all <= MAX_FILLED_PAGES && !skipBlankPages) {
             picked.add(Math.min(all, limit) - 1);
             cut[0] = all > limit;
         } else {
@@ -224,7 +231,7 @@ final class Paginator {
                 }
             });
         }
-        if (!fillGaps(picked, limit)) {
+        if (!skipBlankPages && !fillGaps(picked, limit)) {
             blankPagesLeftOut += picked.last() + 1 - picked.size();
         }
         Map<Integer, Band> rowBands = new HashMap<>();

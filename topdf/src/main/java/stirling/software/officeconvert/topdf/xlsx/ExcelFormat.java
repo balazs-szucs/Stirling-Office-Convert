@@ -180,7 +180,7 @@ final class ExcelFormat {
             } else if (s.regionMatches(true, i, "A/P", 0, 3)) {
                 out.add(new Token(Kind.DATE, s.substring(i, i + 3)));
                 i += 3;
-            } else if ("ymdhse".indexOf(lower) >= 0) {
+            } else if ("ymdhseq".indexOf(lower) >= 0) {
                 int j = i + 1;
                 while (j < n && Character.toLowerCase(s.charAt(j)) == lower) {
                     j++;
@@ -722,6 +722,11 @@ final class ExcelFormat {
                 yield n == 1 ? Integer.toString(h) : pad(h, 2);
             }
             case 's' -> n == 1 ? Integer.toString(second) : pad(second, 2);
+            case 'q' -> {
+                int q = Math.max(1, Math.min(4, (ymd[1] - 1) / 3 + 1));
+                String suffix = q == 1 ? "st" : q == 2 ? "nd" : q == 3 ? "rd" : "th";
+                yield n == 1 ? Integer.toString(q) : q + suffix + " quarter";
+            }
             case 'm' -> {
                 if (n <= 2 && minutes(ts, i)) {
                     yield n == 1 ? Integer.toString(minute) : pad(minute, 2);

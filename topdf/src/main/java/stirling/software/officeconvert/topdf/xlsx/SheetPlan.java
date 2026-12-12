@@ -69,6 +69,7 @@ final class SheetPlan {
             p.headings(new Headings(grid, grid.lastRow()));
         }
         p.wholeArea(printArea);
+        p.skipBlankPages(book.workbook().suppressBlankPages);
         Paginator.Result result = p.paginate(ranges, this::content, budget);
         this.scale = result.scale();
         pages.addAll(result.pages());

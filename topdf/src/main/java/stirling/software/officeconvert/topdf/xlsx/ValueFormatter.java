@@ -140,6 +140,8 @@ final class ValueFormatter {
                             date1904);
                     if (text.indexOf('/') < 0) {
                         text = text + blankFraction(section);
+                    } else {
+                        text = padFraction(text, section);
                     }
                 }
             }
@@ -168,6 +170,26 @@ final class ValueFormatter {
             out.append(c);
         }
         return out.toString();
+    }
+
+    static String padFraction(String text, String section) {
+        String plain = withoutTags(section, true);
+        int width = 0;
+        while (width < plain.length() && plain.charAt(width) == '0') {
+            width++;
+        }
+        if (width < 2 || width >= plain.length() || plain.charAt(width) != ' ') {
+            return text;
+        }
+        int from = text.startsWith("-") ? 1 : 0;
+        int to = from;
+        while (to < text.length() && Character.isDigit(text.charAt(to))) {
+            to++;
+        }
+        if (to == from || to >= text.length() || text.charAt(to) != ' ' || to - from >= width) {
+            return text;
+        }
+        return (from == 1 ? "-" : "") + "0".repeat(width - (to - from)) + text.substring(from);
     }
 
     // Excel keeps a fraction that rounds to nothing as blank space as wide as its placeholders

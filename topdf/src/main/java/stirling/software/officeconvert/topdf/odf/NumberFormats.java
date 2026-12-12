@@ -111,7 +111,7 @@ final class NumberFormats {
                 }
                 case "year" -> b.append(longForm ? "yyyy" : "yy");
                 case "era" -> b.append(longForm ? "gggg" : "g");
-                case "quarter" -> b.append(longForm ? "\"Q\"q" : "q");
+                case "quarter" -> b.append(longForm ? "qq" : "\"Q\"q");
                 case "hours" -> {
                     String h = longForm ? "hh" : "h";
                     b.append(duration && !hours ? "[" + h + "]" : h);
@@ -218,7 +218,7 @@ final class NumberFormats {
         int num = Math.max(1, Math.min(5, Dom.integer(k, Ns.NUMBER, "min-numerator-digits", 1)));
         String denValue = Dom.attr(k, Ns.NUMBER, "denominator-value");
         int den = Math.max(1, Math.min(5, Dom.integer(k, Ns.NUMBER, "min-denominator-digits", 1)));
-        String lead = minInt > 0 ? "# " : "";
+        String lead = minInt > 1 ? "0".repeat(minInt) + " " : "# ";
         return lead + "?".repeat(num) + "/" + (denValue != null ? denValue : "?".repeat(den));
     }
 
@@ -237,6 +237,7 @@ final class NumberFormats {
             return false;
         }
         String c = code.toLowerCase(Locale.ROOT).replaceAll("\"[^\"]*\"", "");
-        return c.contains("y") || c.contains("d") || c.contains("h") || c.contains("s") && !c.contains("e+");
+        return c.contains("y") || c.contains("d") || c.contains("h") || c.contains("q")
+                || c.contains("s") && !c.contains("e+");
     }
 }
