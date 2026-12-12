@@ -58,6 +58,8 @@ final class Kf8Writer {
 
     private static final Pattern ID = Pattern.compile("\\sid=\"([^\"]+)\"");
 
+    private static final Pattern AID = Pattern.compile("aid=\"([^\"]+)\"");
+
     private record Chapter(String path, String html) {}
 
     private record Fragment(int file, long insert, long within, long layout, byte[] bytes) {}
@@ -732,7 +734,7 @@ final class Kf8Writer {
     }
 
     private static String aidOf(String tag) {
-        Matcher m = Pattern.compile("aid=\"([^\"]+)\"").matcher(tag);
+        Matcher m = AID.matcher(tag);
         return m.find() ? m.group(1) : "0";
     }
 

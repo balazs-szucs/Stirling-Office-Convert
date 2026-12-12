@@ -71,6 +71,8 @@ public final class EpubWriter implements DocSink, Closeable {
 
     private static final Pattern NOT_XML = Pattern.compile("[\\x01-\\x08\\x0B\\x0C\\x0E-\\x1F\\uFFFE\\uFFFF]");
 
+    private static final Pattern NUL_REF = Pattern.compile("\\x00([^\\x00]*)\\x00");
+
     private record Chapter(String file, String title) {}
 
     private record Entry(int level, String title, String file, String id, boolean titled) {}
@@ -334,7 +336,7 @@ public final class EpubWriter implements DocSink, Closeable {
         }
         sb.append("</section>\n</body>\n</html>\n");
         String text = sb.toString();
-        Matcher m = Pattern.compile("\\x00([^\\x00]*)\\x00").matcher(text);
+        Matcher m = NUL_REF.matcher(text);
         StringBuilder out = new StringBuilder(text.length());
         while (m.find()) {
             String key = m.group(1);

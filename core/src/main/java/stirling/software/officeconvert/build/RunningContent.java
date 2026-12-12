@@ -17,6 +17,8 @@ import stirling.software.officeconvert.model.Paragraph;
 
 final class RunningContent {
 
+    private static final Pattern DIGITS = Pattern.compile("[0-9]+");
+
     private final DocStats stats;
     private final RunBuilder runs;
 
@@ -158,7 +160,7 @@ final class RunningContent {
                 continue;
             }
             String s = t.text();
-            Matcher m = Pattern.compile("[0-9]+").matcher(s);
+            Matcher m = DIGITS.matcher(s);
             int last = 0;
             while (m.find()) {
                 boolean page = run < r.pageOffsets.length && r.pageOffsets[run] != Integer.MIN_VALUE;

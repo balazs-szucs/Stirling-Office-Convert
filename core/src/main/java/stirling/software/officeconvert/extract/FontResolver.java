@@ -47,6 +47,16 @@ public final class FontResolver {
 
     private static final Pattern WEB_MATH = Pattern.compile("(mathjax|katex|mjxtex|mjxzero|mjxc-tex).*");
 
+    private static final Pattern TEX_BOLD_ADV = Pattern.compile("adv[a-z]*[0-9a-f]+\\.(b|bi|ib)");
+
+    private static final Pattern TEX_BOLD_CM = Pattern.compile("(cm|ec|sf|tc)(bx|b|ssbx|ssdc)[a-z]*[0-9]*");
+
+    private static final Pattern TEX_ITALIC_ADV = Pattern.compile("adv[a-z]*[0-9a-f]+\\.(i|bi|ib)");
+
+    private static final Pattern TEX_ITALIC_CM = Pattern.compile("(cm|ec|sf|tc)(ti|sl|mi|bxti|bxsl|itt|ssi|u)[0-9]*");
+
+    private static final Pattern TEX_ITALIC_MIB = Pattern.compile("cmmib?[0-9]*");
+
     private FontInfo compute(PDFont font) {
         String ps = FontNames.stripSubset(font.getName());
         if (ps == null) {
@@ -121,13 +131,13 @@ public final class FontResolver {
     }
 
     private static boolean texBold(String ps) {
-        return ps.matches("adv[a-z]*[0-9a-f]+\\.(b|bi|ib)") || ps.matches("(cm|ec|sf|tc)(bx|b|ssbx|ssdc)[a-z]*[0-9]*")
+        return TEX_BOLD_ADV.matcher(ps).matches() || TEX_BOLD_CM.matcher(ps).matches()
                 || ps.startsWith("cmbx");
     }
 
     private static boolean texItalic(String ps) {
-        return ps.matches("adv[a-z]*[0-9a-f]+\\.(i|bi|ib)") || ps.matches("(cm|ec|sf|tc)(ti|sl|mi|bxti|bxsl|itt|ssi|u)[0-9]*")
-                || ps.matches("cmmib?[0-9]*");
+        return TEX_ITALIC_ADV.matcher(ps).matches() || TEX_ITALIC_CM.matcher(ps).matches()
+                || TEX_ITALIC_MIB.matcher(ps).matches();
     }
 
     private static boolean isSane(String name) {
