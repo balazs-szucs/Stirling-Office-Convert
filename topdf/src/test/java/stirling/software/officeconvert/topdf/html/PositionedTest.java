@@ -107,6 +107,19 @@ class PositionedTest {
     }
 
     @Test
+    void absoluteBoxContainingSizedBlocksDoesNotCrash() throws IOException {
+        Pdf pdf = html("abspos-table-cast.html", "<style>@page{size:400px 200px;margin:0}body{margin:0}</style>"
+                + "<div style='position:relative'>"
+                + "<div style='height:350px'><p>FlowText</p></div>"
+                + "<div style='position:absolute;top:50px'>"
+                + "<div style='contain:size;width:100px;height:100px;background:green'></div>"
+                + "<div style='contain:size;width:100px;height:100px;background:green'></div>"
+                + "</div></div>");
+        assertTrue(pdf.pages().size() >= 1);
+        assertNotNull(pdf.first("FlowText"));
+    }
+
+    @Test
     void automaticHeightAbsoluteTextContinuesOnLaterPages() throws IOException {
         String lines = "<p>FirstLine</p>" + "<p>MiddleLine</p>".repeat(80) + "<p>LastLine</p>";
         Pdf pdf = html("fragmented.html", "<style>@page{size:300pt 400pt;margin:30pt}"
@@ -584,6 +597,21 @@ class PositionedTest {
             assertTrue(doc.getNumberOfPages() >= 10, "pages " + doc.getNumberOfPages());
         }
         assertEquals(1, pictures.size(), r.warnings().toString());
+    }
+
+    @Test
+    void anAbsoluteBoxHoldingABoxedDescendantConverts() throws IOException {
+        Pdf p = html("abs-boxed.html", "<p>BeforeMarker</p>"
+                + "<div style='columns:2;gap:0;width:100px;height:100px;column-fill:auto;background:red'>"
+                + "<div style='position:relative;overflow-y:clip;height:200px'>"
+                + "<div style='position:absolute;width:100%;height:300px'>"
+                + "<div style='height:200px;background:green'>InnerMarker</div>"
+                + "<div style='height:200px;background:red'></div></div>"
+                + "<div style='height:1000px;background:red'></div></div></div>"
+                + "<p>AfterMarker</p>");
+        assertNotNull(p.first("BeforeMarker"), p.words().toString());
+        assertNotNull(p.first("AfterMarker"), p.words().toString());
+        assertNotNull(p.first("InnerMarker"), p.words().toString());
     }
 
     @Test
