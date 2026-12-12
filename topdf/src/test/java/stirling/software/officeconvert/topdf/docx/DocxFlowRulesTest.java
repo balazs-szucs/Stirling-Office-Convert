@@ -134,7 +134,7 @@ class DocxFlowRulesTest {
                 .section(sect).bytes());
         DocxDoc.Word logo = r.word("Logo");
         assertEquals(1, logo.page());
-        assertTrue(logo.y() < r.word("Note1").y() - 20, "logo " + logo.y() + " above the notes " + r.word("Note1").y());
+        assertTrue(logo.y() < r.word("1Note1").y() - 20, "logo " + logo.y() + " above the notes " + r.word("1Note1").y());
     }
 
     @Test

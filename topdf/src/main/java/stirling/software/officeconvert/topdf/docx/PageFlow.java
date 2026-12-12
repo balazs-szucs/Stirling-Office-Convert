@@ -719,6 +719,9 @@ final class PageFlow extends Region {
             String saved = ctx.currentNoteMark;
             ctx.currentNoteMark = ref.customMark() != null ? "" : ctx.noteNumber(ref);
             try {
+                if (ref.customMark() == null) {
+                    FootnoteFlow.ensureNoteMark(n.blocks());
+                }
                 flow.place(n.blocks(), this);
             } finally {
                 ctx.currentNoteMark = saved;

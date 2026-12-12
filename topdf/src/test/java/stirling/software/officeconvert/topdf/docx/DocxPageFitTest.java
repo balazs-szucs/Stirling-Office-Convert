@@ -77,7 +77,7 @@ class DocxPageFitTest {
         DocxDoc.Rendered r = DocxDoc.render(dir, "notewidow", new DocxDoc().styles(DEFAULTS)
                 .footnotes(SEPARATORS + note).body(body).bytes());
         assertEquals(1, r.words().stream().filter(w -> w.text().startsWith("REF")).findFirst().orElseThrow().page());
-        assertEquals(1, r.word("N0").page(), "one line of the note stays with its reference");
+        assertEquals(1, r.word("1N0").page(), "one line of the note stays with its reference");
         assertEquals(2, r.word("N1").page());
     }
 
@@ -90,7 +90,7 @@ class DocxPageFitTest {
                 .footnotes(SEPARATORS + note).body(fillers(52) + noteRef("REF")).bytes());
         int ref = r.words().stream().filter(w -> w.text().startsWith("REF")).findFirst().orElseThrow().page();
         assertEquals(2, ref, "the reference moves to where its note's first paragraph fits");
-        assertEquals(2, r.word("A0").page());
+        assertEquals(2, r.word("1A0").page());
         assertEquals(2, r.word("A2").page());
     }
 
@@ -106,7 +106,7 @@ class DocxPageFitTest {
         DocxDoc.Rendered r = DocxDoc.render(dir, "notelater", new DocxDoc().styles(DEFAULTS)
                 .footnotes(SEPARATORS + note).body(fillers(52) + para).bytes());
         assertEquals(1, r.word("Second").page(), "the line after the reference stays and the note continues");
-        assertEquals(1, r.word("N0").page());
+        assertEquals(1, r.word("1N0").page());
         assertEquals(2, r.word("N1").page());
     }
 
@@ -126,7 +126,7 @@ class DocxPageFitTest {
         float single = 11.5f;
         float pitch = r.word("D1").y() - r.word("D0").y();
         float bottom = last.y() - ascent + pitch;
-        float notesTop = r.word("Note").y() - ascent - single;
+        float notesTop = r.word("1Note").y() - ascent - single;
         assertTrue(bottom <= notesTop + 0.5f, "the last triple-spaced line ends above the notes: " + bottom + " "
                 + notesTop);
     }

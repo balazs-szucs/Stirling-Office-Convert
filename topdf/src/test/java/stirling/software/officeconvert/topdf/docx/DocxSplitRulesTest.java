@@ -122,6 +122,6 @@ class DocxSplitRulesTest {
                 .body(body).bytes());
         assertEquals(1, r.word("Top").page(), "the line without a reference stays");
         int refPage = r.words().stream().filter(w -> w.text().startsWith("REF")).findFirst().orElseThrow().page();
-        assertEquals(refPage, r.word("N0").page(), "the note is on the page of its reference");
+        assertEquals(refPage, r.word("1N0").page(), "the note is on the page of its reference");
     }
 }
