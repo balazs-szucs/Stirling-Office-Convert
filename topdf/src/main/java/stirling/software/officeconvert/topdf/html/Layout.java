@@ -19,12 +19,10 @@ import org.jsoup.select.Elements;
 
 import stirling.software.officeconvert.model.Paragraph;
 
-/** Side-by-side layouts (flex rows and grids) as a page can hold them: short items as one line, the rest as
- * the columns of a borderless table. */
+/** Side-by-side layouts (flex rows and grids) as a page can hold them: short items as one line, the rest as the columns of */
 final class Layout {
 
-    /** How a container's visible children sit side by side: on one line, or as {@code columns} with these widths.
-     * Named grid areas give {@code areas}: per row, cells of {item or -1, column span, vertical merge}. */
+    /** How a container's visible children sit side by side: on one line, or as {@code columns} with these widths. */
     record Plan(List<Element> items, boolean inline, int columns, float[] widths, float gap, List<List<int[]>> areas) {
         Plan(List<Element> items, boolean inline, int columns, float[] widths, float gap) {
             this(items, inline, columns, widths, gap, null);
@@ -88,6 +86,14 @@ final class Layout {
             float[] widths = widths(items, columns, look, room, ctx, grid ? d : null);
             if (widths == null) {
                 return null;
+            }
+            if (grid) {
+                List<List<int[]>> placed = placeSpans(items, look, ctx, columns);
+                if (placed != null) {
+                    return cramped(words, widths, placed, look, gap)
+                            ? null
+                            : new Plan(items, false, columns, widths, gap, placed);
+                }
             }
             if (!cramped(words, widths, look)) {
                 return new Plan(items, false, columns, widths, gap);
@@ -199,6 +205,146 @@ final class Layout {
     // Too narrow for its words reads worse than stacked; prose needs room as cards pad text and enlarge headings
     private static boolean cramped(Words words, float w, Look look) {
         return w < Math.min(words.longest(), 14) * look.size * 0.5f || w < 90 && words.length() > 30;
+    }
+
+    // Auto-placement with grid-column spans and definite starts, in the named-areas cell shape: per row, cells of {item or
+    private static List<List<int[]>> placeSpans(List<Element> items, Look look, HtmlContext ctx, int columns) {
+        int[][] spans = new int[items.size()][];
+        boolean any = false;
+        for (int i = 0; i < items.size(); i++) {
+            spans[i] = columnSpan(items.get(i), look, ctx, columns);
+            any |= spans[i][0] >= 0 || spans[i][1] > 1;
+        }
+        if (!any) {
+            return null;
+        }
+        List<List<int[]>> rows = new ArrayList<>();
+        List<int[]> row = new ArrayList<>();
+        int col = 0;
+        for (int i = 0; i < items.size(); i++) {
+            int start = spans[i][0];
+            int span = Math.max(1, Math.min(columns, spans[i][1]));
+            if (start >= col && start < columns && col + span > columns && start + span > columns) {
+                span = columns - start;
+            }
+            if (start >= 0 && start < columns) {
+                if (start < col) {
+                    pad(row, col, columns);
+                    rows.add(row);
+                    row = new ArrayList<>();
+                    col = 0;
+                }
+                if (start > col) {
+                    row.add(new int[] {-1, start - col, 0});
+                    col = start;
+                }
+                if (col + span > columns) {
+                    span = Math.max(1, columns - col);
+                }
+            } else if (col + span > columns) {
+                pad(row, col, columns);
+                rows.add(row);
+                row = new ArrayList<>();
+                col = 0;
+                span = Math.min(span, columns);
+            }
+            row.add(new int[] {i, span, 0});
+            col += span;
+            if (col >= columns) {
+                rows.add(row);
+                row = new ArrayList<>();
+                col = 0;
+            }
+        }
+        if (!row.isEmpty()) {
+            pad(row, col, columns);
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private static void pad(List<int[]> row, int col, int columns) {
+        if (col < columns) {
+            row.add(new int[] {-1, columns - col, 0});
+        }
+    }
+
+    // One item's grid-column: {0-based start column or -1 for auto, column span}
+    private static int[] columnSpan(Element item, Look look, HtmlContext ctx, int columns) {
+        Map<String, String> d = ctx.declared(item, look);
+        String value = d.getOrDefault("grid-column", "").strip().toLowerCase(Locale.ROOT);
+        String startPart = "";
+        String endPart = "";
+        if (!value.isEmpty()) {
+            String[] parts = value.split("/", 2);
+            startPart = parts[0].strip();
+            endPart = parts.length > 1 ? parts[1].strip() : "";
+        } else {
+            startPart = d.getOrDefault("grid-column-start", "").strip().toLowerCase(Locale.ROOT);
+            endPart = d.getOrDefault("grid-column-end", "").strip().toLowerCase(Locale.ROOT);
+        }
+        int startSpan = spanValue(startPart);
+        int endSpan = spanValue(endPart);
+        int start = startSpan > 0 ? -1 : lineIndex(startPart, columns);
+        int span;
+        if (endSpan > 0) {
+            span = endSpan;
+        } else if (startSpan > 0) {
+            span = startSpan;
+        } else {
+            int end = lineIndex(endPart, columns);
+            span = start >= 0 && end > start ? end - start : 1;
+        }
+        return new int[] {start, Math.max(1, span)};
+    }
+
+    private static int spanValue(String part) {
+        if (part == null || !part.startsWith("span")) {
+            return -1;
+        }
+        String rest = part.substring(4).strip();
+        try {
+            return Math.max(1, Integer.parseInt(rest.split("\\s+")[0]));
+        } catch (RuntimeException e) {
+            return 1;
+        }
+    }
+
+    // A grid line as a 0-based boundary index: line 1 is 0, negative lines count from the end
+    private static int lineIndex(String part, int columns) {
+        if (part == null || part.isEmpty() || part.equals("auto") || part.startsWith("span")) {
+            return -1;
+        }
+        String token = part.split("\\s+")[0];
+        try {
+            int n = Integer.parseInt(token);
+            if (n > 0) {
+                return n - 1;
+            }
+            return n < 0 ? columns + n + 1 : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static boolean cramped(
+            List<Words> words, float[] widths, List<List<int[]>> placed, Look look, float gap) {
+        for (List<int[]> row : placed) {
+            int col = 0;
+            for (int[] cell : row) {
+                if (cell[0] >= 0) {
+                    float w = gap * (cell[1] - 1);
+                    for (int c = col; c < Math.min(widths.length, col + cell[1]); c++) {
+                        w += widths[c];
+                    }
+                    if (cramped(words.get(cell[0]), w, look)) {
+                        return true;
+                    }
+                }
+                col += cell[1];
+            }
+        }
+        return false;
     }
 
     // Rows of named areas: an item spans the columns and rows its name fills, as the page's grid places it

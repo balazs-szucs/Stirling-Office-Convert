@@ -36,6 +36,22 @@ class HtmlLayoutTest {
     @TempDir
     Path dir;
 
+    // grid-column: 1/-1 spans the whole row instead of taking one column cell
+    @Test
+    void gridColumnSpanTakesTheFullRow() throws IOException {
+        Laid laid = lay("<style>.g{display:grid;grid-template-columns:1fr 1fr}.f{grid-column:1/-1}</style>"
+                + "<div class=g><p>alpha</p><p>beta</p><p class=f>fullspan token token token token token token token"
+                + " token token token</p><p>gamma</p></div>");
+        Word alpha = laid.word("alpha");
+        Word beta = laid.word("beta");
+        Word full = laid.word("fullspan");
+        Word gamma = laid.word("gamma");
+        assertTrue(laid.words().stream().anyMatch(w -> w.text().equals("token") && w.left() > beta.left()),
+                laid.text());
+        assertTrue(full.top() > alpha.top() && gamma.top() > full.top(), laid.text());
+        assertEquals(alpha.left(), gamma.left(), 1.5f, laid.text());
+    }
+
     record Word(String text, int page, float left, float right, float top) {}
 
     record Laid(int pages, String text, List<Word> words, float pageWidth, BufferedImage first) {
