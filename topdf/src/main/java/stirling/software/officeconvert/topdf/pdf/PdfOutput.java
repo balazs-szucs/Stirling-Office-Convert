@@ -21,6 +21,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSFloat;
+import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.io.MemoryUsageSetting;
@@ -238,6 +241,7 @@ public final class PdfOutput implements Closeable {
             CanvasLinks.addAnnotation(l.page(), link);
         }
         forms.write(document);
+        writeDests();
         writeOutline();
         writeInfo();
         finished = true;
@@ -326,6 +330,46 @@ public final class PdfOutput implements Closeable {
         dest.setTop(Math.round(page.getMediaBox().getHeight() - Math.max(0, t.yTop())));
         dest.setZoom(0);
         return dest;
+    }
+
+    private static final int MAX_DESTS = 10_000;
+
+    private void writeDests() {
+        COSDictionary dests = null;
+        int emitted = 0;
+        for (Map.Entry<String, Target> e : destinations.entrySet()) {
+            if (!e.getKey().startsWith("bm:") || emitted >= MAX_DESTS) {
+                continue;
+            }
+            PDPageXYZDestination dest = resolve(e.getValue(), null);
+            if (dest == null) {
+                continue;
+            }
+            if (dests == null) {
+                dests = new COSDictionary();
+            }
+            String name = e.getKey().substring(3);
+            putDest(dests, name, dest);
+            if (name.startsWith("a_") && name.length() > 2) {
+                putDest(dests, name.substring(2), dest);
+            } else if (name.startsWith("oc-target-") && name.length() > 10) {
+                putDest(dests, name.substring(10), dest);
+            }
+            emitted++;
+        }
+        if (dests != null && dests.size() > 0) {
+            document.getDocumentCatalog().getCOSObject().setItem(COSName.DESTS, dests);
+        }
+    }
+
+    private static void putDest(COSDictionary dests, String name, PDPageXYZDestination dest) {
+        COSArray array = new COSArray();
+        array.add(dest.getPage().getCOSObject());
+        array.add(COSName.getPDFName("XYZ"));
+        array.add(COSInteger.get(dest.getLeft()));
+        array.add(COSInteger.get(dest.getTop()));
+        array.add(new COSFloat(dest.getZoom()));
+        dests.setItem(COSName.getPDFName(name), array);
     }
 
     private void writeOutline() {
