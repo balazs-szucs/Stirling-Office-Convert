@@ -6,7 +6,10 @@ import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBoolean;
@@ -22,11 +25,36 @@ final class Shades {
 
     private static final int MAX_STOPS = 96;
 
-    private Shades() {}
+    // Per-page caches: a shading dictionary is not mutated while its page is
+    // converted, so stops depend only on the shading identity and a gradient
+    // body only on that identity plus the exact transform and area.
+    private final IdentityHashMap<Object, List<Stop>> stopsByShading = new IdentityHashMap<>();
+    private final Map<GradientKey, String> bodies = new HashMap<>();
 
     record Stop(double offset, int rgb, double opacity) {}
 
-    static String gradient(PDShading shading, AffineTransform toSvg, Rectangle2D area, String id) {
+    private record GradientKey(Object shading, String id, double m00, double m01, double m10, double m11,
+            double m02, double m12, double x, double y, double w, double h, boolean hasArea) {}
+
+    String gradient(PDShading shading, AffineTransform toSvg, Rectangle2D area, String id) {
+        if (shading == null || toSvg == null) {
+            return compute(shading, toSvg, area, id);
+        }
+        GradientKey key = new GradientKey(shading.getCOSObject(), id, toSvg.getScaleX(), toSvg.getShearY(),
+                toSvg.getShearX(), toSvg.getScaleY(), toSvg.getTranslateX(), toSvg.getTranslateY(),
+                area == null ? 0 : area.getX(), area == null ? 0 : area.getY(),
+                area == null ? 0 : area.getWidth(), area == null ? 0 : area.getHeight(), area != null);
+        if (bodies.containsKey(key)) {
+            return bodies.get(key);
+        }
+        String body = compute(shading, toSvg, area, id);
+        if (bodies.size() < 8192) {
+            bodies.put(key, body);
+        }
+        return body;
+    }
+
+    private String compute(PDShading shading, AffineTransform toSvg, Rectangle2D area, String id) {
         try {
             if (shading instanceof PDShadingType3 radial) {
                 return radial(radial, toSvg, area, id);
@@ -40,7 +68,7 @@ final class Shades {
         return null;
     }
 
-    private static String axial(PDShadingType2 s, AffineTransform toSvg, Rectangle2D area, String id)
+    private String axial(PDShadingType2 s, AffineTransform toSvg, Rectangle2D area, String id)
             throws IOException {
         float[] c = floats(s.getCoords(), 4);
         if (c == null) {
@@ -88,7 +116,7 @@ final class Shades {
         return sb.toString();
     }
 
-    private static String radial(PDShadingType3 s, AffineTransform toSvg, Rectangle2D area, String id)
+    private String radial(PDShadingType3 s, AffineTransform toSvg, Rectangle2D area, String id)
             throws IOException {
         float[] c = floats(s.getCoords(), 6);
         if (c == null || c[2] < 0 || c[5] < 0) {
@@ -218,7 +246,11 @@ final class Shades {
         }
     }
 
-    static List<Stop> sample(PDShadingType2 s, PDColorSpace cs) throws IOException {
+    List<Stop> sample(PDShadingType2 s, PDColorSpace cs) throws IOException {
+        Object shadingKey = s.getCOSObject();
+        if (stopsByShading.containsKey(shadingKey)) {
+            return stopsByShading.get(shadingKey);
+        }
         float t0 = 0;
         float t1 = 1;
         COSArray domain = s.getDomain();
@@ -265,7 +297,11 @@ final class Shades {
         for (int i : keep) {
             stops.add(new Stop((double) i / SAMPLES, rgb[i], 1));
         }
-        return stops;
+        List<Stop> immutable = List.copyOf(stops);
+        if (stopsByShading.size() < 2048) {
+            stopsByShading.put(shadingKey, immutable);
+        }
+        return immutable;
     }
 
     private static boolean close(int a, int b, double f, int actual) {

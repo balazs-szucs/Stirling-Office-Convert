@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="600pt" height="800pt" viewBox="0 0 600 800" xml:space="preserve">
+<defs>
+<pattern id="p1" patternUnits="userSpaceOnUse" x="0" y="0" width="10" height="10" patternTransform="matrix(1 0 0 -1 0 800)"><g transform="translate(0 0)">
+<path d="M0 0L5 0L5 5L0 5Z" fill="#ff0000"/>
+<path d="M5 5L10 5L10 10L5 10Z" fill="#0000ff"/>
+<path d="M5 0L10 0L10 5L5 5Z" fill="#00ff00"/>
+<path d="M0 5L5 5L5 10L0 10Z" fill="#ffff00"/>
+</g></pattern>
+<linearGradient id="g2" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="600" y2="0" gradientTransform="matrix(1 0 0 -1 0 800)"><stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient>
+<linearGradient id="g3" gradientUnits="userSpaceOnUse" x1="-90" y1="0" x2="600" y2="0" gradientTransform="matrix(1 0 0 -1 100 800)"><stop offset="0.13043" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient>
+<radialGradient id="g4" gradientUnits="userSpaceOnUse" cx="480" cy="180" r="120" fx="480" fy="180" fr="10" gradientTransform="matrix(1 0 0 -1 0 800)"><stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#00ff00"/></radialGradient>
+<clipPath id="c5" clipPathUnits="userSpaceOnUse"><rect x="400" y="120" width="180" height="80"/></clipPath>
+<pattern id="p6" patternUnits="userSpaceOnUse" x="0" y="0" width="10" height="10" patternTransform="matrix(1 0 0 -1 0 800)"><g transform="translate(0 0)">
+<path d="M0 0L10 0L10 10L0 10Z" fill="#ff0000"/>
+</g></pattern>
+<pattern id="p7" patternUnits="userSpaceOnUse" x="0" y="0" width="10" height="10" patternTransform="matrix(1 0 0 -1 0 800)"><g transform="translate(0 0)">
+<path d="M0 0L10 0L10 10L0 10Z" fill="#0000ff"/>
+</g></pattern>
+</defs>
+<rect width="600" height="800" fill="#fff"/>
+<path d="M10 100L50 100L50 60L10 60Z" fill="url(#p1)"/>
+<path d="M58 100L98 100L98 60L58 60Z" fill="url(#p1)"/>
+<path d="M106 100L146 100L146 60L106 60Z" fill="url(#p1)"/>
+<path d="M154 100L194 100L194 60L154 60Z" fill="url(#p1)"/>
+<path d="M202 100L242 100L242 60L202 60Z" fill="url(#p1)"/>
+<path d="M250 100L290 100L290 60L250 60Z" fill="url(#p1)"/>
+<path d="M298 100L338 100L338 60L298 60Z" fill="url(#p1)"/>
+<path d="M346 100L386 100L386 60L346 60Z" fill="url(#p1)"/>
+<path d="M394 100L434 100L434 60L394 60Z" fill="url(#p1)"/>
+<path d="M442 100L482 100L482 60L442 60Z" fill="url(#p1)"/>
+<path d="M490 100L530 100L530 60L490 60Z" fill="url(#p1)"/>
+<path d="M538 100L578 100L578 60L538 60Z" fill="url(#p1)"/>
+<path d="M10 200L190 200L190 160L10 160Z" fill="url(#g2)"/>
+<path d="M10 260L190 260L190 220L10 220Z" fill="url(#g2)"/>
+<path d="M10 320L190 320L190 280L10 280Z" fill="url(#g2)"/>
+<path d="M10 380L190 380L190 340L10 340Z" fill="url(#g2)"/>
+<path d="M10 440L190 440L190 400L10 400Z" fill="url(#g2)"/>
+<path d="M10 500L190 500L190 460L10 460Z" fill="url(#g2)"/>
+<path d="M10 560L190 560L190 520L10 520Z" fill="url(#g2)"/>
+<path d="M10 620L190 620L190 580L10 580Z" fill="url(#g2)"/>
+<path d="M10 700L190 700L190 660L10 660Z" fill="url(#g3)"/>
+<path d="M400 700L560 700L560 620L400 620Z" fill="url(#g4)"/>
+<path d="M400 580L560 580L560 500L400 500Z" fill="url(#g4)"/>
+<g clip-path="url(#c5)">
+<rect x="400" y="120" width="180" height="80" fill="url(#g2)"/>
+</g>
+<path d="M400 460L480 460L480 420L400 420Z" fill="url(#p6)"/>
+<path d="M500 460L580 460L580 420L500 420Z" fill="url(#p7)"/>
+<path d="M250 300L290 300L290 260L250 260Z" fill="#808080"/>
+<path d="M10 200L190 200L190 160L10 160Z" fill="url(#g2)" fill-opacity="0.5"/>
+</svg>

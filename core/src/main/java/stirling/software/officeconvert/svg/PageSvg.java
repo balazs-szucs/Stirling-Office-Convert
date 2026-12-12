@@ -16,8 +16,10 @@ import java.io.IOException;
 import java.io.Writer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -115,6 +117,10 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         static final Paint NONE = new Paint("none", 1, null, null);
     }
 
+    // A constructed paint without its opacity: alpha is read from the graphics
+    // state on every use, so a cached template must never carry it.
+    private record CachedPaint(String value, PDShading raster, AffineTransform rasterToSvg) {}
+
     private final SvgFonts fonts;
     private final float width;
     private final float height;
@@ -123,6 +129,10 @@ final class PageSvg extends PDFGraphicsStreamEngine {
     private final Map<Object, String> imageIds = new HashMap<>();
     private final Map<Object, String> maskIds = new HashMap<>();
     private final Map<Object, String> tileIds = new HashMap<>();
+    private final Shades shades = new Shades();
+    private final Map<Object, CachedPaint> paintCache = new HashMap<>();
+    private final Set<Object> failedPatterns = new HashSet<>();
+    private final Map<Object, String> rasterCache = new HashMap<>();
     private final Set<SvgFonts.Face> facesUsed = new LinkedHashSet<>();
     private final StringBuilder links = new StringBuilder();
     private Out out;
@@ -665,37 +675,116 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         PDColor color = stroke ? gs.getStrokingColor() : gs.getNonStrokingColor();
         double alpha = stroke ? gs.getAlphaConstant() : gs.getNonStrokeAlphaConstant();
         if (color != null && color.getColorSpace() instanceof PDPattern pattern) {
+            // The pattern colour space instance captures the resources in effect
+            // when the colour was set, so a resolution failure keyed by it and the
+            // pattern name cannot leak into a differently scoped resource of the
+            // same name. This also avoids rethrowing the lookup exception per path.
+            Object failed = Arrays.asList(pattern, color.getPatternName());
+            if (failedPatterns.contains(failed)) {
+                return new Paint("#808080", alpha, null, null);
+            }
+            PDAbstractPattern p;
             try {
-                PDAbstractPattern p = pattern.getPattern(color);
-                if (p == null) {
-                    return Paint.NONE;
+                p = pattern.getPattern(color);
+            } catch (IOException | RuntimeException e) {
+                if (failedPatterns.size() < 1024) {
+                    failedPatterns.add(failed);
                 }
+                return new Paint("#808080", alpha, null, null);
+            }
+            if (p == null) {
+                return Paint.NONE;
+            }
+            try {
                 AffineTransform t = new AffineTransform(out.toSvg);
                 t.concatenate(Matrix.concatenate(getInitialMatrix(), p.getMatrix()).createAffineTransform());
                 AffineTransform inverse = element == null ? new AffineTransform() : element.createInverse();
                 AffineTransform local = new AffineTransform(inverse);
                 local.concatenate(t);
-                if (p instanceof PDShadingPattern sp && sp.getShading() != null) {
-                    Rectangle2D localArea = area == null ? null : inverse.createTransformedShape(area).getBounds2D();
-                    String body = localArea == null ? null
-                            : Shades.gradient(sp.getShading(), local, localArea, "\u0001");
-                    if (body != null) {
-                        return new Paint("url(#" + define("g", body) + ")", alpha, null, null);
-                    }
-                    return new Paint(null, alpha, sp.getShading(), t);
+                boolean shadingPattern = p instanceof PDShadingPattern;
+                PDShading shading = shadingPattern ? ((PDShadingPattern) p).getShading() : null;
+                Rectangle2D localArea = shadingPattern && shading != null && area != null
+                        ? inverse.createTransformedShape(area).getBounds2D()
+                        : null;
+                Object key = paintKey(pattern, color, p, shading, local, t, localArea);
+                CachedPaint cached = paintCache.get(key);
+                if (cached != null) {
+                    return new Paint(cached.value(), alpha, cached.raster(), cached.rasterToSvg());
                 }
-                if (p instanceof PDTilingPattern tp) {
+                Paint result;
+                if (shadingPattern && shading != null) {
+                    String body = localArea == null ? null : shades.gradient(shading, local, localArea, "\u0001");
+                    result = body != null
+                            ? new Paint("url(#" + define("g", body) + ")", alpha, null, null)
+                            : new Paint(null, alpha, shading, t);
+                } else if (p instanceof PDTilingPattern tp) {
                     String id = tile(tp, color, pattern.getUnderlyingColorSpace(), local);
-                    if (id != null) {
-                        return new Paint("url(#" + id + ")", alpha, null, null);
-                    }
+                    result = id != null
+                            ? new Paint("url(#" + id + ")", alpha, null, null)
+                            : new Paint("#808080", alpha, null, null);
+                } else {
+                    result = new Paint("#808080", alpha, null, null);
                 }
-                return new Paint("#808080", alpha, null, null);
+                if (paintCache.size() < 8192) {
+                    paintCache.put(key, new CachedPaint(result.value(), result.raster(), result.rasterToSvg()));
+                }
+                return result;
             } catch (IOException | RuntimeException | NoninvertibleTransformException e) {
                 return new Paint("#808080", alpha, null, null);
             }
         }
         return new Paint(Num.hex(PdfColours.toRgb(color, 0)), alpha, null, null);
+    }
+
+    // The key carries every input the construction below reads: the resolved
+    // pattern and shading identities, the nesting depth (tile() refuses at the
+    // depth cap), both transforms exactly, the shading-pattern area, and for an
+    // uncoloured tile the colour components and underlying colour space the
+    // tile content is rendered with. Alpha is deliberately absent and is taken
+    // from the graphics state by the caller on every use.
+    private Object paintKey(PDPattern pattern, PDColor color, PDAbstractPattern p, PDShading shading,
+            AffineTransform local, AffineTransform t, Rectangle2D localArea) {
+        List<Object> key = new ArrayList<>(24);
+        key.add(p.getCOSObject());
+        key.add(p.getPatternType());
+        key.add(depth);
+        addTransform(key, local);
+        addTransform(key, t);
+        if (p instanceof PDShadingPattern) {
+            key.add("shading");
+            key.add(shading == null ? null : shading.getCOSObject());
+            if (localArea == null) {
+                key.add(Boolean.FALSE);
+            } else {
+                key.add(Boolean.TRUE);
+                addBounds(key, localArea);
+            }
+        } else if (p instanceof PDTilingPattern tp) {
+            key.add("tiling");
+            boolean uncoloured = tp.getPaintType() == PDTilingPattern.PAINT_UNCOLORED;
+            key.add(uncoloured ? Arrays.toString(color.getComponents()) : "");
+            PDColorSpace underlying = pattern.getUnderlyingColorSpace();
+            key.add(underlying == null ? null : underlying.getCOSObject());
+        } else {
+            key.add("other");
+        }
+        return key;
+    }
+
+    private static void addTransform(List<Object> key, AffineTransform t) {
+        key.add(t.getScaleX());
+        key.add(t.getShearY());
+        key.add(t.getShearX());
+        key.add(t.getScaleY());
+        key.add(t.getTranslateX());
+        key.add(t.getTranslateY());
+    }
+
+    private static void addBounds(List<Object> key, Rectangle2D area) {
+        key.add(area.getX());
+        key.add(area.getY());
+        key.add(area.getWidth());
+        key.add(area.getHeight());
     }
 
     private String tile(PDTilingPattern tp, PDColor color, PDColorSpace underlying, AffineTransform t)
@@ -1051,6 +1140,23 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             return null;
         }
         imagePixels += (long) w * h;
+        // The pixel charge above stays on every call, hit or miss, so the page
+        // budget is spent exactly as it was before this cache existed. The key
+        // carries the shading identity, transform, raster size, clipped area,
+        // opacity and number formatting the emitted image element reads.
+        List<Object> rasterKey = new ArrayList<>(18);
+        rasterKey.add(shading == null ? null : shading.getCOSObject());
+        rasterKey.add(out.decimals);
+        rasterKey.add(w);
+        rasterKey.add(h);
+        rasterKey.add(opacity);
+        addTransform(rasterKey, toSvg);
+        addBounds(rasterKey, area);
+        String known = rasterCache.get(rasterKey);
+        if (known != null) {
+            rasterShadings++;
+            return known;
+        }
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         try {
@@ -1085,7 +1191,11 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             sb.append(" xlink:href=\"");
             enc.appendUri(sb);
             sb.append("\"/>");
-            return sb.toString();
+            String image = sb.toString();
+            if (rasterCache.size() < 512) {
+                rasterCache.put(rasterKey, image);
+            }
+            return image;
         } catch (IOException e) {
             return null;
         }
@@ -1110,7 +1220,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             return;
         }
         double alpha = gs.getNonStrokeAlphaConstant();
-        String body = Shades.gradient(shading, t, area, "\u0001");
+        String body = shades.gradient(shading, t, area, "\u0001");
         if (body != null) {
             StringBuilder sb = new StringBuilder(160);
             sb.append("<rect x=\"");
