@@ -2,9 +2,14 @@ package stirling.software.officeconvert.extract;
 
 import java.io.InterruptedIOException;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
+
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.apache.pdfbox.contentstream.operator.Operator;
+import org.apache.pdfbox.cos.COSBase;
 
 import stirling.software.officeconvert.memory.Admission;
 
@@ -16,6 +21,10 @@ public final class OperatorBudget {
 
     public static final int MAX_FORMS = 50_000;
 
+    public static final int MAX_FORM_DEPTH = 50;
+
+    public static final int MAX_PATTERN_DEPTH = 8;
+
     private static final int CHECK_EVERY = 1024;
 
     private final String subject;
@@ -24,7 +33,10 @@ public final class OperatorBudget {
     private final int maxForms;
     private long operators;
     private int forms;
+    private int formDepth;
+    private final Set<COSBase> activeForms = Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean spent;
+    private boolean truncated;
     private boolean interrupted;
 
     public OperatorBudget(String pass) {
@@ -63,6 +75,36 @@ public final class OperatorBudget {
 
     public boolean spent() {
         return spent;
+    }
+
+    public boolean enterForm(COSBase form) {
+        if (!form()) {
+            return false;
+        }
+        if (formDepth >= MAX_FORM_DEPTH) {
+            truncated("forms nesting past " + MAX_FORM_DEPTH + " levels");
+            return false;
+        }
+        if (form != null && !activeForms.add(form)) {
+            truncated("a form invoking itself while already being drawn");
+            return false;
+        }
+        formDepth++;
+        return true;
+    }
+
+    public void exitForm(COSBase form) {
+        formDepth--;
+        if (form != null) {
+            activeForms.remove(form);
+        }
+    }
+
+    public void truncated(String what) {
+        if (!truncated) {
+            truncated = true;
+            LOG.warn("A page ran past " + what + " while " + pass + "; the rest of it is left out");
+        }
     }
 
     private boolean spend(String what) {

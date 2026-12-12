@@ -60,7 +60,6 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
 
     private static final int MAX_IMAGES = 10_000;
 
-    // Layout compares rules and fills pairwise, so past this further shapes are drawn as pictures, like paths past the point budget.
     private static final int MAX_PAGE_SEGMENTS = 50_000;
 
     private static final int DOT_POINTS = 5;
@@ -245,8 +244,16 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
 
     @Override
     public void showForm(PDFormXObject form) throws IOException {
-        if (budget.form() && !hiddenContent.hidden(form)) {
-            runner.showForm(form);
+        if (hiddenContent.hidden(form)) {
+            return;
+        }
+        COSBase key = form.getCOSObject();
+        if (budget.enterForm(key)) {
+            try {
+                runner.showForm(form);
+            } finally {
+                budget.exitForm(key);
+            }
         }
     }
 
@@ -325,7 +332,11 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
 
     @Override
     public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
-        if (!budget.form() || hiddenContent.hidden(form)) {
+        if (hiddenContent.hidden(form)) {
+            return;
+        }
+        COSBase key = form.getCOSObject();
+        if (!budget.enterForm(key)) {
             return;
         }
         boolean masked = getGraphicsState().getSoftMask() != null;
@@ -334,6 +345,7 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
             super.showTransparencyGroup(form);
         } finally {
             maskedGroups -= masked ? 1 : 0;
+            budget.exitForm(key);
         }
     }
 
@@ -342,7 +354,6 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
             Matrix textRenderingMatrix, PDType3Font font, int code, Vector displacement) {
     }
 
-    // Glyphs draw nothing here, except text set at an angle, which is drawn as outlines
     @Override
     protected void showText(byte[] string) throws IOException {
         RenderingMode mode = getGraphicsState().getTextState().getRenderingMode();

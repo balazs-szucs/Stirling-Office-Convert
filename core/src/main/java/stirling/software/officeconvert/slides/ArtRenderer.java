@@ -2,6 +2,7 @@ package stirling.software.officeconvert.slides;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.Paint;
 import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.NoninvertibleTransformException;
@@ -19,6 +20,8 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
+import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
@@ -33,6 +36,7 @@ import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.extract.GuardedRenderer;
 import stirling.software.officeconvert.extract.HiddenContent;
+import stirling.software.officeconvert.extract.OperatorBudget;
 import stirling.software.officeconvert.extract.PageTokens;
 import stirling.software.officeconvert.extract.RgbGroup;
 import stirling.software.officeconvert.extract.StrictFilters;
@@ -120,6 +124,8 @@ final class ArtRenderer extends PDFRenderer {
         private int order;
         private int group;
         private int nested;
+        private int patterns;
+        private final OperatorBudget budget = new OperatorBudget("drawing slide art");
 
         Drawer(PageDrawerParameters parameters) throws IOException {
             super(parameters, "drawing slide art", tokens);
@@ -144,8 +150,15 @@ final class ArtRenderer extends PDFRenderer {
                 return;
             }
             int[] span = enterGroup();
+            COSBase key = form.getCOSObject();
             try {
-                super.showForm(form);
+                if (budget.enterForm(key)) {
+                    try {
+                        super.showForm(form);
+                    } finally {
+                        budget.exitForm(key);
+                    }
+                }
             } finally {
                 exitGroup(span);
             }
@@ -157,10 +170,34 @@ final class ArtRenderer extends PDFRenderer {
                 return;
             }
             int[] span = enterGroup();
+            COSBase key = form.getCOSObject();
             try {
-                super.showTransparencyGroup(RgbGroup.of(form));
+                if (budget.enterForm(key)) {
+                    try {
+                        super.showTransparencyGroup(RgbGroup.of(form));
+                    } finally {
+                        budget.exitForm(key);
+                    }
+                }
             } finally {
                 exitGroup(span);
+            }
+        }
+
+        @Override
+        protected java.awt.Paint getPaint(PDColor color) throws IOException {
+            if (!(color.getColorSpace() instanceof PDPattern)) {
+                return super.getPaint(color);
+            }
+            if (patterns >= OperatorBudget.MAX_PATTERN_DEPTH) {
+                budget.truncated("tiling patterns nesting past " + OperatorBudget.MAX_PATTERN_DEPTH + " levels");
+                return Color.BLACK;
+            }
+            patterns++;
+            try {
+                return super.getPaint(color);
+            } finally {
+                patterns--;
             }
         }
 
