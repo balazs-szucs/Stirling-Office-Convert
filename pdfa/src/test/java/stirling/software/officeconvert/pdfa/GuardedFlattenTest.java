@@ -84,7 +84,7 @@ class GuardedFlattenTest {
             }
             page.getCOSObject().setItem(COSName.ANNOTS, annots);
             Report report = new Report();
-            Annotations.run(doc, page, PdfALevel.A2B, report);
+            Annotations.run(doc, page, PdfALevel.A2B, report, false);
             COSArray kept = assertInstanceOf(page.getCOSObject().getDictionaryObject(COSName.ANNOTS));
             assertEquals(GuardedRenderer.MAX_ANNOTATIONS, kept.size());
             assertTrue(report.warnings().stream().anyMatch(w -> w.contains("past the first")));

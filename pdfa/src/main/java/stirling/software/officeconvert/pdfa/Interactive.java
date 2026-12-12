@@ -37,7 +37,7 @@ final class Interactive {
         Interactive i = new Interactive(doc, level, report);
         i.catalog();
         i.outlines();
-        i.form();
+        boolean needAppearances = i.form();
         for (PDPage page : doc.getPages()) {
             PdfFiles.stopIfInterrupted();
             COSDictionary p = page.getCOSObject();
@@ -46,7 +46,7 @@ final class Interactive {
                 report.warn("Removed page actions, which PDF/A does not allow");
             }
             p.removeItem(COSName.getPDFName("PresSteps"));
-            Annotations.run(doc, page, level, report);
+            Annotations.run(doc, page, level, report, needAppearances);
         }
     }
 
@@ -119,16 +119,16 @@ final class Interactive {
         }
     }
 
-    private void form() throws IOException {
+    private boolean form() throws IOException {
         COSDictionary acro = ContentGraph.dict(doc.getDocumentCatalog().getCOSObject().getDictionaryObject(COSName.ACRO_FORM));
         if (acro == null) {
-            return;
+            return false;
         }
         if (acro.containsKey(COSName.XFA)) {
             acro.removeItem(COSName.XFA);
             report.warn("Removed the XFA form, which PDF/A does not allow; the AcroForm fields remain");
         }
-        FormAppearances.run(doc, acro, report);
+        boolean needAppearances = FormAppearances.run(doc, acro, report);
         COSArray fields = ContentGraph.array(acro.getDictionaryObject(COSName.FIELDS));
         Set<COSDictionary> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         List<COSDictionary> stack = new ArrayList<>();
@@ -166,5 +166,6 @@ final class Interactive {
                 }
             }
         }
+        return needAppearances;
     }
 }

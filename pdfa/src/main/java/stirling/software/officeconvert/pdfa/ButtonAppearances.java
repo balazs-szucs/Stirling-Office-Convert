@@ -18,9 +18,9 @@ final class ButtonAppearances {
 
     private ButtonAppearances() {}
 
-    static void run(PDDocument doc, COSDictionary widget, Report report) throws IOException {
+    static void run(PDDocument doc, COSDictionary widget, Report report, boolean force) throws IOException {
         COSDictionary ap = ContentGraph.dict(widget.getDictionaryObject(COSName.AP));
-        if (ap != null && drawn(ap.getDictionaryObject(COSName.N))) {
+        if (!force && ap != null && drawn(ap.getDictionaryObject(COSName.N))) {
             return;
         }
         COSBase flags = inherited(widget, COSName.FF);

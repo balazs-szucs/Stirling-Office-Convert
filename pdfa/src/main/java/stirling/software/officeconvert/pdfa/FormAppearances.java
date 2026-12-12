@@ -29,11 +29,11 @@ final class FormAppearances {
 
     private FormAppearances() {}
 
-    static void run(PDDocument doc, COSDictionary dictionary, Report report) throws IOException {
+    static boolean run(PDDocument doc, COSDictionary dictionary, Report report) throws IOException {
         boolean refresh = dictionary.getBoolean(COSName.NEED_APPEARANCES, false);
         dictionary.removeItem(COSName.NEED_APPEARANCES);
         if (!refresh && !missingText(dictionary)) {
-            return;
+            return refresh;
         }
         AppearanceBudget.check(dictionary);
         checkFields(dictionary);
@@ -47,7 +47,7 @@ final class FormAppearances {
             }
         }
         if (missing.isEmpty()) {
-            return;
+            return refresh;
         }
         PDResources resources = form.getDefaultResources();
         if (resources == null) {
@@ -74,9 +74,13 @@ final class FormAppearances {
             }
         }
         report.warn("Generated form appearances from the stored text and choice values");
+        return refresh;
     }
 
     private static boolean refresh(PDAcroForm form, PDField field) throws IOException {
+        for (PDAnnotationWidget widget : field.getWidgets()) {
+            widget.getCOSObject().removeItem(COSName.AP);
+        }
         try {
             form.refreshAppearances(List.of(field));
             return true;

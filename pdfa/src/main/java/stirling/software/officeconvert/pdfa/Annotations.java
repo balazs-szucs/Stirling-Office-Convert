@@ -49,7 +49,8 @@ final class Annotations {
 
     private Annotations() {}
 
-    static void run(PDDocument doc, PDPage page, PdfALevel level, Report report) throws IOException {
+    static void run(PDDocument doc, PDPage page, PdfALevel level, Report report, boolean needAppearances)
+            throws IOException {
         COSArray annots = ContentGraph.array(page.getCOSObject().getDictionaryObject(COSName.ANNOTS));
         if (annots == null) {
             return;
@@ -127,7 +128,7 @@ final class Annotations {
                     && !(ca instanceof COSInteger || ca instanceof COSFloat)) {
                 a.removeItem(COSName.CA);
             }
-            appearance(doc, a, type, level, report);
+            appearance(doc, a, type, level, report, needAppearances);
             kept.add(annots.get(i));
         }
         if (kept.size() != annots.size()) {
@@ -135,8 +136,8 @@ final class Annotations {
         }
     }
 
-    private static void appearance(PDDocument doc, COSDictionary a, String type, PdfALevel level, Report report)
-            throws IOException {
+    private static void appearance(PDDocument doc, COSDictionary a, String type, PdfALevel level, Report report,
+                                   boolean needAppearances) throws IOException {
         COSDictionary ap = ContentGraph.dict(a.getDictionaryObject(COSName.AP));
         boolean needs = !"Popup".equals(type) && !"Link".equals(type)
                 && (!zeroSize(a) || level.part() == 1 && "Widget".equals(type));
@@ -155,7 +156,7 @@ final class Annotations {
             return;
         }
         if ("Widget".equals(type) && COSName.BTN.equals(fieldType(a))) {
-            ButtonAppearances.run(doc, a, report);
+            ButtonAppearances.run(doc, a, report, needAppearances);
             ap = ContentGraph.dict(a.getDictionaryObject(COSName.AP));
         }
         if (ap == null || ap.getDictionaryObject(COSName.N) == null) {
