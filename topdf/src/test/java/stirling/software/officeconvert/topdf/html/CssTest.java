@@ -108,6 +108,27 @@ class CssTest {
     }
 
     @Test
+    void supportsConditionsAreEvaluatedAgainstRendererFeatures() {
+        String sheet = "@supports (display:grid){.a{color:red}}"
+                + "@supports not (display:grid){.b{color:red}}"
+                + "@supports (display:block){.c{color:red}}"
+                + "@supports (display:made-up-value){.d{color:red}}"
+                + "@supports (made-up-property:1){.e{color:red}}"
+                + "@supports (color:oklch(0.5 0.1 20)){.f{color:red}}"
+                + "@supports (color:red){.g{color:red}}"
+                + "@supports selector(p){.h{color:red}}"
+                + "@supports selector(:made-up-pseudo){.i{color:red}}"
+                + "@supports (display:grid) and (color:red){.j{color:red}}"
+                + "@supports (display:grid) and (made-up-property:1){.k{color:red}}"
+                + "@supports not (made-up-property:1){.l{color:red}}"
+                + "@supports (display:flex) or (made-up-property:1){.m{color:red}}"
+                + "@layer base{.n{color:red}}";
+        List<String> selectors = Css.rules(sheet, new ArrayList<>(), VIEWPORT).stream()
+                .map(Css.Rule::selector).toList();
+        assertEquals(List.of(".a", ".c", ".g", ".h", ".j", ".l", ".m", ".n"), selectors);
+    }
+
+    @Test
     void deeplyNestedAtRulesStopAtALimit() {
         String sheet = "@media print{".repeat(10_000) + "p{color:red}" + "}".repeat(10_000);
         assertTrue(Css.rules(sheet, new ArrayList<>(), VIEWPORT).isEmpty());

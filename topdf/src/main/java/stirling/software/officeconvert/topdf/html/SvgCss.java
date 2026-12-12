@@ -95,7 +95,8 @@ final class SvgCss {
                         fontFaces.add(Css.rawDeclarations(inner));
                     }
                 } else if (depth < 8 && (at.startsWith("@media") && media(at.substring(6))
-                        || at.startsWith("@supports") || at.startsWith("@layer"))) {
+                        || at.startsWith("@supports") && Css.supports(head.substring(9))
+                        || at.startsWith("@layer"))) {
                     parse(inner, into, depth + 1);
                 }
                 continue;

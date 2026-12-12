@@ -826,4 +826,44 @@ class EpubToPdfTest {
             assertTrue(pageText(doc, 4).contains("Chapter Two"));
         }
     }
+
+    @Test
+    void epubSupportsBlocksApplyOnlyWhenTheFeatureIsSupported() throws IOException {
+        Map<String, byte[]> e = new LinkedHashMap<>();
+        e.put("META-INF/container.xml", utf8("<?xml version=\"1.0\"?><container version=\"1.0\" "
+                + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
+                + "<rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>"
+                + "</rootfiles></container>"));
+        e.put("OEBPS/content.opf", utf8("<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" "
+                + "version=\"3.0\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>Probe</dc:title>"
+                + "</metadata><manifest>"
+                + "<item id=\"c1\" href=\"one.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"css\" href=\"main.css\" media-type=\"text/css\"/>"
+                + "</manifest><spine><itemref idref=\"c1\"/></spine></package>"));
+        e.put("OEBPS/main.css", utf8("@supports not (display:grid){.lnk{display:none}}"));
+        e.put("OEBPS/one.xhtml", utf8(chapter(
+                "<link rel=\"stylesheet\" href=\"main.css\"/><style>"
+                        + "@supports (display:grid){.gr{display:none}}"
+                        + "@supports not (display:grid){.ng{display:none}}"
+                        + "@supports (made-up-property:1){.bp{display:none}}"
+                        + "@supports (color:oklch(0.5 0.1 20)){.ok{display:none}}"
+                        + "@supports (display:block){.bl{display:none}}</style>",
+                "<p class=\"gr\">SUPGRIDHIDDEN</p><p class=\"ng\">SUPNOGRIDVISIBLE</p>"
+                        + "<p class=\"bp\">SUPBADPROPVISIBLE</p><p class=\"ok\">SUPOKLCHVISIBLE</p>"
+                        + "<p class=\"bl\">SUPBLOCKHIDDEN</p><p class=\"lnk\">SUPLINKVISIBLE</p>"
+                        + "<p>SUPPLAINVISIBLE</p>")));
+        Path out = dir.resolve("supports.pdf");
+        OfficeToPdf.convert(epub("supports.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertFalse(text.contains("SUPGRIDHIDDEN"), text);
+            assertFalse(text.contains("SUPBLOCKHIDDEN"), text);
+            assertTrue(text.contains("SUPNOGRIDVISIBLE"), text);
+            assertTrue(text.contains("SUPBADPROPVISIBLE"), text);
+            assertTrue(text.contains("SUPOKLCHVISIBLE"), text);
+            assertTrue(text.contains("SUPLINKVISIBLE"), text);
+            assertTrue(text.contains("SUPPLAINVISIBLE"), text);
+        }
+    }
 }

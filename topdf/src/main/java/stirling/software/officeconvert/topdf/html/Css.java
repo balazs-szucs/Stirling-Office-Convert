@@ -9,6 +9,8 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.jsoup.select.QueryParser;
+
 /** Just enough CSS: rules from a style sheet, declarations, lengths and colours. Nothing is fetched here: a
  * background's url() is kept as {@code background-url} for the caller to resolve, and @import and @font-face are
  * dropped. */
@@ -103,7 +105,11 @@ final class Css {
                     if (Media.matches(at.substring(6), viewportPx)) {
                         rules(inner, into, viewportPx, depth + 1);
                     }
-                } else if (at.startsWith("@supports") || at.startsWith("@layer") || at.startsWith("@container")
+                } else if (at.startsWith("@supports")) {
+                    if (supports(head.substring(9))) {
+                        rules(inner, into, viewportPx, depth + 1);
+                    }
+                } else if (at.startsWith("@layer") || at.startsWith("@container")
                         || at.startsWith("@scope") || at.startsWith("@document")) {
                     rules(inner, into, viewportPx, depth + 1);
                 } else if (at.equals("@font-face")) {
@@ -140,6 +146,362 @@ final class Css {
             }
         }
         return into;
+    }
+
+    // @supports conditions judged against what this renderer implements: an unknown feature is
+    // unsupported, so the fallback outside the block stays instead of the block applying anyway.
+    static boolean supports(String condition) {
+        if (condition == null) {
+            return false;
+        }
+        SupportsParser p = new SupportsParser(condition.strip(), 0);
+        boolean v = p.parseOr();
+        p.skip();
+        return p.ok && p.pos >= p.s.length() && v;
+    }
+
+    private static final Set<String> SUPPORTS_DISPLAY = Set.of("none", "block", "inline", "inline-block", "flex",
+            "inline-flex", "grid", "inline-grid", "table", "inline-table", "table-row", "table-cell",
+            "table-row-group", "table-header-group", "table-footer-group", "table-column", "table-column-group",
+            "list-item", "contents", "flow-root");
+
+    private static final Set<String> SUPPORTS_GLOBALS = Set.of("inherit", "initial", "unset", "revert",
+            "revert-layer");
+
+    private static final List<String> SUPPORTS_BAD_FUNCTIONS = List.of("oklch(", "oklab(", "lab(", "lch(", "hwb(",
+            "color-mix(", "device-cmyk(", "color(");
+
+    private static final Set<String> SUPPORTS_LENGTH_PROPS = Set.of("width", "height", "min-width", "min-height",
+            "max-width", "max-height", "top", "right", "bottom", "left", "inset", "gap", "row-gap", "font-size",
+            "letter-spacing", "word-spacing", "text-indent", "column-width", "flex-basis", "outline-width",
+            "border-width", "stroke-width");
+
+    private static final Set<String> SUPPORTS_LENGTH_WORDS = Set.of("auto", "none", "normal", "content",
+            "fit-content", "min-content", "max-content", "stretch");
+
+    private static final Set<String> SUPPORTS_KNOWN = Set.of("align-content", "align-items", "align-self", "aspect-ratio",
+            "background", "border", "box-shadow", "box-sizing", "clear", "clip", "clip-path", "color",
+            "column-rule", "columns", "content", "counter-increment", "counter-reset", "direction", "display",
+            "fill", "fill-opacity", "fill-rule", "clip-rule", "float", "flex", "font", "gap", "grid", "hyphens",
+            "-webkit-hyphens", "-webkit-line-clamp", "line-clamp", "image-rendering", "line-height", "list-style",
+            "margin", "max-height", "max-width", "min-height", "min-width", "object-fit", "object-position", "opacity",
+            "order", "orphans", "outline", "overflow", "padding", "page", "position", "text-align", "text-autospace",
+            "text-decoration", "text-transform", "transform", "transform-origin", "vertical-align", "visibility",
+            "white-space", "widows", "writing-mode", "z-index", "string-set", "stroke", "stroke-linecap",
+            "stroke-linejoin", "stroke-miterlimit", "stroke-opacity", "stroke-dasharray", "stroke-dashoffset",
+            "color-interpolation", "color-interpolation-filters", "dominant-baseline", "text-anchor", "paint-order",
+            "marker-start", "marker-mid", "marker-end");
+
+    private static final List<String> SUPPORTS_PREFIXES = List.of("margin-", "padding-", "border-", "background-",
+            "font-", "flex-", "grid-", "list-style-", "text-decoration-", "overflow-", "break-", "page-break-",
+            "column-", "align-", "justify-", "inset-", "outline-");
+
+    private static final Pattern SUPPORTS_PROP = Pattern.compile("--[A-Za-z0-9_-]+|-?[A-Za-z_][A-Za-z0-9_-]*");
+
+    private static final Pattern SUPPORTS_PSEUDO_ELEMENT = Pattern.compile("::[a-zA-Z-]+(\\([^)]*\\))?");
+
+    private static boolean knownProperty(String prop) {
+        if (SUPPORTS_KNOWN.contains(prop)) {
+            return true;
+        }
+        for (String prefix : SUPPORTS_PREFIXES) {
+            if (prop.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean declarationSupported(String rawProp, String rawValue) {
+        String prop = rawProp.strip().toLowerCase(Locale.ROOT);
+        String value = rawValue.strip();
+        Matcher bang = IMPORTANT.matcher(value);
+        if (bang.find()) {
+            value = value.substring(0, bang.start()).strip();
+        }
+        if (prop.startsWith("--")) {
+            return true;
+        }
+        if (value.isEmpty() || !knownProperty(prop)) {
+            return false;
+        }
+        String v = value.strip().toLowerCase(Locale.ROOT);
+        if (v.contains("var(") || SUPPORTS_GLOBALS.contains(v)) {
+            return true;
+        }
+        for (String fn : SUPPORTS_BAD_FUNCTIONS) {
+            if (v.contains(fn)) {
+                return false;
+            }
+        }
+        switch (prop) {
+            case "display":
+                return SUPPORTS_DISPLAY.contains(v);
+            case "position":
+                return Set.of("static", "relative", "absolute", "fixed", "sticky").contains(v);
+            case "visibility":
+                return Set.of("visible", "hidden", "collapse").contains(v);
+            case "hyphens", "-webkit-hyphens":
+                return Set.of("none", "manual", "auto").contains(v);
+            case "text-align":
+                return Set.of("left", "right", "center", "justify", "start", "end", "match-parent", "-webkit-left",
+                        "-webkit-center", "-webkit-right").contains(v);
+            case "float":
+                return Set.of("left", "right", "none", "inline-start", "inline-end").contains(v);
+            case "clear":
+                return Set.of("left", "right", "both", "none", "inline-start", "inline-end").contains(v);
+            case "font-style":
+                return v.startsWith("normal") || v.startsWith("italic") || v.startsWith("oblique");
+            case "font-weight": {
+                if (Set.of("normal", "bold", "bolder", "lighter").contains(v)) {
+                    return true;
+                }
+                try {
+                    int n = Integer.parseInt(v);
+                    return n >= 1 && n <= 1000;
+                } catch (NumberFormatException e) {
+                    return false;
+                }
+            }
+            case "overflow", "overflow-x", "overflow-y":
+                return Set.of("visible", "hidden", "scroll", "auto", "clip").contains(v);
+            case "white-space":
+                return Set.of("normal", "nowrap", "pre", "pre-wrap", "pre-line", "break-spaces").contains(v);
+            case "box-sizing":
+                return Set.of("content-box", "border-box").contains(v);
+            case "text-transform":
+                return Set.of("none", "capitalize", "uppercase", "lowercase", "full-width", "fullwidth").contains(v);
+            default:
+                break;
+        }
+        if (prop.equals("color") || prop.endsWith("-color")) {
+            return color(v) != null || v.equals("currentcolor");
+        }
+        if (SUPPORTS_LENGTH_PROPS.contains(prop) || prop.startsWith("margin-") || prop.startsWith("padding-")
+                || prop.startsWith("inset-")) {
+            return lengthValue(prop, v);
+        }
+        return true;
+    }
+
+    private static boolean lengthValue(String prop, String v) {
+        List<String> parts = tokens(v);
+        if (parts.isEmpty()) {
+            return false;
+        }
+        for (String part : parts) {
+            String t = part.toLowerCase(Locale.ROOT);
+            if (t.equals("/")) {
+                continue;
+            }
+            if (length(t, 12, 100) == null && !SUPPORTS_LENGTH_WORDS.contains(t)
+                    && !(prop.equals("font-size") && Set.of("xx-small", "x-small", "small", "medium", "large",
+                            "x-large", "xx-large", "larger", "smaller").contains(t))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String[] declarationParts(String inner) {
+        String t = inner.strip();
+        if (t.isEmpty()) {
+            return null;
+        }
+        int depth = 0;
+        char quote = 0;
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (quote != 0) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(' || c == '[') {
+                depth++;
+            } else if (c == ')' || c == ']') {
+                depth = Math.max(0, depth - 1);
+            } else if (c == ':' && depth == 0) {
+                String prop = t.substring(0, i).strip();
+                if (!SUPPORTS_PROP.matcher(prop).matches()) {
+                    return null;
+                }
+                return new String[] {prop, t.substring(i + 1).strip()};
+            }
+        }
+        return null;
+    }
+
+    private static int matchingParen(String s, int open) {
+        int depth = 0;
+        char quote = 0;
+        for (int i = open; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (quote != 0) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')' && --depth == 0) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean supportsFunction(String name, String arg) {
+        if (name.equals("selector")) {
+            String a = arg.strip();
+            if (a.isEmpty()) {
+                return false;
+            }
+            for (String one : splitTopLevel(a, ',')) {
+                String t = SUPPORTS_PSEUDO_ELEMENT.matcher(one.strip()).replaceAll("").strip();
+                if (t.isEmpty() || t.equals("*")) {
+                    continue;
+                }
+                try {
+                    QueryParser.parse(t);
+                } catch (RuntimeException e) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (name.equals("font-format")) {
+            String f = arg.strip().toLowerCase(Locale.ROOT);
+            if (f.length() >= 2 && (f.charAt(0) == '"' || f.charAt(0) == '\'')
+                    && f.charAt(f.length() - 1) == f.charAt(0)) {
+                f = f.substring(1, f.length() - 1);
+            }
+            return Set.of("woff", "woff2", "truetype", "opentype").contains(f.strip());
+        }
+        return false;
+    }
+
+    private static final class SupportsParser {
+
+        final String s;
+        final int depth;
+        int pos;
+        boolean ok = true;
+
+        SupportsParser(String s, int depth) {
+            this.s = s;
+            this.depth = depth;
+        }
+
+        void skip() {
+            while (pos < s.length() && Character.isWhitespace(s.charAt(pos))) {
+                pos++;
+            }
+        }
+
+        boolean word(String w) {
+            skip();
+            int end = pos + w.length();
+            if (end <= s.length() && s.regionMatches(true, pos, w, 0, w.length())
+                    && (end == s.length() || !isIdent(s.charAt(end)))) {
+                pos = end;
+                return true;
+            }
+            return false;
+        }
+
+        boolean parseOr() {
+            boolean v = parseAnd();
+            while (word("or")) {
+                v = parseAnd() || v;
+            }
+            return v;
+        }
+
+        boolean parseAnd() {
+            boolean v = parseUnary();
+            while (word("and")) {
+                v = parseUnary() && v;
+            }
+            return v;
+        }
+
+        boolean parseUnary() {
+            if (word("not")) {
+                return !parseUnary();
+            }
+            return parsePrimary();
+        }
+
+        boolean parsePrimary() {
+            skip();
+            if (pos >= s.length()) {
+                ok = false;
+                return false;
+            }
+            for (String fn : new String[] {"selector", "font-format", "font-tech"}) {
+                int end = pos + fn.length();
+                if (end < s.length() && s.regionMatches(true, pos, fn, 0, fn.length())) {
+                    int p = end;
+                    while (p < s.length() && Character.isWhitespace(s.charAt(p))) {
+                        p++;
+                    }
+                    if (p < s.length() && s.charAt(p) == '(') {
+                        int close = matchingParen(s, p);
+                        if (close < 0) {
+                            ok = false;
+                            pos = s.length();
+                            return false;
+                        }
+                        String arg = s.substring(p + 1, close);
+                        pos = close + 1;
+                        return supportsFunction(fn, arg);
+                    }
+                }
+            }
+            if (s.charAt(pos) == '(') {
+                int close = matchingParen(s, pos);
+                if (close < 0) {
+                    ok = false;
+                    pos = s.length();
+                    return false;
+                }
+                String inner = s.substring(pos + 1, close);
+                pos = close + 1;
+                String[] decl = declarationParts(inner);
+                if (decl != null) {
+                    return declarationSupported(decl[0], decl[1]);
+                }
+                if (depth >= 32) {
+                    ok = false;
+                    return false;
+                }
+                SupportsParser nested = new SupportsParser(inner.strip(), depth + 1);
+                boolean v = nested.parseOr();
+                nested.skip();
+                if (!nested.ok || nested.pos < nested.s.length()) {
+                    ok = false;
+                }
+                return v;
+            }
+            ok = false;
+            pos++;
+            return false;
+        }
+
+        static boolean isIdent(char c) {
+            return Character.isLetterOrDigit(c) || c == '-' || c == '_';
+        }
     }
 
     static List<String> splitTopLevel(String s, char sep) {
