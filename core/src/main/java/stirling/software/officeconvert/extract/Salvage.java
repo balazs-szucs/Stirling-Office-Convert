@@ -163,7 +163,7 @@ public final class Salvage {
         all.putAll(extra);
         int size = Math.max(all.lastKey(), next - 1) + 1;
         long xref = position;
-        StringBuilder table = xrefTable(size, all, extra, generations, pagesNumber, pagesGeneration);
+        StringBuilder table = xrefTable(all, extra, generations, pagesNumber, pagesGeneration);
         table.append("trailer\n<</Size ").append(size).append("/Root ").append(catalogNumber)
                 .append(' ').append(catalogGeneration).append(" R>>\nstartxref\n").append(xref).append("\n%%EOF\n");
         try (OutputStream os = Files.newOutputStream(out)) {
@@ -237,24 +237,34 @@ public final class Salvage {
         return kids;
     }
 
-    private static StringBuilder xrefTable(int size, TreeMap<Integer, Long> all, TreeMap<Integer, Long> extra,
+    // One subsection per run of present objects: a corrupt file can name object 7999999
+    // in a few bytes of text, and a single 0..size table would then write ~160MB of
+    // free entries for a handful of real objects. Absent numbers need no entry.
+    private static StringBuilder xrefTable(TreeMap<Integer, Long> all, TreeMap<Integer, Long> extra,
             Map<Integer, Integer> generations, int pagesNumber, int pagesGeneration) throws IOException {
-        StringBuilder table = new StringBuilder("xref\n0 " + size + "\n0000000000 65535 f\r\n");
-        for (int n = 1; n < size; n++) {
-            if ((n & 1023) == 0) {
-                PdfFiles.stopIfInterrupted();
+        StringBuilder table = new StringBuilder("xref\n0 1\n0000000000 65535 f\r\n");
+        List<Integer> present = new ArrayList<>(all.keySet());
+        int entries = 0;
+        for (int i = 0; i < present.size();) {
+            int start = present.get(i);
+            int end = start;
+            while (i + 1 < present.size() && present.get(i + 1) == end + 1) {
+                i++;
+                end++;
             }
-            Long o = all.get(n);
-            int gen = o == null ? 0 : extra.containsKey(n) ? n == pagesNumber ? pagesGeneration : 0
-                    : generations.getOrDefault(n, 0);
-            if (o == null) {
-                table.append("0000000000 65535 f\r\n");
-            } else {
-                padded(table, o, 10);
+            table.append(start).append(' ').append(end - start + 1).append('\n');
+            for (int n = start; n <= end; n++) {
+                if ((++entries & 1023) == 0) {
+                    PdfFiles.stopIfInterrupted();
+                }
+                int gen = extra.containsKey(n) ? n == pagesNumber ? pagesGeneration : 0
+                        : generations.getOrDefault(n, 0);
+                padded(table, all.get(n), 10);
                 table.append(' ');
                 padded(table, gen, 5);
                 table.append(" n\r\n");
             }
+            i++;
         }
         return table;
     }
