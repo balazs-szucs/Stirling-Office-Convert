@@ -247,6 +247,103 @@ class PositionedTest {
     }
 
     @Test
+    void escapedAbsolutePaintsOverItsStaticParentsBackground() throws IOException {
+        // hf18/deep36 #7: the absolute box escapes its static parent to the relative grandparent
+        // (a container-type parent escapes untrapped in Chrome too) and, at stack level 0, paints
+        // over the parent's in-flow background in the overlap instead of vanishing under it
+        for (String parent : new String[] {"", "container-type:inline-size;"}) {
+            Pdf pdf = html("escape-" + parent.hashCode() + ".html",
+                    "<html><head><style>@page{size:360pt 280pt;margin:18pt}body{margin:0}"
+                            + ".gp{position:relative;width:280px;background:#ffffff}"
+                            + ".parent{background:#0000ff;width:200px;height:100px;margin-left:40px}"
+                            + ".red{position:absolute;left:0;top:0;width:80px;height:60px;background:#ff0000}"
+                            + "</style></head><body><div class=gp><div class=parent style=\"" + parent + "\">"
+                            + "<div class=red></div></div></div></body></html>");
+            BufferedImage page = pdf.pages().get(0);
+            assertTrue(near(at(page, 56, 26), Color.RED), parent + " overlap " + at(page, 56, 26));
+            assertTrue(near(at(page, 26, 26), Color.RED), parent + " red only " + at(page, 26, 26));
+            assertTrue(near(at(page, 168, 78), Color.BLUE), parent + " blue only " + at(page, 168, 78));
+        }
+    }
+
+    @Test
+    void absolutePaintsOverInFlowCoverInEitherDomOrderAndFromTheRoot() throws IOException {
+        String head = "<html><head><style>@page{size:360pt 280pt;margin:18pt}body{margin:0}"
+                + ".gp{position:relative;width:280px;background:#ffffff}"
+                + ".cover{background:#0000ff;width:200px;height:100px;margin-left:40px}"
+                + ".red{position:absolute;left:0;top:0;width:80px;height:60px;background:#ff0000}"
+                + "</style></head><body>";
+        List<String> bodies = List.of(
+                "<div class=gp><div class=cover></div><div class=red></div></div>",
+                "<div class=gp><div class=red></div><div class=cover></div></div>",
+                "<div style='background:#ffffff;width:280px'><div class=cover><div class=red></div></div></div>");
+        for (String body : bodies) {
+            Pdf pdf = html("cover-" + body.hashCode() + ".html", head + body + "</body></html>");
+            BufferedImage page = pdf.pages().get(0);
+            assertTrue(near(at(page, 56, 26), Color.RED), body + " overlap " + at(page, 56, 26));
+            assertTrue(near(at(page, 168, 78), Color.BLUE), body + " blue only " + at(page, 168, 78));
+        }
+    }
+
+    @Test
+    void negativeAbsoluteStaysUnderInFlowCover() throws IOException {
+        Pdf pdf = html("negz.html", "<html><head><style>@page{size:360pt 280pt;margin:18pt}body{margin:0}"
+                + ".gp{position:relative;width:280px;background:#ffffff}"
+                + ".parent{background:#0000ff;width:200px;height:100px;margin-left:40px}"
+                + ".red{position:absolute;left:0;top:0;width:80px;height:60px;background:#ff0000;z-index:-1}"
+                + "</style></head><body><div class=gp><div class=parent><div class=red></div></div></div>"
+                + "</body></html>");
+        BufferedImage page = pdf.pages().get(0);
+        assertTrue(near(at(page, 56, 26), Color.BLUE), "overlap " + at(page, 56, 26));
+        assertTrue(near(at(page, 168, 78), Color.BLUE), "blue only " + at(page, 168, 78));
+    }
+
+    @Test
+    void positionedSiblingsPaintInZIndexOrder() throws IOException {
+        Pdf pdf = html("zindex.html", "<html><head><style>@page{size:360pt 280pt;margin:18pt}body{margin:0}"
+                + ".box{position:relative;width:280px;height:150px}"
+                + ".a{position:absolute;left:0;top:0;width:170px;height:100px;background:#ff0000;z-index:2}"
+                + ".b{position:absolute;left:100px;top:40px;width:170px;height:100px;background:#0000ff;z-index:1}"
+                + "</style></head><body><div class=box><div class=a></div><div class=b></div></div></body></html>");
+        BufferedImage page = pdf.pages().get(0);
+        assertTrue(near(at(page, 119, 70), Color.RED), "overlap shows " + at(page, 119, 70));
+        assertTrue(near(at(page, 168, 63), Color.BLUE), "b only shows " + at(page, 168, 63));
+        assertTrue(near(at(page, 48, 38), Color.RED), "a only shows " + at(page, 48, 38));
+    }
+
+    @Test
+    void stackingContextsTrapPositionedDescendantsButContainerTypeDoesNot() throws IOException {
+        for (String group : new String[] {"opacity:.5", "contain:layout", "container-type:inline-size"}) {
+            Pdf pdf = html("trap-" + group.hashCode() + ".html",
+                    "<html><head><style>@page{size:360pt 280pt;margin:18pt}body{margin:0}"
+                            + ".box{position:relative;width:280px;height:150px}"
+                            + ".inner{position:absolute;left:0;top:0;width:170px;height:100px;background:#ff0000;z-index:999}"
+                            + ".sib{position:absolute;left:100px;top:40px;width:170px;height:100px;background:#0000ff;z-index:1}"
+                            + "</style></head><body><div class=box><div class=sib></div><div style=\"" + group + "\">"
+                            + "<div class=inner></div></div></div></body></html>");
+            BufferedImage page = pdf.pages().get(0);
+            Color overlap = group.equals("container-type:inline-size") ? Color.RED : Color.BLUE;
+            assertTrue(near(at(page, 119, 70), overlap), group + " overlap shows " + at(page, 119, 70));
+            if (!group.startsWith("opacity")) {
+                assertTrue(near(at(page, 48, 38), Color.RED), group + " inner only " + at(page, 48, 38));
+            }
+        }
+    }
+
+    @Test
+    void stackingContextKeepsOrderInsideTheGroup() throws IOException {
+        Pdf pdf = html("trap-inside.html", "<html><head><style>@page{size:360pt 280pt;margin:18pt}body{margin:0}"
+                + ".box{position:relative;width:280px;height:150px}"
+                + ".a{position:absolute;left:0;top:0;width:170px;height:100px;background:#ff0000;z-index:2}"
+                + ".b{position:absolute;left:100px;top:40px;width:170px;height:100px;background:#0000ff;z-index:1}"
+                + "</style></head><body><div class=box><div style=\"contain:layout\"><div class=a></div>"
+                + "<div class=b></div></div></div></body></html>");
+        BufferedImage page = pdf.pages().get(0);
+        assertTrue(near(at(page, 119, 70), Color.RED), "overlap shows " + at(page, 119, 70));
+        assertTrue(near(at(page, 200, 110), Color.BLUE), "b only shows " + at(page, 200, 110));
+    }
+
+    @Test
     void aCentredButtonTableInsideACellShrinksToItsContent() throws IOException {
         Pdf pdf = html("button.html", "<html><body><table width=600><tr><td><p>Intro text</p><table align=center>"
                 + "<tr><td style=\"background:#e4572e;padding:12px 24px\"><a href=\"https://e.com\" "
