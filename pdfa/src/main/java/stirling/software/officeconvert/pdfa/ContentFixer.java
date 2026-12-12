@@ -1,7 +1,9 @@
 package stirling.software.officeconvert.pdfa;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Set;
 import java.util.HashMap;
@@ -14,6 +16,7 @@ import org.apache.pdfbox.cos.COSBoolean;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSStream;
+import org.apache.pdfbox.cos.COSString;
 
 import stirling.software.officeconvert.extract.PdfFiles;
 
@@ -27,6 +30,8 @@ final class ContentFixer {
 
     private static final Set<String> INTENTS = Set.of("RelativeColorimetric", "AbsoluteColorimetric", "Perceptual",
             "Saturation");
+
+    private static final COSDictionary NO_FONT = new COSDictionary();
 
     private ContentFixer() {}
 
@@ -53,6 +58,8 @@ final class ContentFixer {
                 colours.unknown();
             }
             UndefinedResources undefined = UndefinedResources.in(n, glyphResources);
+            COSDictionary font = null;
+            Deque<COSDictionary> fontStack = new ArrayDeque<>();
             int start = 0;
             for (int i = 0; i < tokens.size(); i++) {
                 if (!(tokens.get(i) instanceof Operator op)) {
@@ -95,6 +102,67 @@ final class ContentFixer {
                     }
                 }
                 colours.operator(name);
+                if ("q".equals(name)) {
+                    if (fontStack.size() < 1024) {
+                        fontStack.push(font == null ? NO_FONT : font);
+                    }
+                } else if ("Q".equals(name)) {
+                    if (!fontStack.isEmpty()) {
+                        COSDictionary saved = fontStack.pop();
+                        font = saved == NO_FONT ? null : saved;
+                    }
+                } else if ("Tf".equals(name) && operation.size() >= 2
+                        && operation.get(0) instanceof COSName fontName) {
+                    font = FontUsage.font(n.resources(), fontName);
+                } else if ("gs".equals(name) && operation.size() >= 2
+                        && operation.get(0) instanceof COSName stateName) {
+                    COSDictionary gsFont = FontUsage.gsFont(n.resources(), stateName);
+                    if (gsFont != null) {
+                        font = gsFont;
+                    }
+                }
+                if (font != null && ("Tj".equals(name) || "'".equals(name) || "\"".equals(name))) {
+                    int at = operation.size() - 2;
+                    if (at >= 0 && operation.get(at) instanceof COSString shown) {
+                        byte[] clean = usage.completeText(font, shown.getBytes());
+                        if (clean.length != shown.getBytes().length) {
+                            if (!copied) {
+                                operation = new ArrayList<>(operation);
+                                copied = true;
+                            }
+                            operation.set(at, new COSString(clean));
+                            changed = true;
+                            report.warn("Removed incomplete character codes at the end of text strings, which "
+                                    + "PDF/A reads as the .notdef glyph");
+                        }
+                    }
+                }
+                if (font != null && "TJ".equals(name) && operation.size() >= 2
+                        && operation.get(0) instanceof COSArray shown) {
+                    COSArray cleaned = null;
+                    for (int k = 0; k < shown.size(); k++) {
+                        if (shown.getObject(k) instanceof COSString s) {
+                            byte[] clean = usage.completeText(font, s.getBytes());
+                            if (clean.length != s.getBytes().length) {
+                                if (cleaned == null) {
+                                    cleaned = new COSArray();
+                                    cleaned.addAll(shown);
+                                }
+                                cleaned.set(k, new COSString(clean));
+                                changed = true;
+                            }
+                        }
+                    }
+                    if (cleaned != null) {
+                        if (!copied) {
+                            operation = new ArrayList<>(operation);
+                            copied = true;
+                        }
+                        operation.set(0, cleaned);
+                        report.warn("Removed incomplete character codes at the end of text strings, which "
+                                + "PDF/A reads as the .notdef glyph");
+                    }
+                }
                 if (!OPERATORS.contains(name)) {
                     changed = true;
                     report.warn("Removed content operators that PDF/A does not allow (%s)", clip(name));

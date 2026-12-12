@@ -137,7 +137,9 @@ final class Conversion {
         doc.getDocumentCatalog().getCOSObject().removeItem(COSName.VERSION);
         COSArray id = doc.getDocument().getDocumentID();
         if (id == null || id.size() != 2 || !(id.getObject(0) instanceof COSString)
-                || !(id.getObject(1) instanceof COSString)) {
+                || !(id.getObject(1) instanceof COSString)
+                || ((COSString) id.getObject(0)).getBytes().length == 0
+                || ((COSString) id.getObject(1)).getBytes().length == 0) {
             byte[] h = digest(doc);
             COSArray a = new COSArray();
             a.add(new COSString(h));

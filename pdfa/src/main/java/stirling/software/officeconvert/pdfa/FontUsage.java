@@ -197,6 +197,25 @@ final class FontUsage {
         return Collections.newSetFromMap(new LinkedHashMap<>());
     }
 
+    /**
+     * {@code bytes} with a trailing incomplete code removed, for fonts whose CMap uses fixed two-byte codes
+     * (Identity and UCS-2 families); unchanged otherwise. A trailing partial code has no character of its own:
+     * validators read it as the .notdef glyph, which PDF/A forbids showing.
+     */
+    byte[] completeText(COSDictionary font, byte[] bytes) {
+        if (font == null || bytes.length == 0) {
+            return bytes;
+        }
+        CodeReader r = readers.computeIfAbsent(font, CodeReader::of);
+        String name = !r.multiByte() || r.cmap() == null ? null : r.cmap().getName();
+        boolean twoByte = name != null
+                && (name.contains("Identity") || name.contains("UCS2") || name.contains("UTF16"));
+        if (!twoByte || bytes.length % 2 == 0) {
+            return bytes;
+        }
+        return java.util.Arrays.copyOf(bytes, bytes.length - 1);
+    }
+
     private void record(COSDictionary font, byte[] bytes) {
         TreeSet<Integer> set = codes.computeIfAbsent(font, k -> new TreeSet<>());
         if (set.size() >= MAX_CODES_PER_FONT) {

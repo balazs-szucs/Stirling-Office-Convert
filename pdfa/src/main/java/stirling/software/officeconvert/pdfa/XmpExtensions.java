@@ -33,9 +33,11 @@ final class XmpExtensions {
             return Map.of();
         }
         for (Node child : XmpCarryOver.children(bag)) {
-            if (child instanceof Element element && RESERVED.contains(
-                    XmpCarryOver.value(element, SCHEMA, "namespaceURI"))) {
-                bag.removeChild(child);
+            if (child instanceof Element element) {
+                String namespace = XmpCarryOver.value(element, SCHEMA, "namespaceURI");
+                if (namespace != null && RESERVED.contains(namespace)) {
+                    bag.removeChild(child);
+                }
             }
         }
         Set<String> namespaces = new HashSet<>();
