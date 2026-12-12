@@ -20,8 +20,7 @@ import stirling.software.officeconvert.json.MediaBytes;
 import stirling.software.officeconvert.model.Picture;
 import stirling.software.officeconvert.topdf.io.PictureDecoder;
 
-/** Pictures given inline: data: URIs and SVG drawn in the page. Nothing else is loaded: a picture on the web or on
- * disk is left out. */
+/** Pictures given inline: data: URIs and SVG drawn in the page. */
 final class HtmlImages {
 
     static final String NOT_FETCHED = "Pictures linked from the web or from disk were left out: only pictures inside"
@@ -89,7 +88,7 @@ final class HtmlImages {
 
     /** An inline svg element painted at the size its CSS or attributes give it. */
     Picture inlineSvg(Element svg, Map<String, String> d, Look look, float maxWidth, float maxHeight) throws IOException {
-        return painted(svg, ids(svg.ownerDocument()), svgBox(svg, d, look, maxWidth, maxHeight), look, null);
+        return painted(svg, ids(svg.ownerDocument()), svgBox(svg, d, look, maxWidth, maxHeight, false), look, null);
     }
 
     record Labelled(Picture picture, List<Svg.Label> labels) {}
@@ -97,7 +96,7 @@ final class HtmlImages {
     Labelled labelledSvg(Element svg, Map<String, String> d, Look look, float maxWidth, float maxHeight)
             throws IOException {
         List<Svg.Label> labels = new ArrayList<>();
-        Picture p = painted(svg, ids(svg.ownerDocument()), svgBox(svg, d, look, maxWidth, maxHeight), look, null, labels);
+        Picture p = painted(svg, ids(svg.ownerDocument()), svgBox(svg, d, look, maxWidth, maxHeight, true), look, null, labels);
         return p == null ? null : new Labelled(p, labels);
     }
 
@@ -125,8 +124,21 @@ final class HtmlImages {
         return new Picture(ref, width, height);
     }
 
-    private static float[] svgBox(Element svg, Map<String, String> d, Look look, float maxWidth, float maxHeight) {
+    private static float[] svgBox(Element svg, Map<String, String> d, Look look, float maxWidth, float maxHeight,
+            boolean stretch) {
         float[] natural = Svg.size(svg);
+        if (stretch && !pxSized(svg, d)) {
+            // An svg on its own line with no size asks for the width of its box in a browser (100%), keeping its aspect ratio; an
+            Float pctW = percentWidth(svg, d, look, maxWidth);
+            float wantW = pctW != null ? pctW : maxWidth;
+            float natW = natural[0] * 0.75f;
+            float natH = natural[1] * 0.75f;
+            float wantH = natW > 0 ? wantW * natH / natW : natH;
+            Map<String, String> copy = new HashMap<>(d);
+            copy.remove("width");
+            copy.remove("height");
+            return box(copy, look, wantW, wantH, maxWidth, maxHeight);
+        }
         if (percent(d.get("width")) || percent(d.get("height"))) {
             // a percentage is of a box this flow does not have; the drawing's own size is the better guess
             d = new HashMap<>(d);
@@ -134,6 +146,35 @@ final class HtmlImages {
             d.remove("height");
         }
         return box(d, look, natural[0] * 0.75f, natural[1] * 0.75f, maxWidth, maxHeight);
+    }
+
+    private static boolean pxSized(Element svg, Map<String, String> d) {
+        return lengthSized(d.get("width")) || lengthSized(d.get("height"))
+                || lengthSized(svg.attr("width")) || lengthSized(svg.attr("height"));
+    }
+
+    private static boolean lengthSized(String v) {
+        if (v == null) {
+            return false;
+        }
+        String t = v.strip().toLowerCase(Locale.ROOT);
+        return !t.isEmpty() && !t.equals("auto") && !t.endsWith("%");
+    }
+
+    private static Float percentWidth(Element svg, Map<String, String> d, Look look, float maxWidth) {
+        String css = d.get("width");
+        if (percent(css)) {
+            return size(css, look, maxWidth);
+        }
+        String attr = svg.attr("width").strip();
+        if (attr.endsWith("%")) {
+            try {
+                return Math.max(0, Float.parseFloat(attr.substring(0, attr.length() - 1)) * maxWidth / 100f);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private Picture svgImage(String src, Element img, Map<String, String> d, Look look, float maxWidth, float maxHeight)
