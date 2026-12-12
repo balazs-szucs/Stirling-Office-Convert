@@ -3,6 +3,7 @@ package stirling.software.officeconvert.extract;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
+import java.io.OutputStream;
 import java.nio.channels.ClosedChannelException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -176,7 +177,10 @@ public final class PdfFiles {
             doc = parse(new InterruptibleRead(new RandomAccessReadBufferedFile(pdf.toFile())), password, allStreams,
                     tolerant);
         } catch (Unopened e) {
-            doc = salvage(pdf, password, allStreams, tolerant, e.getCause());
+            doc = headerRecovery(pdf, password, allStreams, tolerant, e.getCause());
+            if (doc == null) {
+                doc = salvage(pdf, password, allStreams, tolerant, e.getCause());
+            }
             if (doc == null) {
                 throw unopened(pdf, e.getCause());
             }
@@ -229,6 +233,76 @@ public final class PdfFiles {
         }
     }
 
+    // A damaged first line (garbage before %PDF-, or the header line lost so xref offsets are stale) stops PDFBox before it
+    private static final byte[] HEADER = "%PDF-1.5\n%\u00E2\u00E3\u00CF\u00D3\n".getBytes(StandardCharsets.ISO_8859_1);
+
+    private static PDDocument headerRecovery(Path pdf, String password, boolean allStreams, boolean tolerant,
+            Exception failure) throws IOException {
+        if (failure instanceof BrotliBudget.Spent || failure.getCause() instanceof BrotliBudget.Spent) {
+            return null;
+        }
+        long size = Files.size(pdf);
+        if (size == 0 || size > Salvage.MAX_BYTES) {
+            return null;
+        }
+        byte[] head;
+        try (InputStream in = Files.newInputStream(pdf)) {
+            head = in.readNBytes((int) Math.min(size, HEADER_SEARCH_BYTES));
+        }
+        int at = new String(head, StandardCharsets.ISO_8859_1).indexOf("%PDF-");
+        boolean validAtStart = at == 0 && head.length >= 9 && Character.isDigit((char) head[5])
+                && head[6] == '.' && Character.isDigit((char) head[7]);
+        if (at > 0) {
+            PDDocument doc = headerCopy(pdf, password, allStreams, tolerant, at, null);
+            if (doc != null) {
+                return doc;
+            }
+        }
+        if (!validAtStart) {
+            return headerCopy(pdf, password, allStreams, tolerant, 0, HEADER);
+        }
+        return null;
+    }
+
+    private static PDDocument headerCopy(Path pdf, String password, boolean allStreams, boolean tolerant,
+            long skip, byte[] prefix) throws IOException {
+        Path copy = Files.createTempFile("pdf-header-", ".pdf");
+        boolean opened = false;
+        try {
+            try (InputStream in = Files.newInputStream(pdf);
+                    OutputStream out = Files.newOutputStream(copy)) {
+                if (prefix != null) {
+                    out.write(prefix);
+                } else {
+                    in.skipNBytes(skip);
+                }
+                byte[] buffer = new byte[1 << 16];
+                int read;
+                while ((read = in.read(buffer)) >= 0) {
+                    stopIfInterrupted();
+                    out.write(buffer, 0, read);
+                }
+            } catch (InterruptedIOException e) {
+                throw e;
+            } catch (IOException e) {
+                return null;
+            }
+            PDDocument doc;
+            try {
+                doc = parse(new InterruptibleRead(new RandomAccessReadBufferedFile(copy.toFile()), copy),
+                        password, allStreams, tolerant);
+            } catch (Unopened again) {
+                return null;
+            }
+            opened = true;
+            return doc;
+        } finally {
+            if (!opened) {
+                Files.deleteIfExists(copy);
+            }
+        }
+    }
+
     private static PDDocument parse(RandomAccessRead source, String password, boolean allStreams, boolean tolerant)
             throws IOException {
         try {
@@ -266,7 +340,8 @@ public final class PdfFiles {
             if (head.length == 0) {
                 return new IOException("The PDF could not be opened: the file is empty", e);
             }
-            if (!new String(head, StandardCharsets.ISO_8859_1).contains("%PDF-")) {
+            String text = new String(head, StandardCharsets.ISO_8859_1);
+            if (!text.contains("%PDF-") && !text.contains("endobj")) {
                 return new UnsupportedFormatException("The PDF could not be opened: the file is not a PDF", e);
             }
         } catch (IOException ignored) {
