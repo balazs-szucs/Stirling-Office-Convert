@@ -12,6 +12,8 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -20,11 +22,15 @@ import java.util.regex.Pattern;
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
+import org.apache.pdfbox.pdmodel.graphics.pattern.PDTilingPattern;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.util.Matrix;
@@ -469,6 +475,45 @@ class PdfToPptxTest {
         String bare = ocrSlide(false);
         assertTrue(bare.contains("<a:t>Scanned report text</a:t>"));
         assertFalse(bare.contains("<a:alpha val=\"0\"/>"), "with no picture under it the text is the only copy, so it shows");
+    }
+
+    @Test
+    void patternFilledHeadlineStaysText() throws Exception {
+        // FID03 (pdfjs issue19360): the only text on the page is large, filled
+        // and stroked with a shading pattern. It must land in a text frame, not
+        // be painted into slide art with every glyph stripped.
+        Path src = dir.resolve("pattern-text.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(SlideFixtures.WIDE);
+            PDResources resources = new PDResources();
+            resources.put(COSName.getPDFName("F1"), SlideFixtures.SANS);
+            PDTilingPattern pattern = new PDTilingPattern();
+            pattern.setBBox(new PDRectangle(0, 0, 4, 4));
+            pattern.setXStep(4);
+            pattern.setYStep(4);
+            pattern.setPaintType(PDTilingPattern.PAINT_COLORED);
+            pattern.setTilingType(PDTilingPattern.TILING_CONSTANT_SPACING);
+            pattern.setResources(new PDResources());
+            try (OutputStream out = pattern.getContentStream().createOutputStream()) {
+                out.write("1 0 0 rg 0 0 2 2 re f".getBytes(StandardCharsets.US_ASCII));
+            }
+            resources.put(COSName.getPDFName("P0"), pattern);
+            page.setResources(resources);
+            doc.addPage(page);
+            PDStream stream = new PDStream(doc);
+            String content = "/Pattern cs /P0 scn /Pattern CS /P0 SCN 2 Tr "
+                    + "BT /F1 40 Tf 60 440 Td (Gradient headline words here) Tj ET";
+            try (OutputStream out = stream.createOutputStream()) {
+                out.write(content.getBytes(StandardCharsets.US_ASCII));
+            }
+            page.setContents(stream);
+            doc.save(src.toFile());
+        }
+        Path out = dir.resolve("pattern-text.pptx");
+        PdfToPptx.convert(src, out, PdfToPptx.Options.defaults());
+        String slide = SlideFixtures.text(SlideFixtures.parts(Files.readAllBytes(out)), "ppt/slides/slide1.xml");
+        assertTrue(slide.contains("<a:t>Gradient headline words here</a:t>"),
+                "pattern-filled headline is a live text frame");
     }
 
     private static String ocrSlide(boolean scan) throws Exception {

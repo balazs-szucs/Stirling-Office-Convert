@@ -374,11 +374,6 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
         return maskedGroups > 0 || getGraphicsState().getSoftMask() != null;
     }
 
-    private boolean patterned(RenderingMode mode) {
-        return mode.isFill() && getGraphicsState().getNonStrokingColor().getColorSpace() instanceof PDPattern
-                || mode.isStroke() && getGraphicsState().getStrokingColor().getColorSpace() instanceof PDPattern;
-    }
-
     private boolean blending() {
         BlendMode blend = getGraphicsState().getBlendMode();
         return blend != null && blend != BlendMode.NORMAL && blend != BlendMode.COMPATIBLE;
@@ -985,7 +980,10 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
         double w = Math.max(0.1, displacement.getX());
         slant(trm, w);
         boolean display = Math.hypot(trm.getShearX(), trm.getScaleY()) >= DISPLAY_SIZE;
-        boolean effect = masked() || patterned(mode);
+        // A pattern (tiling or shading) fill is ordinary text paint: keep the glyphs
+        // live so the slide carries a text frame. Only soft-masked display text is
+        // an effect that must be painted into slide art instead.
+        boolean effect = masked();
         Kind kind = effect && display ? Kind.EFFECT_TEXT : Kind.TEXT;
         mark(kind, glyphBounds(trm, w, glyphCorners));
     }

@@ -1,7 +1,6 @@
 package stirling.software.officeconvert.slides;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.geom.AffineTransform;
 import java.io.OutputStream;
@@ -28,8 +27,11 @@ class PatternTextTest {
     private static final Box GLYPH = new Box(100, 662, 130, 692);
 
     @Test
-    void patternFilledDisplayTextIsAnEffect() throws Exception {
-        assertTrue(effect("/Pattern cs /P0 scn 0 Tr"));
+    void patternFilledDisplayTextStaysLiveText() throws Exception {
+        // FID03: a shading/tiling pattern fill on large text (e.g. a gradient
+        // headline) is ordinary paint. Marking it EFFECT_TEXT stripped every
+        // glyph, so the slide kept the words only as a rendered picture.
+        assertFalse(effect("/Pattern cs /P0 scn 0 Tr"));
     }
 
     @Test
@@ -38,8 +40,13 @@ class PatternTextTest {
     }
 
     @Test
-    void patternStrokedOutlineTextIsAnEffect() throws Exception {
-        assertTrue(effect("0 g /Pattern CS /P0 SCN 1 Tr"));
+    void patternStrokedOutlineTextStaysLiveText() throws Exception {
+        assertFalse(effect("0 g /Pattern CS /P0 SCN 1 Tr"));
+    }
+
+    @Test
+    void patternFilledAndStrokedTextStaysLiveText() throws Exception {
+        assertFalse(effect("/Pattern cs /P0 scn /Pattern CS /P0 SCN 2 Tr"));
     }
 
     private static boolean effect(String paint) throws Exception {
