@@ -304,6 +304,64 @@ class HtmlLayoutTest {
         }
     }
 
+    private static String flexLines(String prefix, int n) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            sb.append("<p>").append(prefix).append(i).append("</p>");
+        }
+        return sb.toString();
+    }
+
+    private static final String FLEX_HEAD = "<html><head><style>@page{margin:72pt}body{margin:0}"
+            + "p{margin:0;font-size:12pt;line-height:14pt}"
+            + ".row{display:flex}.wrap{display:flex;flex-wrap:wrap}.card{flex:1}.avoid{break-inside:avoid}"
+            + "</style></head><body>";
+
+    private int flexRoom() throws IOException {
+        return (int) lay(FLEX_HEAD + "<p>line</p>".repeat(80) + "</body></html>").words().stream()
+                .filter(w -> w.page() == 1).count();
+    }
+
+    @Test
+    void aFlexRowItemThatAvoidsBreaksMovesItsWholeLineToTheNextPage() throws IOException {
+        String filler = "<p>Fill</p>".repeat(Math.max(1, flexRoom() - 6));
+        Laid plain = lay(FLEX_HEAD + filler + "<div class=row><div class=card>" + flexLines("Start", 10)
+                + "</div><div class=card>" + flexLines("Side", 10) + "</div></div></body></html>");
+        assertTrue(plain.word("Start0").page() != plain.word("Start9").page(),
+                "control without avoid should split: " + plain.words());
+        Laid l = lay(FLEX_HEAD + filler + "<div class=row><div class=\"card avoid\">" + flexLines("Start", 10)
+                + "</div><div class=card>" + flexLines("Side", 10) + "</div></div></body></html>");
+        assertEquals(l.word("Start0").page(), l.word("Start9").page(), l.words().toString());
+        assertEquals(l.word("Start0").page(), l.word("Side0").page(), l.words().toString());
+        assertEquals(l.word("Start0").page(), l.word("Side9").page(), l.words().toString());
+    }
+
+    @Test
+    void flexWrapItemsThatAvoidBreaksAreNotSplitAcrossPages() throws IOException {
+        StringBuilder html = new StringBuilder(FLEX_HEAD).append("<p>Fill</p>".repeat(Math.max(1, flexRoom() / 2)))
+                .append("<div class=wrap>");
+        for (int i = 0; i < 12; i++) {
+            html.append("<div style='width:48%' class=avoid><p>WrapItem").append(i).append("Start</p>")
+                    .append(flexLines("WrapItem" + i + "Line", 8))
+                    .append("<p>WrapItem").append(i).append("End</p></div>");
+        }
+        Laid l = lay(html.append("</div></body></html>").toString());
+        assertTrue(l.pages() > 1, l.words().toString());
+        for (int i = 0; i < 12; i++) {
+            assertEquals(l.word("WrapItem" + i + "Start").page(), l.word("WrapItem" + i + "End").page(),
+                    "item " + i + ": " + l.words());
+        }
+    }
+
+    @Test
+    void aFlexItemThatAvoidsBreaksButOutrunsAPageStillBreaks() throws IOException {
+        Laid l = lay(FLEX_HEAD + "<div class=row><div class=\"card avoid\"><p>BigStart0</p>"
+                + flexLines("BigLine", 130) + "<p>BigEnd0</p></div>"
+                + "<div class=card><p>BigSide</p></div></div></body></html>");
+        assertEquals(1, l.word("BigStart0").page(), l.words().toString());
+        assertTrue(l.word("BigEnd0").page() > 1, l.words().toString());
+    }
+
     private Map<Integer, Integer> linesPerPage(String style, int filler) throws IOException {
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 150; i++) {
