@@ -155,6 +155,26 @@ class BoundedZipTest {
     }
 
     @Test
+    void aPackageWithoutItsDirectoryIsRebuiltFromItsLocalHeaders() throws IOException {
+        byte[] zip = new ZipBytes().add("content.xml", "<office>recovered body</office>".getBytes(StandardCharsets.UTF_8))
+                .add("styles.xml", "<styles/>".getBytes(StandardCharsets.UTF_8)).bytes();
+        int eocd = -1;
+        for (int i = zip.length - 22; i >= 0; i--) {
+            if (zip[i] == 'P' && zip[i + 1] == 'K' && zip[i + 2] == 5 && zip[i + 3] == 6) {
+                eocd = i;
+                break;
+            }
+        }
+        int directory = ByteBuffer.wrap(zip, eocd + 16, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+        Path file = Files.write(dir.resolve("cut.odt"), Arrays.copyOf(zip, directory));
+        try (BoundedZip z = BoundedZip.open(file)) {
+            assertTrue(new String(z.read(z.entry("content.xml"), 1 << 20), StandardCharsets.UTF_8)
+                    .contains("recovered body"));
+            assertTrue(z.entry("styles.xml") != null);
+        }
+    }
+
+    @Test
     void partsShareOneBudgetForWhatTheyInflateTo() throws IOException {
         Path file = Files.write(dir.resolve("shared.zip"), new ZipBytes().add("a", filled(60)).add("b", filled(60))
                 .bytes());
