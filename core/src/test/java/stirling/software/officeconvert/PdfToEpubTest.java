@@ -203,6 +203,7 @@ class PdfToEpubTest {
         byte[] cover = parts.get("OEBPS/images/cover.png");
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(cover));
         assertEquals(PdfBook.COVER_SIDE, image.getHeight(), 1);
+        assertTrue(Math.max(image.getWidth(), image.getHeight()) >= 1200, "internal cover meets the KDP minimum");
         assertEquals(Math.round(PdfBook.COVER_SIDE * 612f / 792f), image.getWidth(), 1);
         String opf = part("OEBPS/content.opf");
         assertTrue(opf.contains("href=\"images/cover.png\" media-type=\"image/png\" properties=\"cover-image\""), opf);
