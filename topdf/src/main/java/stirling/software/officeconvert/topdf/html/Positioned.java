@@ -218,10 +218,19 @@ final class Positioned {
         boolean rounded = rounded(d.get("border-radius"), em);
         boolean even = bT > 0 && bT == bB && bT == bL && bT == bR;
         int line = even ? borderColor(d, "top", look) : -1;
+        boolean circle = ellipse(d) && (t.rotation() == 0 || Math.abs(sw - sh) <= Math.max(sw, sh) * 0.05f);
         if (t.rotation() == 0) {
             drawings.addAll(Backgrounds.paint(d, look, ctx.images(), x, y, sw, sh, true));
-            if (!even) {
+            if (!even && !circle) {
                 sides(drawings, d, look, x, y, sw, sh, bT * k, bB * k, bL * k, bR * k);
+            }
+        }
+        if (circle && (fill >= 0 || even)) {
+            Inline pic = circlePicture(ctx, x, y, sw, sh, fill, even ? line : -1, even ? bT * k : 0);
+            if (pic != null) {
+                drawings.add(pic);
+            } else {
+                circle = false;
             }
         }
         boolean empty = paragraphs.isEmpty() && nested.isEmpty();
@@ -246,8 +255,9 @@ final class Positioned {
             }
         }
         boolean grow = cssH == null && t.rotation() == 0 && !(top != null && bottom != null && knownHeight);
-        drawings.add(new Inline.TextBox(x, y, sw, sh, fill, (pL + bL) * k, (pR + bR) * k, 0, paragraphs, line,
-                even ? bT * k : 0, rounded, true, 0, -1, false, t.rotation(), true, grow));
+        drawings.add(new Inline.TextBox(x, y, sw, sh, circle ? -1 : fill, (pL + bL) * k, (pR + bR) * k, 0, paragraphs,
+                circle ? -1 : line, circle ? 0 : even ? bT * k : 0, circle ? false : rounded, true, 0, -1, false,
+                t.rotation(), true, grow));
         return new Placed(drawings, fromBottom, sw, sh);
     }
 
@@ -343,6 +353,47 @@ final class Positioned {
             }
         }
         return out;
+    }
+
+    private static Inline circlePicture(HtmlContext ctx, float x, float y, float w, float h, int fill, int line,
+            float lineWidth) throws IOException {
+        float scale = 1.5f;
+        int pw = Math.max(1, Math.round(w * scale));
+        int ph = Math.max(1, Math.round(h * scale));
+        if ((long) pw * ph > 1_500_000L) {
+            scale *= (float) Math.sqrt(1_500_000.0 / ((long) pw * ph));
+            pw = Math.max(1, Math.round(w * scale));
+            ph = Math.max(1, Math.round(h * scale));
+        }
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(pw, ph,
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = img.createGraphics();
+        try {
+            g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            float lw = Math.max(0, lineWidth * scale);
+            if (fill >= 0) {
+                g.setColor(new java.awt.Color(fill));
+                g.fill(new java.awt.geom.Ellipse2D.Float(0, 0, pw, ph));
+            }
+            if (line >= 0 && lw > 0) {
+                g.setColor(new java.awt.Color(line));
+                g.setStroke(new java.awt.BasicStroke(lw));
+                g.draw(new java.awt.geom.Ellipse2D.Float(lw / 2, lw / 2, Math.max(1, pw - lw), Math.max(1, ph - lw)));
+            }
+        } finally {
+            g.dispose();
+        }
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        if (!javax.imageio.ImageIO.write(img, "png", bytes)) {
+            return null;
+        }
+        String key = "ellipse:" + fill + ":" + line + ":" + Math.round(lineWidth * scale) + "@" + pw + "x" + ph;
+        Picture pic = new Picture(ctx.images().png(bytes.toByteArray(), pw, ph, key), w, h);
+        pic.x = x;
+        pic.y = y;
+        pic.wrap = Picture.Wrap.NONE;
+        pic.fromParagraph = true;
+        return new Inline.Image(pic);
     }
 
     private static void sides(List<Inline> into, Map<String, String> d, Look look, float x, float y, float w, float h,
