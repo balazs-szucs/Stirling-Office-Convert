@@ -1,0 +1,5 @@
+Annotation appearance fixtures
+
+The text below lives in an annotation, not the page
+
+Shown appearance text
