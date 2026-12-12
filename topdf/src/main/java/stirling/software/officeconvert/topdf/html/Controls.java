@@ -62,12 +62,15 @@ final class Controls {
         String kind = kind(e);
         switch (kind) {
             case "checkbox", "radio" -> d.put("vertical-align", "-0.2em");
-            case "button", "select" -> {
-                d.put("background-color", "lightgrey");
+            case "button" -> {
+                // Blink's UA sheet paints buttons on ButtonFace, not lightgrey.
+                d.put("background-color", "#efefef");
                 d.put("border-radius", "0.25em");
-                if (kind.equals("button")) {
-                    d.put("text-align", "center");
-                }
+                d.put("text-align", "center");
+            }
+            case "select" -> {
+                // Blink's menulist/listbox sits on Field (white) with radius 0.
+                d.put("background-color", "white");
             }
             default -> { }
         }
@@ -147,6 +150,20 @@ final class Controls {
         } else if (kind.equals("button")) {
             float measured = own != null ? labelWidth(text, look) : textWidth(text, em);
             contentW = Math.min(room - outsideX, measured + 0.1f * em);
+        } else if (kind.equals("select") && field != null && field.choices() != null && !field.choices().isEmpty()) {
+            // Blink sizes a menulist/listbox to its widest option; a menulist
+            // also reserves room at the right for the native dropdown arrow.
+            float widest = 0;
+            int budget = 16_384;
+            for (FormField.Choice c : field.choices()) {
+                widest = Math.max(widest, Math.max(textWidth(c.label(), em), drawnWidth(c.label(), look)));
+                budget -= c.label().length();
+                if (budget <= 0) {
+                    break;
+                }
+            }
+            float arrow = e.hasAttr("multiple") ? 0 : 1.1f * em;
+            contentW = Math.min(room - outsideX, widest + arrow);
         } else if (kind.equals("textarea") && digits(e.attr("cols"))) {
             contentW = Integer.parseInt(e.attr("cols").strip()) * 0.55f * em;
         } else if (kind.equals("text") && digits(e.attr("size"))) {

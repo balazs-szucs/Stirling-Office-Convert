@@ -83,6 +83,14 @@ public final class Salvage {
         }
         byte[] data = Files.readAllBytes(in);
         String text = new String(data, StandardCharsets.ISO_8859_1);
+        // Bytes after the last %%EOF are not part of the PDF (an appended zip, markup or
+        // a parasite object): dropping them here keeps fake tail objects out of the scan
+        // and out of the rebuilt copy. A file with no %%EOF at all is left whole.
+        int pdfEnd = text.lastIndexOf("%%EOF");
+        if (pdfEnd >= 0 && pdfEnd + 5 < data.length) {
+            data = java.util.Arrays.copyOf(data, pdfEnd + 5);
+            text = text.substring(0, pdfEnd + 5);
+        }
         if (text.contains("/Encrypt")) {
             return null;
         }
