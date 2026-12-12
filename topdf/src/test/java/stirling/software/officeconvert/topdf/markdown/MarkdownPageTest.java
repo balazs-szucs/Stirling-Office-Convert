@@ -41,6 +41,70 @@ class MarkdownPageTest {
     }
 
     @Test
+    void yamlFrontMatterCarriesEveryKeyIntoTheHeadAndStaysOutOfTheBody() {
+        String html = MarkdownPage.html("---\ntitle: \"T One\"\nauthor: Ann Author\ndescription: About things\n"
+                + "date: 2024-03-04\nlang: fr\nsubtitle: A subtitle\n---\nBody\n");
+        assertTrue(html.contains("<title>T One</title>"), html);
+        assertTrue(html.contains("<meta name=\"author\" content=\"Ann Author\">"), html);
+        assertTrue(html.contains("<meta name=\"description\" content=\"About things\">"), html);
+        assertTrue(html.contains("<meta name=\"date\" content=\"2024-03-04\">"), html);
+        assertTrue(html.contains("<meta name=\"subtitle\" content=\"A subtitle\">"), html);
+        assertTrue(html.contains("<html lang=\"fr\">"), html);
+        String rendered = html.substring(html.indexOf("<body"));
+        assertFalse(rendered.contains("Ann Author"), rendered);
+        assertFalse(rendered.contains("About things"), rendered);
+        assertFalse(rendered.contains("A subtitle"), rendered);
+    }
+
+    @Test
+    void tomlFrontMatterCarriesEveryKeyIntoTheHead() {
+        String html = MarkdownPage.html("+++\ntitle = \"T Two\"\nauthor = 'Bob'\ndescription = \"Toml desc\"\n"
+                + "date = 2024-03-05\nlang = \"de\"\nsubtitle = \"Toml sub\"\n+++\nBody\n");
+        assertTrue(html.contains("<title>T Two</title>"), html);
+        assertTrue(html.contains("<meta name=\"author\" content=\"Bob\">"), html);
+        assertTrue(html.contains("<meta name=\"description\" content=\"Toml desc\">"), html);
+        assertTrue(html.contains("<meta name=\"date\" content=\"2024-03-05\">"), html);
+        assertTrue(html.contains("<meta name=\"subtitle\" content=\"Toml sub\">"), html);
+        assertTrue(html.contains("<html lang=\"de\">"), html);
+    }
+
+    @Test
+    void aByteOrderMarkBeforeTheFenceStillOpensFrontMatter() {
+        FrontMatter front = FrontMatter.of("﻿---\ntitle: BOM Title\nauthor: Bee\n---\nBody\n");
+        assertEquals("BOM Title", front.title());
+        assertTrue(front.body().contains("Body"), front.body());
+        assertFalse(front.body().contains("BOM Title"), front.body());
+        String html = MarkdownPage.html("﻿---\ntitle: BOM Title\nauthor: Bee\n---\nBody\n");
+        assertTrue(html.contains("<meta name=\"author\" content=\"Bee\">"), html);
+    }
+
+    @Test
+    void carriageReturnLineEndingsStillOpenAndCloseFrontMatter() {
+        String html = MarkdownPage.html("---\r\ntitle: CRLF Title\r\nauthor: Cee\r\n---\r\nBody\r\n");
+        assertTrue(html.contains("<title>CRLF Title</title>"), html);
+        assertTrue(html.contains("<meta name=\"author\" content=\"Cee\">"), html);
+        assertTrue(html.substring(html.indexOf("<body")).contains("<p>Body</p>"), html);
+    }
+
+    @Test
+    void anUnterminatedFenceStaysBodyText() {
+        String html = MarkdownPage.html("---\ntitle: Not Metadata\n\nSome text\n");
+        assertTrue(html.substring(html.indexOf("<body")).contains("title: Not Metadata"), html);
+        assertFalse(html.contains("<title>Not Metadata</title>"), html);
+        assertFalse(html.contains("name=\"author\""), html);
+    }
+
+    @Test
+    void frontMatterShapedTextLaterInADocumentStaysBody() {
+        String rendered = body("# Head\n\n---\ntitle: Late\n---\n");
+        assertTrue(rendered.contains("<hr />"), rendered);
+        assertTrue(rendered.contains("title: Late"), rendered);
+        String html = MarkdownPage.html("# Head\n\n---\ntitle: Late\n---\n");
+        assertTrue(html.contains("<title>Head</title>"), html);
+        assertFalse(html.contains("name=\"author\""), html);
+    }
+
+    @Test
     void firstTopHeadingNamesADocumentWithoutFrontMatter() {
         assertTrue(MarkdownPage.html("Intro\n\n# The `real` title\n").contains("<title>The real title</title>"));
     }

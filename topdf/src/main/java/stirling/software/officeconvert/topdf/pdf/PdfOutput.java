@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.ArrayDeque;
 import java.util.Calendar;
@@ -29,6 +30,7 @@ import org.apache.pdfbox.pdmodel.PDDocumentCatalog;
 import org.apache.pdfbox.pdmodel.PDDocumentInformation;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PageMode;
+import org.apache.pdfbox.pdmodel.common.PDMetadata;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
@@ -38,6 +40,7 @@ import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocume
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
 import org.apache.pdfbox.util.DateConverter;
 
+import stirling.software.officeconvert.sink.Timestamps;
 import stirling.software.officeconvert.topdf.font.ColorEmoji;
 import stirling.software.officeconvert.topdf.font.FontLibrary;
 import stirling.software.officeconvert.topdf.font.PdfFonts;
@@ -389,7 +392,7 @@ public final class PdfOutput implements Closeable {
         PDDocumentInformation pdi = document.getDocumentInformation();
         pdi.setTitle(info.title());
         pdi.setAuthor(info.author());
-        pdi.setSubject(info.subject());
+        pdi.setSubject(info.subject() != null ? info.subject() : info.description());
         pdi.setKeywords(info.keywords());
         pdi.setCreator(CREATOR);
         pdi.setProducer(CREATOR);
@@ -402,5 +405,75 @@ public final class PdfOutput implements Closeable {
         if (info.language() != null) {
             document.getDocumentCatalog().setLanguage(info.language());
         }
+        writeXmp();
+    }
+
+    private void writeXmp() {
+        if (info.title() == null && info.author() == null && info.subject() == null && info.keywords() == null
+                && info.language() == null && info.description() == null && info.created() == null) {
+            return;
+        }
+        StringBuilder xmp = new StringBuilder(1024);
+        xmp.append("<?xpacket begin='\uFEFF' id='W5M0MpCehiHzreSzNTczkc9d'?>\n")
+                .append("<x:xmpmeta xmlns:x='adobe:ns:meta/'>\n")
+                .append("<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\n")
+                .append("<rdf:Description rdf:about='' xmlns:dc='http://purl.org/dc/elements/1.1/'")
+                .append(" xmlns:xmp='http://ns.adobe.com/xap/1.0/' xmlns:pdf='http://ns.adobe.com/pdf/1.3/'>\n");
+        alt(xmp, "dc:title", info.title());
+        if (info.author() != null) {
+            xmp.append("<dc:creator><rdf:Seq><rdf:li>").append(escape(info.author()))
+                    .append("</rdf:li></rdf:Seq></dc:creator>\n");
+        }
+        alt(xmp, "dc:description", info.description() != null ? info.description() : info.subject());
+        if (info.subject() != null && info.description() != null) {
+            xmp.append("<dc:subject><rdf:Bag><rdf:li>").append(escape(info.subject()))
+                    .append("</rdf:li></rdf:Bag></dc:subject>\n");
+        }
+        if (info.language() != null) {
+            xmp.append("<dc:language><rdf:Bag><rdf:li>").append(escape(info.language()))
+                    .append("</rdf:li></rdf:Bag></dc:language>\n");
+        }
+        if (info.keywords() != null) {
+            xmp.append("<pdf:Keywords>").append(escape(info.keywords())).append("</pdf:Keywords>\n");
+        }
+        xmp.append("<xmp:CreatorTool>").append(escape(CREATOR)).append("</xmp:CreatorTool>\n");
+        String created = Timestamps.w3cdtf(info.created());
+        if (created != null) {
+            xmp.append("<xmp:CreateDate>").append(created).append("</xmp:CreateDate>\n");
+        }
+        String modified = stamped == null ? Timestamps.now().toString()
+                : stamped.toInstant().truncatedTo(ChronoUnit.SECONDS).toString();
+        xmp.append("<xmp:ModifyDate>").append(modified).append("</xmp:ModifyDate>\n");
+        xmp.append("</rdf:Description>\n</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end='w'?>");
+        try {
+            PDMetadata metadata = new PDMetadata(document);
+            metadata.importXMPMetadata(xmp.toString().getBytes(StandardCharsets.UTF_8));
+            document.getDocumentCatalog().setMetadata(metadata);
+        } catch (IOException | RuntimeException ignored) {
+            // the info dictionary above still carries the same values
+        }
+    }
+
+    private static void alt(StringBuilder xmp, String tag, String value) {
+        if (value != null) {
+            xmp.append('<').append(tag).append("><rdf:Alt><rdf:li xml:lang='x-default'>").append(escape(value))
+                    .append("</rdf:li></rdf:Alt></").append(tag).append(">\n");
+        }
+    }
+
+    private static String escape(String value) {
+        StringBuilder b = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '&' -> b.append("&amp;");
+                case '<' -> b.append("&lt;");
+                case '>' -> b.append("&gt;");
+                case '"' -> b.append("&quot;");
+                case '\'' -> b.append("&apos;");
+                default -> b.append(c);
+            }
+        }
+        return b.toString();
     }
 }

@@ -9,11 +9,16 @@ import org.w3c.dom.Node;
 import stirling.software.officeconvert.topdf.io.OfficeZip;
 import stirling.software.officeconvert.topdf.io.Relationship;
 
-public record DocumentInfo(String title, String author, String subject, String keywords, String language) {
+public record DocumentInfo(String title, String author, String subject, String keywords, String language,
+        String description, String created) {
 
     public static final DocumentInfo EMPTY = new DocumentInfo(null, null, null, null, null);
 
     public static final int MAX_LENGTH = 2000;
+
+    public DocumentInfo(String title, String author, String subject, String keywords, String language) {
+        this(title, author, subject, keywords, language, null, null);
+    }
 
     public DocumentInfo {
         title = clean(title);
@@ -21,26 +26,36 @@ public record DocumentInfo(String title, String author, String subject, String k
         subject = clean(subject);
         keywords = clean(keywords);
         language = clean(language);
+        description = clean(description);
+        created = clean(created);
     }
 
     public DocumentInfo title(String value) {
-        return new DocumentInfo(value, author, subject, keywords, language);
+        return new DocumentInfo(value, author, subject, keywords, language, description, created);
     }
 
     public DocumentInfo author(String value) {
-        return new DocumentInfo(title, value, subject, keywords, language);
+        return new DocumentInfo(title, value, subject, keywords, language, description, created);
     }
 
     public DocumentInfo subject(String value) {
-        return new DocumentInfo(title, author, value, keywords, language);
+        return new DocumentInfo(title, author, value, keywords, language, description, created);
     }
 
     public DocumentInfo keywords(String value) {
-        return new DocumentInfo(title, author, subject, value, language);
+        return new DocumentInfo(title, author, subject, value, language, description, created);
     }
 
     public DocumentInfo language(String value) {
-        return new DocumentInfo(title, author, subject, keywords, value);
+        return new DocumentInfo(title, author, subject, keywords, value, description, created);
+    }
+
+    public DocumentInfo description(String value) {
+        return new DocumentInfo(title, author, subject, keywords, language, value, created);
+    }
+
+    public DocumentInfo created(String value) {
+        return new DocumentInfo(title, author, subject, keywords, language, description, value);
     }
 
     public static DocumentInfo read(OfficeZip zip) throws IOException {
@@ -68,6 +83,9 @@ public record DocumentInfo(String title, String author, String subject, String k
                 case "subject" -> info.subject(text);
                 case "keywords" -> info.keywords(text);
                 case "language" -> info.language(text);
+                case "description" -> info.description(text);
+                case "created" -> info.created(text);
+                case "date" -> info.created() == null ? info.created(text) : info;
                 default -> info;
             };
         }

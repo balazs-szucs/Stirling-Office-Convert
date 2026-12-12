@@ -56,6 +56,11 @@ public final class Azw3Writer implements DocSink, Closeable {
     }
 
     @Override
+    public void metadata(String description, String date, String language, String subtitle) {
+        book.metadata(description, date, language, subtitle);
+    }
+
+    @Override
     public void block(Block block) throws IOException {
         book.block(block);
     }

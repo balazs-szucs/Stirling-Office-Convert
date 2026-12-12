@@ -23,6 +23,12 @@ public interface DocSink {
 
     void begin(StyleSheet styles, HeaderFooterSet running);
 
+    /** Document metadata beyond the title and author that {@link #finish} carries, told to the sink before it
+     * finishes so package properties can use it; sinks that have no place for a value ignore it. Any value may
+     * be null. */
+    default void metadata(String description, String date, String language, String subtitle) {
+    }
+
     void block(Block block) throws IOException;
 
     void footnote(int id, List<Paragraph> paragraphs);

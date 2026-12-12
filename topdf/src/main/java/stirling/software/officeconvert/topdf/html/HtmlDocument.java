@@ -347,11 +347,13 @@ public final class HtmlDocument {
         }
         new Flow(ctx, writer::block, false).root(body, bodyLook,
                 new Flow.Frame(0, 0, width, bodyFill));
-        String author = null;
-        Element meta = doc.selectFirst("meta[name=author]");
-        if (meta != null) {
-            author = meta.attr("content");
+        String author = meta(doc, "author");
+        String language = html == null ? null : html.attr("lang");
+        if ((language == null || language.isBlank()) && html != null) {
+            language = html.attr("xml:lang");
         }
+        writer.metadata(meta(doc, "description"), meta(doc, "date"),
+                language == null || language.isBlank() ? null : language, meta(doc, "subtitle"));
         writer.finish(ctx.lastSection(), null, ctx.numbering(), styles, doc.title(), author);
         if (cascade.leftOutRules()) {
             ctx.warn(Cascade.LEFT_OUT_WARNING);
@@ -365,6 +367,15 @@ public final class HtmlDocument {
         float printAt = zoom < 1 ? (ownPaper ? 1f : zoom) : fit;
         return new Laid(new Converted(warnings, ctx.truncated()), printAt, web.fonts(), ctx.targetBookmarks(),
                 ctx.runningStrings(), scale);
+    }
+
+    private static String meta(Document doc, String name) {
+        Element meta = doc.selectFirst("meta[name=" + name + "]");
+        if (meta == null) {
+            return null;
+        }
+        String content = meta.attr("content");
+        return content == null || content.isBlank() ? null : content;
     }
 
     private static int canvasColor(Map<String, String> htmlStyle, Map<String, String> bodyStyle) {

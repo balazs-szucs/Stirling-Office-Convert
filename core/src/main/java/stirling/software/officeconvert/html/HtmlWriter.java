@@ -49,6 +49,10 @@ public final class HtmlWriter implements DocSink, Closeable {
     private final List<Section> sections = new ArrayList<>();
     private final ArrayDeque<Paragraph.ListRef> lists = new ArrayDeque<>();
     private Numbering numbering = new Numbering();
+    private String description;
+    private String date;
+    private String language;
+    private String subtitle;
     private String pendingLabel;
     private String pendingKey;
     private Paragraph gapLine;
@@ -81,6 +85,14 @@ public final class HtmlWriter implements DocSink, Closeable {
     public void begin(StyleSheet styles, HeaderFooterSet running) {
         this.running = running;
         blocks.styles(styles);
+    }
+
+    @Override
+    public void metadata(String description, String date, String language, String subtitle) {
+        this.description = description;
+        this.date = date;
+        this.language = language;
+        this.subtitle = subtitle;
     }
 
     @Override
@@ -330,20 +342,33 @@ public final class HtmlWriter implements DocSink, Closeable {
         }
     }
 
-    private static String head(List<Section> sections, StyleSheet styles, String title, String author,
+    private static void meta(StringBuilder sb, String name, String value) {
+        if (value != null && !value.isBlank()) {
+            sb.append("<meta name=\"").append(name).append("\" content=\"");
+            HtmlText.escape(sb, value.strip());
+            sb.append("\">\n");
+        }
+    }
+
+    private String head(List<Section> sections, StyleSheet styles, String title, String author,
             CharSequence faces) {
         Section page = sections.get(0);
         StringBuilder sb = new StringBuilder(2048);
-        sb.append("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n")
+        sb.append("<!DOCTYPE html>\n<html");
+        if (language != null && !language.isBlank()) {
+            sb.append(" lang=\"");
+            HtmlText.escape(sb, language.strip());
+            sb.append('"');
+        }
+        sb.append(">\n<head>\n<meta charset=\"utf-8\">\n")
                 .append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
                 .append("<meta name=\"generator\" content=\"Stirling Office Convert\">\n<title>");
         HtmlText.escape(sb, title == null || title.isBlank() ? "Document" : title);
         sb.append("</title>\n");
-        if (author != null && !author.isBlank()) {
-            sb.append("<meta name=\"author\" content=\"");
-            HtmlText.escape(sb, author);
-            sb.append("\">\n");
-        }
+        meta(sb, "author", author);
+        meta(sb, "description", description);
+        meta(sb, "date", date);
+        meta(sb, "subtitle", subtitle);
         float width = page.pageWidth;
         float left = page.marginLeft;
         float right = page.marginRight;

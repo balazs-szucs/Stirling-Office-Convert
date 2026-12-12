@@ -3,7 +3,8 @@ package stirling.software.officeconvert.topdf.markdown;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-record FrontMatter(String title, String body) {
+record FrontMatter(String title, String author, String description, String subtitle, String date, String language,
+        String body) {
 
     private static final int MAX_LINES = 2000;
 
@@ -13,21 +14,31 @@ record FrontMatter(String title, String body) {
 
     private static final Pattern YAML_ITEM = Pattern.compile("-(?:[ \\t].*)?");
 
-    private static final Pattern YAML_TITLE = Pattern.compile("title[ \\t]*:[ \\t]*(.*)");
+    private static final Pattern YAML_KV = Pattern.compile("([A-Za-z0-9_.-]+)[ \\t]*:(?:[ \\t](.*))?");
 
-    private static final Pattern TOML_TITLE = Pattern.compile("title[ \\t]*=[ \\t]*(.*)");
+    private static final Pattern TOML_KV = Pattern.compile("([A-Za-z0-9_-]+)[ \\t]*=[ \\t]*(.*)");
+
+    static FrontMatter empty(String text) {
+        return new FrontMatter(null, null, null, null, null, null, text);
+    }
 
     static FrontMatter of(String text) {
-        String fence = text.startsWith("---") ? "---" : text.startsWith("+++") ? "+++" : null;
+        int offset = text.startsWith("\uFEFF") ? 1 : 0;
+        String fence = text.startsWith("---", offset) ? "---" : text.startsWith("+++", offset) ? "+++" : null;
         if (fence == null) {
-            return new FrontMatter(null, text);
+            return empty(text);
         }
-        int lineEnd = lineEnd(text, 0);
-        if (!text.substring(fence.length(), lineEnd).isBlank()) {
-            return new FrontMatter(null, text);
+        int lineEnd = lineEnd(text, offset);
+        if (!text.substring(offset + fence.length(), lineEnd).isBlank()) {
+            return empty(text);
         }
         boolean yaml = fence.equals("---");
         String title = null;
+        String author = null;
+        String description = null;
+        String subtitle = null;
+        String date = null;
+        String language = null;
         boolean keyed = false;
         int start = next(text, lineEnd);
         for (int at = start, lines = 0; at < text.length() && lines < MAX_LINES; at = next(text, lineEnd), lines++) {
@@ -35,22 +46,60 @@ record FrontMatter(String title, String body) {
             String line = text.substring(at, lineEnd);
             String trimmed = line.strip();
             if (trimmed.equals(fence) || yaml && trimmed.equals("...")) {
-                return keyed ? new FrontMatter(title, text.substring(next(text, lineEnd))) : new FrontMatter(null, text);
+                if (!keyed) {
+                    return empty(text);
+                }
+                return new FrontMatter(title, author, description, subtitle, date, language,
+                        text.substring(next(text, lineEnd)));
             }
             if (!trimmed.isEmpty() && !trimmed.startsWith("#")) {
                 boolean indented = line.charAt(0) == ' ' || line.charAt(0) == '\t';
                 boolean key = (yaml ? YAML_KEY : TOML_KEY).matcher(line).matches();
                 if (!key && !(keyed && (indented || yaml && YAML_ITEM.matcher(line).matches()))) {
-                    return new FrontMatter(null, text);
+                    return empty(text);
                 }
                 keyed |= key;
             }
-            Matcher m = (yaml ? YAML_TITLE : TOML_TITLE).matcher(line);
-            if (title == null && m.matches()) {
-                title = unquote(m.group(1).strip());
+            Matcher m = (yaml ? YAML_KV : TOML_KV).matcher(line);
+            if (!m.matches() || m.group(2) == null && yaml) {
+                continue;
+            }
+            String value = scalar(m.group(2), "author".equals(m.group(1)));
+            switch (m.group(1)) {
+                case "title" -> {
+                    if (title == null) {
+                        title = value;
+                    }
+                }
+                case "author" -> {
+                    if (author == null) {
+                        author = value;
+                    }
+                }
+                case "description" -> {
+                    if (description == null) {
+                        description = value;
+                    }
+                }
+                case "subtitle" -> {
+                    if (subtitle == null) {
+                        subtitle = value;
+                    }
+                }
+                case "date" -> {
+                    if (date == null) {
+                        date = value;
+                    }
+                }
+                case "lang", "language" -> {
+                    if (language == null) {
+                        language = value;
+                    }
+                }
+                default -> { }
             }
         }
-        return new FrontMatter(null, text);
+        return empty(text);
     }
 
     private static int lineEnd(String text, int from) {
@@ -66,10 +115,55 @@ record FrontMatter(String title, String body) {
         return Math.min(text.length(), lineEnd + 1);
     }
 
-    private static String unquote(String v) {
-        if (v.length() >= 2 && (v.charAt(0) == '"' || v.charAt(0) == '\'') && v.charAt(v.length() - 1) == v.charAt(0)) {
-            v = v.substring(1, v.length() - 1);
+    private static String scalar(String raw, boolean flatten) {
+        if (raw == null) {
+            return null;
         }
-        return v.isBlank() || v.equals("|") || v.equals(">") ? null : v;
+        String v = value(raw.strip());
+        if (flatten && v != null && v.startsWith("[") && v.endsWith("]")) {
+            StringBuilder joined = new StringBuilder();
+            for (String item : v.substring(1, v.length() - 1).split(",")) {
+                String part = value(item.strip());
+                if (part != null && !part.isEmpty()) {
+                    if (!joined.isEmpty()) {
+                        joined.append(", ");
+                    }
+                    joined.append(part);
+                }
+            }
+            v = joined.toString();
+        }
+        return v == null || v.isBlank() ? null : v;
+    }
+
+    private static String value(String v) {
+        if (v.isEmpty()) {
+            return null;
+        }
+        char quote = v.charAt(0);
+        if (quote == '"' || quote == '\'') {
+            StringBuilder b = new StringBuilder();
+            for (int i = 1; i < v.length(); i++) {
+                char c = v.charAt(i);
+                if (c == quote) {
+                    return b.toString();
+                }
+                if (c == '\\' && quote == '"' && i + 1 < v.length()) {
+                    char next = v.charAt(++i);
+                    b.append(switch (next) {
+                        case 'n' -> '\n';
+                        case 't' -> '\t';
+                        case 'r' -> '\r';
+                        default -> next;
+                    });
+                } else {
+                    b.append(c);
+                }
+            }
+            return b.toString();
+        }
+        int comment = v.indexOf(" #");
+        String plain = comment >= 0 ? v.substring(0, comment).strip() : v;
+        return plain.isEmpty() || plain.equals("|") || plain.equals(">") ? null : plain;
     }
 }

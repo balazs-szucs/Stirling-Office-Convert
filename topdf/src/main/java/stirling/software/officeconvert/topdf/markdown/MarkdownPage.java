@@ -100,14 +100,29 @@ public final class MarkdownPage {
         Node document = parse(front.body());
         String title = front.title() != null ? front.title() : firstHeading(document);
         StringBuilder out = new StringBuilder(markdown.length() * 2 + STYLE.length() + 256);
-        out.append("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">");
+        out.append("<!DOCTYPE html>\n<html");
+        if (front.language() != null && !front.language().isBlank()) {
+            out.append(" lang=\"").append(TexHtml.escape(front.language().strip())).append('"');
+        }
+        out.append("><head><meta charset=\"utf-8\">");
         if (title != null && !title.isBlank()) {
             out.append("<title>").append(TexHtml.escape(title.strip())).append("</title>");
         }
+        meta(out, "author", front.author());
+        meta(out, "description", front.description());
+        meta(out, "date", front.date());
+        meta(out, "subtitle", front.subtitle());
         out.append("<style>").append(STYLE).append("</style></head>\n<body class=\"markdown\">\n");
         RENDERER.render(document, out);
         out.append("</body></html>\n");
         return out.toString();
+    }
+
+    private static void meta(StringBuilder out, String name, String value) {
+        if (value != null && !value.isBlank()) {
+            out.append("<meta name=\"").append(name).append("\" content=\"").append(TexHtml.escape(value.strip()))
+                    .append("\">");
+        }
     }
 
     private static Node parse(String markdown) {

@@ -144,6 +144,33 @@ class MarkdownToPdfTest {
     }
 
     @Test
+    void frontMatterReachesThePdfInfoCatalogAndXmpWithoutReachingThePage() throws IOException {
+        String md = "---\ntitle: FM Title Marker\nauthor: FM Author Marker\n"
+                + "description: FM Description Marker\nsubtitle: FM Subtitle Marker\ndate: 2024-03-04\nlang: fr\n"
+                + "---\n# Heading\n\nBody text.\n";
+        try (PDDocument doc = convert(write("fm.md", md), OPTIONS)) {
+            var info = doc.getDocumentInformation();
+            assertEquals("FM Title Marker", info.getTitle());
+            assertEquals("FM Author Marker", info.getAuthor());
+            assertEquals("FM Subtitle Marker", info.getSubject());
+            assertEquals("fr", doc.getDocumentCatalog().getLanguage());
+            assertTrue(doc.getDocumentCatalog().getMetadata() != null, "no XMP");
+            String xmp = new String(doc.getDocumentCatalog().getMetadata().toByteArray(), StandardCharsets.UTF_8);
+            assertTrue(xmp.contains("FM Title Marker"), xmp);
+            assertTrue(xmp.contains("FM Author Marker"), xmp);
+            assertTrue(xmp.contains("FM Description Marker"), xmp);
+            assertTrue(xmp.contains("FM Subtitle Marker"), xmp);
+            assertTrue(xmp.contains("<rdf:li>fr</rdf:li>"), xmp);
+            assertTrue(xmp.contains("2024-03-04T00:00:00Z"), xmp);
+            String text = new PDFTextStripper().getText(doc);
+            assertFalse(text.contains("FM Author Marker"), text);
+            assertFalse(text.contains("FM Description Marker"), text);
+            assertFalse(text.contains("FM Subtitle Marker"), text);
+            assertTrue(text.contains("Body text."), text);
+        }
+    }
+
+    @Test
     void codeIsSetInAMonospacedFont() throws IOException {
         try (PDDocument doc = convert(write("code.md", "Text\n\n```\nfixed_width()\n```\n"), OPTIONS)) {
             boolean fixed = false;

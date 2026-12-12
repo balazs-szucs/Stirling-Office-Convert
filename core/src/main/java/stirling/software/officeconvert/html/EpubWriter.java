@@ -93,6 +93,10 @@ public final class EpubWriter implements DocSink, Closeable {
     private final byte[] cover;
     private final EbookOptions options;
     private String language;
+    private boolean languageDeclared;
+    private String description;
+    private String subtitle;
+    private String date;
     private int paragraphs;
     private int rightToLeft;
     private int hebrew;
@@ -142,6 +146,17 @@ public final class EpubWriter implements DocSink, Closeable {
     public void begin(StyleSheet styles, HeaderFooterSet running) {
         this.styles = styles;
         blocks.styles(styles);
+    }
+
+    @Override
+    public void metadata(String description, String date, String language, String subtitle) {
+        this.description = description;
+        this.date = date;
+        this.subtitle = subtitle;
+        if (language != null && Book.TAG.matcher(language.strip()).matches()) {
+            this.language = language.strip();
+            this.languageDeclared = true;
+        }
     }
 
     private void start() throws IOException {
@@ -238,7 +253,7 @@ public final class EpubWriter implements DocSink, Closeable {
             styles = finalStyles;
             blocks.styles(finalStyles);
         }
-        if (rightToLeft() && !rightToLeftLanguage(language) && hebrew + arabic > 0) {
+        if (!languageDeclared && rightToLeft() && !rightToLeftLanguage(language) && hebrew + arabic > 0) {
             language = hebrew > arabic ? "he" : "ar";
         }
         String bookTitle = title != null && !title.isBlank() ? title.strip()
@@ -584,6 +599,16 @@ public final class EpubWriter implements DocSink, Closeable {
                 .append("<dc:language>").append(language).append("</dc:language>\n");
         if (author != null && !author.isBlank()) {
             sb.append("<dc:creator>").append(escaped(author.strip())).append("</dc:creator>\n");
+        }
+        if (description != null && !description.isBlank()) {
+            sb.append("<dc:description>").append(escaped(description.strip())).append("</dc:description>\n");
+        }
+        if (subtitle != null && !subtitle.isBlank()) {
+            sb.append("<dc:subject>").append(escaped(subtitle.strip())).append("</dc:subject>\n");
+        }
+        String dcDate = Timestamps.w3cdtf(date);
+        if (dcDate != null) {
+            sb.append("<dc:date>").append(dcDate).append("</dc:date>\n");
         }
         sb.append("<meta property=\"dcterms:modified\">")
                 .append(Timestamps.now().toString()).append("</meta>\n")
