@@ -86,25 +86,44 @@ final class Pictures {
     }
 
     private static boolean fourComponent(byte[] b) {
-        int i = 2;
-        while (i + 4 < b.length && (b[i] & 0xFF) == 0xFF) {
-            int marker = b[i + 1] & 0xFF;
-            int len = ((b[i + 2] & 0xFF) << 8) | (b[i + 3] & 0xFF);
-            if (marker == 0xDA || len < 2) {
-                return false;
+        int i = 2; // skip SOI
+        while (i + 1 < b.length) {
+            if ((b[i] & 0xFF) != 0xFF) {
+                return true;
             }
-            if (marker == 0xEE && i + 15 < b.length && b[i + 4] == 'A' && b[i + 5] == 'd' && b[i + 6] == 'o') {
-                return false;
+            int j = i + 1;
+            while (j < b.length && (b[j] & 0xFF) == 0xFF) {
+                j++; // fill bytes before a marker
             }
-            if (marker >= 0xC0 && marker <= 0xC3 && i + 9 < b.length) {
-                int components = b[i + 9] & 0xFF;
-                if (components == 4) {
-                    return true;
-                }
+            if (j >= b.length) {
+                return true;
             }
-            i += 2 + len;
+            int marker = b[j] & 0xFF;
+            if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD9)) {
+                i = j + 1; // standalone marker (TEM, RSTn, SOI, EOI): no length follows
+                continue;
+            }
+            if (j + 2 >= b.length) {
+                return true;
+            }
+            int len = ((b[j + 1] & 0xFF) << 8) | (b[j + 2] & 0xFF);
+            if (len < 2 || j + 1 + len > b.length) {
+                return true;
+            }
+            if (marker == 0xDA) {
+                return false; // SOS reached with no 4-component frame seen
+            }
+            if (marker == 0xEE && len >= 14 && j + 7 < b.length
+                    && b[j + 3] == 'A' && b[j + 4] == 'd' && b[j + 5] == 'o'
+                    && b[j + 6] == 'b' && b[j + 7] == 'e') {
+                return true; // Adobe APP14: CMYK/YCCK stream
+            }
+            if (marker >= 0xC0 && marker <= 0xC3 && j + 8 < b.length) {
+                return (b[j + 8] & 0xFF) == 4;
+            }
+            i = j + 1 + len;
         }
-        return false;
+        return true;
     }
 
     static Encoded encode(BufferedImage image) throws IOException {
