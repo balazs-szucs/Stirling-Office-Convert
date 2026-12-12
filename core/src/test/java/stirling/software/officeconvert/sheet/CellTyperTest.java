@@ -66,6 +66,11 @@ class CellTyperTest {
         number("1.234,56 €", 1234.56, "#,##0.00\" €\"", ANY);
         number("€ 9.308,03", 9308.03, "\"€ \"#,##0.00", ANY);
         number("USD 1,000", 1000, "\"USD \"#,##0", ANY);
+        number("USD1,000.00", 1000, "\"USD\"#,##0.00", ANY);
+        number("USD750.25", 750.25, "\"USD\"0.00", ANY);
+        number("CHF1'234.50", 1234.5, "\"CHF\"#,##0.00", ANY);
+        number("1,000.00 NZD", 1000, "#,##0.00\" NZD\"", ANY);
+        number("1,000.00TRY", 1000, "#,##0.00\"TRY\"", ANY);
         number("12.5%", 0.125, "0.0%", ANY);
         number("12,5 %", 0.125, "0.0%", ANY);
         number("+5.2%", 0.052, "+0.0%;-0.0%;0.0%", ANY);
@@ -108,6 +113,14 @@ class CellTyperTest {
         date("14:30", 14.5 / 24, "hh:mm", ANY);
         date("2:30 PM", 14.5 / 24, "[$-409]h:mm AM/PM", ANY);
         date("2024-01-05 09:15", jan5 + 9.25 / 24, "yyyy-mm-dd hh:mm", ANY);
+        date("5th Jan 2024", jan5, "[$-409]d\\t\\h mmm yyyy", ANY);
+        date("31st Jan 2024", serial(2024, 1, 31), "[$-409]dd\\s\\t mmm yyyy", ANY);
+        date("2nd Feb 2024", serial(2024, 2, 2), "[$-409]d\\n\\d mmm yyyy", ANY);
+        date("23rd Mar 2024", serial(2024, 3, 23), "[$-409]dd\\r\\d mmm yyyy", ANY);
+        date("January 5th, 2024", jan5, "[$-409]mmmm d\\t\\h, yyyy", ANY);
+        text("5st Jan 2024", ANY);
+        text("21th Jan 2024", ANY);
+        text("Jan 5st, 2024", ANY);
         text("01/05/2024", ANY);
         text("31/02/2024", ANY);
         text("1899-12-31", ANY);

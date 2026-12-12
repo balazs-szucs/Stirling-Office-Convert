@@ -23,10 +23,10 @@ final class DateReader {
             Pattern.compile("([0-9]{4})([-/.])([0-9]{1,2})\\2([0-9]{1,2})" + TIME, Pattern.CASE_INSENSITIVE);
     private static final Pattern NUMERIC =
             Pattern.compile("([0-9]{1,2})([-/.])([0-9]{1,2})\\2([0-9]{4}|[0-9]{2})" + TIME, Pattern.CASE_INSENSITIVE);
-    private static final Pattern DAY_NAMED =
-            Pattern.compile("([0-9]{1,2})(\\.?)([ -])" + MONTH + "(\\.?)\\3([0-9]{4}|[0-9]{2})", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DAY_NAMED = Pattern.compile(
+            "([0-9]{1,2})(st|nd|rd|th)?(\\.?)([ -])" + MONTH + "(\\.?)\\4([0-9]{4}|[0-9]{2})", Pattern.CASE_INSENSITIVE);
     private static final Pattern NAMED_DAY =
-            Pattern.compile(MONTH + "(\\.?) ([0-9]{1,2})(,?) ([0-9]{4})", Pattern.CASE_INSENSITIVE);
+            Pattern.compile(MONTH + "(\\.?) ([0-9]{1,2})(st|nd|rd|th)?(,?) ([0-9]{4})", Pattern.CASE_INSENSITIVE);
     private static final Pattern NAMED_YEAR = Pattern.compile(MONTH + "(\\.?)([ -])([0-9]{4})", Pattern.CASE_INSENSITIVE);
     private static final Pattern CLOCK =
             Pattern.compile("([0-9]{1,2}):([0-9]{2})(?::([0-9]{2}))?(?: ?([ap])\\.?m\\.?)?", Pattern.CASE_INSENSITIVE);
@@ -57,20 +57,30 @@ final class DateReader {
         if ((m = NUMERIC.matcher(s)).matches()) {
             return numeric(text, m, order);
         }
-        if ((m = DAY_NAMED.matcher(s)).matches()) {
-            int month = month(m.group(4));
+        if ((m = DAY_NAMED.matcher(s)).matches() && ordinalOk(num(m.group(1)), m.group(2))) {
+            int month = month(m.group(5));
             List<DatePart> parts = new ArrayList<>();
             parts.add(DatePart.of(Field.DAY, m.group(1).length()));
-            parts.add(DatePart.text(m.group(2) + m.group(3)));
-            parts.add(DatePart.of(Field.MONTH, nameWidth(m.group(4))));
-            parts.add(DatePart.text(m.group(5) + m.group(3)));
-            parts.add(DatePart.of(Field.YEAR, m.group(6).length()));
-            return dated(text, year(m.group(6)), month, num(m.group(1)), parts, null, 0);
+            if (m.group(2) != null) {
+                parts.add(DatePart.text(m.group(2)));
+            }
+            parts.add(DatePart.text(m.group(3) + m.group(4)));
+            parts.add(DatePart.of(Field.MONTH, nameWidth(m.group(5))));
+            parts.add(DatePart.text(m.group(6) + m.group(4)));
+            parts.add(DatePart.of(Field.YEAR, m.group(7).length()));
+            return dated(text, year(m.group(7)), month, num(m.group(1)), parts, null, 0);
         }
-        if ((m = NAMED_DAY.matcher(s)).matches()) {
-            List<DatePart> parts = List.of(DatePart.of(Field.MONTH, nameWidth(m.group(1))), DatePart.text(m.group(2) + " "),
-                    DatePart.of(Field.DAY, m.group(3).length()), DatePart.text(m.group(4) + " "), DatePart.of(Field.YEAR, 4));
-            return dated(text, num(m.group(5)), month(m.group(1)), num(m.group(3)), parts, null, 0);
+        if ((m = NAMED_DAY.matcher(s)).matches() && ordinalOk(num(m.group(3)), m.group(4))) {
+            List<DatePart> parts = new ArrayList<>();
+            parts.add(DatePart.of(Field.MONTH, nameWidth(m.group(1))));
+            parts.add(DatePart.text(m.group(2) + " "));
+            parts.add(DatePart.of(Field.DAY, m.group(3).length()));
+            if (m.group(4) != null) {
+                parts.add(DatePart.text(m.group(4)));
+            }
+            parts.add(DatePart.text(m.group(5) + " "));
+            parts.add(DatePart.of(Field.YEAR, 4));
+            return dated(text, num(m.group(6)), month(m.group(1)), num(m.group(3)), parts, null, 0);
         }
         if ((m = NAMED_YEAR.matcher(s)).matches()) {
             List<DatePart> parts = List.of(DatePart.of(Field.MONTH, nameWidth(m.group(1))),
@@ -174,6 +184,25 @@ final class DateReader {
             parts.add(DatePart.of(Field.AM_PM, 2));
         }
         return (hour * 3600 + minute * 60 + second) / 86400d;
+    }
+
+    private static boolean ordinalOk(int day, String suffix) {
+        if (suffix == null) {
+            return true;
+        }
+        String want;
+        int mod100 = day % 100;
+        if (mod100 >= 11 && mod100 <= 13) {
+            want = "th";
+        } else {
+            want = switch (day % 10) {
+                case 1 -> "st";
+                case 2 -> "nd";
+                case 3 -> "rd";
+                default -> "th";
+            };
+        }
+        return want.equalsIgnoreCase(suffix);
     }
 
     private static int month(String name) {

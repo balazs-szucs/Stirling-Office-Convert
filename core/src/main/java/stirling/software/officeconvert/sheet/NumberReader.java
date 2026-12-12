@@ -16,9 +16,10 @@ final class NumberReader {
 
     private static final Pattern PREFIX = Pattern.compile(
             "^(US\\$|A\\$|C\\$|NZ\\$|HK\\$|S\\$|R\\$|[$£€¥₹₩₽₺₪₫₱₦฿]|(?:USD|EUR|GBP|CHF|JPY|CAD|AUD|NZD|SEK|NOK|DKK|PLN"
-                    + "|CZK|HUF|INR|CNY|ZAR|BRL|MXN|TRY|Rs\\.?) )( ?)");
+                    + "|CZK|HUF|INR|CNY|ZAR|BRL|MXN|TRY|Rs\\.?))( ?)");
     private static final Pattern SUFFIX = Pattern.compile(
-            "( ?)([$£€¥₹₽₺₪]|USD|EUR|GBP|CHF|JPY|CAD|AUD|SEK|NOK|DKK|PLN|CZK|HUF|kr\\.?|zł|Kč|Ft|lei)$");
+            "( ?)([$£€¥₹₩₽₺₪₫₱₦฿]|USD|EUR|GBP|CHF|JPY|CAD|AUD|NZD|SEK|NOK|DKK|PLN|CZK|HUF|INR|CNY|ZAR|BRL|MXN|TRY"
+                    + "|kr\\.?|zł|Kč|Ft|lei)$");
     private static final Pattern CHARS = Pattern.compile("[0-9][0-9.,' ’]*|[.,][0-9]+");
     private static final Pattern INTEGER = Pattern.compile("[0-9]+");
     private static final Pattern US_GROUPED = Pattern.compile("[0-9]{1,3}(,[0-9]{3})+(\\.[0-9]+)?");

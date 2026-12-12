@@ -321,8 +321,16 @@ final class TableGrid {
     private static CellValue[] values(List<Raw> cells, int cols, int header, Conventions document, Conventions[] prior,
             boolean typed, Conventions[] used) {
         CellValue[] out = new CellValue[cells.size()];
+        // One printed table uses one set of conventions, so a column whose cells are all ambiguous on their own.
+        ConventionEvidence tableEvidence = new ConventionEvidence();
+        for (Raw r : cells) {
+            if (r.colSpan() == 1 && r.row() >= header && typed && !r.text().scripted()) {
+                tableEvidence.add(plain(r.text().text()));
+            }
+        }
+        Conventions table = tableEvidence.conventions(document);
         for (int c = 0; c < cols; c++) {
-            Conventions base = prior != null && c < prior.length && prior[c] != null ? prior[c].or(document) : document;
+            Conventions base = prior != null && c < prior.length && prior[c] != null ? prior[c].or(table) : table;
             List<Integer> at = new ArrayList<>();
             List<String> texts = new ArrayList<>();
             for (int i = 0; i < cells.size(); i++) {
