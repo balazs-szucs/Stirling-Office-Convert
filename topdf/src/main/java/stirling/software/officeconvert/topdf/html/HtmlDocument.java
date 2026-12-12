@@ -224,7 +224,9 @@ public final class HtmlDocument {
         }
         Element baseTag = doc.selectFirst("base[href]");
         linked.rebase(baseTag == null ? null : baseTag.attr("href"));
-        Map<String, String> declared = new Cascade(doc, viewportPx(JsonModel.defaultPage()), linked).page();
+        float initialViewport = viewportPx(JsonModel.defaultPage());
+        Cascade initial = new Cascade(doc, initialViewport, linked);
+        Map<String, String> declared = initial.page();
         Section page = page(declared);
         float[] widened = null;
         if (declared.containsKey(BOOK_PAGE)) {
@@ -243,8 +245,10 @@ public final class HtmlDocument {
                 }
             }
         }
-        // media queries see the printed page, however wide the layout grows
-        Cascade cascade = new Cascade(doc, viewportPx(page), linked);
+        // media queries see the printed page, however wide the layout grows; when @page asks for the
+        // default paper the first cascade already saw that viewport, so it is kept instead of parsing again
+        Cascade cascade = viewportPx(page) == initialViewport ? initial
+                : new Cascade(doc, viewportPx(page), linked);
         if (scale > 1f && hasMarginBoxes(cascade)) {
             zoomMargins(page, scale);
         }
