@@ -130,6 +130,7 @@ final class HtmlContext {
         Map<String, String> d = cascade.declared(e);
         Vars.resolve(d, Vars.scope(parent.vars, d));
         Css.expandShorthands(d);
+        Cascade.clipText(d);
         float own = Css.opacity(d.get("opacity"));
         boolean inheritsColor = !d.containsKey("color");
         Css.fade(d, parent.opacity * own);
@@ -151,8 +152,7 @@ final class HtmlContext {
         return d;
     }
 
-    /** Whether a child of {@code e}, or anything inside one, lays out as a row of columns; each element is
-     * judged once per document. */
+    /** Whether a child of {@code e}, or anything inside one, lays out as a row of columns; each element is judged once per */
     boolean holdsRow(Element e, Look look, float room) {
         for (Element c : e.children()) {
             if (widestRow(c, look, room) > 0) {
@@ -216,8 +216,7 @@ final class HtmlContext {
         return rows.get(root);
     }
 
-    /** Content that cannot wrap, like a preformatted line or a fixed width, wants to reach {@code pt} from the
-     * left edge of the text area. */
+    /** Content that cannot wrap, like a preformatted line or a fixed width, wants to reach {@code pt} from the left edge of */
     void wants(float pt) {
         if (scrollers == 0) {
             wanted = Math.max(wanted, Math.min(pt, 1e6f));
