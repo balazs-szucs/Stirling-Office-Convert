@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
@@ -76,6 +77,95 @@ class DamagedPdfLoadingTest {
         try (var files = Files.list(folder)) {
             return files.filter(p -> p.getFileName().toString().startsWith("pdf-salvage-")).sorted().toList();
         }
+    }
+
+    @Test
+    void aType0FontWhoseDescendantWasDeletedKeepsItsText() throws IOException {
+        try (PDDocument doc = PdfFiles.open(type0Pdf(true, false), null)) {
+            assertEquals("ABC", text(doc));
+        }
+        Path damaged = type0Pdf(true, true);
+        try (PDDocument doc = PdfFiles.open(damaged, null)) {
+            assertEquals("ABC", text(doc));
+        }
+        try (PDDocument doc = PdfFiles.open(type0Pdf(false, true), null)) {
+            assertThrows(IOException.class, () -> text(doc));
+        }
+    }
+
+    private static final String TO_UNICODE = "/CIDInit /ProcSet findresource begin\n12 dict begin\n"
+            + "begincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+            + "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n"
+            + "<0000> <FFFF>\nendcodespacerange\n3 beginbfchar\n<0001> <0041>\n<0002> <0042>\n"
+            + "<0003> <0043>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
+
+    private Path type0Pdf(boolean toUnicode, boolean deleteDescendant) throws IOException {
+        Path out = Files.createTempFile(dir, "type0-", ".pdf");
+        try (PDDocument doc = new PDDocument()) {
+            var page = new org.apache.pdfbox.pdmodel.PDPage(
+                    org.apache.pdfbox.pdmodel.common.PDRectangle.LETTER);
+            COSDictionary systemInfo = new COSDictionary();
+            systemInfo.setString(org.apache.pdfbox.cos.COSName.REGISTRY, "Adobe");
+            systemInfo.setString(org.apache.pdfbox.cos.COSName.ORDERING, "Identity");
+            systemInfo.setInt(org.apache.pdfbox.cos.COSName.SUPPLEMENT, 0);
+            COSDictionary descendant = new COSDictionary();
+            descendant.setItem(org.apache.pdfbox.cos.COSName.TYPE, org.apache.pdfbox.cos.COSName.FONT);
+            descendant.setItem(org.apache.pdfbox.cos.COSName.SUBTYPE,
+                    org.apache.pdfbox.cos.COSName.CID_FONT_TYPE2);
+            descendant.setName(org.apache.pdfbox.cos.COSName.BASE_FONT, "MarkerDescendant");
+            descendant.setItem(org.apache.pdfbox.cos.COSName.getPDFName("CIDSystemInfo"), systemInfo);
+            descendant.setInt(org.apache.pdfbox.cos.COSName.DW, 1000);
+            COSDictionary font = new COSDictionary();
+            font.setItem(org.apache.pdfbox.cos.COSName.TYPE, org.apache.pdfbox.cos.COSName.FONT);
+            font.setItem(org.apache.pdfbox.cos.COSName.SUBTYPE, org.apache.pdfbox.cos.COSName.TYPE0);
+            font.setName(org.apache.pdfbox.cos.COSName.BASE_FONT, "MarkerType0");
+            font.setItem(org.apache.pdfbox.cos.COSName.ENCODING,
+                    org.apache.pdfbox.cos.COSName.IDENTITY_H);
+            var descendants = new org.apache.pdfbox.cos.COSArray();
+            descendants.add(new org.apache.pdfbox.cos.COSObject(descendant));
+            font.setItem(org.apache.pdfbox.cos.COSName.DESCENDANT_FONTS, descendants);
+            if (toUnicode) {
+                var cmap = new org.apache.pdfbox.pdmodel.common.PDStream(doc);
+                try (var os = cmap.createOutputStream()) {
+                    os.write(TO_UNICODE.getBytes(StandardCharsets.ISO_8859_1));
+                }
+                font.setItem(org.apache.pdfbox.cos.COSName.TO_UNICODE, cmap.getCOSObject());
+            }
+            var resources = new org.apache.pdfbox.pdmodel.PDResources();
+            COSDictionary fonts = new COSDictionary();
+            fonts.setItem(org.apache.pdfbox.cos.COSName.getPDFName("F0"), font);
+            resources.getCOSObject().setItem(org.apache.pdfbox.cos.COSName.FONT, fonts);
+            page.setResources(resources);
+            var content = new org.apache.pdfbox.pdmodel.common.PDStream(doc);
+            try (var os = content.createOutputStream()) {
+                os.write("BT /F0 36 Tf <000100020003> Tj ET\n".getBytes(StandardCharsets.ISO_8859_1));
+            }
+            page.setContents(content);
+            doc.addPage(page);
+            doc.save(out.toFile(),
+                    org.apache.pdfbox.pdfwriter.compress.CompressParameters.NO_COMPRESSION);
+        }
+        if (deleteDescendant) {
+            blankObjectContaining(out, "MarkerDescendant");
+        }
+        return out;
+    }
+
+    private static void blankObjectContaining(Path pdf, String marker) throws IOException {
+        byte[] data = Files.readAllBytes(pdf);
+        String text = new String(data, StandardCharsets.ISO_8859_1);
+        int at = text.indexOf(marker);
+        assertTrue(at >= 0, "writer put no " + marker + " in the file");
+        int start = text.lastIndexOf(" obj", at);
+        start = text.lastIndexOf("\n", start) + 1;
+        int end = text.indexOf("endobj", at);
+        assertTrue(start >= 0 && end > at, "no indirect object holds " + marker);
+        for (int i = start; i < end; i++) {
+            if (data[i] != '\n' && data[i] != '\r') {
+                data[i] = ' ';
+            }
+        }
+        Files.write(pdf, data);
     }
 
     @Test

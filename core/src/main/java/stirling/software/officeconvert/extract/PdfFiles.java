@@ -183,6 +183,7 @@ public final class PdfFiles {
         }
         if (tolerant) {
             try {
+                DescendantFontRepair.run(doc);
                 repairPageTree(doc);
             } catch (RuntimeException e) {
                 doc.close();
