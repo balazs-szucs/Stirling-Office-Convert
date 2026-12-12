@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -540,6 +541,59 @@ class HtmlLayoutTest {
         assertTrue(l.word("Below").top() > l.word("Inside").top() + 140, l.words().toString());
         int rgb = l.first().getRGB(300, Math.round(l.word("Inside").top()) + 60);
         assertTrue((rgb & 0xFF) > 0x40 && (rgb >> 16 & 0xFF) > 0x40 && (rgb >> 8 & 0xFF) < 0x40, Integer.toHexString(rgb));
+    }
+
+    private static int[] rgbAt(BufferedImage page, float x, float y) {
+        int rgb = page.getRGB(Math.round(x), Math.round(y)) & 0xFFFFFF;
+        return new int[] {rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF};
+    }
+
+    @Test
+    void aConicGradientSweepsAroundItsCentre() throws IOException {
+        Laid l = lay("""
+                <html><body><div style="width:200pt;height:200pt;color:#fff;\
+                background:conic-gradient(#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)">Wheel</div></body></html>""");
+        Word w = l.word("Wheel");
+        float cx = w.left() + 100;
+        float cy = w.top() + 100;
+        int[] top = rgbAt(l.first(), cx, cy - 88);
+        int[] right = rgbAt(l.first(), cx + 88, cy);
+        int[] bottom = rgbAt(l.first(), cx, cy + 88);
+        int[] left = rgbAt(l.first(), cx - 88, cy);
+        assertTrue(top[0] > 180 && top[1] < 110 && top[2] < 110, "top is the first stop: " + Arrays.toString(top));
+        assertTrue(right[1] > 180 && right[0] > 60 && right[0] < 210, "right is mid-sweep: "
+                + Arrays.toString(right));
+        assertTrue(bottom[0] < 110 && bottom[1] > 180 && bottom[2] > 180, "bottom is cyan: "
+                + Arrays.toString(bottom));
+        assertTrue(left[2] > 180 && left[1] < 110, "left is blue-magenta: " + Arrays.toString(left));
+    }
+
+    @Test
+    void layeredBackgroundsCompositeFirstOnTop() throws IOException {
+        Laid l = lay("""
+                <html><body><div style="width:300pt;height:150pt;background-color:#ff0000;\
+                background-image:linear-gradient(rgba(0,0,255,0.6),rgba(0,0,255,0.6)),\
+                linear-gradient(90deg,#ffff00,#ff8000)">Layers</div></body></html>""");
+        Word w = l.word("Layers");
+        int[] mid = rgbAt(l.first(), w.left() + 150, w.top() + 70);
+        assertTrue(mid[2] > 110, "the translucent blue top layer is there: " + Arrays.toString(mid));
+        assertTrue(mid[0] > 60 && mid[0] < 190, "blended over the yellow-orange beneath: "
+                + Arrays.toString(mid));
+        assertTrue(mid[1] < 170, Arrays.toString(mid));
+    }
+
+    @Test
+    void aConicGradientOnAnInlineBlockIsPaintedBehindItsText() throws IOException {
+        Laid l = lay("""
+                <html><body><p><span style="display:inline-block;width:120pt;height:120pt;color:#fff;\
+                background:conic-gradient(#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)">Wheel</span></p></body></html>""");
+        Word w = l.words().stream().filter(x -> x.text().contains("Wheel")).findFirst()
+                .orElseThrow(() -> new AssertionError(l.words().toString()));
+        int[] top = rgbAt(l.first(), w.left() + 60, w.top() + 2);
+        int[] bottom = rgbAt(l.first(), w.left() + 60, w.top() + 95);
+        assertTrue(top[0] > 160 && top[2] < 130, "top of the wheel: " + Arrays.toString(top));
+        assertTrue(bottom[1] > 160 && bottom[2] > 160 && bottom[0] < 130,
+                "bottom is cyan, not the first colour throughout: " + Arrays.toString(bottom));
     }
 
     @Test

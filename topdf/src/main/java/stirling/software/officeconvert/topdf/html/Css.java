@@ -344,6 +344,7 @@ final class Css {
             case "background", "background-image" -> {
                 out.put("background-gradient", "none");
                 boolean coloured = false;
+                List<String> gradients = new ArrayList<>();
                 for (String token : tokens(value)) {
                     String t = token.toLowerCase(Locale.ROOT);
                     if (t.contains("gradient(")) {
@@ -352,13 +353,17 @@ final class Css {
                         if (first != null && !out.containsKey("background-color")) {
                             out.put("background-color", first);
                         }
-                        out.put("background-gradient", token);
+                        gradients.add(token);
                     } else if (name.equals("background") && (color(token) != null || t.equals("transparent"))) {
                         out.put("background-color", token);
                         coloured = true;
                     } else if (name.equals("background") && t.equals("none") && !coloured) {
                         out.put("background-color", token);
                     }
+                }
+                if (!gradients.isEmpty()) {
+                    // every layer, first on top, as the painter composites them
+                    out.put("background-gradient", String.join(",", gradients));
                 }
                 if (name.equals("background")) {
                     backgroundLayout(out, value);

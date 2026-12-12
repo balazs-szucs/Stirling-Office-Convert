@@ -74,6 +74,10 @@ final class CellBoxes {
             pic.behind = true;
             pic.x = x;
             pic.y = 0;
+            if (own != null && own >= 0 && gradient.hasAlpha()) {
+                // a translucent top layer shows the declared background colour through it
+                drawn.add(new Inline.Shape(x, 0, width, height, own, -1, 0, corner > 0, false, true, 0, corner));
+            }
             drawn.add(new Inline.Image(pic));
         } else {
             float inset = stroked ? edge.width() / 2 : 0;

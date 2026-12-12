@@ -34,18 +34,47 @@ final class Gradient {
 
     private final String source;
     private final boolean radial;
+    private final boolean conic;
+    private final boolean repeating;
     private final double angle;
+    private final double fromDeg;
+    private final float atX;
+    private final float atY;
     private final String corner;
     private final float[] fractions;
     private final Color[] colors;
+    private final Gradient[] layers;
+    private final boolean alpha;
 
-    private Gradient(String source, boolean radial, double angle, String corner, float[] fractions, Color[] colors) {
+    private Gradient(String source, boolean radial, boolean conic, boolean repeating, double angle, double fromDeg,
+            float atX, float atY, String corner, float[] fractions, Color[] colors, Gradient[] layers) {
         this.source = source;
         this.radial = radial;
+        this.conic = conic;
+        this.repeating = repeating;
         this.angle = angle;
+        this.fromDeg = fromDeg;
+        this.atX = atX;
+        this.atY = atY;
         this.corner = corner;
         this.fractions = fractions;
         this.colors = colors;
+        this.layers = layers;
+        boolean anyAlpha = false;
+        if (layers != null) {
+            for (Gradient layer : layers) {
+                anyAlpha |= layer.alpha;
+            }
+        } else {
+            for (Color stop : colors) {
+                anyAlpha |= stop.getAlpha() < 255;
+            }
+        }
+        this.alpha = anyAlpha;
+    }
+
+    boolean hasAlpha() {
+        return alpha;
     }
 
     static Gradient parse(String css) {
@@ -53,16 +82,65 @@ final class Gradient {
             return null;
         }
         String s = css.strip().toLowerCase(Locale.ROOT);
-        boolean radial = s.startsWith("radial-gradient(");
-        if (!radial && !s.startsWith("linear-gradient(") || !s.endsWith(")")) {
+        List<String> layers = Css.splitTopLevel(s, ',');
+        if (layers.size() > 1 && layers.stream().allMatch(Gradient::isGradient)) {
+            Gradient[] parsed = layers.stream().map(Gradient::single).toArray(Gradient[]::new);
+            for (Gradient layer : parsed) {
+                if (layer == null) {
+                    return null;
+                }
+            }
+            return new Gradient(s, false, false, false, 180, 0, 0.5f, 0.5f, null, new float[] {0, 1},
+                    new Color[] {Color.BLACK, Color.BLACK}, parsed);
+        }
+        return single(s);
+    }
+
+    private static boolean isGradient(String s) {
+        String t = s.strip();
+        return t.startsWith("linear-gradient(") || t.startsWith("radial-gradient(")
+                || t.startsWith("conic-gradient(") || t.startsWith("repeating-linear-gradient(")
+                || t.startsWith("repeating-radial-gradient(") || t.startsWith("repeating-conic-gradient(");
+    }
+
+    private static Gradient single(String css) {
+        String s = css.strip().toLowerCase(Locale.ROOT);
+        boolean repeating = s.startsWith("repeating-");
+        boolean conic = s.contains("conic-gradient(");
+        boolean radial = !conic && s.contains("radial-gradient(");
+        if (!conic && !radial && !s.contains("linear-gradient(") || !s.endsWith(")")) {
             return null;
         }
         List<String> args = Css.splitTopLevel(s.substring(s.indexOf('(') + 1, s.length() - 1), ',');
         double angle = 180;
+        double fromDeg = 0;
+        float atX = 0.5f;
+        float atY = 0.5f;
         String corner = null;
         int first = 0;
         String head = args.isEmpty() ? "" : args.get(0).strip();
-        if (!radial && head.startsWith("to ")) {
+        if (conic) {
+            List<String> tokens = Css.tokens(head);
+            int i = 0;
+            while (i < tokens.size()) {
+                if (tokens.get(i).equals("from") && i + 1 < tokens.size()) {
+                    fromDeg = degrees(tokens.get(++i));
+                } else if (tokens.get(i).equals("at")) {
+                    if (i + 1 < tokens.size()) {
+                        atX = alongX(tokens.get(++i));
+                    }
+                    if (i + 1 < tokens.size() && startsAsColor(tokens.get(i + 1)) == null) {
+                        atY = alongY(tokens.get(++i));
+                    }
+                } else {
+                    break;
+                }
+                i++;
+            }
+            if (i > 0) {
+                first = 1;
+            }
+        } else if (!radial && head.startsWith("to ")) {
             corner = head.substring(3).strip();
             angle = side(corner);
             first = 1;
@@ -76,11 +154,13 @@ final class Gradient {
         List<Color> stops = new ArrayList<>();
         for (int i = first; i < args.size() && stops.size() < MAX_STOPS; i++) {
             List<String> parts = Css.tokens(args.get(i).strip());
-            Integer c = parts.isEmpty() ? null : Css.color(parts.get(0));
+            Integer c = parts.isEmpty() ? null : Css.opaque(parts.get(0));
             if (c == null) {
                 continue;
             }
-            Color color = c < 0 ? Color.WHITE : new Color(c);
+            int a = Math.round(255 * Css.alpha(parts.get(0)));
+            Color color = c < 0 ? new Color(0, 0, 0, 0)
+                    : new Color(c >> 16 & 0xFF, c >> 8 & 0xFF, c & 0xFF, a);
             Float pos = parts.size() > 1 ? position(parts.get(1)) : null;
             stops.add(color);
             at.add(pos);
@@ -92,7 +172,38 @@ final class Gradient {
         if (stops.size() < 2) {
             return null;
         }
-        return new Gradient(s, radial, angle, corner, fractions(at), stops.toArray(new Color[0]));
+        return new Gradient(s, radial, conic, repeating, angle, fromDeg, atX, atY, corner, fractions(at),
+                stops.toArray(new Color[0]), null);
+    }
+
+    private static float alongX(String token) {
+        return switch (token) {
+            case "left" -> 0f;
+            case "right" -> 1f;
+            case "center" -> 0.5f;
+            default -> fraction(token);
+        };
+    }
+
+    private static float alongY(String token) {
+        return switch (token) {
+            case "top" -> 0f;
+            case "bottom" -> 1f;
+            case "center" -> 0.5f;
+            default -> fraction(token);
+        };
+    }
+
+    private static float fraction(String token) {
+        if (!token.endsWith("%")) {
+            return 0.5f;
+        }
+        try {
+            float f = Float.parseFloat(token.substring(0, token.length() - 1)) / 100f;
+            return Float.isFinite(f) ? Math.max(0, Math.min(1, f)) : 0.5f;
+        } catch (NumberFormatException e) {
+            return 0.5f;
+        }
     }
 
     private static Integer startsAsColor(String arg) {
@@ -138,6 +249,14 @@ final class Gradient {
     }
 
     private static Float position(String v) {
+        if (v.endsWith("deg")) {
+            try {
+                float f = (float) (Float.parseFloat(v.substring(0, v.length() - 3)) / 360.0);
+                return Float.isFinite(f) ? f : null;
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
         if (!v.endsWith("%")) {
             return null;
         }
@@ -213,25 +332,95 @@ final class Gradient {
         int w = px[0];
         int h = px[1];
         boolean rounded = cornerPt > 0;
-        BufferedImage img = new BufferedImage(w, h, rounded ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
+        boolean composite = layers != null || conic || alpha;
+        BufferedImage img = new BufferedImage(w, h,
+                rounded || composite ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
         try {
-            g.setPaint(paint(w, h));
             if (rounded) {
                 double arc = 2 * Math.min(cornerPt * w / widthPt, Math.min(w, h) / 2.0);
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.fill(new RoundRectangle2D.Double(0, 0, w, h, arc, arc));
+                g.setClip(new RoundRectangle2D.Double(0, 0, w, h, arc, arc));
+            }
+            if (composite) {
+                paintComposite(g, w, h);
             } else {
+                g.setPaint(paint(w, h));
                 g.fillRect(0, 0, w, h);
             }
         } finally {
             g.dispose();
         }
         try {
-            return rounded ? new Painted(png(img), "png", w, h) : new Painted(jpeg(img), "jpeg", w, h);
+            return rounded || composite ? new Painted(png(img), "png", w, h)
+                    : new Painted(jpeg(img), "jpeg", w, h);
         } catch (IOException e) {
             return null;
         }
+    }
+
+    private void paintComposite(Graphics2D g, int w, int h) {
+        if (layers != null) {
+            for (int i = layers.length - 1; i >= 0; i--) {
+                g.drawImage(layers[i].render(w, h), 0, 0, null);
+            }
+            return;
+        }
+        g.drawImage(render(w, h), 0, 0, null);
+    }
+
+    private BufferedImage render(int w, int h) {
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = img.createGraphics();
+        try {
+            if (conic) {
+                conic(g, w, h);
+            } else {
+                g.setPaint(paint(w, h));
+                g.fillRect(0, 0, w, h);
+            }
+        } finally {
+            g.dispose();
+        }
+        return img;
+    }
+
+    private void conic(Graphics2D g, int w, int h) {
+        double cx = atX * w;
+        double cy = atY * h;
+        float last = fractions.length == 0 ? 1 : fractions[fractions.length - 1];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                double ang = Math.toDegrees(Math.atan2(x - cx, -(y - cy))) - fromDeg;
+                ang = ((ang % 360) + 360) % 360;
+                float frac = (float) (ang / 360.0);
+                if (repeating && last > 0.001f && last < 1) {
+                    frac = frac % last;
+                }
+                g.setColor(sample(frac));
+                g.fillRect(x, y, 1, 1);
+            }
+        }
+    }
+
+    private Color sample(float frac) {
+        if (frac <= fractions[0]) {
+            return colors[0];
+        }
+        for (int i = 1; i < fractions.length; i++) {
+            if (frac <= fractions[i]) {
+                float span = fractions[i] - fractions[i - 1];
+                float k = span <= 0 ? 0 : (frac - fractions[i - 1]) / span;
+                Color a = colors[i - 1];
+                Color b = colors[i];
+                return new Color(
+                        Math.round(a.getRed() + (b.getRed() - a.getRed()) * k),
+                        Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * k),
+                        Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * k),
+                        Math.round(a.getAlpha() + (b.getAlpha() - a.getAlpha()) * k));
+            }
+        }
+        return colors[colors.length - 1];
     }
 
     private static byte[] png(BufferedImage img) throws IOException {
