@@ -44,6 +44,10 @@ public final class Salvage {
 
     private static final Pattern COUNT = Pattern.compile("/N\\s+(\\d+)");
 
+    private static final Pattern KIDS = Pattern.compile("/Kids\\s*\\[([^\\]]*)\\]");
+
+    private static final Pattern REFERENCE = Pattern.compile("(\\d+)\\s+\\d+\\s+R");
+
     private static final Pattern FIRST = Pattern.compile("/First\\s+(\\d+)");
 
     private static final int MAX_UNPACKED = 64 << 20;
@@ -133,6 +137,11 @@ public final class Salvage {
                 catalogNumber = -1;
             }
         }
+        List<Integer> ordered = kidsOrder(pagesNumber, bodies, new java.util.HashSet<>(pages));
+        if (ordered != null) {
+            pages.clear();
+            pages.addAll(ordered);
+        }
         String inheritedFrom = packed.containsKey(pagesNumber) && pagesGeneration == 0 ? packed.get(pagesNumber)
                 : generations.getOrDefault(pagesNumber, -1) == pagesGeneration && offsets.containsKey(pagesNumber)
                         ? text.substring(offsets.get(pagesNumber), Math.min(text.length(),
@@ -211,6 +220,47 @@ public final class Salvage {
             }
         }
         return catalog;
+    }
+
+    // Page order recorded in the salvaged page tree wins over scan order (packed objects scan in object-number order)
+    private static List<Integer> kidsOrder(int start, Map<Integer, String> bodies, java.util.Set<Integer> pages) {
+        List<Integer> out = new ArrayList<>();
+        if (!kidsWalk(start, bodies, out, new java.util.HashSet<>(), 0)) {
+            return null;
+        }
+        return out.size() == pages.size() && new java.util.HashSet<>(out).equals(pages) ? out : null;
+    }
+
+    private static boolean kidsWalk(int number, Map<Integer, String> bodies, List<Integer> out,
+            java.util.Set<Integer> visited, int depth) {
+        if (depth > 64 || !visited.add(number)) {
+            return false;
+        }
+        String body = bodies.get(number);
+        if (body == null) {
+            return false;
+        }
+        Matcher kids = KIDS.matcher(body);
+        if (!kids.find()) {
+            if (PAGE.matcher(body).find() && !body.contains("/Kids")) {
+                out.add(number);
+                return true;
+            }
+            return false;
+        }
+        Matcher refs = REFERENCE.matcher(kids.group(1));
+        boolean any = false;
+        while (refs.find()) {
+            any = true;
+            int kid = Integer.parseInt(refs.group(1));
+            String kidBody = bodies.get(kid);
+            if (kidBody != null && PAGE.matcher(kidBody).find() && !kidBody.contains("/Kids")) {
+                out.add(kid);
+            } else if (!kidsWalk(kid, bodies, out, visited, depth + 1)) {
+                return false;
+            }
+        }
+        return any;
     }
 
     private static long appendPacked(TreeMap<Integer, String> packed, int pagesNumber, StringBuilder added,
@@ -462,11 +512,120 @@ public final class Salvage {
         }
     }
 
+    // End of this object's stream data (just past its endstream), or -1 when the object has no stream
+    // keyword before its endobj, or the stream never terminates before that endobj (a truncated or
+    // malformed stream: jumping to some later object's endstream could swallow real objects stored
+    // after this one, so do not skip then). A direct /Length is authoritative when present: only
+    // skip when endstream sits exactly where it says the data ends. (Stream data can itself contain
+    // the bytes "endobj", so the first endobj is only a fallback bound, never proof of termination.)
+    private static int streamDataEnd(byte[] d, int objStart, int from) {
+        int windowEnd = Math.min(d.length, from + (1 << 20));
+        int endobj = indexOf(d, "endobj", from, windowEnd);
+        int limit = endobj >= 0 ? endobj : windowEnd;
+        int at = from;
+        while (true) {
+            int stream = indexOf(d, "stream", at, limit);
+            if (stream < 0) {
+                return -1;
+            }
+            boolean endWord = stream >= 3 && d[stream - 3] == 'e' && d[stream - 2] == 'n' && d[stream - 1] == 'd';
+            int after = stream + 6;
+            boolean eol = after >= d.length || whitespace(d[after] & 0xFF);
+            if (!endWord && eol) {
+                Long length = directLength(d, objStart, stream);
+                if (length != null) {
+                    int dataStart = after;
+                    if (dataStart < d.length && d[dataStart] == '\r') {
+                        dataStart++;
+                    }
+                    if (dataStart < d.length && d[dataStart] == '\n') {
+                        dataStart++;
+                    }
+                    long endAt = (long) dataStart + length;
+                    if (endAt > d.length) {
+                        return -1;
+                    }
+                    int p = (int) endAt;
+                    if (p < d.length && d[p] == '\r') {
+                        p++;
+                    }
+                    if (p < d.length && d[p] == '\n') {
+                        p++;
+                    }
+                    return matches(d, p, "endstream") ? p + 9 : -1;
+                }
+                int end = indexOf(d, "endstream", after, limit);
+                return end >= 0 ? end + 9 : -1;
+            }
+            at = after;
+        }
+    }
+
+    // Direct (non-indirect) /Length in the stream dictionary head, or null when absent/indirect/unparsable.
+    private static Long directLength(byte[] d, int from, int to) {
+        int at = from;
+        while (true) {
+            at = indexOf(d, "/Length", at, to);
+            if (at < 0 || at + 7 >= to || !whitespace(d[at + 7] & 0xFF)) {
+                if (at < 0) {
+                    return null;
+                }
+                at += 7;
+                continue;
+            }
+            int p = at + 7;
+            while (p < to && whitespace(d[p] & 0xFF)) {
+                p++;
+            }
+            int digits = p;
+            while (p < to && d[p] >= '0' && d[p] <= '9') {
+                p++;
+            }
+            if (p == digits) {
+                return null;
+            }
+            long value;
+            try {
+                value = Long.parseLong(new String(d, digits, p - digits, StandardCharsets.ISO_8859_1));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+            int q = p;
+            while (q < to && whitespace(d[q] & 0xFF)) {
+                q++;
+            }
+            int genStart = q;
+            while (q < to && d[q] >= '0' && d[q] <= '9') {
+                q++;
+            }
+            while (q < to && whitespace(d[q] & 0xFF)) {
+                q++;
+            }
+            return q > genStart && q < to && d[q] == 'R' ? null : value;
+        }
+    }
+
+    private static boolean matches(byte[] d, int at, String word) {
+        if (at < 0 || at + word.length() > d.length) {
+            return false;
+        }
+        for (int i = 0; i < word.length(); i++) {
+            if (d[at + i] != (byte) word.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static TreeMap<Integer, Integer> objects(byte[] d, Map<Integer, Integer> generations) throws IOException {
         TreeMap<Integer, Integer> found = new TreeMap<>();
+        int skipUntil = -1;
         for (int i = 0; i + 3 <= d.length; i++) {
             if ((i & 4095) == 0) {
                 PdfFiles.stopIfInterrupted();
+            }
+            if (i < skipUntil) {
+                continue;
             }
             if (d[i] != 'o' || d[i + 1] != 'b' || d[i + 2] != 'j') {
                 continue;
@@ -506,6 +665,13 @@ public final class Salvage {
                 generations.put(number, gen);
                 if (found.size() > MAX_OBJECTS) {
                     return new TreeMap<>();
+                }
+                // Bytes inside a stream are data, not objects: a content or metadata stream that
+                // happens to contain "\n99 0 obj ..." must not invent a page (or corrupt a real
+                // object's offset). Skip to this object's endstream when it has one.
+                int end = streamDataEnd(d, p + 1, i + 3);
+                if (end > skipUntil) {
+                    skipUntil = end;
                 }
             }
         }
