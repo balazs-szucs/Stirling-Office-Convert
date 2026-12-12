@@ -1309,6 +1309,23 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void roundStampWithTextPaintsACircleNotASquare() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="position:relative;width:400px;height:300px;
+                background:#182238"><div style="position:absolute;top:30px;right:30px;width:90px;height:90px;
+                border-radius:50%;border:3px solid #88aaff;background:#22304d;color:#88aaff;text-align:center;
+                font-size:16px;line-height:90px">N14</div></div></body></html>""");
+        int[] b = box(l.first(), 0x88aaff);
+        int cx = (b[0] + b[2]) / 2;
+        int corner = l.first().getRGB(b[0] + 5, b[1] + 5) & 0xFFFFFF;
+        int edge = l.first().getRGB(cx, b[1] + 1) & 0xFFFFFF;
+        int inside = l.first().getRGB(cx, b[1] + 10) & 0xFFFFFF;
+        assertEquals(0x182238, corner, Integer.toHexString(corner));
+        assertTrue((edge & 0xFF) > (edge >> 16 & 0xFF) + 40, Integer.toHexString(edge));
+        assertEquals(0x22304D, inside, Integer.toHexString(inside));
+    }
+
+    @Test
     void emojiDrawFromTheColourEmojiFontAndStayText() throws IOException {
         Path fonts = Files.createDirectories(dir.resolve("fonts"));
         Files.write(fonts.resolve("TestColorEmoji.ttf"), TestFonts.colourEmoji(0x00C000, 0xFF0000));
