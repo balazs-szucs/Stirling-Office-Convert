@@ -9,6 +9,7 @@ import java.awt.geom.Area;
 import java.awt.geom.NoninvertibleTransformException;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -135,6 +136,7 @@ final class MediaEncoder {
             if (bi == null) {
                 return null;
             }
+            bi = deviceGray(image, bi);
             bi = faded(lossless ? bi : limit(bi), opacity(draw));
             boolean alpha = bi.getColorModel().hasAlpha();
             if (!lossless && !alpha && (long) bi.getWidth() * bi.getHeight() >= JPEG_MIN_PIXELS && isPhoto(image)) {
@@ -157,6 +159,59 @@ final class MediaEncoder {
             }
         }
         PdfFiles.stopIfInterrupted();
+    }
+
+    // PDFBox decodes an unprofiled DeviceGray image through a linear grey profile, so the
+    // samples in the decoded raster are the sRGB encoding of the PDF samples (a mid grey
+    // 128 comes back as 188). DeviceGray samples are the picture itself, as every PDF
+    // viewer shows them, so undo that encoding and keep the samples the document held.
+    // Profiled (ICCBased) grey is left alone: there the profile conversion is the meaning.
+    private static final byte[] SRGB_TO_SAMPLE = srgbToSample();
+
+    private static byte[] srgbToSample() {
+        byte[] lut = new byte[256];
+        for (int i = 0; i < lut.length; i++) {
+            double f = i / 255.0;
+            double linear = f <= 0.04045 ? f / 12.92 : Math.pow((f + 0.055) / 1.055, 2.4);
+            lut[i] = (byte) Math.round(linear * 255);
+        }
+        return lut;
+    }
+
+    private static BufferedImage deviceGray(PDImage image, BufferedImage bi) throws IOException {
+        if (!(image.getColorSpace() instanceof PDDeviceGray)) {
+            return bi;
+        }
+        // PDFBox hands DeviceGray back as a TYPE_INT_RGB picture whose channels hold the
+        // sRGB encoding of the PDF samples. Undo it channel by channel (alpha untouched)
+        // into a plain RGB picture, so no later drawImage colour conversion can brighten
+        // the picture again on its way to PNG or JPEG.
+        boolean alpha = bi.getColorModel().hasAlpha();
+        BufferedImage rgb = new BufferedImage(bi.getWidth(), bi.getHeight(),
+                alpha ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
+        int[] lut = new int[256];
+        for (int i = 0; i < lut.length; i++) {
+            lut[i] = SRGB_TO_SAMPLE[i] & 0xff;
+        }
+        if (bi.getRaster().getDataBuffer() instanceof DataBufferInt db && db.getOffset() == 0
+                && db.getData().length == bi.getWidth() * bi.getHeight()
+                && (bi.getType() == BufferedImage.TYPE_INT_RGB || bi.getType() == BufferedImage.TYPE_INT_ARGB)) {
+            int[] data = ((DataBufferInt) rgb.getRaster().getDataBuffer()).getData();
+            int[] src = db.getData();
+            for (int i = 0; i < src.length; i++) {
+                int p = src[i];
+                data[i] = p & 0xff000000 | lut[p >> 16 & 0xff] << 16 | lut[p >> 8 & 0xff] << 8 | lut[p & 0xff];
+            }
+            return rgb;
+        }
+        for (int y = 0; y < bi.getHeight(); y++) {
+            for (int x = 0; x < bi.getWidth(); x++) {
+                int p = bi.getRGB(x, y);
+                rgb.setRGB(x, y, p & 0xff000000 | lut[p >> 16 & 0xff] << 16 | lut[p >> 8 & 0xff] << 8
+                        | lut[p & 0xff]);
+            }
+        }
+        return rgb;
     }
 
     static int subsampling(ImageDraw draw) {
