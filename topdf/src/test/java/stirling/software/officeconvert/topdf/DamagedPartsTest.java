@@ -87,9 +87,10 @@ class DamagedPartsTest {
         String text = z.text(rels);
         int cut = text.indexOf("/>", text.indexOf("slides/slide1.xml")) + 2;
         Converted c = convert("rels.pptx", z.put(rels, text.substring(0, cut) + "<Relationship Id=\"rId9\" Tar").bytes());
-        assertEquals(1, c.result.pages());
-        assertTrue(c.text.contains("First slide"), c.text);
-        assertTrue(c.warned("/" + rels + " is damaged; only its start"), c.result.warnings().toString());
+        assertEquals(3, c.result.pages());
+        assertTrue(c.text.contains("First slide") && c.text.contains("Second slide")
+                && c.text.contains("Third slide"), c.text);
+        assertTrue(c.warned("presentation relationships were lost or damaged"), c.result.warnings().toString());
     }
 
     @Test
@@ -400,6 +401,28 @@ class DamagedPartsTest {
             }
         }
         throw new IllegalArgumentException("no end record");
+    }
+
+    @Test
+    void aDeckWhosePresentationRelationshipsAreGoneIsLinkedAgainFromItsSlides() throws Exception {
+        String rels = "ppt/_rels/presentation.xml.rels";
+        Converted lost = convert("no-rels.pptx", Fixtures.edit(Fixtures.pptx("First slide", "Second slide"))
+                .remove(rels).bytes());
+        assertTrue(lost.text.contains("First slide") && lost.text.contains("Second slide"), lost.text);
+        Converted broken = convert("broken-rels.pptx", Fixtures.edit(Fixtures.pptx("First slide", "Second slide"))
+                .put(rels, BROKEN).bytes());
+        assertTrue(broken.text.contains("First slide") && broken.text.contains("Second slide"), broken.text);
+        assertTrue(broken.warned("presentation relationships were lost or damaged"),
+                broken.result.warnings().toString());
+    }
+
+    @Test
+    void aDeckWhoseMainPartLostItsContentTypeOverrideStillOpens() throws Exception {
+        Fixtures.Zip z = Fixtures.edit(Fixtures.pptx("First slide", "Second slide"));
+        String types = z.text("[Content_Types].xml")
+                .replaceAll("<Override[^>]*PartName=\"/ppt/presentation.xml\"[^>]*/>", "");
+        Converted c = convert("no-override.pptx", z.put("[Content_Types].xml", types).bytes());
+        assertTrue(c.text.contains("First slide") && c.text.contains("Second slide"), c.text);
     }
 
     private Converted convert(String name, byte[] data) throws IOException {
