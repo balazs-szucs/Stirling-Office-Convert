@@ -258,6 +258,53 @@ class HtmlToPdfTest {
     }
 
     @Test
+    void anExifOrientationJpegIsRotatedUpright() throws Exception {
+        BufferedImage img = new BufferedImage(40, 20, BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = img.createGraphics();
+        g.setColor(java.awt.Color.RED);
+        g.fillRect(0, 0, 20, 20);
+        g.setColor(java.awt.Color.BLUE);
+        g.fillRect(20, 0, 20, 20);
+        g.dispose();
+        ByteArrayOutputStream jpg = new ByteArrayOutputStream();
+        ImageIO.write(img, "jpeg", jpg);
+        byte[] j = jpg.toByteArray();
+        ByteArrayOutputStream tiff = new ByteArrayOutputStream();
+        tiff.write(new byte[] {'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0});
+        tiff.write(new byte[] {0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0});
+        tiff.write(new byte[] {0, 0, 0, 0});
+        byte[] head = "Exif\0\0".getBytes(StandardCharsets.US_ASCII);
+        int segLen = head.length + tiff.size() + 2;
+        ByteArrayOutputStream withExif = new ByteArrayOutputStream();
+        withExif.write(j, 0, 2);
+        withExif.write(new byte[] {(byte) 0xFF, (byte) 0xE1, (byte) (segLen >>> 8), (byte) segLen});
+        withExif.write(head);
+        withExif.write(tiff.toByteArray());
+        withExif.write(j, 2, j.length - 2);
+        String uri = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(withExif.toByteArray());
+        Path in = Files.writeString(dir.resolve("exif.html"), "<img src=\"" + uri + "\">", StandardCharsets.UTF_8);
+        Path out = dir.resolve("exif.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            PDImageXObject found = null;
+            for (var n : doc.getPage(0).getResources().getXObjectNames()) {
+                if (doc.getPage(0).getResources().getXObject(n) instanceof PDImageXObject im) {
+                    found = im;
+                }
+            }
+            assertTrue(found != null, "the picture is in the PDF");
+            assertEquals(20, found.getWidth());
+            assertEquals(40, found.getHeight());
+            BufferedImage pixels = found.getImage();
+            int top = pixels.getRGB(10, 5);
+            int bottom = pixels.getRGB(10, 35);
+            assertTrue(((top >> 16) & 0xFF) > 150 && (top & 0xFF) < 100, "stored left (red) rotates to the top");
+            assertTrue((bottom & 0xFF) > 150 && ((bottom >> 16) & 0xFF) < 100,
+                    "stored right (blue) rotates to the bottom");
+        }
+    }
+
+    @Test
     void svgInThePageAndInDataUrisIsDrawn() throws IOException {
         Pdf p = convert("svg.html", "<p>Logo</p><svg width=\"40\" height=\"20\" viewBox=\"0 0 4 2\">"
                 + "<rect width=\"4\" height=\"2\" fill=\"#c00\"/></svg>"

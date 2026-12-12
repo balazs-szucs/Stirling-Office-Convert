@@ -10,8 +10,7 @@ import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
-/** A picture from an untrusted document, kept as PNG or JPEG with its size read from its header; GIF and BMP are
- * redrawn as PNG. Pictures are only decoded when drawn, by the renderer's guarded decoder. */
+/** A picture from an untrusted document, kept as PNG or JPEG with its size. */
 public record MediaBytes(byte[] bytes, String ext, int pixelWidth, int pixelHeight) {
 
     public static final long MAX_PIXELS = 50_000_000L;
@@ -43,8 +42,15 @@ public record MediaBytes(byte[] bytes, String ext, int pixelWidth, int pixelHeig
         if (size == null || size[0] <= 0 || size[1] <= 0 || (long) size[0] * size[1] > MAX_PIXELS) {
             return null;
         }
-        if (kind.equals("png") || kind.equals("jpeg")) {
+        if (kind.equals("png")) {
             return new MediaBytes(b, kind, size[0], size[1]);
+        }
+        if (kind.equals("jpeg")) {
+            int orientation = exifOrientation(b);
+            if (orientation < 2 || orientation > 8) {
+                return new MediaBytes(b, kind, size[0], size[1]);
+            }
+            return (long) size[0] * size[1] > MAX_REDRAWN_PIXELS ? null : oriented(b, orientation);
         }
         return (long) size[0] * size[1] > MAX_REDRAWN_PIXELS ? null : redrawn(b);
     }
@@ -54,19 +60,133 @@ public record MediaBytes(byte[] bytes, String ext, int pixelWidth, int pixelHeig
         // Memory-cached streams keep document bytes out of ImageIO's temp-file cache; read closes its input
         try {
             BufferedImage img = ImageIO.read(new MemoryCacheImageInputStream(new ByteArrayInputStream(b)));
-            if (img == null) {
-                return null;
-            }
-            ByteArrayOutputStream png = new ByteArrayOutputStream();
-            try (ImageOutputStream out = new MemoryCacheImageOutputStream(png)) {
-                if (!ImageIO.write(img, "png", out)) {
-                    return null;
-                }
-            }
-            return new MediaBytes(png.toByteArray(), "png", img.getWidth(), img.getHeight());
+            return img == null ? null : png(img);
         } catch (IOException | RuntimeException e) {
             return null;
         }
+    }
+
+    private static MediaBytes oriented(byte[] b, int orientation) {
+        try {
+            BufferedImage img = ImageIO.read(new MemoryCacheImageInputStream(new ByteArrayInputStream(b)));
+            if (img == null) {
+                return null;
+            }
+            int w = img.getWidth();
+            int h = img.getHeight();
+            boolean swapped = orientation >= 5;
+            int type = img.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB;
+            BufferedImage out = new BufferedImage(swapped ? h : w, swapped ? w : h, type);
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int[] d = switch (orientation) {
+                        case 2 -> new int[] {w - 1 - x, y};
+                        case 3 -> new int[] {w - 1 - x, h - 1 - y};
+                        case 4 -> new int[] {x, h - 1 - y};
+                        case 5 -> new int[] {y, x};
+                        case 6 -> new int[] {h - 1 - y, x};
+                        case 7 -> new int[] {h - 1 - y, w - 1 - x};
+                        default -> new int[] {y, w - 1 - x};
+                    };
+                    out.setRGB(d[0], d[1], img.getRGB(x, y));
+                }
+            }
+            return png(out);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static MediaBytes png(BufferedImage img) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ImageOutputStream out = new MemoryCacheImageOutputStream(bytes)) {
+            if (!ImageIO.write(img, "png", out)) {
+                return null;
+            }
+        }
+        return new MediaBytes(bytes.toByteArray(), "png", img.getWidth(), img.getHeight());
+    }
+
+    static int exifOrientation(byte[] b) {
+        int i = 2;
+        while (i + 4 <= b.length) {
+            if ((b[i] & 0xFF) != 0xFF) {
+                return 1;
+            }
+            int marker = b[i + 1] & 0xFF;
+            if (marker == 0xFF) {
+                i++;
+                continue;
+            }
+            if (marker == 0xDA) {
+                return 1;
+            }
+            if (marker == 0x01 || marker >= 0xD0 && marker <= 0xD8) {
+                i += 2;
+                continue;
+            }
+            int len = (b[i + 2] & 0xFF) << 8 | b[i + 3] & 0xFF;
+            if (len < 2 || i + 2 + len > b.length) {
+                return 1;
+            }
+            if (marker == 0xE1 && len >= 8 && b[i + 4] == 'E' && b[i + 5] == 'x' && b[i + 6] == 'i'
+                    && b[i + 7] == 'f' && b[i + 8] == 0 && b[i + 9] == 0) {
+                return tiffOrientation(b, i + 10, i + 2 + len);
+            }
+            i += 2 + len;
+        }
+        return 1;
+    }
+
+    private static int tiffOrientation(byte[] b, int off, int end) {
+        if (off + 8 > end) {
+            return 1;
+        }
+        boolean little;
+        if (b[off] == 'I' && b[off + 1] == 'I') {
+            little = true;
+        } else if (b[off] == 'M' && b[off + 1] == 'M') {
+            little = false;
+        } else {
+            return 1;
+        }
+        if (u16(b, off + 2, little) != 42) {
+            return 1;
+        }
+        long ifd = u32(b, off + 4, little);
+        long at = off + ifd;
+        if (at < off || at + 2 > end) {
+            return 1;
+        }
+        int entries = u16(b, (int) at, little);
+        for (int e = 0; e < entries; e++) {
+            long entry = at + 2 + e * 12L;
+            if (entry + 12 > end) {
+                return 1;
+            }
+            int field = (int) entry;
+            if (u16(b, field, little) != 0x0112) {
+                continue;
+            }
+            int type = u16(b, field + 2, little);
+            long count = u32(b, field + 4, little);
+            if (count < 1) {
+                return 1;
+            }
+            int value = type == 4 ? (int) u32(b, field + 8, little) : u16(b, field + 8, little);
+            return value >= 1 && value <= 8 ? value : 1;
+        }
+        return 1;
+    }
+
+    private static int u16(byte[] b, int at, boolean little) {
+        return little ? (b[at] & 0xFF) | (b[at + 1] & 0xFF) << 8 : (b[at] & 0xFF) << 8 | b[at + 1] & 0xFF;
+    }
+
+    private static long u32(byte[] b, int at, boolean little) {
+        return little
+                ? (b[at] & 0xFFL) | (b[at + 1] & 0xFFL) << 8 | (b[at + 2] & 0xFFL) << 16 | (b[at + 3] & 0xFFL) << 24
+                : (b[at] & 0xFFL) << 24 | (b[at + 1] & 0xFFL) << 16 | (b[at + 2] & 0xFFL) << 8 | b[at + 3] & 0xFFL;
     }
 
     // The first frame is what gets decoded and its own size, not the screen size, is what gets allocated
