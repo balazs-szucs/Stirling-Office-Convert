@@ -365,6 +365,49 @@ class PositionedTest {
     }
 
     @Test
+    void aShadowedInlineBlockCastsItsShadow() throws IOException {
+        Pdf p = html("shadow-inline.html", "<html><head><style>body{margin:0;font-size:12pt}"
+                + ".badge{display:inline-block;background:#3366ff;color:#fff;padding:10pt 14pt;"
+                + "box-shadow:14pt 14pt 0 rgba(0,0,0,0.5)}</style></head>"
+                + "<body><p><span class=badge>Shadow</span></p></body></html>");
+        assertNotNull(p.first("Shadow"), p.words().toString());
+        BufferedImage page = p.pages().get(0);
+        int left = Integer.MAX_VALUE;
+        int top = Integer.MAX_VALUE;
+        int right = -1;
+        int bottom = -1;
+        for (int y = 0; y < page.getHeight(); y++) {
+            for (int x = 0; x < page.getWidth(); x++) {
+                if (near(new Color(page.getRGB(x, y)), new Color(0x33, 0x66, 0xFF))) {
+                    left = Math.min(left, x);
+                    right = Math.max(right, x);
+                    top = Math.min(top, y);
+                    bottom = Math.max(bottom, y);
+                }
+            }
+        }
+        assertTrue(right > left && bottom > top, "the badge itself is painted");
+        assertTrue(near(at(page, right + 7, bottom + 7), new Color(127, 127, 127)),
+                "shadow-only corner is grey: " + at(page, right + 7, bottom + 7));
+        assertTrue(near(at(page, left - 25, top - 5), new Color(255, 255, 255)),
+                "away from the badge the page stays white");
+    }
+
+    @Test
+    void aBlurredShadowOnAnInlineBlockSoftensItsEdge() throws IOException {
+        Pdf p = html("shadow-blur.html", "<html><head><style>body{margin:0;font-size:12pt}"
+                + ".badge{display:inline-block;background:#3366ff;color:#fff;padding:10pt 14pt;"
+                + "box-shadow:0 0 12pt rgba(0,0,0,0.55)}</style></head>"
+                + "<body><p><span class=badge>Shadow</span></p></body></html>");
+        assertNotNull(p.first("Shadow"), p.words().toString());
+        BufferedImage page = p.pages().get(0);
+        Word w = p.first("Shadow");
+        Color justOutside = at(page, (int) w.x() - 14 - 2, (int) w.y() - 6);
+        assertTrue(justOutside.getRed() < 210,
+                "the blurred shadow darkens the page just outside the box: " + justOutside);
+    }
+
+    @Test
     void aRelativeShiftMovesItsBlockButNotTheNext() throws IOException {
         Pdf moved = html("rel.html", "<html><body><p>Above</p><p style=\"position:relative;left:60pt\">Shifted</p>"
                 + "<p>Below</p></body></html>");

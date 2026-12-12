@@ -218,7 +218,18 @@ final class Positioned {
         boolean rounded = rounded(d.get("border-radius"), em);
         boolean even = bT > 0 && bT == bB && bT == bL && bT == bR;
         int line = even ? borderColor(d, "top", look) : -1;
+        int shadowCount = 0;
         if (t.rotation() == 0) {
+            if (ctx.shadowsLeft()) {
+                List<BoxPaint.Shadow> shadows = BoxPaint.shadows(d.get("box-shadow"), em, look.color);
+                if (!shadows.isEmpty()) {
+                    List<Inline> rings = BoxPaint.shadows(shadows, x, y, sw, sh,
+                            rounded ? BoxPaint.corner(d, em, sw, sh) : 0, ctx.canvas());
+                    ctx.drewShadows(rings.size());
+                    shadowCount = rings.size();
+                    drawings.addAll(rings);
+                }
+            }
             drawings.addAll(Backgrounds.paint(d, look, ctx.images(), x, y, sw, sh, true));
             if (!even) {
                 sides(drawings, d, look, x, y, sw, sh, bT * k, bB * k, bL * k, bR * k);
@@ -227,8 +238,8 @@ final class Positioned {
         boolean empty = paragraphs.isEmpty() && nested.isEmpty();
         if (empty && t.rotation() == 0) {
             if (fill >= 0 || even) {
-                drawings.add(0, new Inline.Shape(x, y, sw, sh, fill, line, even ? bT * k : 0, rounded, ellipse(d),
-                        true, 0, rounded ? BoxPaint.corner(d, em, sw, sh) : 0));
+                drawings.add(shadowCount, new Inline.Shape(x, y, sw, sh, fill, line, even ? bT * k : 0, rounded,
+                        ellipse(d), true, 0, rounded ? BoxPaint.corner(d, em, sw, sh) : 0));
             }
             return new Placed(drawings, fromBottom, sw, sh);
         }
