@@ -107,6 +107,19 @@ class PositionedTest {
     }
 
     @Test
+    void absoluteBoxContainingSizedBlocksDoesNotCrash() throws IOException {
+        Pdf pdf = html("abspos-table-cast.html", "<style>@page{size:400px 200px;margin:0}body{margin:0}</style>"
+                + "<div style='position:relative'>"
+                + "<div style='height:350px'><p>FlowText</p></div>"
+                + "<div style='position:absolute;top:50px'>"
+                + "<div style='contain:size;width:100px;height:100px;background:green'></div>"
+                + "<div style='contain:size;width:100px;height:100px;background:green'></div>"
+                + "</div></div>");
+        assertTrue(pdf.pages().size() >= 1);
+        assertNotNull(pdf.first("FlowText"));
+    }
+
+    @Test
     void automaticHeightAbsoluteTextContinuesOnLaterPages() throws IOException {
         String lines = "<p>FirstLine</p>" + "<p>MiddleLine</p>".repeat(80) + "<p>LastLine</p>";
         Pdf pdf = html("fragmented.html", "<style>@page{size:300pt 400pt;margin:30pt}"

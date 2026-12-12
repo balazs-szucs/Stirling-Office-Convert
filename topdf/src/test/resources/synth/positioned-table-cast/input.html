@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<!-- Minimized from web-platform-tests css/css-break/abspos-002-print.html:
+     an absolutely-positioned box holding sized block containers crashes
+     HTML-to-PDF conversion (see README.md). -->
+<style>@page { size: 400px 200px; margin: 0; } body { margin: 0; }</style>
+<div style="position: relative;">
+  <div style="height: 350px;">
+    <p>FlowText</p>
+  </div>
+  <div style="position: absolute; top: 50px;">
+    <div style="contain: size; width: 100px; height: 100px; background: green;"></div>
+    <div style="contain: size; width: 100px; height: 100px; background: green;"></div>
+  </div>
+</div>
