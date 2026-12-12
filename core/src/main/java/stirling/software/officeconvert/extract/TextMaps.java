@@ -8,6 +8,8 @@ import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.IntFunction;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -23,6 +25,7 @@ import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDFontFactory;
+import org.apache.pdfbox.pdmodel.font.PDTrueTypeFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 
 final class TextMaps {
@@ -99,7 +102,14 @@ final class TextMaps {
     }
 
     private static void seed(PDDocument doc, COSBase ref, COSDictionary dict) {
-        if (!COSName.TYPE0.equals(dict.getCOSName(COSName.SUBTYPE)) || dict.containsKey(COSName.TO_UNICODE)) {
+        if (dict.containsKey(COSName.TO_UNICODE)) {
+            return;
+        }
+        if (COSName.TRUE_TYPE.equals(dict.getCOSName(COSName.SUBTYPE))) {
+            seedSimple(doc, ref, dict);
+            return;
+        }
+        if (!COSName.TYPE0.equals(dict.getCOSName(COSName.SUBTYPE))) {
             return;
         }
         COSName encoding = dict.getCOSName(COSName.ENCODING);
@@ -116,16 +126,65 @@ final class TextMaps {
             if (text.isEmpty()) {
                 return;
             }
-            COSStream map = doc.getDocument().createCOSStream();
-            try (OutputStream out = map.createOutputStream()) {
-                out.write(cmap(text).getBytes(StandardCharsets.US_ASCII));
+            writeTextMap(doc, ref, dict, cmap(text, 2));
+        } catch (IOException | RuntimeException e) {
+            LOG.debug("No text map read from the font program", e);
+        }
+    }
+
+    // Simple TrueType subsets without a text map whose encoding names carry no
+    // reading (glyphNNNNN / gidNNNNN style /Differences): PDFBox falls back to
+    // the encoding name only, so such fonts lost every glyph whose script the
+    // shape pool does not cover. Fill those codes from the embedded program
+    // (cmap reverse, then post names via AGL); codes whose encoding or
+    // ligature name already reads keep that reading, so a usable producer
+    // encoding is never overridden.
+    private static void seedSimple(PDDocument doc, COSBase ref, COSDictionary dict) {
+        if (!(dict.getDictionaryObject(COSName.FONT_DESC) instanceof COSDictionary descriptor)
+                || !(descriptor.getDictionaryObject(COSName.FONT_FILE2) instanceof COSStream)) {
+            return;
+        }
+        try {
+            PDFont font = PDFontFactory.createFont(dict);
+            if (!(font instanceof PDTrueTypeFont) || !font.isEmbedded()) {
+                return;
             }
-            dict.setItem(COSName.TO_UNICODE, map);
-            if (ref instanceof COSObject indirect && doc.getResourceCache() != null) {
-                doc.getResourceCache().put(indirect, (PDFont) null);
+            IntFunction<String> program = UnicodeRecovery.programText(font);
+            if (program == null) {
+                return;
+            }
+            Map<Integer, String> text = new TreeMap<>();
+            for (int code = 0; code < 256; code++) {
+                if (usable(font.toUnicode(code, TextPositions.GLYPHS))
+                        || usable(LigatureNames.text(font, code, TextPositions.GLYPHS))) {
+                    continue;
+                }
+                String drawn = program.apply(code);
+                if (usable(drawn)) {
+                    text.put(code, drawn);
+                }
+            }
+            if (!text.isEmpty()) {
+                writeTextMap(doc, ref, dict, cmap(text, 1));
             }
         } catch (IOException | RuntimeException e) {
             LOG.debug("No text map read from the font program", e);
+        }
+    }
+
+    private static boolean usable(String text) {
+        return text != null && !text.isEmpty() && !Character.isISOControl(text.codePointAt(0))
+                && !UnicodeRecovery.privateUse(text);
+    }
+
+    private static void writeTextMap(PDDocument doc, COSBase ref, COSDictionary dict, String map) throws IOException {
+        COSStream stream = doc.getDocument().createCOSStream();
+        try (OutputStream out = stream.createOutputStream()) {
+            out.write(map.getBytes(StandardCharsets.US_ASCII));
+        }
+        dict.setItem(COSName.TO_UNICODE, stream);
+        if (ref instanceof COSObject indirect && doc.getResourceCache() != null) {
+            doc.getResourceCache().put(indirect, (PDFont) null);
         }
     }
 
@@ -139,18 +198,22 @@ final class TextMaps {
         return Math.min(MAX_CODES, cid.getTrueTypeFont().getNumberOfGlyphs());
     }
 
-    private static String cmap(Map<Integer, String> text) {
+    private static String cmap(Map<Integer, String> text, int bytes) {
         StringBuilder sb = new StringBuilder("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n")
                 .append("/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n")
                 .append("/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n")
-                .append("1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
+                .append(bytes == 1 ? "1 begincodespacerange\n<00> <FF>\nendcodespacerange\n"
+                        : "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
         int left = text.size();
         int inBlock = 0;
         for (Map.Entry<Integer, String> e : text.entrySet()) {
             if (inBlock == 0) {
                 sb.append(Math.min(BLOCK, left)).append(" beginbfchar\n");
             }
-            sb.append('<').append(HEX.toHexDigits((char) e.getKey().intValue())).append("> <");
+            sb.append('<')
+                    .append(bytes == 1 ? HEX.toHexDigits((byte) e.getKey().intValue())
+                            : HEX.toHexDigits((char) e.getKey().intValue()))
+                    .append("> <");
             for (char c : e.getValue().toCharArray()) {
                 sb.append(HEX.toHexDigits(c));
             }
