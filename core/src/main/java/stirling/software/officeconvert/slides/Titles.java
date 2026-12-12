@@ -7,7 +7,8 @@ import stirling.software.officeconvert.model.Inline;
 
 final class Titles {
 
-    private static final float TOP_SHARE = 0.55f;
+    // Title-only layouts centre the title vertically; 55% missed titles at 56-75% of the height.
+    private static final float TOP_SHARE = 0.75f;
 
     private static final float LARGER = 1.15f;
 
@@ -32,6 +33,10 @@ final class Titles {
         }
         sizes.sort(Float::compare);
         float typical = sizes.get(sizes.size() / 2);
+        // The median counts only text shapes, so a slide whose single text shape is the heading.
+        long textShapes = texts.stream()
+                .filter(s -> s instanceof TextShape t && t.paras().stream().anyMatch(p -> chars(p) > 0))
+                .count();
         int best = -1;
         float bestSize = 0;
         for (int i = 0; i < texts.size(); i++) {
@@ -46,7 +51,7 @@ final class Titles {
                 chars += chars(p);
                 listed |= p.bullet() != null;
             }
-            boolean larger = size >= LARGER * typical || texts.size() == 1;
+            boolean larger = size >= LARGER * typical || textShapes == 1;
             if (larger && !listed && chars > 0 && chars <= MAX_CHARS && t.paras().size() <= 3
                     && (size > bestSize || size == bestSize && best >= 0 && t.frame().y() < frameY(texts.get(best)))) {
                 best = i;
