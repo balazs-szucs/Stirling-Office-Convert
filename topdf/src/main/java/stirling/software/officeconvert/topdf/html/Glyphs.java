@@ -48,6 +48,20 @@ final class Glyphs {
         });
     }
 
+    /** x-height in ems, or 0. */
+    static float xAspect(String family, boolean bold, boolean italic) {
+        FontLibrary fonts = FONTS.get();
+        if (fonts == null || family == null) {
+            return 0;
+        }
+        FontFace face = fonts.find(family, bold, italic);
+        if (face == null || face.unitsPerEm() <= 0) {
+            return 0;
+        }
+        int x = face.metrics().xHeight();
+        return x > 0 ? x / (float) face.unitsPerEm() : 0;
+    }
+
     static float estimate(String text, float size, String family, boolean bold) {
         return Math.max(estimate(text, size) * Math.max(1f, factor(family, bold)),
                 measured(text, size, family, bold, false));
