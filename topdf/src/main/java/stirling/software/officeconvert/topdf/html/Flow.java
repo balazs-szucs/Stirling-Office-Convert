@@ -946,7 +946,13 @@ final class Flow {
             plan = null;
         }
         boolean tall = !absolutes.isEmpty() && BoxCss.height(d, look) > 0 && e.selectFirst("table") == null;
-        if (plan == null && (tall || boxed(e, tag, d, fill, paddedCell)) && !ctx.holdsRow(e, look, inner.width())) {
+        if (plan == null && (tall || boxed(e, tag, d, fill, paddedCell, BoxPaint.corner(d, em, 400, 400) > 0))
+                && !ctx.holdsRow(e, look, inner.width())) {
+            if (tag.equals("li")) {
+                // the box path lays the item's children in a cell flow with its own empty list state,
+                // so queue the marker here and hand it to that flow's first paragraph in box()
+                pendingMarker = lists.marker(look);
+            }
             box(e, d, look, frame, depth, fill, top, bottom, absolutes);
             return;
         }
@@ -1283,6 +1289,10 @@ final class Flow {
     private static final Set<String> NOT_BOXES = Set.of("p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li",
             "menu", "dl", "dt", "dd", "table", "tr", "td", "th", "caption", "body", "html");
 
+    // Of those, text lines with a border-radius: shading their lines paints square corners, so they take the box path
+    // and its rounded shape; a list item hands its marker to the box's first paragraph (see box())
+    private static final Set<String> ROUNDED_LINES = Set.of("p", "h1", "h2", "h3", "h4", "h5", "h6", "li");
+
     private static final int BOX_TEXT = 4_000;
 
     private static final int MAX_ANCHORS = 100_000;
@@ -1301,8 +1311,10 @@ final class Flow {
     }
 
     // A container drawn as a box (a coloured panel, a bordered card) keeps its background and edges in one piece
-    private boolean boxed(Element e, String tag, Map<String, String> d, int fill, boolean paddedCell) {
-        if (inCell || forceInline > 0 || NOT_BOXES.contains(tag) && !paddedCell) {
+    private boolean boxed(Element e, String tag, Map<String, String> d, int fill, boolean paddedCell,
+            boolean rounded) {
+        if (inCell || forceInline > 0
+                || NOT_BOXES.contains(tag) && !paddedCell && !(rounded && ROUNDED_LINES.contains(tag))) {
             return false;
         }
         int edges = 0;
@@ -1387,6 +1399,10 @@ final class Flow {
         cell.right = HtmlTables.border(d, "right", 0);
         Flow inner = new Flow(ctx, cell::add, true);
         inner.pad(Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width())));
+        if (e.normalName().equals("li") && pendingMarker != null) {
+            inner.pendingMarker = pendingMarker;
+            pendingMarker = null;
+        }
         ctx.enterCell();
         try {
             inner.children(e, look, new Frame(0, 0, Math.max(24, width - padLeft - padRight), -1), depth);

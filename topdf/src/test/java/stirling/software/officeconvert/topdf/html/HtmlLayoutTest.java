@@ -1268,6 +1268,43 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void paragraphsAndHeadingsPaintTheirBorderRadius() throws IOException {
+        for (String html : new String[] {
+                "<p style=\"background:#2050c0;color:#fff;padding:24px;border-radius:24px\">Cardpara</p>",
+                "<h2 style=\"background:#2050c0;color:#fff;padding:24px;border-radius:24px\">Headcard</h2>",
+                "<p style=\"background:#2050c0;color:#fff;padding:24px;border-radius:24px;"
+                        + "border:3px solid #000000\">Bordcard</p>"}) {
+            Laid l = lay("<html><body>" + html + "</body></html>");
+            int[] b = box(l.first(), 0x2050c0);
+            assertTrue((l.first().getRGB(b[0], b[1]) & 0xFFFFFF) != 0x2050c0, html);
+            assertTrue((l.first().getRGB(b[2], b[3]) & 0xFFFFFF) != 0x2050c0, html);
+            assertEquals(0x2050c0, l.first().getRGB((b[0] + b[2]) / 2, b[1] + 1) & 0xFFFFFF, html);
+            assertEquals(0x2050c0, l.first().getRGB(b[0] + 1, (b[1] + b[3]) / 2) & 0xFFFFFF, html);
+        }
+    }
+
+    @Test
+    void listItemsPaintTheirBorderRadiusAndKeepTheirMarker() throws IOException {
+        for (String style : new String[] {"background:#2050c0;color:#fff;padding:24px;border-radius:24px",
+                "background:#2050c0;color:#fff;padding:24px;border-radius:24px;border:3px solid #000000"}) {
+            Laid l = lay("""
+                    <html><body><ol><li style="STYLE">Listitemone</li></ol></body></html>""".replace("STYLE", style));
+            int[] b = box(l.first(), 0x2050c0);
+            assertTrue((l.first().getRGB(b[0], b[1]) & 0xFFFFFF) != 0x2050c0, style + l.words());
+            assertTrue((l.first().getRGB(b[2], b[1]) & 0xFFFFFF) != 0x2050c0, style + l.words());
+            assertTrue((l.first().getRGB(b[0], b[3]) & 0xFFFFFF) != 0x2050c0, style + l.words());
+            assertTrue((l.first().getRGB(b[2], b[3]) & 0xFFFFFF) != 0x2050c0, style + l.words());
+            assertEquals(0x2050c0, l.first().getRGB((b[0] + b[2]) / 2, b[1] + 4) & 0xFFFFFF, style);
+            assertEquals(0x2050c0, l.first().getRGB(b[0] + 4, (b[1] + b[3]) / 2) & 0xFFFFFF, style);
+            assertTrue(l.words().stream().anyMatch(w -> w.text().equals("1.")), l.words().toString());
+        }
+        Laid both = lay("""
+                <html><body><ol><li style="background:#2050c0;color:#fff;padding:24px;border-radius:24px">Firstli</li><li style="background:#2050c0;color:#fff;padding:24px;border-radius:24px">Secondli</li></ol></body></html>""");
+        assertTrue(both.words().stream().anyMatch(w -> w.text().equals("1.")), both.words().toString());
+        assertTrue(both.words().stream().anyMatch(w -> w.text().equals("2.")), both.words().toString());
+    }
+
+    @Test
     void boxShadowsFadeOutBelowTheBox() throws IOException {
         Laid l = lay("""
                 <html><body><div style="background:#dde0ff;padding:12px;border-radius:8px;
