@@ -1302,7 +1302,10 @@ final class Flow {
 
     // A container drawn as a box (a coloured panel, a bordered card) keeps its background and edges in one piece
     private boolean boxed(Element e, String tag, Map<String, String> d, int fill, boolean paddedCell) {
-        if (inCell || forceInline > 0 || NOT_BOXES.contains(tag) && !paddedCell) {
+        if (forceInline > 0 || NOT_BOXES.contains(tag) && !paddedCell) {
+            return false;
+        }
+        if (inCell && !Layout.text(e, BOX_TEXT).isBlank()) {
             return false;
         }
         int edges = 0;
