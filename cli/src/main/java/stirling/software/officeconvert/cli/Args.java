@@ -111,7 +111,13 @@ record Args(
                     pagesGiven = true;
                 }
                 case "--no-tables" -> tables = false;
-                case "--dpi" -> dpi = number(value(args, ++i, a), a);
+                case "--dpi" -> {
+                    String dpiValue = value(args, ++i, a);
+                    dpi = number(dpiValue, a);
+                    if (!(dpi >= 36 && dpi <= 600)) {
+                        throw new Usage(a + " is a resolution from 36 to 600, not '" + dpiValue + "'");
+                    }
+                }
                 case "--password" -> password = value(args, ++i, a);
                 case "--picture-fallback" -> pictureFallback = true;
                 case "--format" -> {
@@ -233,6 +239,10 @@ record Args(
             throw new Usage("--pages needs a range like 2-5, 3, 2- or -5, not '" + s + "'");
         }
         String[] ab = s.strip().split("-", -1);
+        if (ab[0].strip().equals("0") || ab.length > 1 && ab[1].strip().equals("0")
+                || ab[0].isBlank() && ab.length > 1 && ab[1].isBlank()) {
+            throw new Usage("--pages needs a range like 2-5, 3, 2- or -5, not '" + s + "'");
+        }
         int first = ab[0].isBlank() ? 0 : Integer.parseInt(ab[0].strip());
         int last = ab.length < 2 ? first : ab[1].isBlank() ? 0 : Integer.parseInt(ab[1].strip());
         return new int[] {first, last};
