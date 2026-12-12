@@ -17,6 +17,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import javax.imageio.ImageIO;
 
@@ -37,6 +39,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import stirling.software.officeconvert.topdf.OfficeToPdf.Format;
+import stirling.software.officeconvert.topdf.html.HtmlDocument;
+import stirling.software.officeconvert.topdf.markdown.MarkdownPage;
 import stirling.software.officeconvert.topdf.testing.Fixtures;
 
 class MarkdownToPdfTest {
@@ -82,6 +86,16 @@ class MarkdownToPdfTest {
         Path out = dir.resolve(in.getFileName() + ".pdf");
         OfficeToPdf.convert(in, out, options);
         return Loader.loadPDF(out.toFile());
+    }
+
+    private String pdfTextOf(String name, String markdown) throws IOException {
+        try (PDDocument doc = convert(write(name + ".md", markdown), OPTIONS)) {
+            return new PDFTextStripper().getText(doc);
+        }
+    }
+
+    private static List<String> linesStartingWith(String text, String prefix) {
+        return text.lines().map(String::strip).filter(line -> line.startsWith(prefix)).toList();
     }
 
     private static List<String> outline(PDDocument doc) {
@@ -141,6 +155,85 @@ class MarkdownToPdfTest {
             assertTrue(text.contains("widget --serve --port 8080"), text);
             assertTrue(text.contains("verbose"), text);
         }
+    }
+
+    @Test
+    void emptyListItemsKeepTheirMarkersAndNumbers() throws IOException {
+        String bullets = pdfTextOf("empty-bullets", "- foo\n-\n- bar\n");
+        assertEquals(3, linesStartingWith(bullets, "•").size(), bullets);
+        String ordered = pdfTextOf("empty-ordered", "1. foo\n2.\n3. bar\n");
+        assertTrue(ordered.contains("1. foo") && ordered.contains("3. bar"), ordered);
+        assertFalse(ordered.contains("2. bar"), ordered);
+        assertTrue(ordered.lines().map(line -> line.replace('\u00a0', ' ').strip()).anyMatch("2."::equals), ordered);
+        String first = pdfTextOf("empty-first", "2.\n3. bar\n");
+        assertTrue(first.lines().map(line -> line.replace('\u00a0', ' ').strip()).anyMatch("2."::equals)
+                && first.contains("3. bar"), first);
+        assertFalse(first.contains("2. bar"), first);
+        assertEquals(1, linesStartingWith(pdfTextOf("empty-only", "*\n"), "•").size());
+    }
+
+    @Test
+    void aListItemStartingWithCodeKeepsItsMarker() throws IOException {
+        String codeFirst = pdfTextOf("code-first", "1.     indented code\n\n   paragraph\n\n       more code\n");
+        assertTrue(codeFirst.strip().startsWith("1."), codeFirst);
+        assertTrue(codeFirst.indexOf("indented code") < codeFirst.indexOf("paragraph"), codeFirst);
+        assertFalse(codeFirst.contains("1. paragraph"), codeFirst);
+        String fenced = pdfTextOf("fence-first", "- ```\n  code\n  ```\n- next\n");
+        assertTrue(fenced.strip().startsWith("•") && fenced.contains("code") && fenced.contains("• next"), fenced);
+        String fiveSpaces = pdfTextOf("five-spaces", "-     foo\n");
+        assertTrue(fiveSpaces.strip().startsWith("•") && fiveSpaces.contains("foo"), fiveSpaces);
+    }
+
+    @Test
+    void aListItemStartingWithAQuoteOrNestedListKeepsItsMarker() throws IOException {
+        String quoted = pdfTextOf("quote-first", "- > quoted\n  > more\n- next\n");
+        assertTrue(quoted.strip().startsWith("•") && quoted.contains("quoted more")
+                && quoted.contains("• next"), quoted);
+        String nested = pdfTextOf("nested-first", "- - foo\n");
+        assertEquals(2, linesStartingWith(nested, "•").size() + linesStartingWith(nested, "◦").size(), nested);
+        assertTrue(nested.contains("foo"), nested);
+    }
+
+    @Test
+    void orderedListStartsAreNotClamped() throws IOException {
+        assertTrue(pdfTextOf("start-large", "123456789. ok\n").contains("123456789. ok"));
+        assertTrue(pdfTextOf("start-zero", "0. ok\n1. next\n").contains("0. ok"));
+    }
+
+    @Test
+    void siblingNestedListsRestartAtTheirOwnStarts() throws IOException {
+        String restarted = pdfTextOf("nested-restart", "- a\n\n  1. x\n  2. y\n\n- b\n\n  1. z\n");
+        assertTrue(restarted.contains("1. x") && restarted.contains("1. z"), restarted);
+        assertFalse(restarted.contains("3. z"), restarted);
+        String started = pdfTextOf("nested-starts", "- a\n\n  5. x\n\n- b\n\n  9. z\n");
+        assertTrue(started.contains("5. x") && started.contains("9. z"), started);
+        assertFalse(started.contains("6. z"), started);
+    }
+
+    @Test
+    void docxKeepsEmptyItemsCodeFirstMarkersAndLargeStarts() throws IOException {
+        String empty = docxPart("empty-ordered", "1. foo\n2.\n3. bar\n", "word/document.xml");
+        assertEquals(3, empty.split("<w:numPr>", -1).length - 1, empty);
+        String codeFirst = docxPart("code-first", "1.     indented code\n\n   paragraph\n", "word/document.xml");
+        assertEquals(1, codeFirst.split("<w:numPr>", -1).length - 1, codeFirst);
+        assertTrue(codeFirst.indexOf("<w:numPr>") < codeFirst.indexOf("indented code"), codeFirst);
+        String numbering = docxPart("start-large", "123456789. ok\n", "word/numbering.xml");
+        assertTrue(numbering.contains("<w:start w:val=\"123456789\"/>"), numbering);
+    }
+
+    private String docxPart(String name, String markdown, String part) throws IOException {
+        Path html = dir.resolve(name + ".html");
+        Files.writeString(html, MarkdownPage.html(markdown.getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        HtmlDocument.write(html, out);
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(out.toByteArray()))) {
+            for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
+                if (entry.getName().equals(part)) {
+                    return new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+        }
+        return "";
     }
 
     @Test

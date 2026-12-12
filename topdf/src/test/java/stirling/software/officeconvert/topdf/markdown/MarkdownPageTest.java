@@ -248,6 +248,52 @@ class MarkdownPageTest {
     }
 
     @Test
+    void listItemIndentFollowsMarkerWidthPlusSpaces() {
+        // continuation must reach the first content column: one space is outside, two is inside
+        assertTrue(body("- one\n\n two\n").contains("<li>one</li>\n</ul>\n<p>two</p>"));
+        assertTrue(body("- one\n\n  two\n").contains("<li>\n<p>one</p>\n<p>two</p>\n</li>"));
+        // a wide marker with four spaces needs six: five makes a code block outside the item
+        assertTrue(body(" -    one\n\n     two\n").contains("<pre><code> two"));
+        assertTrue(body(" -    one\n\n      two\n").contains("<p>one</p>\n<p>two</p>"));
+        // more than four spaces after the marker starts indented code inside the item
+        assertTrue(body("-     foo\n").contains("<li>\n<pre><code>foo"));
+        assertTrue(body("1.      indented code\n").contains("<pre><code> indented code"));
+    }
+
+    @Test
+    void listItemsStartingBlankOrWithBlocksKeepTheirBlocks() {
+        String blankFirst = body("-\n  foo\n-\n  ```\n  bar\n  ```\n-\n      baz\n");
+        assertTrue(blankFirst.contains("<li>foo</li>"), blankFirst);
+        assertTrue(blankFirst.contains("<pre><code>bar"), blankFirst);
+        assertTrue(blankFirst.contains("<pre><code>baz"), blankFirst);
+        assertTrue(body("-\n\n  foo\n").contains("<li></li>\n</ul>\n<p>foo</p>"));
+        String blocks = body("1.  foo\n\n    ```\n    bar\n    ```\n\n    baz\n\n    > bam\n");
+        assertTrue(blocks.contains("<pre><code>bar"), blocks);
+        assertTrue(blocks.contains("<p>baz</p>"), blocks);
+        assertTrue(blocks.contains("<blockquote>\n<p>bam</p>"), blocks);
+        assertTrue(body("- > quoted\n").contains("<blockquote>\n<p>quoted</p>"));
+    }
+
+    @Test
+    void looseListsWrapItemsInParagraphsAndTightListsDoNot() {
+        assertTrue(body("- foo\n- bar\n").contains("<li>foo</li>"));
+        assertTrue(body("- foo\n\n- bar\n").contains("<li>\n<p>foo</p>\n</li>"));
+        assertTrue(body("- foo\n\n  bar\n- baz\n").contains("<li>\n<p>foo</p>\n<p>bar</p>\n</li>\n<li>\n<p>baz</p>"));
+    }
+
+    @Test
+    void listStartsDelimitersAndEmptyItemsFollowTheSpec() {
+        assertTrue(body("0. ok\n").contains("<ol start=\"0\">"));
+        assertTrue(body("003. ok\n").contains("<ol start=\"3\">"));
+        assertTrue(body("123456789. ok\n").contains("<ol start=\"123456789\">"));
+        assertTrue(body("1234567890. not ok\n").contains("<p>1234567890. not ok</p>"));
+        assertTrue(body("1. foo\n2. bar\n3) baz\n").contains("</ol>\n<ol start=\"3\">"));
+        assertTrue(body("- foo\n- bar\n+ baz\n").contains("</ul>\n<ul>"));
+        assertTrue(body("- foo\n-\n- bar\n").contains("<li></li>"));
+        assertTrue(body("1. foo\n2.\n3. bar\n").contains("<li>foo</li>\n<li></li>\n<li>bar</li>"));
+    }
+
+    @Test
     void hostileInputsStayFast() {
         String[] cases = {">".repeat(50_000) + " x\n", "- ".repeat(20_000) + "y\n", "[".repeat(50_000) + "\n",
             "*a ".repeat(30_000) + "\n", "$a ".repeat(100_000) + "\n", "\\frac{".repeat(5_000) + "\n",

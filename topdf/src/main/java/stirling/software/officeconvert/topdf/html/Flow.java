@@ -98,7 +98,7 @@ final class Flow {
     private float pendingSpace;
     private float pendingMargin;
     private boolean pendingBreak;
-    private Paragraph.ListRef pendingMarker;
+    private final Deque<Paragraph.ListRef> pendingMarkers = new ArrayDeque<>();
     private boolean lastSpace = true;
     private String link;
     private final List<String> pendingAnchors = new ArrayList<>();
@@ -629,8 +629,14 @@ final class Flow {
                     }
                 }
             }
-            case "hr" -> rule(d, look, frame);
-            case "table" -> table(e, d, look, frame, parentLook.legacyAlign ? parentLook.align : null, depth);
+            case "hr" -> {
+                markerParagraph();
+                rule(d, look, frame);
+            }
+            case "table" -> {
+                markerParagraph();
+                table(e, d, look, frame, parentLook.legacyAlign ? parentLook.align : null, depth);
+            }
             case "a" -> {
                 long boundary = edgeBoundary;
                 if (inline) {
@@ -906,6 +912,10 @@ final class Flow {
 
     private void contained(Element e, String tag, Map<String, String> d, Look look, Frame frame, int depth,
             List<Positioned.Item> absolutes) throws IOException {
+        Paragraph.ListRef markerAtEntry = pendingMarkers.peek();
+        if (MARKER_BARRIERS.contains(tag)) {
+            markerParagraph();
+        }
         float em = look.size;
         float top = BoxCss.length(d.get("margin-top"), em, frame.width());
         float bottom = BoxCss.length(d.get("margin-bottom"), em, frame.width());
@@ -947,6 +957,9 @@ final class Flow {
         }
         boolean tall = !absolutes.isEmpty() && BoxCss.height(d, look) > 0 && e.selectFirst("table") == null;
         if (plan == null && (tall || boxed(e, tag, d, fill, paddedCell)) && !ctx.holdsRow(e, look, inner.width())) {
+            if (markerAtEntry != null && pendingMarkers.peek() == markerAtEntry) {
+                markerParagraph();
+            }
             box(e, d, look, frame, depth, fill, top, bottom, absolutes);
             return;
         }
@@ -1000,8 +1013,12 @@ final class Flow {
         if (list) {
             lists.open(e, tag, look);
         }
+        Paragraph.ListRef ownMarker = null;
         if (tag.equals("li")) {
-            pendingMarker = lists.marker(look);
+            ownMarker = lists.marker(look);
+            if (ownMarker != null) {
+                pendingMarkers.push(ownMarker);
+            }
         }
         String outerFloat = floatOf;
         Element only = e.children().size() == 1 ? e.child(0) : null;
@@ -1056,8 +1073,8 @@ final class Flow {
         if (list) {
             lists.close();
         }
-        if (tag.equals("li")) {
-            pendingMarker = null;
+        if (ownMarker != null && pendingMarkers.peek() == ownMarker) {
+            markerParagraph();
         }
         float borderBottom = BoxCss.border(d, "bottom");
         float padBottom = BoxCss.padding(d.get("padding-bottom"), em, frame.width());
@@ -1278,6 +1295,10 @@ final class Flow {
     private Block lastBlock() {
         return held.isEmpty() ? waiting : held.getLast();
     }
+
+    // Blocks a list marker cannot ride on: the marker paragraph goes before them instead of into them
+    private static final Set<String> MARKER_BARRIERS = Set.of("ul", "ol", "menu", "blockquote", "pre", "table", "hr",
+            "dl", "figure");
 
     // These shade their own lines, or carry list and heading structure a box would lose
     private static final Set<String> NOT_BOXES = Set.of("p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li",
@@ -1919,6 +1940,22 @@ final class Flow {
         para.inlines.add(in);
     }
 
+    // An item whose first block cannot carry its marker (a code box, a quote, a nested list) or which is empty
+    // still gets its marker, on a line of its own, before that block
+    private void markerParagraph() throws IOException {
+        if (pendingMarkers.isEmpty()) {
+            return;
+        }
+        boolean hadPara = para != null;
+        flush();
+        if (hadPara) {
+            return;
+        }
+        start();
+        para.inlines.add(new Inline.Text("\u00a0", blockLook.run(), null, -1));
+        flush();
+    }
+
     private void start() {
         Look l = blockLook;
         Frame f = blockFrame;
@@ -1954,10 +1991,9 @@ final class Flow {
             p.style = ctx.heading(headingStyle, l.run());
             p.keepNext = true;
         }
-        if (pendingMarker != null) {
-            p.list = pendingMarker;
+        if (!pendingMarkers.isEmpty()) {
+            p.list = pendingMarkers.pop();
             p.indentFirst = -18;
-            pendingMarker = null;
         }
         para = p;
         p.inlines.addAll(pendingFloats);
