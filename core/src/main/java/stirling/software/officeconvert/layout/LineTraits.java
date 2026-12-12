@@ -149,20 +149,7 @@ final class LineTraits {
         if (m.isBullet()) {
             return gap > 0.15f * size || tab;
         }
-        return tab || gap > 0.35f * size && gap > 1.3f * medianWordGap(line);
-    }
-
-    private static float medianWordGap(Line line) {
-        if (line.words.size() < 5) {
-            return 0f;
-        }
-        int from = Marker.startIndex(line) == 0 ? 2 : 1;
-        float[] gaps = new float[line.words.size() - 2];
-        for (int i = from; i < from + gaps.length; i++) {
-            gaps[i - from] = line.words.get(i).x - line.words.get(i - 1).right;
-        }
-        Arrays.sort(gaps);
-        return gaps[gaps.length / 2];
+        return tab || gap > 0.18f * size;
     }
 
     static boolean endsWithHyphen(Line l) {

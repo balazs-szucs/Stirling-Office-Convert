@@ -303,7 +303,7 @@ final class ParagraphFactory {
         d.headingLevel = Math.max(1, Math.min(6, hasTitle ? level - 1 : level));
     }
 
-    private static boolean startsWithMarker(Line line) {
+    private boolean startsWithMarker(Line line) {
         Marker m = Marker.leading(line);
         if (m == null) {
             return false;
@@ -312,10 +312,14 @@ final class ParagraphFactory {
             return true;
         }
         float gap = Marker.gapAfter(line);
-        return m.isBullet() ? gap > 0.15f * line.size : gap > 0.35f * line.size;
+        if (m.isBullet()) {
+            return gap > 0.15f * line.size;
+        }
+        boolean bodySized = line.size >= stats.bodySize * 0.88f && line.size <= stats.bodySize * 1.12f;
+        return gap > 0.35f * line.size || bodySized && gap > 0.18f * line.size;
     }
 
-    private static boolean literalMarker(ParaDraft d) {
+    private boolean literalMarker(ParaDraft d) {
         Line first = d.first();
         return first.words.size() >= 2 && startsWithMarker(first) && !LogicalOrder.rtlBase(first);
     }
