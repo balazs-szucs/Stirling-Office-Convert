@@ -6,6 +6,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.TreeMap;
 
+import org.apache.fontbox.ttf.OTFParser;
+import org.apache.fontbox.ttf.TTFParser;
+import org.apache.fontbox.ttf.TrueTypeFont;
+import org.apache.pdfbox.io.RandomAccessReadBuffer;
+
 import stirling.software.officeconvert.extract.PdfFiles;
 
 final class SfntRepair {
@@ -126,7 +131,119 @@ final class SfntRepair {
         if (dropCmap || !cmapReadable(tables.get("cmap"))) {
             tables.remove("cmap");
         }
+        byte[] fixedLoca = fixedLocaEnd(tables.get("loca"), longOffsets, glyphs, glyf.length);
+        if (fixedLoca != null) {
+            tables.put("loca", fixedLoca);
+        }
         return Sfnt.write(tables);
+    }
+
+    static boolean locaEndOutOfOrder(byte[] loca, boolean longOffsets, int glyphs, int glyfLength) {
+        if (loca == null || glyphs < 1) {
+            return false;
+        }
+        int step = longOffsets ? 4 : 2;
+        if (loca.length < step * (glyphs + 1)) {
+            return false;
+        }
+        ByteBuffer b = ByteBuffer.wrap(loca);
+        long previous = 0;
+        for (int i = 0; i < glyphs; i++) {
+            long v = longOffsets ? b.getInt(i * 4) & 0xFFFFFFFFL : (b.getShort(i * 2) & 0xFFFFL) * 2L;
+            if (v < previous || v > glyfLength) {
+                return false;
+            }
+            previous = v;
+        }
+        long last = longOffsets ? b.getInt(glyphs * 4) & 0xFFFFFFFFL
+                : (b.getShort(glyphs * 2) & 0xFFFFL) * 2L;
+        return last < previous || last > glyfLength;
+    }
+
+    private static byte[] fixedLocaEnd(byte[] loca, boolean longOffsets, int glyphs, int glyfLength) {
+        if (!locaEndOutOfOrder(loca, longOffsets, glyphs, glyfLength)) {
+            return null;
+        }
+        byte[] out = loca.clone();
+        ByteBuffer b = ByteBuffer.wrap(out);
+        if (longOffsets) {
+            b.putInt(glyphs * 4, glyfLength);
+        } else {
+            b.putShort(glyphs * 2, (short) (glyfLength / 2));
+        }
+        return out;
+    }
+
+    static boolean locaEndBroken(byte[] data) {
+        if (data == null || data.length < 12) {
+            return false;
+        }
+        try {
+            ByteBuffer in = ByteBuffer.wrap(data);
+            int count = Math.min(in.getShort(4) & 0xFFFF, (data.length - 12) / 16);
+            int directoryEnd = 12 + 16 * count;
+            int shift = shift(data, in, count);
+            byte[] glyf = null;
+            byte[] loca = null;
+            byte[] maxp = null;
+            byte[] head = null;
+            for (int i = 0; i < count; i++) {
+                int at = 12 + 16 * i;
+                String tag = new String(data, at, 4, StandardCharsets.ISO_8859_1);
+                long offset = (in.getInt(at + 8) & 0xFFFFFFFFL) + shift;
+                long length = in.getInt(at + 12) & 0xFFFFFFFFL;
+                if (offset < directoryEnd || offset >= data.length) {
+                    continue;
+                }
+                length = Math.min(length, data.length - offset);
+                byte[] table = Arrays.copyOfRange(data, (int) offset, (int) (offset + length));
+                switch (tag) {
+                    case "glyf" -> glyf = glyf == null ? table : glyf;
+                    case "loca" -> loca = loca == null ? table : loca;
+                    case "maxp" -> maxp = maxp == null ? table : maxp;
+                    case "head" -> head = head == null ? table : head;
+                    default -> {
+                    }
+                }
+            }
+            if (glyf == null || loca == null || loca.length < 4) {
+                return false;
+            }
+            int declared = maxp != null && maxp.length >= 6 ? ByteBuffer.wrap(maxp).getShort(4) & 0xFFFF : -1;
+            boolean longOffsets;
+            int format = head != null && head.length >= 54 ? ByteBuffer.wrap(head).getShort(50) : -1;
+            if (format == 0 || format == 1) {
+                longOffsets = format == 1;
+            } else {
+                longOffsets = declared > 0 ? loca.length >= 4 * (declared + 1) : plausibleLong(loca, glyf.length);
+            }
+            int entries = longOffsets ? loca.length / 4 : loca.length / 2;
+            int glyphs = entries - 1;
+            if (declared > 0) {
+                glyphs = Math.min(glyphs, declared);
+            }
+            return locaEndOutOfOrder(loca, longOffsets, glyphs, glyf.length);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    static TrueTypeFont locaRepairedFont(byte[] data) {
+        if (!locaEndBroken(data)) {
+            return null;
+        }
+        try {
+            byte[] fixed = repair(data);
+            if (fixed == null) {
+                return null;
+            }
+            boolean otto = fixed.length >= 4 && fixed[0] == 'O' && fixed[1] == 'T' && fixed[2] == 'T'
+                    && fixed[3] == 'O';
+            return (otto ? new OTFParser(true) : new TTFParser(true))
+                    .parse(new RandomAccessReadBuffer(fixed));
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     static void checkBudget(byte[] data) throws IOException {

@@ -47,7 +47,6 @@ final class FontRebuild {
         this.hinting = hinting;
     }
 
-    /** What a rebuild says about itself; {@code missing} counts characters drawn as empty glyphs. */
     record Rebuilt(String note, int missing, int invented) {}
 
     static Rebuilt rebuild(PDDocument doc, PDFont font, Set<Integer> codes, Mode mode, GlyphSource substitute,
@@ -125,7 +124,6 @@ final class FontRebuild {
                     GeneralPath p = gid > 0 ? substitute.outline(gid, w.unitsPerEm()) : null;
                     p = p != null ? p : substitute.fallback(text, w.unitsPerEm());
                     slot = p != null ? w.addOutline(p, advance) : w.addEmpty(advance);
-                    // A character nothing could name is lost just the same, so it counts
                     if (p == null && !guessed && (text == null || !text.isBlank())) {
                         missing++;
                     }
@@ -224,7 +222,25 @@ final class FontRebuild {
             t = c2.getTrueTypeFont();
         }
         try {
-            return t != null && t.getTableMap().get("glyf") != null && t.getIndexToLocation() != null ? t : null;
+            if (t == null || t.getTableMap().get("glyf") == null || t.getIndexToLocation() == null) {
+                return null;
+            }
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        TrueTypeFont fixed = locaRepaired(font);
+        return fixed != null ? fixed : t;
+    }
+
+    private static TrueTypeFont locaRepaired(PDFont font) {
+        try {
+            PDFontDescriptor fd = font.getFontDescriptor();
+            if (fd == null || fd.getFontFile2() == null) {
+                return null;
+            }
+            COSStream s = fd.getFontFile2().getCOSObject();
+            byte[] data = Decoded.bytes(s, FontProgramBounds.MAX_BYTES, "A font program");
+            return SfntRepair.locaRepairedFont(data);
         } catch (IOException | RuntimeException e) {
             return null;
         }
