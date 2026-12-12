@@ -92,9 +92,6 @@ final class SpotColours {
         boolean renamed = false;
         boolean shared = false;
         for (Map.Entry<String, List<COSArray>> e : separations.entrySet()) {
-            if ("All".equals(e.getKey()) || "None".equals(e.getKey())) {
-                continue;
-            }
             List<COSArray> list = e.getValue();
             COSArray first = list.stream().filter(a -> !inColorants.contains(a)).findFirst().orElse(list.get(0));
             canonical.put(e.getKey(), first);
