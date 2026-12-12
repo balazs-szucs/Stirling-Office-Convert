@@ -1206,7 +1206,36 @@ final class Flow {
         pendingMargin = s;
     }
 
+    // Whether the current section already holds a block a page break could end
+    private boolean sidedContent;
+
+    // An explicit break under sided @page geometry ends the section, so the next page gets the
+    // size and margins its own :first/:left/:right rules select, by index and by parity
+    private void sidedBreak(Paragraph p) throws IOException {
+        Section ended = ctx.pageSection(ctx.pageName(), ctx.pageIndex());
+        if (ended == null) {
+            return;
+        }
+        Paragraph mark = sectionMark(blockFrame);
+        mark.endsSection = ctx.ending(ended);
+        ctx.continuing(false);
+        String bookmark = pendingBookmark;
+        pendingBookmark = null;
+        emit(mark);
+        pendingBookmark = bookmark;
+        ctx.pageSplit();
+        sidedContent = false;
+        p.pageBreakBefore = false;
+    }
+
     private void emit(Block b) throws IOException {
+        if (ctx.sidedPages() && sidedContent && !inCell && !inColumns && b instanceof Paragraph p
+                && p.pageBreakBefore && p.endsSection == null) {
+            sidedBreak(p);
+        }
+        if (!(b instanceof Paragraph bp && bp.endsSection != null)) {
+            sidedContent = true;
+        }
         edgeTop = false;
         quirkyMargin = 0;
         emitted++;
@@ -1516,13 +1545,18 @@ final class Flow {
             ctx.pageName(next);
             return cover(next, frame);
         }
-        Section ending = ctx.section(ctx.pageName());
+        Section ending = ctx.sidedPages() ? ctx.pageSection(ctx.pageName(), ctx.pageIndex())
+                : ctx.section(ctx.pageName());
         Paragraph mark = new Paragraph();
         mark.indentLeft = frame.left();
         mark.lineRule = Paragraph.LineRule.EXACT;
         mark.lineHeight = 1;
         mark.endsSection = ctx.ending(ending != null ? ending : ctx.defaultSection());
         emit(mark);
+        if (ctx.sidedPages()) {
+            ctx.pageSplit();
+            sidedContent = false;
+        }
         ctx.continuing(false);
         ctx.pageName(next);
         // the new section starts a page already, so a forced break right after it is the same break
