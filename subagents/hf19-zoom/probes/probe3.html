@@ -1,0 +1,4 @@
+<!doctype html><style>body{margin:0}</style>
+<div id=p style="zoom:2;width:200pt"><div id=a style="width:50%;height:10pt"></div></div>
+<div id=q style="width:200pt"><div id=b style="zoom:2;width:50%;height:10pt"></div></div>
+<script>window.onload=()=>{let o=[];for(const id of['p','a','q','b']){const e=document.getElementById(id),r=e.getBoundingClientRect();o.push(id+' rect='+r.width.toFixed(2)+'x'+r.height.toFixed(2));}document.body.innerHTML='<pre id=r>'+o.join('\n')+'</pre>';};</script>

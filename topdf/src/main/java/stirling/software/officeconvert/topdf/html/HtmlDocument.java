@@ -280,6 +280,7 @@ public final class HtmlDocument {
             root = root.child(htmlStyle, width, false);
         }
         Css.rootSize(root.size);
+        Css.rootZoom(root.zoom);
         Map<String, String> bodyStyle = resolved(cascade, body, root);
         Look bodyLook = root.child(bodyStyle, width, false);
         StyleSheet styles = new StyleSheet(bodyLook.run());
@@ -492,6 +493,9 @@ public final class HtmlDocument {
         Map<String, String> d = cascade.declared(e);
         Vars.resolve(d, Vars.scope(parent.vars, d));
         Css.expandShorthands(d);
+        float effZoom = parent.zoom * Css.zoom(d.get("zoom"));
+        float rootZoom = Css.rootZoom();
+        Css.scaleLengths(d, effZoom, rootZoom == 0 ? effZoom : effZoom / rootZoom);
         return d;
     }
 

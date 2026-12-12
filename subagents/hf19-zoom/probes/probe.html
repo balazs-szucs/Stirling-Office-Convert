@@ -1,0 +1,28 @@
+<!doctype html><style>body{margin:0}</style>
+<div id=a style="zoom:2;width:50pt;height:20pt;background:red"></div>
+<div id=b style="zoom:2;width:50px;height:20px"></div>
+<div id=c style="zoom:2;font-size:10pt;width:50pt">Text</div>
+<div id=d style="zoom:2"><div id=e style="font-size:10pt;width:50pt;height:10pt">Inner</div></div>
+<div id=f style="zoom:2"><div id=g style="zoom:3;width:10pt;height:10pt"></div></div>
+<div id=h style="zoom:2;width:50%"></div>
+<div id=i style="width:200px"><div id=j style="zoom:2;width:50%"></div></div>
+<div id=k style="zoom:2;font-size:10pt;width:5em;height:2em"></div>
+<div id=l style="zoom:150%;width:40pt;height:10pt"></div>
+<div id=m style="zoom:2;margin-left:10pt;padding-left:5pt;width:10pt;height:5pt;border-left:2pt solid #000"></div>
+<img id=n style="zoom:2" width="50" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+<div id=o style="zoom:2"><img id=p width="50" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div>
+<div id=q style="zoom:0.5;width:50pt;height:20pt"></div>
+<div id=r style="zoom:normal;width:50pt;height:20pt"></div>
+<div id=s style="zoom:2;width:calc(10pt + 5%);height:10pt"></div>
+<script>
+window.onload=()=>{
+ const ids=['a','b','c','d','e','f','g','h','i','j','k','l','m','n','o','p','q','r','s'];
+ let out=[];
+ for(const id of ids){const el=document.getElementById(id);const r=el.getBoundingClientRect();const cs=getComputedStyle(el);
+  let extra='';
+  if(id=='m') extra=' ml='+cs.marginLeft+' pl='+cs.paddingLeft+' bw='+cs.borderLeftWidth;
+  if(id=='c'||id=='e'||id=='k') extra=' fs='+cs.fontSize+' lh='+cs.lineHeight;
+  out.push(id+' rect='+r.width.toFixed(2)+'x'+r.height.toFixed(2)+' off='+el.offsetWidth+'x'+el.offsetHeight+' w='+cs.width+' h='+cs.height+extra);}
+ document.body.innerHTML='<pre id=r>'+out.join('\n')+'</pre>';
+};
+</script>

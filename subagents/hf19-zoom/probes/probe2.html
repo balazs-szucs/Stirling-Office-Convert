@@ -1,0 +1,22 @@
+<!doctype html><style>body{margin:0} html{font-size:10pt}</style>
+<img id=a style="zoom:2" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAQCAIAAADrtar6AAAAIUlEQVR4nGP4z8AwIGhgbB21eNTiUYtHLR61eNTiQWkxAJ5zfZ+3Y5QvAAAAAElFTkSuQmCC">
+<div id=b style="zoom:2"><img id=c src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAQCAIAAADrtar6AAAAIUlEQVR4nGP4z8AwIGhgbB21eNTiUYtHLR61eNTiQWkxAJ5zfZ+3Y5QvAAAAAElFTkSuQmCC"></div>
+<div id=d style="zoom:2;width:2rem;height:1rem"></div>
+<div id=e style="width:2rem;height:1rem"></div>
+<html style="zoom:2" id=root><body style="margin:0">
+<div id=f style="width:2rem;height:1rem"></div>
+<div id=g style="zoom:-1;width:10pt;height:10pt"></div>
+<div id=h style="zoom:banana;width:10pt;height:10pt"></div>
+<div id=i style="width:10pt;height:10pt;zoom:2">x<span id=j style="font-size:2em">yy</span></div>
+<div id=k style="zoom:2"><span id=l style="font-size:2em">zz</span></div>
+<div id=m style="font-size:10pt"><span id=n style="zoom:2;font-size:2em">ww</span></div>
+<script>
+window.onload=()=>{
+ const ids=['a','b','c','d','e','f','g','h','i','j','k','l','m','n'];
+ let out=[];
+ for(const id of ids){const el=document.getElementById(id);const r=el.getBoundingClientRect();const cs=getComputedStyle(el);
+  out.push(id+' rect='+r.width.toFixed(2)+'x'+r.height.toFixed(2)+' fs='+cs.fontSize+' w='+cs.width);}
+ out.push('root fs='+getComputedStyle(document.documentElement).fontSize);
+ document.body.innerHTML='<pre id=r>'+out.join('\n')+'</pre>';
+};
+</script>

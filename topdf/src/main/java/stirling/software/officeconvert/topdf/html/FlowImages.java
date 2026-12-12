@@ -35,7 +35,7 @@ final class FlowImages {
         }
         Float w = BoxCss.absolute(d.get("width"), look);
         if (w == null && !d.containsKey("width") && e.attr("width").matches("[0-9]{1,5}")) {
-            w = Integer.parseInt(e.attr("width")) * 0.75f;
+            w = Integer.parseInt(e.attr("width")) * 0.75f * look.zoom;
         }
         if (w != null && w > frame.width()) {
             ctx.wants(frame.left() + w);

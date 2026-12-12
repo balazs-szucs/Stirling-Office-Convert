@@ -55,6 +55,8 @@ final class Look {
     // the family is the bare generic monospace, which browsers set at 13px where the keyword says 16
     boolean monoOnly;
     float opacity = 1;
+    // the effective zoom: this element's own zoom times every ancestor's; sizes here are already zoomed
+    float zoom = 1;
     boolean hyphens;
     boolean autoSpaceLetters;
     boolean autoSpaceDigits;
@@ -96,6 +98,7 @@ final class Look {
         l.keywordPx = keywordPx;
         l.monoOnly = monoOnly;
         l.opacity = opacity;
+        l.zoom = zoom;
         return l;
     }
 
@@ -104,6 +107,7 @@ final class Look {
         Look l = copy();
         l.vars = Vars.scope(vars, d);
         l.opacity = opacity * Css.opacity(d.get("opacity"));
+        l.zoom = Math.min(10_000f, zoom * Css.zoom(d.get("zoom")));
         if (!inline) {
             // A background is painted by the box that sets it, so a block inside an inline does not inherit it
             l.vertAlign = 0;
@@ -131,11 +135,13 @@ final class Look {
         }
         if ((v = d.get("font-size")) != null) {
             l.keywordPx = keywordPx(v, keywordPx);
-            l.size = Math.max(1f, Math.min(400f, fontSize(v, size)));
+            // an em or percentage counts in the parent's unzoomed size, then zoom multiplies the result
+            float parentSize = zoom == 0 ? size : size / zoom;
+            l.size = Math.max(1f, Math.min(400f, fontSize(v, parentSize) * l.zoom));
         }
         boolean resized = l.monoOnly != monoOnly || d.containsKey("font-size");
         if (l.keywordPx > 0 && resized) {
-            l.size = l.keywordPx * 0.75f * (l.monoOnly ? 13f / 16f : 1f);
+            l.size = l.keywordPx * 0.75f * (l.monoOnly ? 13f / 16f : 1f) * l.zoom;
         }
         if ((v = d.get("font-weight")) != null) {
             l.bold = weight(v, bold);

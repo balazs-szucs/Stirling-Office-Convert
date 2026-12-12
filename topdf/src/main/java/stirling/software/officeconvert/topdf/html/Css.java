@@ -39,6 +39,102 @@ final class Css {
 
     static void clearRootSize() {
         ROOT_SIZE.remove();
+        ROOT_ZOOM.remove();
+    }
+
+    // The effective zoom of the root element, which rem lengths are already counted under
+    private static final ThreadLocal<Float> ROOT_ZOOM = ThreadLocal.withInitial(() -> 1f);
+
+    static void rootZoom(float zoom) {
+        ROOT_ZOOM.set(zoom);
+    }
+
+    static float rootZoom() {
+        return ROOT_ZOOM.get();
+    }
+
+    /** The factor a {@code zoom} declaration asks for: a number or a percentage, 1 when absent or invalid. */
+    static float zoom(String v) {
+        if (v == null) {
+            return 1f;
+        }
+        String s = v.strip().toLowerCase(Locale.ROOT);
+        if (s.isEmpty() || s.equals("normal")) {
+            return 1f;
+        }
+        try {
+            float f = s.endsWith("%") ? Float.parseFloat(s.substring(0, s.length() - 1).strip()) / 100f
+                    : Float.parseFloat(s);
+            return Float.isFinite(f) && f >= 0 ? Math.min(f, 100f) : 1f;
+        } catch (NumberFormatException e) {
+            return 1f;
+        }
+    }
+
+    // Properties whose values hold lengths that zoom multiplies; font-size is left to Look, which
+    // still knows the unzoomed size an em or percentage font size counts in
+    private static final java.util.Set<String> LENGTH_PROPERTIES = java.util.Set.of(
+            "width", "height", "min-width", "min-height", "max-width", "max-height",
+            "margin-top", "margin-right", "margin-bottom", "margin-left",
+            "margin-inline-start", "margin-inline-end", "margin-block-start", "margin-block-end",
+            "padding-top", "padding-right", "padding-bottom", "padding-left",
+            "padding-inline-start", "padding-inline-end", "padding-block-start", "padding-block-end",
+            "border", "border-top", "border-right", "border-bottom", "border-left", "border-width",
+            "outline-offset", "top", "right", "bottom", "left",
+            "inset", "inset-top", "inset-right", "inset-bottom", "inset-left",
+            "inset-inline-start", "inset-inline-end", "inset-block-start", "inset-block-end",
+            "gap", "row-gap", "column-gap", "column-width", "columns", "column-rule", "column-rule-width",
+            "flex-basis", "letter-spacing", "word-spacing", "text-indent", "line-height",
+            "background-position", "background-size", "box-shadow", "text-shadow",
+            "transform", "transform-origin", "perspective", "vertical-align", "border-spacing",
+            "grid-template-columns", "grid-template-rows", "grid-auto-columns", "grid-auto-rows");
+
+    private static final Pattern ABS_LENGTH = Pattern.compile(
+            "(?<![\\w.#])([+-]?(?:[0-9]+[.]?[0-9]*|[.]?[0-9]+))(px|pt|pc|in|cm|mm|q|rem)\\b",
+            Pattern.CASE_INSENSITIVE);
+
+    /** Multiplies the absolute lengths in {@code d}'s length-valued properties in place: by {@code factor}
+     * (the element's effective zoom), except rem, which {@link #length} already counts in the root's zoomed
+     * size and so only scales by {@code remFactor}. Percentages, em and unitless numbers are left alone:
+     * each already resolves against a size the zoom has reached. */
+    static void scaleLengths(Map<String, String> d, float factor, float remFactor) {
+        if (factor == 1f && remFactor == 1f) {
+            return;
+        }
+        for (Map.Entry<String, String> e : d.entrySet()) {
+            String key = e.getKey();
+            if (!LENGTH_PROPERTIES.contains(key) && !key.endsWith("-width") && !key.endsWith("-radius")) {
+                continue;
+            }
+            String value = e.getValue();
+            if (value == null) {
+                continue;
+            }
+            Matcher m = ABS_LENGTH.matcher(value);
+            if (!m.find()) {
+                continue;
+            }
+            m.reset();
+            StringBuilder out = new StringBuilder();
+            while (m.find()) {
+                float f;
+                try {
+                    f = Float.parseFloat(m.group(1)) * (m.group(2).equalsIgnoreCase("rem") ? remFactor : factor);
+                } catch (NumberFormatException ex) {
+                    continue;
+                }
+                String scaled = String.format(Locale.ROOT, "%.4f", f);
+                if (scaled.contains(".")) {
+                    scaled = scaled.replaceAll("0+$", "").replaceAll("[.]$", "");
+                }
+                if (scaled.equals("-0")) {
+                    scaled = "0";
+                }
+                m.appendReplacement(out, Matcher.quoteReplacement(scaled + m.group(2).toLowerCase(Locale.ROOT)));
+            }
+            m.appendTail(out);
+            e.setValue(out.toString());
+        }
     }
 
     static List<Rule> rules(String sheet, List<Rule> into, float viewportPx) {
