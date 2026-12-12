@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -19,6 +21,7 @@ import org.jsoup.select.Evaluator;
 import org.jsoup.select.QueryParser;
 
 import stirling.software.officeconvert.model.Block;
+import stirling.software.officeconvert.model.Inline;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.Picture;
 import stirling.software.officeconvert.model.Table;
@@ -77,6 +80,9 @@ final class HtmlTables {
             taken.add(new HashSet<>());
         }
         Table t = new Table();
+        boolean tableAvoids = BoxCss.avoidsBreaks(d);
+        Map<Element, Boolean> groupAvoids = new IdentityHashMap<>();
+        List<Object> rowGroups = new ArrayList<>();
         int columns = 0;
         for (int r = 0; r < rowCount; r++) {
             Element tr = rows.get(r);
@@ -84,6 +90,7 @@ final class HtmlTables {
             if (hidden(tr, rowDecl, look)) {
                 // a row the page hides keeps its place in the grid but shows nothing
                 t.rows.add(new Table.Row());
+                rowGroups.add(null);
                 continue;
             }
             Look rowLook = look.child(rowDecl, frame.width(), false);
@@ -143,6 +150,14 @@ final class HtmlTables {
             }
             row.header |= allHeads && !tr.select(HEAD_QUERY).isEmpty();
             t.rows.add(row);
+            Object group = null;
+            if (tableAvoids) {
+                group = table;
+            } else if (tr.parent() != null && groupAvoids.computeIfAbsent(tr.parent(),
+                    g -> BoxCss.avoidsBreaks(ctx.declared(g, look)))) {
+                group = tr.parent();
+            }
+            rowGroups.add(group);
         }
         if (columns == 0) {
             return null;
@@ -183,7 +198,99 @@ final class HtmlTables {
         }
         outerBorders(t, d);
         indent(t, table, d, look, frame, width, legacy);
+        avoidGroups(t, rowGroups, look);
         return t;
+    }
+
+    // A table or row group that avoids breaks keeps its rows on one page when the group fits a
+    // page: unsplittable rows alone still break between rows, so each row but the group's last
+    // also keeps with the next (its cells' last paragraphs keepNext). A group taller than a page
+    // is left splitting, as a browser breaks it anyway.
+    private void avoidGroups(Table t, List<Object> rowGroups, Look look) {
+        Map<Object, List<Integer>> groups = new LinkedHashMap<>();
+        for (int r = 0; r < rowGroups.size() && r < t.rows.size(); r++) {
+            if (rowGroups.get(r) != null) {
+                groups.computeIfAbsent(rowGroups.get(r), k -> new ArrayList<>()).add(r);
+            }
+        }
+        for (List<Integer> rows : groups.values()) {
+            if (!groupFitsPage(t, rows, look)) {
+                continue;
+            }
+            for (int r : rows) {
+                t.rows.get(r).splits = false;
+            }
+            for (int i = 0; i < rows.size() - 1; i++) {
+                for (Table.Cell cell : t.rows.get(rows.get(i)).cells) {
+                    if (cell.vMerge == 2) {
+                        continue;
+                    }
+                    List<Block> blocks = cell.blocks();
+                    if (!blocks.isEmpty() && blocks.getLast() instanceof Paragraph p) {
+                        p.keepNext = true;
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean groupFitsPage(Table t, List<Integer> rows, Look look) {
+        float room = ctx.pageRoom();
+        if (room <= 0) {
+            return true;
+        }
+        float height = 0;
+        for (int r : rows) {
+            Table.Row row = t.rows.get(r);
+            float rowHeight = Math.max(0, row.height);
+            int col = 0;
+            for (Table.Cell cell : row.cells) {
+                float width = 0;
+                for (int c = col; c < col + Math.max(1, cell.gridSpan) && c < t.columnWidths.size(); c++) {
+                    width += t.columnWidths.get(c);
+                }
+                col += Math.max(1, cell.gridSpan);
+                if (cell.vMerge == 2) {
+                    continue;
+                }
+                rowHeight = Math.max(rowHeight,
+                        cellHeight(cell, width - t.cellMarginLeft - t.cellMarginRight, look));
+            }
+            height += rowHeight;
+            if (height > room) {
+                return false;
+            }
+        }
+        return height <= room;
+    }
+
+    // Rough line estimate against the page, as in Flow's grid-item guard: overestimating only
+    // leaves a group splitting as it did before, underestimating could strand it on a fresh page
+    private static float cellHeight(Table.Cell cell, float width, Look look) {
+        float size = Math.max(1, look.size);
+        float perLine = Math.max(1, Math.max(MIN_COLUMN, width) / (size * 0.5f));
+        float height = 0;
+        for (Paragraph p : cell.flatParagraphs()) {
+            int chars = 0;
+            float paraSize = size;
+            for (Inline in : p.inlines) {
+                if (in instanceof Inline.Text text) {
+                    chars += text.text().length();
+                    if (text.style() != null) {
+                        paraSize = Math.max(paraSize, text.style().size());
+                    }
+                } else if (in instanceof Inline.Break) {
+                    chars += (int) perLine;
+                }
+            }
+            float line = Math.max(size, paraSize) * 1.5f;
+            if (p.lineRule == Paragraph.LineRule.EXACT && p.lineHeight > 0) {
+                line = Math.max(line, p.lineHeight);
+            }
+            height += Math.max(1, (int) Math.ceil(chars / perLine)) * line + Math.max(0, p.spaceBefore)
+                    + Math.max(0, p.spaceAfter);
+        }
+        return height;
     }
 
     private static final float MAX_SPACER_ROW = 90;
