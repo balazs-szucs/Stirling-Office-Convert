@@ -30,12 +30,15 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.common.function.PDFunctionType2;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
+import org.apache.pdfbox.pdmodel.graphics.pattern.PDTilingPattern;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType2;
@@ -371,5 +374,63 @@ class PdfToSvgTest {
             }
         }
         assertEquals(List.of("https://example.com/ok"), links, "only the web link leaves the file");
+    }
+
+    private static PDDocument tilingDoc(float step) throws IOException {
+        PDDocument doc = new PDDocument();
+        PDPage page = new PDPage();
+        PDResources resources = new PDResources();
+        PDTilingPattern pattern = new PDTilingPattern();
+        pattern.setBBox(new PDRectangle(0, 0, 80, 80));
+        pattern.setXStep(step);
+        pattern.setYStep(step);
+        pattern.setPaintType(PDTilingPattern.PAINT_COLORED);
+        pattern.setTilingType(PDTilingPattern.TILING_CONSTANT_SPACING);
+        pattern.setResources(new PDResources());
+        try (OutputStream out = pattern.getContentStream().createOutputStream()) {
+            out.write("0.5 g 0 64 80 8 re f".getBytes(StandardCharsets.US_ASCII));
+        }
+        resources.put(COSName.getPDFName("P0"), pattern);
+        page.setResources(resources);
+        PDStream stream = new PDStream(doc);
+        try (OutputStream out = stream.createOutputStream()) {
+            out.write("/Pattern cs /P0 scn 0 0 300 300 re f".getBytes(StandardCharsets.US_ASCII));
+        }
+        page.setContents(stream);
+        doc.addPage(page);
+        return doc;
+    }
+
+    private static int patternGroups(String svg) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("<pattern .*?</pattern>", java.util.regex.Pattern.DOTALL).matcher(svg);
+        assertTrue(m.find(), "a pattern tile: " + svg);
+        String tile = m.group();
+        int groups = 0;
+        for (int i = tile.indexOf("<g transform="); i >= 0; i = tile.indexOf("<g transform=", i + 1)) {
+            groups++;
+        }
+        return groups;
+    }
+
+    @Test
+    void tilingArtworkOutsideTheStepStillFillsTheTile() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PDDocument doc = tilingDoc(15)) {
+            PdfToSvg.writePage(doc, 0, out, PdfToSvg.Options.defaults());
+        }
+        String svg = out.toString(StandardCharsets.UTF_8);
+        assertTrue(svg.contains("width=\"15\""), svg);
+        assertEquals(36, patternGroups(svg), "the 80x80 cell shifted by 15pt steps into its own tile: " + svg);
+        assertTrue(svg.contains("translate(0 -60)"), svg);
+    }
+
+    @Test
+    void tilingArtworkInsideTheStepKeepsOneTileCopy() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PDDocument doc = tilingDoc(80)) {
+            PdfToSvg.writePage(doc, 0, out, PdfToSvg.Options.defaults());
+        }
+        assertEquals(1, patternGroups(out.toString(StandardCharsets.UTF_8)));
     }
 }
