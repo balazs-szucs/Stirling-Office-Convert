@@ -60,8 +60,8 @@ final class DrawingReader {
         }
         dr.distT = Ooxml.emu(d.attr("distT"), 0);
         dr.distB = Ooxml.emu(d.attr("distB"), 0);
-        dr.distL = Ooxml.emu(d.attr("distL"), 0);
-        dr.distR = Ooxml.emu(d.attr("distR"), 0);
+        dr.distL = Ooxml.emu(d.attr("distL"), Units.emu(114300));
+        dr.distR = Ooxml.emu(d.attr("distR"), Units.emu(114300));
         XEl docPr = d.child("wp:docPr");
         if (docPr != null && Ooxml.flag(docPr.attr("hidden"), false)) {
             dr.hidden = true;
