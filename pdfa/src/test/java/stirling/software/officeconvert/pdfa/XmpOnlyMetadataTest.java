@@ -96,6 +96,42 @@ class XmpOnlyMetadataTest {
         }
     }
 
+    @Test
+    void xmpDatesFollowTheXmpProfileNotJustIso8601() {
+        // XMP dates end the zone at hh:mm; a zone with seconds is ISO-8601 but not XMP, and readers reject it.
+        for (String value : new String[] {"2020", "2020-01", "2020-01-02", "2020-01-02T03:04", "2020-01-02T03:04:05Z",
+                "2020-01-02T03:04:05.25", "2020-01-02T03:04:05+01:00", "2020-01-02T03:04:05-05:30"}) {
+            assertTrue(XmpExtensions.scalar(value, "Date"), value);
+        }
+        for (String value : new String[] {"2020-01-02T03:04:05+01:00:18", "2020-01-02T03:04:05+24:00",
+                "2020-02-30", "2020-13-01", "2020-01-02T24:00:00Z", "2020-W01-1", "not a date", ""}) {
+            assertFalse(XmpExtensions.scalar(value, "Date"), value);
+        }
+    }
+
+    @Test
+    void datesWithZoneSecondsInXmpDoNotReachTheOutput() throws Exception {
+        String xmp = "<rdf:RDF xmlns:rdf='" + XmpCarryOver.RDF + "'><rdf:Description"
+                + " xmlns:dc='" + XmpProperties.DC + "' xmlns:xmp='" + XmpProperties.XMP + "' xmlns:photoshop='"
+                + XmpProperties.PHOTOSHOP + "'>"
+                + "<dc:title><rdf:Alt><rdf:li xml:lang='x-default'>Zones</rdf:li></rdf:Alt></dc:title>"
+                + "<xmp:CreateDate>2019-05-06T07:08:09+02:00:30</xmp:CreateDate>"
+                + "<photoshop:DateCreated>2020-01-02T03:04:05+01:00:18</photoshop:DateCreated>"
+                + "</rdf:Description></rdf:RDF>";
+        RawPdf pdf = RawPdf.page("", "");
+        pdf.add(RawPdf.stream("/Type/Metadata/Subtype/XML", xmp));
+        pdf.set(1, "<</Type/Catalog/Pages 2 0 R/Metadata 5 0 R>>");
+        Path output = dir.resolve("zones.pdf");
+        PdfToPdfA.convert(Hostile.write(dir, "zones", pdf), output, PdfToPdfA.Options.defaults());
+        try (PDDocument doc = Loader.loadPDF(output.toFile())) {
+            assertNull(doc.getDocumentInformation().getCreationDate());
+            String out = new String(doc.getDocumentCatalog().getMetadata().toByteArray(), StandardCharsets.UTF_8);
+            assertFalse(out.contains("+01:00:18"), out);
+            assertFalse(out.contains("+02:00:30"), out);
+            assertFalse(out.contains("DateCreated"), out);
+        }
+    }
+
     private static RawPdf sample(boolean invalid) {
         String properties = "<dc:title><rdf:Alt><rdf:li xml:lang='x-default'>Title</rdf:li>"
                 + "<rdf:li xml:lang='fr'>Titre</rdf:li></rdf:Alt></dc:title>"

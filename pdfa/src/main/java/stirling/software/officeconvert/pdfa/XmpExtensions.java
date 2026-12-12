@@ -150,17 +150,36 @@ final class XmpExtensions {
         };
     }
 
+    // The XMP date profile: no week or ordinal dates, and a zone offset ends at hh:mm (no offset seconds).
+    private static final java.util.regex.Pattern XMP_DATE = java.util.regex.Pattern.compile(
+            "^(\\d{4})(?:-(\\d{2})(?:-(\\d{2})(?:[Tt](\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?(Z|z|[+-]\\d{2}:\\d{2})?)?)?)?$");
+
     private static boolean date(String value) {
+        var m = XMP_DATE.matcher(value);
+        if (!m.matches()) {
+            return false;
+        }
         try {
-            java.time.temporal.TemporalAccessor ignored = java.time.format.DateTimeFormatter.ISO_DATE_TIME.parse(value);
-            return ignored != null;
-        } catch (java.time.format.DateTimeParseException e) {
-            try {
-                java.time.LocalDate.parse(value);
-                return true;
-            } catch (java.time.format.DateTimeParseException invalid) {
+            if (m.group(3) != null) {
+                java.time.LocalDate.of(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)),
+                        Integer.parseInt(m.group(3)));
+            } else if (m.group(2) != null) {
+                int month = Integer.parseInt(m.group(2));
+                if (month < 1 || month > 12) {
+                    return false;
+                }
+            }
+            if (m.group(4) != null && (Integer.parseInt(m.group(4)) > 23 || Integer.parseInt(m.group(5)) > 59
+                    || m.group(6) != null && Integer.parseInt(m.group(6)) > 60)) {
                 return false;
             }
+            String zone = m.group(7);
+            if (zone != null && !zone.equalsIgnoreCase("Z")) {
+                java.time.ZoneOffset.of(zone);
+            }
+            return true;
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 
