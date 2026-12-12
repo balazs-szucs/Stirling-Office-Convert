@@ -701,6 +701,12 @@ final class EpubBook {
     }
 
     private static void rewrite(Element body, String chapterPath, int chapter, Map<String, Integer> chapterOf) {
+        // A static rendition cannot play embedded media; keep its fallback content instead of
+        // dropping the whole subtree with the (skipped) media element. Media overlays (SMIL)
+        // need no such handling: they only point at content-document fragments, never hold text.
+        for (Element media : body.select("audio, video")) {
+            media.unwrap();
+        }
         for (Element e : body.select("[id]")) {
             e.attr("id", "epub-c" + chapter + "-" + e.id());
         }
