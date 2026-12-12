@@ -92,6 +92,10 @@ public final class FontResolver {
         boolean mono = !ocrFont && (FontNames.looksMono(family) || fd != null && fd.isFixedPitch());
         boolean symbolic = FontNames.isSymbolFamily(family);
         mono |= !ocrFont && !symbolic && (unnamed || placeholder(lowerPs)) && GlyphShapes.fixedPitch(font);
+        Boolean pitch = ocrFont || symbolic ? null : GlyphShapes.fixedPitchVerdict(font);
+        if (pitch != null) {
+            mono = pitch;
+        }
         boolean serif = !mono && (FontNames.looksSerif(family) || fd != null && fd.isSerif());
         boolean substituted = FontNames.isTexFont(ps) && !"Cambria Math".equals(family);
         if (!symbolic && (unnamed || !FontNames.isOfficeFont(family))) {

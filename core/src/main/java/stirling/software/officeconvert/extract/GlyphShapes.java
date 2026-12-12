@@ -126,12 +126,22 @@ final class GlyphShapes {
     }
 
     static boolean fixedPitch(PDFont font) {
+        return Boolean.TRUE.equals(fixedPitchVerdict(font));
+    }
+
+    /** Measured advances verdict: TRUE mono, FALSE proportional, null when unmeasurable. */
+    static Boolean fixedPitchVerdict(PDFont font) {
         if (TexControlCodes.pkFont(font)) {
-            return evenWidths(definedWidths((PDType3Font) font));
+            List<Float> widths = definedWidths((PDType3Font) font);
+            long n = widths.stream().filter(w -> w != null && w > 0).count();
+            return n >= 5 ? evenWidths(widths) : null;
         }
         float narrow = widthOf(font, "i", "l");
         float wide = widthOf(font, "m", "w");
-        return narrow > 0 && wide > 0 && Math.abs(wide - narrow) <= 0.02f * wide;
+        if (narrow <= 0 || wide <= 0) {
+            return null;
+        }
+        return Math.abs(wide - narrow) <= 0.02f * wide;
     }
 
     private static List<Float> definedWidths(PDType3Font font) {
