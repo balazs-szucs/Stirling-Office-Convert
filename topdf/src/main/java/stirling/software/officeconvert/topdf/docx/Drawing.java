@@ -116,6 +116,9 @@ final class Drawing {
     // Depth below the text baseline of an inline equation; negative for objects that sit on the text descent
     float baselineDepth = -1;
 
+    // Alt text from descr, or null.
+    String alt;
+
     boolean wraps() {
         return !inline && !wrap.equals("none") && !wrap.equals("inline");
     }

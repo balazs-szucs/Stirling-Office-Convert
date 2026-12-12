@@ -2,6 +2,7 @@ package stirling.software.officeconvert.topdf.docx;
 
 import java.awt.Color;
 import java.util.List;
+import java.util.Objects;
 
 import stirling.software.officeconvert.topdf.font.ColorEmoji;
 import stirling.software.officeconvert.topdf.font.FontFace;
@@ -11,6 +12,7 @@ import stirling.software.officeconvert.topdf.io.DecodedPicture;
 import stirling.software.officeconvert.topdf.pdf.Crop;
 import stirling.software.officeconvert.topdf.pdf.Fill;
 import stirling.software.officeconvert.topdf.pdf.Stroke;
+import stirling.software.officeconvert.topdf.pdf.StructNode;
 import stirling.software.officeconvert.topdf.pdf.TextStyle;
 
 final class LinePainter {
@@ -199,7 +201,7 @@ final class LinePainter {
         return sum;
     }
 
-    static void paint(Line line, List<Op> ops, Ctx ctx, List<Inline.NoteRef> notes) {
+    static void paint(Line line, List<Op> ops, Ctx ctx, List<Inline.NoteRef> notes, Para para) {
         float base = line.baseline;
         for (Line.Slice s : line.slices) {
             Item it = s.item;
@@ -218,8 +220,28 @@ final class LinePainter {
         Look runLook = null;
         float runEnd = 0;
         float runExtra = 0;
+        Inline.Link openStructLink = null;
+        StructNode openLinkNode = null;
         for (Line.Slice s : line.slices) {
             Item it = s.item;
+            // Link text paints inside its own element.
+            if (ctx.structsActive && s.w > 0 && !Objects.equals(it.link, openStructLink)) {
+                flush(ops, run, runStart, runLook, base, line);
+                run.setLength(0);
+                runStart = null;
+                runLook = null;
+                if (openLinkNode != null) {
+                    ops.add(new Op.LinkClose());
+                    openLinkNode = null;
+                }
+                openStructLink = it.link;
+                if (openStructLink != null) {
+                    openLinkNode = ctx.linkFor(para, openStructLink);
+                    if (openLinkNode != null) {
+                        ops.add(new Op.LinkOpen(openLinkNode));
+                    }
+                }
+            }
             if (it.kind == Item.Kind.TEXT && !it.shaped && s.to > s.from) {
                 if (runStart != null && runLook == it.look && Math.abs(runEnd - s.x) < 0.01f && s.charExtra == 0
                         && runExtra == 0 && s.wordExtra == runStart.wordExtra) {
@@ -261,7 +283,15 @@ final class LinePainter {
                     drop = it.drawing.baselineDepth - (line.objectsOnBaseline && it.look != null ? it.look.rise() : 0);
                 }
                 float top = base + drop - it.objectHeight;
+                // Captioned picture paints inside Figure.
+                StructNode figure = ctx.figureFor(it.drawing);
+                if (figure != null) {
+                    ops.add(new Op.StructOpen(figure));
+                }
                 DrawingPainter.paint(it.drawing, s.x + it.drawing.effL, top + it.drawing.effT, ops, ctx);
+                if (figure != null) {
+                    ops.add(new Op.StructClose());
+                }
             }
         }
         flush(ops, run, runStart, runLook, base, line);
@@ -271,6 +301,9 @@ final class LinePainter {
                 ops.add(new Op.Text(last.x + last.w, base - last.item.look.rise(), "-", last.item.look.style()));
             }
         }
+        if (openLinkNode != null) {
+            ops.add(new Op.LinkClose());
+        }
         decorations(line, ops);
         Inline.Link open = null;
         float linkX0 = 0;
@@ -279,7 +312,8 @@ final class LinePainter {
             Inline.Link link = s.w > 0 ? s.item.link : open;
             if (link != open) {
                 if (open != null && linkX1 > linkX0) {
-                    ops.add(new Op.Link(linkX0, 0, linkX1 - linkX0, line.height, open.url(), open.anchor()));
+                    ops.add(new Op.Link(linkX0, 0, linkX1 - linkX0, line.height, open.url(), open.anchor(),
+                            ctx.linkFor(para, open)));
                 }
                 open = link;
                 linkX0 = s.x;
@@ -292,7 +326,8 @@ final class LinePainter {
             }
         }
         if (open != null && linkX1 > linkX0) {
-            ops.add(new Op.Link(linkX0, 0, linkX1 - linkX0, line.height, open.url(), open.anchor()));
+            ops.add(new Op.Link(linkX0, 0, linkX1 - linkX0, line.height, open.url(), open.anchor(),
+                    ctx.linkFor(para, open)));
         }
         for (Item z : line.zero) {
             if (z.kind == Item.Kind.BOOKMARK) {

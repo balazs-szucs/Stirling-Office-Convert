@@ -37,9 +37,13 @@ final class CanvasLinks {
     }
 
     boolean link(float x, float y, float w, float h, String url) throws IOException {
+        return linkAnnot(x, y, w, h, url) != null;
+    }
+
+    PDAnnotationLink linkAnnot(float x, float y, float w, float h, String url) throws IOException {
         String safe = SafeLinks.safeUrl(url);
         if (safe == null || !(w > 0 && h > 0) || page == null) {
-            return false;
+            return null;
         }
         PDAnnotationLink link = new PDAnnotationLink();
         link.setRectangle(pdfRect(x, y, w, h));
@@ -49,7 +53,7 @@ final class CanvasLinks {
         action.setURI(safe);
         link.setAction(action);
         addAnnotation(page, link);
-        return true;
+        return link;
     }
 
     void field(float x, float y, float w, float h, FormField field, float size, Color color, PDFormXObject look) {
@@ -62,6 +66,12 @@ final class CanvasLinks {
     void linkTo(float x, float y, float w, float h, String destination) {
         if (w > 0 && h > 0 && page != null) {
             output.link(page, pdfRect(x, y, w, h), destination);
+        }
+    }
+
+    void linkTo(float x, float y, float w, float h, String destination, StructNode node) {
+        if (w > 0 && h > 0 && page != null) {
+            output.link(page, pdfRect(x, y, w, h), destination, node);
         }
     }
 

@@ -27,6 +27,7 @@ import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
 import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
 import org.apache.pdfbox.util.Matrix;
 
@@ -65,6 +66,8 @@ public final class PdfCanvas implements Closeable {
     private final CanvasText writer;
 
     private boolean closed;
+
+    private int markedDepth;
 
     private final String marked;
 
@@ -384,6 +387,53 @@ public final class PdfCanvas implements Closeable {
         return links.link(x, y, w, h, url);
     }
 
+    /** Like {@link #link}, but returns the annotation. */
+    public PDAnnotationLink linkAnnot(float x, float y, float w, float h, String url) throws IOException {
+        open();
+        return links.linkAnnot(x, y, w, h, url);
+    }
+
+    /** Begins marked content for a node; no-op on form canvases. */
+    public void setNode(StructNode node) throws IOException {
+        Objects.requireNonNull(node, "node");
+        if (page == null) {
+            return;
+        }
+        ready();
+        int mcid = output.nextMcid(index);
+        node.addMcr(index, mcid);
+        cs.beginMarkedContent(COSName.getPDFName(node.type()), mcid);
+        markedDepth++;
+    }
+
+    public void clearNode() throws IOException {
+        if (page == null) {
+            return;
+        }
+        ready();
+        cs.endMarkedContent();
+        markedDepth--;
+    }
+
+    /** Opens an Artifact sequence. */
+    public void beginArtifact() throws IOException {
+        if (page == null) {
+            return;
+        }
+        ready();
+        cs.beginMarkedContent(COSName.getPDFName("Artifact"));
+        markedDepth++;
+    }
+
+    public void endArtifact() throws IOException {
+        if (page == null) {
+            return;
+        }
+        ready();
+        cs.endMarkedContent();
+        markedDepth--;
+    }
+
     public void field(float x, float y, float w, float h, FormField field, float size, Color color,
             PDFormXObject look) {
         Objects.requireNonNull(field, "field");
@@ -395,6 +445,13 @@ public final class PdfCanvas implements Closeable {
         Objects.requireNonNull(destination, "destination");
         open();
         links.linkTo(x, y, w, h, destination);
+    }
+
+    public void linkTo(float x, float y, float w, float h, String destination, StructNode node) {
+        Objects.requireNonNull(destination, "destination");
+        Objects.requireNonNull(node, "node");
+        open();
+        links.linkTo(x, y, w, h, destination, node);
     }
 
     public void linkToPage(float x, float y, float w, float h, int pageIndex, float yTop) {
@@ -435,6 +492,10 @@ public final class PdfCanvas implements Closeable {
                 cs.restoreGraphicsState();
             }
             cs.restoreGraphicsState();
+            while (markedDepth > 0) {
+                cs.endMarkedContent();
+                markedDepth--;
+            }
             if (marked != null) {
                 cs.endMarkedContent();
             }

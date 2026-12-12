@@ -10,6 +10,7 @@ import stirling.software.officeconvert.topdf.io.DecodedPicture;
 import stirling.software.officeconvert.topdf.pdf.Crop;
 import stirling.software.officeconvert.topdf.pdf.Fill;
 import stirling.software.officeconvert.topdf.pdf.Stroke;
+import stirling.software.officeconvert.topdf.pdf.StructNode;
 import stirling.software.officeconvert.topdf.pdf.TextStyle;
 
 sealed interface Op {
@@ -31,7 +32,17 @@ sealed interface Op {
     record Image(DecodedPicture picture, float x, float y, float w, float h, Crop crop, float rotation, boolean flipH,
             boolean flipV, float alpha) implements Op {}
 
-    record Link(float x, float y, float w, float h, String url, String anchor) implements Op {}
+    record Link(float x, float y, float w, float h, String url, String anchor, StructNode struct) implements Op {}
+
+    // Opens marked content while structuring.
+    record StructOpen(StructNode node) implements Op {}
+
+    record StructClose() implements Op {}
+
+    // Link element; matching close ends it.
+    record LinkOpen(StructNode node) implements Op {}
+
+    record LinkClose() implements Op {}
 
     record Field(float x, float y, float w, float h, FormField field, float size, Color color, List<Op> look)
             implements Op {}

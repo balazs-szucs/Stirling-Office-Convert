@@ -90,6 +90,7 @@ final class PageFlow extends Region {
     }
 
     static PageFlow layout(Ctx ctx) {
+        ctx.prepareStructs();
         PageFlow flow = new PageFlow(ctx);
         flow.run();
         Set<Para> breaks = Collections.newSetFromMap(new IdentityHashMap<>());

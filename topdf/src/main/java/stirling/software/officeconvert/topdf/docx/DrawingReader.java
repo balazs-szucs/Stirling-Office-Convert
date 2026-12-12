@@ -40,6 +40,14 @@ final class DrawingReader {
         return fonts;
     }
 
+    private static String altText(String descr) {
+        if (descr == null) {
+            return null;
+        }
+        String text = descr.replaceAll("\\s+", " ").strip();
+        return text.isEmpty() ? null : text;
+    }
+
     Drawing drawingML(XEl d) {
         if (!d.is("wp:inline") && !d.is("wp:anchor")) {
             return null;
@@ -65,6 +73,18 @@ final class DrawingReader {
         XEl docPr = d.child("wp:docPr");
         if (docPr != null && Ooxml.flag(docPr.attr("hidden"), false)) {
             dr.hidden = true;
+        }
+        if (docPr != null) {
+            dr.alt = altText(docPr.attr("descr"));
+            if (dr.alt == null) {
+                dr.alt = altText(docPr.attr("title"));
+            }
+        }
+        if (dr.alt == null) {
+            XEl cNvPr = d.path("a:graphic", "a:graphicData", "pic:pic", "pic:nvPicPr", "pic:cNvPr");
+            if (cNvPr != null) {
+                dr.alt = altText(cNvPr.attr("descr"));
+            }
         }
         if (!dr.inline) {
             anchor(d, dr);
