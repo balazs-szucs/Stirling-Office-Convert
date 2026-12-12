@@ -510,9 +510,82 @@ class EpubToPdfTest {
         assertEquals("#epub-c1{color:red}\n", EpubBook.scoped("body{color:red}", 1, 0));
         assertEquals("#epub-c1 p, #epub-c1.x{a:b}\n", EpubBook.scoped("p, body.x{a:b}", 1, 0));
         assertEquals("@media print{#epub-c1 h1{a:b}\n}\n", EpubBook.scoped("@media print{h1{a:b}}", 1, 0));
-        assertEquals("", EpubBook.scoped("@page{margin:0}", 1, 0));
+        assertEquals("@page{margin:0}\n", EpubBook.scoped("@page{margin:0}", 1, 0));
+        assertEquals("@page small{size:5in 7in}\n", EpubBook.scoped("@page small{size:5in 7in}", 1, 0));
         assertEquals("#epub-c2 #epub-c2-intro p{a:b}\n", EpubBook.scoped("#intro p{a:b}", 2, 0));
         assertEquals("#epub-c1 p{a:b}\n", EpubBook.scoped("/* note */p{a:b}/* open", 1, 0));
+    }
+
+    private static String filler() {
+        String sentence = "The quick brown fox jumps over the lazy dog near the river bank. ";
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            out.append("<p>").append(sentence.repeat(6)).append("</p>");
+        }
+        return out.toString();
+    }
+
+    private static Map<String, byte[]> namedPageBook(boolean inline) throws IOException {
+        Map<String, byte[]> e = new LinkedHashMap<>();
+        e.put("META-INF/container.xml", utf8("<?xml version=\"1.0\"?><container version=\"1.0\" "
+                + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
+                + "<rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>"
+                + "</rootfiles></container>"));
+        e.put("OEBPS/content.opf", utf8("<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" "
+                + "version=\"3.0\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>Named Page Book"
+                + "</dc:title></metadata><manifest>"
+                + "<item id=\"c1\" href=\"text/one.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"c2\" href=\"text/two.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"css\" href=\"styles/book.css\" media-type=\"text/css\"/>"
+                + "</manifest><spine><itemref idref=\"c1\"/><itemref idref=\"c2\"/></spine></package>"));
+        String plate = "@page small { size: 5in 7in; margin: 36pt } .plate { page: small } p { margin: 0 }";
+        String head = inline ? "<style>" + plate + "</style>"
+                : "<link rel=\"stylesheet\" href=\"../styles/book.css\"/>";
+        e.put("OEBPS/text/one.xhtml", utf8(chapter(head, "<h1>Chapter One</h1>"
+                + "<p>Opening line on the book page.</p>"
+                + "<div class=\"plate\"><p>PLATE on the small page.</p></div>" + filler()
+                + "<p>TAILMARKER ends chapter one.</p>")));
+        e.put("OEBPS/text/two.xhtml", utf8(chapter(head, "<h1>Chapter Two</h1>"
+                + "<p>Second chapter text on the book page.</p>")));
+        e.put("OEBPS/styles/book.css", utf8(plate));
+        return e;
+    }
+
+    private void assertNamedPageEndsWithItsElement(Path epub, String name) throws IOException {
+        Path out = dir.resolve(name);
+        OfficeToPdf.convert(epub, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(4, doc.getNumberOfPages());
+            float[][] sizes = {{595.3f, 841.9f}, {360f, 504f}, {595.3f, 841.9f}, {595.3f, 841.9f}};
+            String[] texts = {"Opening line", "PLATE", "TAILMARKER", "Chapter Two"};
+            for (int i = 0; i < sizes.length; i++) {
+                assertEquals(sizes[i][0], doc.getPage(i).getMediaBox().getWidth(), 1f, "page " + (i + 1) + " width");
+                assertEquals(sizes[i][1], doc.getPage(i).getMediaBox().getHeight(), 1f,
+                        "page " + (i + 1) + " height");
+                assertTrue(pageText(doc, i + 1).contains(texts[i]),
+                        "page " + (i + 1) + ": " + pageText(doc, i + 1));
+            }
+        }
+    }
+
+    @Test
+    void aNamedPageFromTheBookStyleSheetEndsWithItsElement() throws IOException {
+        assertNamedPageEndsWithItsElement(epub("named-link.epub", namedPageBook(false)), "named-link.pdf");
+    }
+
+    @Test
+    void aNamedPageFromAChapterStyleEndsWithItsElement() throws IOException {
+        assertNamedPageEndsWithItsElement(epub("named-inline.epub", namedPageBook(true)), "named-inline.pdf");
+    }
+
+    @Test
+    void synthNamedPageFixtureConvertsAsDocumented() throws IOException {
+        Path in = dir.resolve("input.epub");
+        try (var resource = EpubToPdfTest.class.getResourceAsStream("/synth/named-page-epub/input.epub")) {
+            assertTrue(resource != null, "synth input.epub missing");
+            Files.copy(resource, in);
+        }
+        assertNamedPageEndsWithItsElement(in, "fixture.pdf");
     }
 
     @Test

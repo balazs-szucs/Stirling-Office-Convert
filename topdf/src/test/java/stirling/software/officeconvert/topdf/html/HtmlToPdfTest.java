@@ -306,11 +306,61 @@ class HtmlToPdfTest {
         Path out = dir.resolve("named.pdf");
         OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
         try (PDDocument doc = Loader.loadPDF(out.toFile())) {
-            assertEquals(3, doc.getNumberOfPages());
+            // Unknown name: own group on the unnamed page.
+            assertEquals(4, doc.getNumberOfPages());
             assertEquals(595.3f, doc.getPage(0).getMediaBox().getWidth(), 1f);
             assertEquals(841.9f, doc.getPage(1).getMediaBox().getWidth(), 1f);
             assertEquals(419.5f, doc.getPage(2).getMediaBox().getWidth(), 1f);
+            assertEquals(595.3f, doc.getPage(3).getMediaBox().getWidth(), 1f);
             assertTrue(new PDFTextStripper().getText(doc).contains("Still small"));
+        }
+    }
+
+    @Test
+    void aNamedPageEndsWithItsElement() throws IOException {
+        Path in = Files.writeString(dir.resolve("named-end.html"), "<style>@page{size:A4;margin:36pt}"
+                + "@page wide{size:A5 landscape;margin:36pt}.w{page:wide}"
+                + "@page tall{size:A5;margin:36pt}.t{page:tall}p{margin:0}</style>"
+                + "<p>Default first</p><div class=w><p>Wide outer</p>"
+                + "<div class=t><p>Tall inner</p></div><p>Wide again</p></div>"
+                + "Bare tail<p>Default again</p>", StandardCharsets.UTF_8);
+        Path out = dir.resolve("named-end.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(5, doc.getNumberOfPages());
+            float[][] sizes = {{595.3f, 841.9f}, {595.3f, 419.5f}, {419.5f, 595.3f}, {595.3f, 419.5f},
+                    {595.3f, 841.9f}};
+            String[] texts = {"Default first", "Wide outer", "Tall inner", "Wide again", "Bare tail"};
+            PDFTextStripper stripper = new PDFTextStripper();
+            for (int i = 0; i < sizes.length; i++) {
+                assertEquals(sizes[i][0], doc.getPage(i).getMediaBox().getWidth(), 1f, "page " + (i + 1));
+                assertEquals(sizes[i][1], doc.getPage(i).getMediaBox().getHeight(), 1f, "page " + (i + 1));
+                stripper.setStartPage(i + 1);
+                stripper.setEndPage(i + 1);
+                assertTrue(stripper.getText(doc).contains(texts[i]), "page " + (i + 1));
+            }
+        }
+    }
+
+    @Test
+    void anUnknownPageNameFormsItsOwnGroupOnTheUnnamedPage() throws IOException {
+        Path in = Files.writeString(dir.resolve("named-unknown.html"), "<style>@page{size:A5;margin:36pt}"
+                + "@page tall{size:A4;margin:36pt}.t{page:tall}p{margin:0}</style>"
+                + "<p>Small default</p><div class=t><p>Large tall</p></div>"
+                + "<div style=\"page:missing\"><p>Missing group</p></div><p>Plain after</p>",
+                StandardCharsets.UTF_8);
+        Path out = dir.resolve("named-unknown.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(4, doc.getNumberOfPages());
+            float[] widths = {419.5f, 595.3f, 419.5f, 419.5f};
+            PDFTextStripper stripper = new PDFTextStripper();
+            for (int i = 0; i < widths.length; i++) {
+                assertEquals(widths[i], doc.getPage(i).getMediaBox().getWidth(), 1f, "page " + (i + 1));
+                stripper.setStartPage(i + 1);
+                stripper.setEndPage(i + 1);
+                assertTrue(stripper.getText(doc).length() > 0, "page " + (i + 1));
+            }
         }
     }
 

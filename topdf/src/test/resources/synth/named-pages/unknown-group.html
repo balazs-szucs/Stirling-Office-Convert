@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html><head><style>
+@page { size: A5; margin: 36pt }
+@page tall { size: A4; margin: 36pt }
+.t { page: tall }
+p { margin: 0 }
+</style></head><body>
+<!-- page:missing has no @page rule. Pages: A5, A4, A5, A5. -->
+<p>Small default</p>
+<div class=t><p>Large tall</p></div>
+<div style="page:missing"><p>Missing group</p></div>
+<p>Plain after</p>
+</body></html>

@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html><head><style>
+@page { size: A4; margin: 36pt }
+@page wide { size: A5 landscape; margin: 36pt }
+@page tall { size: A5; margin: 36pt }
+.w { page: wide }
+.t { page: tall }
+p { margin: 0 }
+</style></head><body>
+<!-- A named page ends with its element. Pages: A4, A5 landscape, A5 portrait, A5 landscape, A4. -->
+<p>Default first</p>
+<div class=w><p>Wide outer</p><div class=t><p>Tall inner</p></div><p>Wide again</p></div>
+Bare tail<p>Default again</p>
+</body></html>

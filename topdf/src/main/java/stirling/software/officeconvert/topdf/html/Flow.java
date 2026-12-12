@@ -123,6 +123,8 @@ final class Flow {
     private final List<Inline> pendingFloats = new ArrayList<>();
     private String floatOf = "none";
     private boolean sectionStarted;
+    // Enclosing page group, "" for unnamed.
+    private String pageGroup = "";
     private Paragraph rightOf;
     private String pendingBookmark;
     private Paragraph leaderOf;
@@ -165,6 +167,10 @@ final class Flow {
             }
         }
         Map<String, String> d = ctx.declared(body, look);
+        if (d.containsKey("page")) {
+            pageGroup = pageNameOf(d.get("page"));
+            page(pageGroup, frame);
+        }
         String top = d.get("margin-top");
         margin(top == null ? HtmlDocument.BODY_MARGIN : Math.max(0, BoxCss.length(top, look.size, frame.width())));
         pad(BoxCss.padding(d.get("padding-top"), look.size, frame.width()));
@@ -808,7 +814,7 @@ final class Flow {
         }
     }
 
-    private void leader(Element e, Look look) {
+    private void leader(Element e, Look look) throws IOException {
         if (para == null) {
             start();
         }
@@ -875,32 +881,40 @@ final class Flow {
     private void block(Element e, String tag, Map<String, String> d, Look look, Frame frame, int depth)
             throws IOException {
         flush();
-        frame = page(d.get("page"), frame);
-        float em = look.size;
-        Transform turn = forceInline > 0 ? Transform.NONE : Transform.of(d.get("transform"), em, frame.width(), 0);
-        if (!turn.shiftOnly() && ctx.positions()) {
-            lifted(e, d, look, frame, depth);
-            return;
-        }
-        float[] shift = BoxCss.relativeShift(d, look, frame, turn);
-        float lowered = 0;
-        if (shift[0] != 0 || shift[1] != 0) {
-            frame = new Frame(frame.left() + shift[0], frame.right() - shift[0], frame.width(), frame.shading());
-            float before = pendingSpace;
-            pendingSpace = Math.max(0, pendingSpace + shift[1]);
-            lowered = pendingSpace - before;
-        }
-        List<Positioned.Item> absolutes = Positioned.contains(d) && ctx.positions() && !tag.equals("body")
-                && !tag.equals("html") ? Positioned.absolutes(ctx, e, look, frame.width()) : List.of();
-        for (Positioned.Item item : absolutes) {
-            ctx.place(item.element());
+        String outerGroup = pageGroup;
+        if (d.containsKey("page")) {
+            pageGroup = pageNameOf(d.get("page"));
         }
         try {
-            contained(e, tag, d, look, frame, depth, absolutes);
-        } finally {
-            if (lowered != 0) {
-                pendingSpace = Math.max(0, pendingSpace - lowered);
+            frame = page(pageGroup, frame);
+            float em = look.size;
+            Transform turn = forceInline > 0 ? Transform.NONE : Transform.of(d.get("transform"), em, frame.width(), 0);
+            if (!turn.shiftOnly() && ctx.positions()) {
+                lifted(e, d, look, frame, depth);
+                return;
             }
+            float[] shift = BoxCss.relativeShift(d, look, frame, turn);
+            float lowered = 0;
+            if (shift[0] != 0 || shift[1] != 0) {
+                frame = new Frame(frame.left() + shift[0], frame.right() - shift[0], frame.width(), frame.shading());
+                float before = pendingSpace;
+                pendingSpace = Math.max(0, pendingSpace + shift[1]);
+                lowered = pendingSpace - before;
+            }
+            List<Positioned.Item> absolutes = Positioned.contains(d) && ctx.positions() && !tag.equals("body")
+                    && !tag.equals("html") ? Positioned.absolutes(ctx, e, look, frame.width()) : List.of();
+            for (Positioned.Item item : absolutes) {
+                ctx.place(item.element());
+            }
+            try {
+                contained(e, tag, d, look, frame, depth, absolutes);
+            } finally {
+                if (lowered != 0) {
+                    pendingSpace = Math.max(0, pendingSpace - lowered);
+                }
+            }
+        } finally {
+            pageGroup = outerGroup;
         }
     }
 
@@ -1502,19 +1516,24 @@ final class Flow {
         space(bottom);
     }
 
-    // A block on a page of another name starts a new section on that page's size and margins
-    private Frame page(String name, Frame frame) throws IOException {
-        if (name == null || inCell || name.isBlank()) {
-            return frame;
+    private static String pageNameOf(String declared) {
+        String name = declared.strip();
+        int end = 0;
+        while (end < name.length() && !Character.isWhitespace(name.charAt(end))) {
+            end++;
         }
-        boolean back = name.strip().equalsIgnoreCase("auto");
-        String next = back ? "" : name.strip();
-        if (next.equals(ctx.pageName()) || !back && ctx.section(next) == null) {
+        name = name.substring(0, end);
+        return name.equalsIgnoreCase("auto") ? "" : name;
+    }
+
+    // A new page group starts a new section.
+    private Frame page(String name, Frame frame) throws IOException {
+        if (inCell || name.equals(ctx.pageName())) {
             return frame;
         }
         if (ctx.nothingWritten()) {
-            ctx.pageName(next);
-            return cover(next, frame);
+            ctx.pageName(name);
+            return cover(name, frame);
         }
         Section ending = ctx.section(ctx.pageName());
         Paragraph mark = new Paragraph();
@@ -1524,10 +1543,10 @@ final class Flow {
         mark.endsSection = ctx.ending(ending != null ? ending : ctx.defaultSection());
         emit(mark);
         ctx.continuing(false);
-        ctx.pageName(next);
+        ctx.pageName(name);
         // the new section starts a page already, so a forced break right after it is the same break
         sectionStarted = true;
-        return cover(next, frame);
+        return cover(name, frame);
     }
 
     private Frame cover(String name, Frame frame) {
@@ -1536,6 +1555,9 @@ final class Flow {
         }
         Section from = ctx.defaultSection();
         Section to = ctx.section(name);
+        if (to == null) {
+            return frame;
+        }
         float extra = from.marginLeft + from.marginRight - to.marginLeft - to.marginRight;
         return new Frame(frame.left(), frame.right(), frame.width() + extra, frame.shading());
     }
@@ -1919,7 +1941,11 @@ final class Flow {
         para.inlines.add(in);
     }
 
-    private void start() {
+    private void start() throws IOException {
+        if (!inCell && para == null && !pageGroup.equals(ctx.pageName())) {
+            // Bare text uses the enclosing page group.
+            page(pageGroup, blockFrame);
+        }
         Look l = blockLook;
         Frame f = blockFrame;
         Paragraph p = new Paragraph();
