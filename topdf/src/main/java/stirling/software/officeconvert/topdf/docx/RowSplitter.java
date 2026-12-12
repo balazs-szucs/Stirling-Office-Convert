@@ -211,16 +211,21 @@ final class RowSplitter {
             return fit;
         }
         int before = next.line;
-        int after = next.lines > 0 ? next.lines - next.line : 2;
-        int k = fit;
-        if (after == 1 && before >= 2) {
-            k--;
-            before--;
+        // A paragraph laid out whole here knows its remaining lines; a continuation's count is not carried
+        int after = next.lines > 0 ? next.lines - next.line : next.widows;
+        int widows = Math.max(1, next.widows);
+        int orphans = Math.max(1, next.orphans);
+        if (before < orphans) {
+            return Math.max(0, fit - before);
         }
-        if (before == 1) {
-            k -= 1;
+        if (after < widows) {
+            int pull = widows - after;
+            if (before - pull < orphans) {
+                return Math.max(0, fit - before);
+            }
+            return fit - pull;
         }
-        return Math.max(0, k);
+        return fit;
     }
 
     // A paragraph's last line in a cell carries the space after it

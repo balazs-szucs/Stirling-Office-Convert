@@ -107,7 +107,7 @@ final class FootnoteFlow {
         }
     }
 
-    // A note may break between its paragraphs, or inside one where widow control leaves two lines on each side
+    // A note may break between its paragraphs, or inside one where widow control leaves enough lines on each side
     // (any line when the paragraph turns it off), but never with only empty lines to carry on
     private static boolean breakable(List<Placed> strips, int k) {
         boolean rest = false;
@@ -121,7 +121,7 @@ final class FootnoteFlow {
         if (s.line <= 0 || !s.widow) {
             return true;
         }
-        return s.line >= 2 && (s.lines <= 0 || s.lines - s.line >= 2);
+        return s.line >= Math.max(1, s.orphans) && (s.lines <= 0 || s.lines - s.line >= Math.max(1, s.widows));
     }
 
     static PageBox.NotePart[] splitNote(PageBox.NotePart part, float room, boolean force) {

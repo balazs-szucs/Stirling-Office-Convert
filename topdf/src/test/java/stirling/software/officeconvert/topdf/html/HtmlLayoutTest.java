@@ -387,6 +387,71 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void aHeadingAtThePageBottomKeepsWithTheParagraphItIntroduces() throws IOException {
+        String head = "<html><head><style>@page{margin:72pt}p,h2{margin:0;font-size:12pt;line-height:14pt}"
+                + "p.next{widows:3;orphans:3}</style></head><body>";
+        int room = (int) lay(head + "<p>line</p>".repeat(80) + "</body></html>").words().stream()
+                .filter(w -> w.page() == 1).count();
+        for (int filler = room - 4; filler < room; filler++) {
+            String html = head + "<p>line</p>".repeat(filler)
+                    + "<h2>Heading</h2><p class='next'>aa<br>bb<br>cc<br>dd<br>ee</p></body></html>";
+            Laid l = lay(html);
+            assertEquals(l.word("aa").page(), l.word("Heading").page(),
+                    "the heading must not strand with " + filler + " of " + room + " lines filled");
+            assertEquals(l.word("aa").page(), l.word("ee").page(),
+                    "five lines split by widows:3 and orphans:3 move whole with " + filler + " filled");
+        }
+    }
+
+    @Test
+    void aParagraphInATableCellKeepsAsManyLinesTogetherAsItsWidowsAsk() throws IOException {
+        String head = "<html><head><style>@page{margin:72pt}body{margin:0}"
+                + "p,td{margin:0;font-size:12pt;line-height:14pt}td p{widows:3;orphans:3}</style></head><body>";
+        int room = (int) lay(head + "<p>line</p>".repeat(80) + "</body></html>").words().stream()
+                .filter(w -> w.page() == 1).count();
+        StringBuilder cell = new StringBuilder();
+        for (int i = 0; i < 16; i++) {
+            if (i > 0) {
+                cell.append("<br>");
+            }
+            cell.append("c").append(i);
+        }
+        boolean threeSeen = false;
+        for (int filler = room - 18; filler < room - 2; filler++) {
+            String html = head + "<p>line</p>".repeat(filler) + "<table><tr><td><p>side</p></td><td><p>" + cell
+                    + "</p></td></tr></table></body></html>";
+            Laid l = lay(html);
+            Map<Integer, Integer> pages = new TreeMap<>();
+            for (int i = 0; i < 16; i++) {
+                pages.merge(l.word("c" + i).page(), 1, Integer::sum);
+            }
+            if (pages.size() > 1) {
+                assertTrue(pages.values().stream().allMatch(c -> c >= 3),
+                        "with " + filler + " filled: " + pages);
+                threeSeen |= pages.containsValue(3);
+            }
+        }
+        assertTrue(threeSeen, "three cell lines may stand on a page");
+    }
+
+    @Test
+    void aHeadingInATableCellKeepsWithTheParagraphItIntroduces() throws IOException {
+        String head = "<html><head><style>@page{margin:72pt}body{margin:0}"
+                + "p,h2,td{margin:0;font-size:12pt;line-height:14pt}p.next{widows:3;orphans:3}"
+                + "</style></head><body>";
+        int room = (int) lay(head + "<p>line</p>".repeat(80) + "</body></html>").words().stream()
+                .filter(w -> w.page() == 1).count();
+        for (int filler = room - 10; filler < room; filler++) {
+            String html = head + "<p>line</p>".repeat(filler)
+                    + "<table><tr><td><p>side</p></td><td><h2>Heading</h2>"
+                    + "<p class='next'>aa<br>bb<br>cc<br>dd<br>ee</p></td></tr></table></body></html>";
+            Laid l = lay(html);
+            assertEquals(l.word("aa").page(), l.word("Heading").page(),
+                    "the cell heading must not strand with " + filler + " of " + room + " lines filled");
+        }
+    }
+
+    @Test
     void aBlockThatAvoidsBreaksButOutrunsAPageTakesNoMorePagesThanWithout() throws IOException {
         StringBuilder paras = new StringBuilder();
         for (int i = 0; i < 300; i++) {
