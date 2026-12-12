@@ -170,6 +170,14 @@ final class MediaEncoder {
             double drawn = Math.max(Math.abs(draw.right() - draw.x()), Math.abs(draw.bottom() - draw.top()));
             double needed = Math.min(MAX_SIDE, Math.max(1, drawn * EMBED_DPI / 72.0));
             s = Math.max(1, (int) Math.floor(Math.max(image.getWidth(), image.getHeight()) / needed));
+            if (s > 1 && Math.max(image.getWidth(), image.getHeight()) / s > MAX_SIDE) {
+                // Decimating here and resizing in limit() would resample twice. Decode whole within the
+                // decode budget and let limit() do the only resize, or decimate straight
+                // to at most MAX_SIDE so limit() leaves the result alone.
+                s = (long) image.getWidth() * image.getHeight() <= MAX_DECODE_PIXELS ? 1
+                        : Math.max(s, (int) Math.ceil(Math.max(image.getWidth(), image.getHeight())
+                                / (double) MAX_SIDE));
+            }
         }
         while ((long) (image.getWidth() / s) * (image.getHeight() / s) > MAX_DECODE_PIXELS) {
             s++;
