@@ -4,6 +4,7 @@ import static stirling.software.officeconvert.layout.LineTraits.EDGE;
 import static stirling.software.officeconvert.layout.LineTraits.allBold;
 import static stirling.software.officeconvert.layout.LineTraits.continuesLineNumbers;
 import static stirling.software.officeconvert.layout.LineTraits.continuesNumbering;
+import static stirling.software.officeconvert.layout.LineTraits.dashWrap;
 import static stirling.software.officeconvert.layout.LineTraits.endsWithHyphen;
 import static stirling.software.officeconvert.layout.LineTraits.isFillLine;
 import static stirling.software.officeconvert.layout.LineTraits.noneBold;
@@ -72,7 +73,7 @@ public final class ParagraphBuilder {
         if (pitch > expected * 1.28f + 0.8f || pitch < prev.size * 0.5f) {
             return true;
         }
-        if (changesLook(prev, cur, size) || startsListItem(cur) || isFillLine(cur) || isFillLine(prev)
+        if (changesLook(prev, cur, size) || startsListItem(cur) && !dashWrap(prev, cur) || isFillLine(cur) || isFillLine(prev)
                 || continuesNumbering(para.lines.getFirst(), cur) || continuesLineNumbers(prev, cur)) {
             return true;
         }
