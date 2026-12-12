@@ -213,8 +213,9 @@ public final class OdsWriter implements WorkbookSink {
         }
         String time = String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
         if (!v.format().hasDay()) {
-            sb.append(" office:value-type=\"time\" office:time-value=\"PT").append(seconds / 3600).append('H')
-                    .append(seconds / 60 % 60).append('M').append(seconds % 60).append("S\"");
+            long total = Math.round(v.number() * 86400);
+            sb.append(" office:value-type=\"time\" office:time-value=\"PT").append(total / 3600).append('H')
+                    .append(total / 60 % 60).append('M').append(total % 60).append("S\"");
             return;
         }
         sb.append(" office:value-type=\"date\" office:date-value=\"").append(EPOCH.plusDays(days));

@@ -105,13 +105,22 @@ class CellTyperTest {
         date("05-Jan-24", jan5, "[$-409]dd-mmm-yy", ANY);
         date("January 5, 2024", jan5, "[$-409]mmmm d, yyyy", ANY);
         date("Jan 2024", serial(2024, 1, 1), "[$-409]mmm yyyy", ANY);
+        date("Friday, January 5, 2024", jan5, "[$-409]dddd, mmmm d, yyyy", ANY);
+        date("Fri, 05 Jan 2024", jan5, "[$-409]ddd, dd mmm yyyy", ANY);
+        date("Jan-24", serial(2024, 1, 1), "[$-409]mmm-yy", ANY);
+        date("Jan 24", serial(2024, 1, 1), "[$-409]mmm yy", ANY);
+        date("25:00", 25 / 24d, "[hh]:mm", ANY);
+        date("25:30:00", 25.5 / 24, "[hh]:mm:ss", ANY);
+        date("100:30:00", (100 * 3600 + 1800) / 86400d, "[hhh]:mm:ss", ANY);
         date("14:30", 14.5 / 24, "hh:mm", ANY);
         date("2:30 PM", 14.5 / 24, "[$-409]h:mm AM/PM", ANY);
         date("2024-01-05 09:15", jan5 + 9.25 / 24, "yyyy-mm-dd hh:mm", ANY);
         text("01/05/2024", ANY);
         text("31/02/2024", ANY);
         text("1899-12-31", ANY);
-        text("25:00", ANY);
+        text("Monday, January 5, 2024", ANY);
+        text("25:60", ANY);
+        text("Friday, 25:30", ANY);
     }
 
     @Test

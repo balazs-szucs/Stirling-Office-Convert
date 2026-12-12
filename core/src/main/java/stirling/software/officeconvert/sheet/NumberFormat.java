@@ -34,7 +34,9 @@ public record NumberFormat(
         YEAR,
         MONTH,
         DAY,
+        WEEKDAY,
         HOUR,
+        ELAPSED_HOUR,
         MINUTE,
         SECOND,
         AM_PM,
@@ -108,7 +110,9 @@ public record NumberFormat(
                 case YEAR -> sb.append(p.width() <= 2 ? "yy" : "yyyy");
                 case MONTH -> sb.append("m".repeat(Math.max(1, Math.min(4, p.width()))));
                 case DAY -> sb.append(p.width() <= 1 ? "d" : "dd");
+                case WEEKDAY -> sb.append(p.width() <= 3 ? "ddd" : "dddd");
                 case HOUR -> sb.append(p.width() <= 1 || ampm ? "h" : "hh");
+                case ELAPSED_HOUR -> sb.append('[').append("h".repeat(Math.max(1, p.width()))).append(']');
                 case MINUTE -> sb.append("mm");
                 case SECOND -> sb.append("ss");
                 case AM_PM -> sb.append("AM/PM");
