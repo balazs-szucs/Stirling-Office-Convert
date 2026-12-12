@@ -14,7 +14,6 @@ import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDDocumentCatalog;
@@ -22,6 +21,8 @@ import org.apache.pdfbox.pdmodel.PDDocumentNameDictionary;
 import org.apache.pdfbox.pdmodel.PDEmbeddedFilesNameTreeNode;
 import org.apache.pdfbox.pdmodel.common.filespecification.PDComplexFileSpecification;
 import org.apache.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile;
+
+import stirling.software.officeconvert.memory.StreamCaches;
 
 public final class MailFiles {
 
@@ -114,7 +115,7 @@ public final class MailFiles {
 
     public static void embed(Path pdf, List<File> files, OutputStream sink) throws IOException {
         try (PDDocument doc = Loader.loadPDF(new RandomAccessReadBufferedFile(pdf.toFile()), null, null, null,
-                IOUtils.createTempFileOnlyStreamCache())) {
+                StreamCaches.create())) {
             Map<String, PDComplexFileSpecification> specs = new TreeMap<>();
             for (File f : files) {
                 PDEmbeddedFile ef = new PDEmbeddedFile(doc, new ByteArrayInputStream(f.data()));

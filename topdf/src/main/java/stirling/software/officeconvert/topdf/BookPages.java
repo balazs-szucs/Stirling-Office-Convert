@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.UUID;
 
 import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -26,6 +25,7 @@ import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlin
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode;
 import org.apache.pdfbox.util.Matrix;
 
+import stirling.software.officeconvert.memory.StreamCaches;
 import stirling.software.officeconvert.topdf.OfficeToPdf.Options;
 import stirling.software.officeconvert.topdf.OfficeToPdf.Result;
 
@@ -91,7 +91,7 @@ final class BookPages {
 
     static List<Entry> outline(Path pdf) throws IOException {
         List<Entry> out = new ArrayList<>();
-        try (PDDocument doc = Loader.loadPDF(pdf.toFile(), IOUtils.createTempFileOnlyStreamCache())) {
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile(), StreamCaches.create())) {
             PDDocumentOutline outline = doc.getDocumentCatalog().getDocumentOutline();
             if (outline != null) {
                 collect(doc, outline, 0, out);
@@ -136,9 +136,9 @@ final class BookPages {
 
     private static int finish(Path laid, Path contents, String marker, boolean numbers, OutputStream out)
             throws IOException {
-        try (PDDocument doc = Loader.loadPDF(laid.toFile(), IOUtils.createTempFileOnlyStreamCache());
+        try (PDDocument doc = Loader.loadPDF(laid.toFile(), StreamCaches.create());
                 PDDocument toc = contents == null ? null
-                        : Loader.loadPDF(contents.toFile(), IOUtils.createTempFileOnlyStreamCache())) {
+                        : Loader.loadPDF(contents.toFile(), StreamCaches.create())) {
             int bookPages = doc.getNumberOfPages();
             int added = 0;
             if (toc != null && toc.getNumberOfPages() > 0) {

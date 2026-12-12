@@ -16,7 +16,6 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 import org.apache.pdfbox.cos.COSDocument;
-import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessRead;
 import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -25,6 +24,7 @@ import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 import stirling.software.officeconvert.UnsupportedFormatException;
 import stirling.software.officeconvert.jpx.JpxImageIO;
 import stirling.software.officeconvert.memory.Admission;
+import stirling.software.officeconvert.memory.StreamCaches;
 
 public final class PdfFiles {
 
@@ -233,7 +233,7 @@ public final class PdfFiles {
             throws IOException {
         try {
             return new KeyedPdfParser(source, password == null ? "" : password,
-                    IOUtils.createTempFileOnlyStreamCache(), allStreams, tolerant).parse();
+                    StreamCaches.create(), allStreams, tolerant).parse();
         } catch (NoClassDefFoundError e) {
             source.close();
             throw new IOException("This PDF is encrypted with a certificate, which needs BouncyCastle (bcpkix) on the classpath", e);
