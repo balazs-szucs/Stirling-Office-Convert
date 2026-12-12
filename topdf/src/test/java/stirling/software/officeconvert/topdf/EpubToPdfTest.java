@@ -411,6 +411,62 @@ class EpubToPdfTest {
     }
 
     @Test
+    void importedSheetStylesAClassedTableWhenTheSheetIsScoped() throws IOException {
+        Map<String, byte[]> e = book();
+        e.put("OEBPS/styles/book.css", utf8("@import \"imp.css\";"));
+        e.put("OEBPS/styles/imp.css", utf8(".box{background:#FFE699;border:3px solid #333333;padding:10px} "
+                + ".grid td{background:#00FF00;border:3px solid #888888;padding:6px}"));
+        e.put("OEBPS/styles/two.css", utf8("p{color:#000000}"));
+        String opf = new String(e.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("</manifest>", "<item id=\"imp\" href=\"styles/imp.css\" media-type=\"text/css\"/>"
+                        + "<item id=\"two2\" href=\"styles/two.css\" media-type=\"text/css\"/></manifest>");
+        e.put("OEBPS/content.opf", utf8(opf));
+        e.put("OEBPS/text/one.xhtml", utf8(chapter("<link rel=\"stylesheet\" href=\"../styles/book.css\"/>",
+                "<div class=\"box\">Boxed text</div><table class=\"grid\"><tr><td>Cell text</td></tr></table>")));
+        e.put("OEBPS/text/two.xhtml", utf8(chapter("<link rel=\"stylesheet\" href=\"../styles/two.css\"/>",
+                "<h1 id=\"later\">Chapter Two</h1><p>Second chapter closing line.</p>")));
+        Path out = dir.resolve("imported.pdf");
+        OfficeToPdf.convert(epub("imported.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertTrue(pageText(doc, 2).contains("Boxed text") && pageText(doc, 2).contains("Cell text"), "text");
+            assertTrue(countColor(doc, 1, 0xFFE699) > 1000, "imported .box background");
+            assertTrue(countColor(doc, 1, 0x333333) > 100, "imported .box border");
+            assertTrue(countColor(doc, 1, 0x00FF00) > 100, "imported cell background");
+            assertTrue(countColor(doc, 1, 0x888888) > 100, "imported cell border");
+        }
+    }
+
+    @Test
+    void cdataWrappedEmbeddedStyleAppliesItsFirstRule() throws IOException {
+        Map<String, byte[]> e = single(utf8(chapter("<style type=\"text/css\"><![CDATA["
+                + ".box{background:#FFE699;border:3px solid #333333} td{border:3px solid #888888}]]></style>",
+                "<div class=\"box\">Boxed text</div><table><tr><td>Cell text</td></tr></table>")),
+                "x", Map.of(), "");
+        Path out = dir.resolve("cdata.pdf");
+        OfficeToPdf.convert(epub("cdata.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertTrue(pageText(doc, 1).contains("Boxed text"), "text");
+            assertTrue(countColor(doc, 0, 0xFFE699) > 1000, "CDATA .box background");
+            assertTrue(countColor(doc, 0, 0x888888) > 100, "CDATA cell border");
+        }
+    }
+
+    private static int countColor(PDDocument doc, int page, int rgb) throws IOException {
+        BufferedImage img = new org.apache.pdfbox.rendering.PDFRenderer(doc).renderImage(page, 2f);
+        int n = 0;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                if ((img.getRGB(x, y) & 0xFFFFFF) == rgb) {
+                    n++;
+                }
+            }
+        }
+        return n;
+    }
+
+    @Test
     void inlinedSheetUrlsStayRelativeToTheSheet() {
         assertEquals("a{background:url(\"/OEBPS/images/a.png\")} b{src:url(data:x)} c{x:url(\"/OEBPS/f.otf\")}",
                 EpubBook.packageUrls("a{background:url('../images/a.png')} b{src:url(data:x)} c{x:url(../f.otf)}",
