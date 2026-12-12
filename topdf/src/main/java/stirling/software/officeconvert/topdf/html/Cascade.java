@@ -778,18 +778,82 @@ final class Cascade {
             return selector;
         }
         // nothing on a printed page is hovered, focused or visited, so :not() of those always holds
-        String s = wordAttributes(NOT_STATE.matcher(selector.replace(":link", "")).replaceAll(""));
+        String s = wordAttributes(
+                NOT_STATE.matcher(namespacedAttributes(selector).replace(":link", "")).replaceAll(""));
         if (s == null || s.contains("::")) {
             return null;
         }
         // :has of one child compound costs a pass over the children, so layouts chosen by child count still match
-        Matcher m = PSEUDO.matcher(CHILD_HAS.matcher(QUOTED.matcher(s).replaceAll("")).replaceAll(" $1"));
+        // attribute selectors are blanked first: a colon in [epub:type~=x] or [href=a:b] is no pseudo-class
+        Matcher m = PSEUDO.matcher(
+                BRACKETED.matcher(CHILD_HAS.matcher(QUOTED.matcher(s).replaceAll("")).replaceAll(" $1"))
+                        .replaceAll(""));
         while (m.find()) {
             if (!STRUCTURAL.contains(m.group(1).toLowerCase(Locale.ROOT))) {
                 return null;
             }
         }
         return s;
+    }
+
+    private static final Pattern BRACKETED = Pattern.compile("\\[[^\\]]*\\]");
+
+    // CSS spells a namespaced attribute epub\:type or epub|type; elements carry the key epub:type,
+    // which is what the selector engine is given. Only the name right after '[' is rewritten,
+    // so :hover-style escapes, class escapes and attribute values keep their spelling; |= stays
+    // the dash-match operator. Quote tracking keeps a '[' inside a value from being read as a name.
+    private static String namespacedAttributes(String selector) {
+        if (selector.indexOf('\\') < 0 && selector.indexOf('|') < 0) {
+            return selector;
+        }
+        StringBuilder out = null;
+        int copied = 0;
+        char quote = 0;
+        int i = 0;
+        while (i < selector.length()) {
+            char c = selector.charAt(i);
+            if (quote != 0) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                }
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '[') {
+                int name = i + 1;
+                while (name < selector.length() && selector.charAt(name) <= ' ') {
+                    name++;
+                }
+                int end = name;
+                while (end < selector.length() && ident(selector.charAt(end))) {
+                    end++;
+                }
+                int after = -1;
+                if (end < selector.length() && selector.charAt(end) == '\\'
+                        && end + 1 < selector.length() && selector.charAt(end + 1) == ':') {
+                    after = end + 2;
+                } else if (end < selector.length() && selector.charAt(end) == '|'
+                        && (end + 1 >= selector.length() || selector.charAt(end + 1) != '=')) {
+                    after = end + 1;
+                }
+                if (after > 0 && end > name && after < selector.length() && ident(selector.charAt(after))) {
+                    if (out == null) {
+                        out = new StringBuilder(selector.length());
+                    }
+                    out.append(selector, copied, end).append(':');
+                    copied = after;
+                    i = after;
+                    continue;
+                }
+            }
+            i++;
+        }
+        return out == null ? selector : out.append(selector, copied, selector.length()).toString();
+    }
+
+    private static boolean ident(char c) {
+        return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_';
     }
 
     // a colon escaped in a class name (.md\\:flex) or quoted in an attribute value is not a pseudo-class

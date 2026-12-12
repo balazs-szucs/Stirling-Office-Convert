@@ -650,6 +650,102 @@ class EpubToPdfTest {
         }
     }
 
+    private float tokenSize(PDDocument doc, String token) throws IOException {
+        List<String> chars = new ArrayList<>();
+        List<Float> sizes = new ArrayList<>();
+        PDFTextStripper stripper = new PDFTextStripper() {
+            @Override
+            protected void processTextPosition(org.apache.pdfbox.text.TextPosition t) {
+                String u = t.getUnicode();
+                for (int i = 0; i < u.length(); i++) {
+                    chars.add(String.valueOf(u.charAt(i)));
+                    sizes.add(t.getFontSizeInPt());
+                }
+            }
+        };
+        stripper.getText(doc);
+        StringBuilder text = new StringBuilder();
+        chars.forEach(text::append);
+        int at = text.indexOf(token);
+        assertTrue(at >= 0, token + " missing from " + text);
+        float min = Float.MAX_VALUE;
+        for (int i = at; i < at + token.length(); i++) {
+            min = Math.min(min, sizes.get(i));
+        }
+        return min;
+    }
+
+    private String notedChapter(String head, String extra) {
+        return chapter(head, "<h1>Chapter Two</h1><p>Bodytoken claim here.<a epub:type=\"noteref\" id=\"fnref1\" "
+                + "href=\"#fn1\">REFGLYPH</a> tail prose.</p>" + extra
+                + "<section epub:type=\"footnotes\"><aside epub:type=\"footnote\" id=\"fn1\">"
+                + "<p><span>1</span> NOTETOKEN note body. <a epub:type=\"backlink\" href=\"#fnref1\">BACKGLYPH</a></p>"
+                + "</aside></section>");
+    }
+
+    @Test
+    void escapedEpubTypeSelectorsStyleNoterefsAndNotes() throws IOException {
+        Map<String, byte[]> book = book();
+        book.put("OEBPS/styles/book.css", utf8(".secret { display: none } "
+                + "[epub\\:type~=\"noteref\"] { font-size: 70%; vertical-align: super } "
+                + "[epub\\:type=\"backlink\"] { font-size: 70% } "
+                + "aside[epub\\:type=\"footnote\"] { font-size: 85% }"));
+        book.put("OEBPS/text/two.xhtml", utf8(notedChapter(
+                "<link rel=\"stylesheet\" href=\"../styles/book.css\"/>", "")));
+        Path out = dir.resolve("escaped-notes.pdf");
+        OfficeToPdf.convert(epub("escaped-notes.epub", book), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            float body = tokenSize(doc, "Bodytoken");
+            assertTrue(tokenSize(doc, "REFGLYPH") < body * 0.85f,
+                    "noteref at body size " + tokenSize(doc, "REFGLYPH") + " vs " + body);
+            assertTrue(tokenSize(doc, "NOTETOKEN") < body * 0.92f,
+                    "footnote at body size " + tokenSize(doc, "NOTETOKEN") + " vs " + body);
+            assertTrue(tokenSize(doc, "BACKGLYPH") < body * 0.85f,
+                    "backlink at body size " + tokenSize(doc, "BACKGLYPH") + " vs " + body);
+        }
+    }
+
+    @Test
+    void namespacedEpubTypeSelectorsStyleNoterefsAndNotes() throws IOException {
+        Map<String, byte[]> book = book();
+        book.put("OEBPS/text/two.xhtml", utf8(notedChapter("<style>"
+                + "[epub|type~=\"noteref\"] { font-size: 70%; vertical-align: super } "
+                + "aside[epub|type=\"footnote\"] { font-size: 85% }</style>", "")));
+        Path out = dir.resolve("namespaced-notes.pdf");
+        OfficeToPdf.convert(epub("namespaced-notes.epub", book), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            float body = tokenSize(doc, "Bodytoken");
+            assertTrue(tokenSize(doc, "REFGLYPH") < body * 0.85f,
+                    "noteref at body size " + tokenSize(doc, "REFGLYPH") + " vs " + body);
+            assertTrue(tokenSize(doc, "NOTETOKEN") < body * 0.92f,
+                    "footnote at body size " + tokenSize(doc, "NOTETOKEN") + " vs " + body);
+        }
+    }
+
+    @Test
+    void footnotesSectionAndRoleNoterefSelectorsApply() throws IOException {
+        Map<String, byte[]> book = book();
+        book.put("OEBPS/styles/book.css", utf8(".secret { display: none } "
+                + "section[epub\\:type~=\"footnotes\"] { font-size: 85% } "
+                + "[role~=\"doc-noteref\"] { font-size: 70%; vertical-align: super }"));
+        book.put("OEBPS/text/two.xhtml", utf8(chapter("<link rel=\"stylesheet\" href=\"../styles/book.css\"/>",
+                "<h1>Chapter Two</h1><p>Bodytoken claim.<a role=\"doc-noteref\" id=\"fnref1\" href=\"#fn1\">"
+                        + "ROLEGLYPH</a> tail.</p><section epub:type=\"footnotes\"><aside id=\"fn1\">"
+                        + "<p>NOTETOKEN section note.</p></aside></section>")));
+        Path out = dir.resolve("section-notes.pdf");
+        OfficeToPdf.convert(epub("section-notes.epub", book), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            float body = tokenSize(doc, "Bodytoken");
+            assertTrue(tokenSize(doc, "ROLEGLYPH") < body * 0.85f,
+                    "role noteref at body size " + tokenSize(doc, "ROLEGLYPH") + " vs " + body);
+            assertTrue(tokenSize(doc, "NOTETOKEN") < body * 0.92f,
+                    "section note at body size " + tokenSize(doc, "NOTETOKEN") + " vs " + body);
+        }
+    }
+
     @Test
     void aBooksNarrowPageMarginsWidenToAnInch() throws IOException {
         Map<String, byte[]> book = book();
