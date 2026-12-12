@@ -54,7 +54,10 @@ public final class ImageBudget {
         int step = step(image);
         if (step == 1) {
             PDColorSpace space = componentsOverridden(image);
-            return space == null ? image : new JpxSamplesImage((PDImageXObject) image, space);
+            if (space != null) {
+                return new JpxSamplesImage((PDImageXObject) image, space);
+            }
+            return image instanceof PDImageXObject x ? SubrangeDecodeImage.wrap(x) : image;
         }
         if (step < 1 || !(image instanceof PDImageXObject x) || x.getCOSObject().containsKey(COSName.OC)) {
             return null;
@@ -224,11 +227,12 @@ public final class ImageBudget {
                 g.dispose();
             }
             WritableRaster alpha = out.getAlphaRaster();
+            int paintAlpha = paint instanceof java.awt.Color colour ? colour.getAlpha() : 255;
             int[] row = new int[w];
             for (int y = 0; y < h; y++) {
                 mask.getRGB(0, y, w, 1, row, 0, w);
                 for (int x = 0; x < w; x++) {
-                    row[x] = 255 - (row[x] & 0xFF);
+                    row[x] = paintAlpha * (255 - (row[x] & 0xFF)) / 255;
                 }
                 alpha.setSamples(0, y, w, 1, 0, row);
             }
@@ -250,7 +254,6 @@ public final class ImageBudget {
                 || !(stream.getDictionaryObject(COSName.COLORSPACE, COSName.CS) instanceof COSArray)) {
             return null;
         }
-        // Parsed outside the map's lock so a slow or hostile header cannot stall other conversions.
         int[] shape = JP2_SHAPES.get(stream);
         if (shape == null) {
             shape = shape(stream);
@@ -385,14 +388,6 @@ public final class ImageBudget {
         }
     }
 
-    /**
-     * Bytes {@code getImage()} allocates for a masked image or a stencil: it scales the base image
-     * and its {@code /SMask} or stencil {@code /Mask} to a common size and builds a
-     * 4-byte-per-pixel raster. {@link #decodedBytes} measures the base image only, so the mask
-     * and stencil dimensions are accounted for here, as are the grey key mask and ARGB copy a
-     * colour-key {@code /Mask} array adds. Returns 0 when no mask applies, leaving plain images to
-     * {@code decodedBytes}.
-     */
     static long maskedRenderBytes(PDImage image) {
         return maskedRenderBytes(image, 1);
     }
@@ -571,7 +566,6 @@ public final class ImageBudget {
         return size == null ? Long.MAX_VALUE : samples(size[0], size[1], (int) size[2]);
     }
 
-    // Read with the decoder's own box parser, so a decoy SIZ in an earlier box cannot shrink the image.
     private static long[] jpxSize(byte[] b) {
         try {
             int[] size = JpxDecoder.size(b);
