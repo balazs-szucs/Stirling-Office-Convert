@@ -137,6 +137,74 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void aBlockCrossingAFloatsBottomStartsBesideItAndContinuesBelow() throws IOException {
+        String tail = "follows beside the float and then continues below it once the float ends";
+        Laid l = lay("""
+                <html><head><style>body{margin:0;font-size:16px;line-height:20px} p{margin:0}
+                .f{float:left;width:200px;height:90px;background:#dddddd}</style></head><body>
+                <div class=f>Floatword</div>
+                <p>Firstpara beside.</p>
+                <p>Secondpara TEXT Tailend</p>
+                <p>Thirdpara after.</p>
+                </body></html>""".replace("TEXT", (tail + " ").repeat(6)));
+        // Chromium: Secondpara starts beside the float (float is 90px = 67.5pt tall), its later lines run full width below the
+        assertTrue(l.word("Secondpara").left() > l.word("Floatword").left() + 100, l.words().toString());
+        assertTrue(l.word("Secondpara").top() < l.word("Floatword").top() + 45, l.words().toString());
+        int from = l.words().indexOf(l.word("Secondpara"));
+        int to = l.words().indexOf(l.word("Thirdpara"));
+        boolean below = l.words().subList(from, to).stream()
+                .anyMatch(w -> w.left() < l.word("Floatword").right()
+                        && w.top() > l.word("Floatword").top() + 55);
+        assertTrue(below, l.words().toString());
+        assertTrue(l.word("Thirdpara").top() > l.word("Tailend").top(), l.words().toString());
+    }
+
+    @Test
+    void aFirstBlockCrossingAFloatsBottomSplitsAtTheBottomToo() throws IOException {
+        String tail = "follows beside the float and then continues below it once the float ends";
+        Laid l = lay("""
+                <html><head><style>body{margin:0;font-size:16px;line-height:20px} p{margin:0}
+                .f{float:left;width:200px;height:90px;background:#dddddd}</style></head><body>
+                <div class=f>Floatword</div>
+                <p>Onlypara TEXT Tailend</p>
+                <p>Thirdpara after.</p>
+                </body></html>""".replace("TEXT", (tail + " ").repeat(6)));
+        assertTrue(l.word("Onlypara").left() > l.word("Floatword").left() + 100, l.words().toString());
+        int from = l.words().indexOf(l.word("Onlypara"));
+        int to = l.words().indexOf(l.word("Thirdpara"));
+        boolean below = l.words().subList(from, to).stream()
+                .anyMatch(w -> w.left() < l.word("Floatword").right()
+                        && w.top() > l.word("Floatword").top() + 55);
+        assertTrue(below, l.words().toString());
+        assertTrue(l.word("Thirdpara").top() > l.word("Tailend").top(), l.words().toString());
+    }
+
+    @Test
+    void blocksAfterAHeadingKeepWrappingBesideABreaksTallFloat() throws IOException {
+        Laid l = lay("""
+                <html><head><style>body{margin:0} .f{float:left;width:200px;background:#dddddd}</style></head><body>
+                <div class=f>Floatword<br>line2<br>line3<br>line4<br>line5<br>line6<br>line7<br>line8</div>
+                <h2>Headingword</h2><p>Firstpara text runs here beside.</p><p>Secondpara text runs here too.</p>
+                </body></html>""");
+        assertTrue(l.word("Headingword").left() > l.word("Floatword").right(), l.words().toString());
+        assertTrue(l.word("Firstpara").left() > l.word("Floatword").right(), l.words().toString());
+        assertTrue(l.word("Secondpara").left() > l.word("Floatword").right(), l.words().toString());
+        assertTrue(l.word("Secondpara").top() < l.word("line8").top(), l.words().toString());
+    }
+
+    @Test
+    void blocksAfterAHeadingKeepWrappingBesideASizedFloat() throws IOException {
+        Laid l = lay("""
+                <html><head><style>body{margin:0} .f{float:left;width:200px;height:200px;background:#dddddd}</style></head><body>
+                <div class=f>Floatword</div>
+                <h2>Headingword</h2><p>Firstpara text runs here beside.</p><p>Secondpara text runs here too.</p>
+                </body></html>""");
+        assertTrue(l.word("Firstpara").left() > l.word("Floatword").left() + 140, l.words().toString());
+        assertTrue(l.word("Secondpara").left() > l.word("Floatword").left() + 140, l.words().toString());
+        assertTrue(l.word("Secondpara").top() > l.word("Firstpara").top(), l.words().toString());
+    }
+
+    @Test
     void blocksBesideAFloatDoNotIndentByTheFloatTwice() throws IOException {
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(8, 4, java.awt.image.BufferedImage.TYPE_INT_RGB);
         java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
@@ -474,9 +542,12 @@ class HtmlLayoutTest {
                 <div class=main><p>Heading</p><p>Body</p></div><p>Footer</p></body></html>""");
         Word side = l.word("Contact");
         Word main = l.word("Heading");
-        float room = l.pageWidth() - 2 * l.word("Footer").left();
+        // the sidebar's content starts 10px of padding inside the left margin; Footer itself flows beside the sidebar here, as in
+        float marginLeft = side.left() - 10 * 0.75f;
+        float room = l.pageWidth() - 2 * marginLeft;
         assertEquals(main.top() + 10 * 0.75f, side.top(), 1f, "the sidebar's padding sits above its first margin");
-        assertEquals(l.word("Footer").left() + room * 0.32f, main.left(), 3f);
+        assertEquals(marginLeft + room * 0.32f, main.left(), 3f);
+        assertEquals(marginLeft + room * 0.30f, l.word("Footer").left(), 3f);
         assertTrue(l.word("Phone").right() < main.left());
         assertTrue(l.word("Footer").top() > l.word("Body").top());
     }

@@ -29,8 +29,7 @@ import stirling.software.officeconvert.model.Table;
 import stirling.software.officeconvert.sink.Links;
 import stirling.software.officeconvert.topdf.docx.BlockFlow;
 
-/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space
- * before the next paragraph, and padding and nesting add up to its indents. */
+/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space */
 final class Flow {
 
     // Compiled once: String.matches compiles its pattern again on every call, once per element here
@@ -234,7 +233,7 @@ final class Flow {
             } else if (child instanceof Element e) {
                 FloatRun run = besideFloat(e, look, frame);
                 if (run != null) {
-                    floatRow(run.floats(), run.beside(), look, frame, depth + 1);
+                    floatRow(run, look, frame, depth + 1);
                     skipping.addAll(run.beside());
                     skipping.addAll(run.floats());
                 } else {
@@ -244,7 +243,8 @@ final class Flow {
         }
     }
 
-    private record FloatRun(List<Element> floats, List<Element> beside) {}
+    // crossing: the beside block whose estimated height runs past the float's bottom (null when none does)
+    private record FloatRun(List<Element> floats, List<Element> beside, Element crossing, float tall) {}
 
     static final int MAX_STACKED_FLOATS = 8;
 
@@ -290,8 +290,10 @@ final class Flow {
         }
         float rest = frame.width() - width;
         float used = estimatedHeight(next, look, rest, false);
+        // a block that starts beside the float but runs past its bottom still starts beside it; its tail is split off at the
+        Element crossing = used > tall ? next : null;
         n = next.nextSibling();
-        while (beside.size() < MAX_BESIDE_BLOCKS && used < tall && !framed(next, look)) {
+        while (crossing == null && beside.size() < MAX_BESIDE_BLOCKS && used < tall && !framed(next, look)) {
             while (n instanceof TextNode t && t.isBlank() || n instanceof Comment) {
                 n = n.nextSibling();
             }
@@ -300,14 +302,15 @@ final class Flow {
                 break;
             }
             float h = estimatedHeight(more, look, rest, false);
-            if (used + h / 2 > tall) {
-                break;
-            }
             beside.add(more);
             used += h;
+            if (used > tall) {
+                crossing = more;
+                break;
+            }
             n = more.nextSibling();
         }
-        return new FloatRun(run, beside);
+        return new FloatRun(run, beside, crossing, tall);
     }
 
     private boolean framed(Element e, Look look) {
@@ -338,6 +341,7 @@ final class Flow {
         float perLine = Math.max(8, width / Math.max(1, l.size * 0.5f));
         int chars = 0;
         int blocks = 1;
+        int breaks = 0;
         float pictures = 0;
         Deque<Node> todo = new ArrayDeque<>();
         todo.add(e);
@@ -351,6 +355,10 @@ final class Flow {
                     pictures += pictureHeight(c, parent, width);
                     continue;
                 }
+                if (c.normalName().equals("br")) {
+                    breaks++;
+                    continue;
+                }
                 if (c != e && BLOCKS.contains(c.normalName())) {
                     blocks++;
                 }
@@ -360,10 +368,20 @@ final class Flow {
                 }
             }
         }
-        float lines = (float) Math.ceil(chars / perLine) + (blocks - 1) * 0.5f;
+        // each <br> starts a line of its own, however few characters the line carries
+        float lines = (float) Math.ceil(chars / perLine) + (blocks - 1) * 0.5f + breaks;
         float margins = Math.max(0, BoxCss.length(d.get("margin-top"), l.size, width))
                 + Math.max(0, BoxCss.length(d.get("margin-bottom"), l.size, width));
-        float h = lines * line + margins + (picture ? pictures : 0);
+        float pads = Math.max(0, BoxCss.length(d.get("padding-top"), l.size, width))
+                + Math.max(0, BoxCss.length(d.get("padding-bottom"), l.size, width))
+                + BoxCss.border(d, "top") + BoxCss.border(d, "bottom");
+        float h = lines * line + margins + pads + (picture ? pictures : 0);
+        // an explicit height (or min-height) is the box height however little text it carries
+        float explicit = Math.max(BoxCss.height(d, l), BoxCss.minHeight(d, l));
+        if (explicit > 0) {
+            boolean borderBox = "border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip());
+            h = Math.max(h, (borderBox ? explicit : explicit + pads) + margins);
+        }
         if (picture && pictures == 0 && pictureSized(e, d)) {
             h += width * 0.75f;
         }
@@ -480,8 +498,9 @@ final class Flow {
         return widest;
     }
 
-    private void floatRow(List<Element> sides, List<Element> beside, Look look, Frame frame, int depth)
-            throws IOException {
+    private void floatRow(FloatRun run, Look look, Frame frame, int depth) throws IOException {
+        List<Element> sides = run.floats();
+        List<Element> beside = run.beside();
         flush();
         Element side = sides.getFirst();
         Map<String, String> d = ctx.declared(side, look);
@@ -511,6 +530,8 @@ final class Flow {
         Table.Cell flowing = beside.size() == 1
                 ? cell(beside.getFirst(), look, frame, rest, 0, depth, left ? width : 0, left ? 0 : width)
                 : column(beside, look, frame, rest, depth, left ? width : 0, left ? 0 : width);
+        // the crossing block's lines past the float's bottom run full width below the float row
+        Paragraph tail = run.crossing() == null ? null : splitCrossing(flowing, floated, run, rest, width);
         Table t = new Table();
         t.indent = frame.left();
         t.cellMarginLeft = 0;
@@ -532,6 +553,190 @@ final class Flow {
         sectionStarted = false;
         ctx.count();
         emit(t);
+        if (tail != null) {
+            tail.indentLeft += frame.left();
+            tail.indentRight += frame.right();
+            ctx.count();
+            emit(tail);
+        }
+    }
+
+    private record Tok(String text, RunStyle style, String link, int anchor, boolean brk, boolean space) {}
+
+    // Splits the flowing cell's last paragraph at the float's bottom: the lines that start above it stay beside the float
+    private Paragraph splitCrossing(Table.Cell flowing, Table.Cell floated, FloatRun run, float rest, float width) {
+        if (!flowing.tables.isEmpty() || flowing.paragraphs.isEmpty()) {
+            return null;
+        }
+        Paragraph p = flowing.paragraphs.getLast();
+        if (!p.tabs.isEmpty() || p.inlines.isEmpty() || p.hyphenate) {
+            return null;
+        }
+        float size = 0;
+        float tallest = 0;
+        List<Tok> toks = new ArrayList<>();
+        for (Inline in : p.inlines) {
+            if (in instanceof Inline.Break) {
+                toks.add(new Tok("", null, null, 0, true, false));
+            } else if (in instanceof Inline.Text t) {
+                size = Math.max(size, t.style().size());
+                tallest = Math.max(tallest, Glyphs.lineHeight(t.style().size(), t.style().font(), t.style().bold(),
+                        t.style().italic()));
+                String s = t.text();
+                int i = 0;
+                while (i < s.length()) {
+                    boolean space = s.charAt(i) == ' ' || s.charAt(i) == '\t';
+                    int j = i + 1;
+                    while (j < s.length() && (s.charAt(j) == ' ' || s.charAt(j) == '\t') == space) {
+                        j++;
+                    }
+                    toks.add(new Tok(s.substring(i, j), t.style(), t.link(), t.anchorPage(), false, space));
+                    i = j;
+                }
+            } else {
+                return null;
+            }
+        }
+        if (size <= 0) {
+            return null;
+        }
+        float pitch = switch (p.lineRule) {
+            case EXACT -> p.lineHeight;
+            case AT_LEAST -> Math.max(p.lineHeight, Math.max(tallest, size * 1.15f));
+            case AUTO -> Math.max(tallest, size * 1.15f);
+        };
+        if (pitch <= 0) {
+            return null;
+        }
+        float bottom = Math.max(Measure.height(floated.blocks(), width), run.tall());
+        float before = Measure.height(flowing.paragraphs.subList(0, flowing.paragraphs.size() - 1), rest);
+        float remaining = bottom - before - p.spaceBefore;
+        if (remaining < -pitch) {
+            // no line of this paragraph starts above the float's bottom: it belongs below it whole.
+            flowing.paragraphs.removeLast();
+            return p;
+        }
+        int linesFit = Math.max(1, (int) Math.floor((remaining - 0.01f) / pitch) + 1);
+        float avail = Math.max(12, rest - p.indentLeft - p.indentRight);
+        int line = 0;
+        float x = Math.max(0, p.indentFirst);
+        float first = Math.max(12, avail - p.indentFirst);
+        int split = -1;
+        for (int i = 0; i < toks.size() && split < 0; i++) {
+            Tok tok = toks.get(i);
+            float room = line == 0 ? first : avail;
+            if (tok.brk()) {
+                line++;
+                x = 0;
+                if (line >= linesFit) {
+                    split = i + 1;
+                }
+            } else if (tok.space()) {
+                if (x > 0) {
+                    x += tokWidth(tok);
+                }
+            } else {
+                float w = tokWidth(tok);
+                if (x > 0 && x + w > room) {
+                    line++;
+                    x = 0;
+                    room = avail;
+                    if (line >= linesFit) {
+                        split = i;
+                        break;
+                    }
+                }
+                x += w;
+            }
+        }
+        if (split < 0) {
+            return null;
+        }
+        // a split at the very first word moves the whole paragraph below the float
+        if (split == 0 || toks.subList(0, split).stream().allMatch(t -> t.brk() || t.space())) {
+            flowing.paragraphs.removeLast();
+            return p;
+        }
+        List<Tok> headToks = new ArrayList<>(toks.subList(0, split));
+        while (!headToks.isEmpty() && (headToks.getLast().space() || headToks.getLast().brk())) {
+            headToks.removeLast();
+        }
+        List<Tok> tailToks = new ArrayList<>(toks.subList(split, toks.size()));
+        while (!tailToks.isEmpty() && (tailToks.getFirst().space() || tailToks.getFirst().brk())) {
+            tailToks.removeFirst();
+        }
+        if (headToks.isEmpty() || tailToks.isEmpty()) {
+            return null;
+        }
+        Paragraph tail = new Paragraph();
+        tail.style = p.style;
+        tail.align = p.align;
+        tail.indentLeft = p.indentLeft;
+        tail.indentRight = p.indentRight;
+        tail.lineHeight = p.lineHeight;
+        tail.lineRule = p.lineRule;
+        tail.halfLeading = p.halfLeading;
+        tail.spaceAfter = p.spaceAfter;
+        tail.bidi = p.bidi;
+        tail.hyphenate = p.hyphenate;
+        tail.autoSpaceLetters = p.autoSpaceLetters;
+        tail.autoSpaceDigits = p.autoSpaceDigits;
+        tail.shading = p.shading;
+        tail.borderBottom = p.borderBottom;
+        tail.borderBottomRgb = p.borderBottomRgb;
+        tail.borderBottomDouble = p.borderBottomDouble;
+        tail.borderBottomSpace = p.borderBottomSpace;
+        tail.markStyle = p.markStyle;
+        tail.widows = 1;
+        tail.orphans = 1;
+        p.spaceAfter = 0;
+        p.borderBottom = 0;
+        p.keepLines = false;
+        p.keepNext = false;
+        p.inlines.clear();
+        p.inlines.addAll(coalesce(headToks));
+        p.widows = 1;
+        p.orphans = 1;
+        tail.inlines.addAll(coalesce(tailToks));
+        return tail;
+    }
+
+    // the wrapping that draws the paragraph measures glyphs, so the split simulation does too (Measure.width is the layout's
+    private static float tokWidth(Tok tok) {
+        RunStyle s = tok.style();
+        float m = Glyphs.measured(tok.text(), s.size(), s.font(), s.bold(), s.italic());
+        return m > 0 ? m + tok.text().codePointCount(0, tok.text().length()) * s.spacing()
+                : Measure.width(tok.text(), s);
+    }
+
+    private static List<Inline> coalesce(List<Tok> toks) {
+        List<Inline> out = new ArrayList<>();
+        StringBuilder text = null;
+        Tok prev = null;
+        for (Tok tok : toks) {
+            if (tok.brk()) {
+                if (text != null && prev != null) {
+                    out.add(new Inline.Text(text.toString(), prev.style(), prev.link(), prev.anchor()));
+                    text = null;
+                    prev = null;
+                }
+                out.add(new Inline.Break());
+                continue;
+            }
+            if (prev == null || !tok.style().equals(prev.style()) || !java.util.Objects.equals(tok.link(), prev.link())
+                    || tok.anchor() != prev.anchor()) {
+                if (text != null) {
+                    out.add(new Inline.Text(text.toString(), prev.style(), prev.link(), prev.anchor()));
+                }
+                text = new StringBuilder();
+                prev = tok;
+            }
+            text.append(tok.text());
+        }
+        if (text != null) {
+            out.add(new Inline.Text(text.toString(), prev.style(), prev.link(), prev.anchor()));
+        }
+        return out;
     }
 
     private void element(Element e, Look parentLook, Frame frame, int depth) throws IOException {
