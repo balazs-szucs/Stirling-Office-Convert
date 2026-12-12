@@ -928,6 +928,31 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void aFieldsetTakesTheBrowsersGrooveBorderMarginAndPadding() throws IOException {
+        Laid l = lay("""
+                <!doctype html><html><body><div>Before</div><fieldset><legend>Legend</legend><p>Inside</p></fieldset>
+                <div>After</div></body></html>""");
+        assertEquals(12f, l.word("Inside").left() - l.word("Before").left(), 1.5f, l.words().toString());
+        assertEquals(1.5f, l.word("Legend").left() - l.word("Inside").left(), 0.6f, l.words().toString());
+        int groove = 0;
+        for (int y = 0; y < l.first().getHeight(); y++) {
+            for (int x = 0; x < l.first().getWidth(); x++) {
+                int rgb = l.first().getRGB(x, y) & 0xFFFFFF;
+                int r = rgb >> 16 & 255;
+                if (r == (rgb >> 8 & 255) && r == (rgb & 255) && Math.abs(r - 239) <= 4) {
+                    groove++;
+                }
+            }
+        }
+        assertTrue(groove > 600, "groove border pixels: " + groove);
+        Laid plain = lay("""
+                <!doctype html><html><head><style>fieldset{border:0;margin:0;padding:0}</style></head><body>
+                <div>Before</div><fieldset><legend>Legend</legend><p>Inside</p></fieldset></body></html>""");
+        assertEquals(0f, plain.word("Inside").left() - plain.word("Before").left(), 0.6f,
+                plain.words().toString());
+    }
+
+    @Test
     void theAltTextOfAPictureThatCannotLoadWidensItsColumn() throws IOException {
         Laid l = lay("""
                 <!doctype html><html><body><table width="100%"><tr>
