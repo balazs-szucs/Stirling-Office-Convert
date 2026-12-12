@@ -171,6 +171,8 @@ final class Downsample {
                 throw interrupted;
             }
             return 1;
+        } catch (StackOverflowError ex) {
+            return 1;
         }
     }
 
@@ -837,7 +839,6 @@ final class Downsample {
         if (reader == null) {
             return null;
         }
-        // Memory-cached streams keep document bytes out of ImageIO's temp-file cache
         try (ImageInputStream in = new MemoryCacheImageInputStream(new ByteArrayInputStream(data))) {
             reader.setInput(in, true, true);
             return reader.read(0);
