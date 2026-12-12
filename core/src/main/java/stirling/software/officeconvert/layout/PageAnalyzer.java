@@ -561,13 +561,18 @@ public final class PageAnalyzer {
         }
         for (Line seg : segments) {
             List<Word> keep = new ArrayList<>();
+            Map<Box, Integer> insideByFigure = new IdentityHashMap<>();
+            int total = 0;
+            for (Word w : seg.words) {
+                total += w.text.length();
+            }
             for (Word w : seg.words) {
                 float cx = Regions.wordX(w);
                 float cy = Regions.wordY(seg);
                 TableDetection.Found owner = tables.stream().filter(t -> TableFinder.contains(t, cx, cy)).findFirst().orElse(null);
                 if (owner != null) {
                     tableWords.get(owner).add(w);
-                } else if (!Regions.insideAny(cx, cy, figures, 0.5f)) {
+                } else if (!figureClaims(seg, cx, cy, figures, insideByFigure, total)) {
                     keep.add(w);
                 }
             }
@@ -581,6 +586,32 @@ public final class PageAnalyzer {
             blocks.add(tableFinder.item(t, tableWords.get(t)));
         }
         return flow;
+    }
+
+    // A figure claims a word only when most of its line is inside the figure and the line does not run on past both.
+    private static boolean figureClaims(Line seg, float cx, float cy, List<Box> figures,
+            Map<Box, Integer> insideByFigure, int total) {
+        for (Box fig : figures) {
+            if (!Regions.insideAny(cx, cy, List.of(fig), 0.5f)) {
+                continue;
+            }
+            if (seg.x < fig.x() - 0.5f && seg.right > fig.right() + 0.5f) {
+                continue;
+            }
+            int inside = insideByFigure.computeIfAbsent(fig, f -> {
+                int n = 0;
+                for (Word w : seg.words) {
+                    if (Regions.insideAny(Regions.wordX(w), Regions.wordY(seg), List.of(f), 0.5f)) {
+                        n += w.text.length();
+                    }
+                }
+                return n;
+            });
+            if (total > 0 && inside * 2 > total) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Notes footnotes(List<Line> flow, List<Rule> rules, PageFrame frame, PageData page) {

@@ -17,7 +17,7 @@ final class GlyphRows {
 
     private static final float ARABIC_TOLERANCE = 0.62f;
 
-    private static final float SATELLITE_REACH = 0.62f;
+    private static final float SATELLITE_REACH = 0.85f;
 
     private static final float CASCADE_RISE = 1.1f;
 

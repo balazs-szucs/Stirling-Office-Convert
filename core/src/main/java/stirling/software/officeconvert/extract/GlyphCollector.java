@@ -1176,12 +1176,28 @@ final class GlyphCollector extends PDFStreamEngine {
         }
         size *= scale;
         if (size <= 0.5f || size > 400f) {
-            size = tp.getFontSizeInPt();
-        }
-        if (size <= 0.5f || size > 400f) {
-            size = Math.max(tp.getHeightDir() * 1.4f, 4f);
+            float byFont = tp.getFontSizeInPt();
+            if (byFont > 0.5f && byFont <= 400f) {
+                return byFont;
+            }
+            // Both scales are outside the trusted range.
+            float byHeight = tp.getHeightDir() * 1.4f;
+            if (byHeight > 0 && Float.isFinite(byHeight)) {
+                if (consistent(size, byHeight)) {
+                    return size;
+                }
+                if (consistent(byFont, byHeight)) {
+                    return byFont;
+                }
+                return byHeight;
+            }
+            return byFont > 0 ? byFont : Math.max(byHeight, 4f);
         }
         return size;
+    }
+
+    private static boolean consistent(float size, float byHeight) {
+        return size > 0 && Float.isFinite(size) && size / byHeight >= 0.5f && size / byHeight <= 2.5f;
     }
 
     private static final String CP1252 =

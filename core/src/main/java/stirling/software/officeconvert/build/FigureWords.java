@@ -17,20 +17,25 @@ final class FigureWords {
     private FigureWords() {}
 
     static String text(PageData page, Box box) {
-        List<Glyph> inside = new ArrayList<>();
+        boolean anyInside = false;
         for (Glyph g : page.glyphs()) {
             float cx = g.x + g.width / 2f;
             if (box.contains(cx, g.baseline - g.size / 3f)) {
-                inside.add(g);
+                anyInside = true;
+                break;
             }
         }
-        if (inside.isEmpty()) {
+        if (!anyInside) {
             return "";
         }
-        List<Line> lines = new ArrayList<>(LineBuilder.build(inside));
+        // Lines are built from the whole page, then kept only when most of the line is in the box and it does not run.
+        List<Line> lines = new ArrayList<>(LineBuilder.build(page.glyphs()));
         lines.sort(Comparator.comparingDouble((Line l) -> l.top).thenComparingDouble(l -> l.x));
         StringBuilder sb = new StringBuilder();
         for (Line l : lines) {
+            if (!mostlyInside(l, box)) {
+                continue;
+            }
             String t = l.text().strip();
             if (t.isEmpty()) {
                 continue;
@@ -41,5 +46,24 @@ final class FigureWords {
             sb.append(sb.isEmpty() ? "" : "\n").append(t);
         }
         return sb.toString();
+    }
+
+    private static boolean mostlyInside(Line line, Box box) {
+        if (line.x < box.x() - 0.5f && line.right > box.right() + 0.5f) {
+            return false;
+        }
+        int inside = 0;
+        int total = 0;
+        for (var word : line.words) {
+            for (Glyph g : word.glyphs) {
+                int len = g.text.length();
+                total += len;
+                float cx = g.x + g.width / 2f;
+                if (box.contains(cx, g.baseline - g.size / 3f)) {
+                    inside += len;
+                }
+            }
+        }
+        return total > 0 && inside * 2 > total;
     }
 }
