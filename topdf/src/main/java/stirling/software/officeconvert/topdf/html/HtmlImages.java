@@ -60,17 +60,22 @@ final class HtmlImages {
     private final Map<String, LinkedSvg> linkedSvgs = new HashMap<>();
     private long linkedSvgChars;
 
+    // The width media queries see, the page's text width in CSS pixels, as in Cascade
+    private final float viewportPx;
+
     HtmlImages(DocSink sink, List<String> warnings, Linked linked) {
+        this(sink, warnings, linked, 0);
+    }
+
+    HtmlImages(DocSink sink, List<String> warnings, Linked linked, float viewportPx) {
         this.sink = sink;
         this.warnings = warnings;
         this.linked = linked;
+        this.viewportPx = viewportPx;
     }
 
     Picture picture(Element img, Map<String, String> d, Look look, float maxWidth, float maxHeight) throws IOException {
-        String src = img.attr("src").strip();
-        if (src.isEmpty()) {
-            src = firstCandidate(img.attr("srcset"));
-        }
+        String src = selectedSrc(img, look, maxWidth);
         if (src.regionMatches(true, 0, "data:image/svg", 0, 14)) {
             return svgImage(src, img, d, look, maxWidth, maxHeight);
         }
@@ -85,6 +90,59 @@ final class HtmlImages {
         Picture p = new Picture(ref, box[0], box[1]);
         p.description = img.attr("alt");
         return p;
+    }
+
+    // The URL a browser picks for this img at print density 1: a matching <picture> source first, then its srcset
+    private String selectedSrc(Element img, Look look, float maxWidth) {
+        float viewport = viewportPx > 0 ? viewportPx : maxWidth / 0.75f;
+        Element parent = img.parent();
+        if (parent != null && parent.normalName().equals("picture")) {
+            for (Element child : parent.children()) {
+                if (child == img) {
+                    break;
+                }
+                if (!child.normalName().equals("source")) {
+                    continue;
+                }
+                String media = child.attr("media");
+                if (!media.isBlank() && !Media.matches(media, viewport)) {
+                    continue;
+                }
+                if (!supportedType(child.attr("type"))) {
+                    continue;
+                }
+                String srcset = child.attr("srcset");
+                if (srcset.isBlank()) {
+                    continue;
+                }
+                String sizes = child.hasAttr("sizes") ? child.attr("sizes") : img.attr("sizes");
+                String picked = pick(parseSrcset(srcset), sizes, viewport, look == null ? 12 : look.size);
+                if (picked != null && !picked.isBlank()) {
+                    return picked;
+                }
+            }
+        }
+        String src = img.attr("src").strip();
+        List<Candidate> candidates = new ArrayList<>(parseSrcset(img.attr("srcset")));
+        boolean anyWidth = candidates.stream().anyMatch(c -> c.width() > 0);
+        if (!src.isEmpty() && !anyWidth) {
+            candidates.add(new Candidate(src, -1, 1));
+        }
+        String picked = pick(candidates, img.attr("sizes"), viewport, look == null ? 12 : look.size);
+        return picked != null && !picked.isBlank() ? picked : src;
+    }
+
+    private static boolean supportedType(String type) {
+        String t = type.strip().toLowerCase(Locale.ROOT);
+        int semi = t.indexOf(';');
+        if (semi >= 0) {
+            t = t.substring(0, semi).strip();
+        }
+        return switch (t) {
+            case "", "image/png", "image/jpeg", "image/jpg", "image/gif", "image/bmp", "image/x-ms-bmp",
+                    "image/webp", "image/svg+xml", "image/x-icon", "image/vnd.microsoft.icon" -> true;
+            default -> false;
+        };
     }
 
     /** An inline svg element painted at the size its CSS or attributes give it. */
@@ -355,19 +413,166 @@ final class HtmlImages {
 
     // First srcset URL runs to whitespace; drop trailing commas
     static String firstCandidate(String srcset) {
-        String s = srcset.strip();
-        int start = 0;
-        while (start < s.length() && (Character.isWhitespace(s.charAt(start)) || s.charAt(start) == ',')) {
-            start++;
+        List<Candidate> candidates = parseSrcset(srcset);
+        return candidates.isEmpty() ? "" : candidates.get(0).url();
+    }
+
+    /** One srcset choice: width descriptor (-1 when absent) and density descriptor (-1 when absent). */
+    record Candidate(String url, long width, double density) {}
+
+    private static final int MAX_CANDIDATES = 1_000;
+
+    // A candidate URL runs to whitespace, so the comma inside a data: URI stays in it; trailing commas end a
+    // descriptorless candidate. Descriptors then run to the next comma.
+    static List<Candidate> parseSrcset(String srcset) {
+        List<Candidate> out = new ArrayList<>();
+        if (srcset == null) {
+            return out;
         }
-        int end = start;
-        while (end < s.length() && !Character.isWhitespace(s.charAt(end))) {
-            end++;
+        int n = srcset.length();
+        int i = 0;
+        while (i < n && out.size() < MAX_CANDIDATES) {
+            while (i < n && (Character.isWhitespace(srcset.charAt(i)) || srcset.charAt(i) == ',')) {
+                i++;
+            }
+            if (i >= n) {
+                break;
+            }
+            int start = i;
+            while (i < n && !Character.isWhitespace(srcset.charAt(i))) {
+                i++;
+            }
+            int urlEnd = i;
+            boolean commaEnded = false;
+            while (urlEnd > start && srcset.charAt(urlEnd - 1) == ',') {
+                urlEnd--;
+                commaEnded = true;
+            }
+            String url = srcset.substring(start, urlEnd);
+            long width = -1;
+            double density = -1;
+            if (!commaEnded) {
+                while (true) {
+                    while (i < n && Character.isWhitespace(srcset.charAt(i))) {
+                        i++;
+                    }
+                    if (i >= n) {
+                        break;
+                    }
+                    if (srcset.charAt(i) == ',') {
+                        i++;
+                        break;
+                    }
+                    int from = i;
+                    while (i < n && !Character.isWhitespace(srcset.charAt(i)) && srcset.charAt(i) != ',') {
+                        i++;
+                    }
+                    String token = srcset.substring(from, i).toLowerCase(Locale.ROOT);
+                    if (token.endsWith("w")) {
+                        try {
+                            long w = Long.parseLong(token.substring(0, token.length() - 1));
+                            if (w > 0) {
+                                width = w;
+                            }
+                        } catch (NumberFormatException ignored) {
+                            // an unrecognised descriptor does not hide the candidate
+                        }
+                    } else if (token.endsWith("x")) {
+                        try {
+                            double x = Double.parseDouble(token.substring(0, token.length() - 1));
+                            if (x > 0 && Double.isFinite(x)) {
+                                density = x;
+                            }
+                        } catch (NumberFormatException ignored) {
+                            // as above
+                        }
+                    }
+                    // an h descriptor carries no density of its own here and is ignored
+                }
+            }
+            if (!url.isEmpty()) {
+                out.add(new Candidate(url, width, density));
+            }
         }
-        while (end > start && s.charAt(end - 1) == ',') {
-            end--;
+        return out;
+    }
+
+    // The sizes slot in CSS pixels: the first entry whose condition matches, else the last; 100vw when absent
+    static float sourceSizePx(String sizes, float viewportPx, float em) {
+        if (sizes == null || sizes.isBlank() || !(viewportPx > 0)) {
+            return viewportPx;
         }
-        return s.substring(start, end);
+        for (String entry : Css.splitTopLevel(sizes, ',')) {
+            String e = entry.strip();
+            if (e.isEmpty()) {
+                continue;
+            }
+            String length = sizesLength(e);
+            String condition = e.substring(0, e.length() - length.length()).strip();
+            if (!condition.isEmpty() && !Media.matches(condition, viewportPx)) {
+                continue;
+            }
+            Float pt = Css.length(length, em, viewportPx * 0.75f);
+            if (pt != null && pt > 0) {
+                return pt / 0.75f;
+            }
+        }
+        return viewportPx;
+    }
+
+    private static String sizesLength(String entry) {
+        int close = entry.lastIndexOf(')');
+        if (close >= 0 && close + 1 < entry.length()) {
+            return entry.substring(close + 1).strip();
+        }
+        int firstClose = entry.indexOf(')');
+        if (firstClose >= 0 && firstClose + 1 < entry.length()) {
+            String rest = entry.substring(firstClose + 1).strip();
+            String lower = rest.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("calc(") || lower.startsWith("min(") || lower.startsWith("max(")
+                    || lower.startsWith("clamp(")) {
+                return rest;
+            }
+        }
+        for (int i = entry.length() - 1; i >= 0; i--) {
+            if (Character.isWhitespace(entry.charAt(i))) {
+                return entry.substring(i + 1).strip();
+            }
+        }
+        return entry;
+    }
+
+    // Print density is 1, as in a browser at DSF 1: the smallest density that reaches it, else the densest
+    static String pick(List<Candidate> candidates, String sizes, float viewportPx, float em) {
+        if (candidates == null || candidates.isEmpty()) {
+            return null;
+        }
+        boolean anyWidth = candidates.stream().anyMatch(c -> c.width() > 0);
+        float slotPx = sourceSizePx(sizes, viewportPx, em);
+        String enough = null;
+        double enoughDensity = Double.POSITIVE_INFINITY;
+        String densest = null;
+        double densestDensity = -1;
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        for (Candidate c : candidates) {
+            if (anyWidth && c.width() <= 0) {
+                continue;
+            }
+            double density = c.width() > 0 && slotPx > 0 ? c.width() / slotPx
+                    : c.density() > 0 ? c.density() : 1;
+            if (!seen.add(Math.round(density * 10_000))) {
+                continue;
+            }
+            if (density >= 1 - 1e-6 && density < enoughDensity) {
+                enough = c.url();
+                enoughDensity = density;
+            }
+            if (density > densestDensity) {
+                densest = c.url();
+                densestDensity = density;
+            }
+        }
+        return enough != null ? enough : densest;
     }
 
     private static Element parseSvg(String src) {

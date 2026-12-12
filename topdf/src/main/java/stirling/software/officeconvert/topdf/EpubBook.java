@@ -887,6 +887,15 @@ final class EpubBook {
                 e.attr("name", "epub-c" + chapter + "-" + e.attr("name"));
             }
         }
+        for (Element source : body.select("picture > source[srcset]")) {
+            String best = bestSrcsetCandidate(source.attr("srcset"));
+            if (best != null && !best.isBlank()) {
+                source.attr("srcset", best);
+                packageAbsolute(source, "srcset", chapterPath);
+            } else {
+                source.removeAttr("srcset");
+            }
+        }
         for (Element img : body.select("img[srcset]")) {
             String best = bestSrcsetCandidate(img.attr("srcset"));
             if (best != null && !best.isBlank()) {

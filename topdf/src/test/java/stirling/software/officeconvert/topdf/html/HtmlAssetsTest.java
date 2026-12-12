@@ -254,6 +254,138 @@ class HtmlAssetsTest {
         }
     }
 
+    // width, height and centre pixel of the one embedded image, so colour and size both identify the winner
+    private static int[] onlyImage(Path pdf) throws IOException {
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            java.util.List<int[]> found = new ArrayList<>();
+            for (var n : doc.getPage(0).getResources().getXObjectNames()) {
+                if (doc.getPage(0).getResources().getXObject(n) instanceof PDImageXObject image) {
+                    BufferedImage painted = image.getImage();
+                    int rgb = painted.getRGB(painted.getWidth() / 2, painted.getHeight() / 2);
+                    found.add(new int[] {painted.getWidth(), painted.getHeight(), rgb});
+                }
+            }
+            assertEquals(1, found.size(), "expected exactly one embedded image");
+            return found.get(0);
+        }
+    }
+
+    private static String dataUri(int w, int h, Color c) throws IOException {
+        return "data:image/png;base64," + Base64.getEncoder().encodeToString(png(w, h, c));
+    }
+
+    @Test
+    void pictureSourceWithMatchingMediaIsPickedOverTheImgFallback() throws IOException {
+        String red = dataUri(100, 50, Color.RED);
+        String green = dataUri(200, 50, Color.GREEN);
+        String blue = dataUri(300, 60, Color.BLUE);
+        Path page = Files.write(dir.resolve("picture.html"), utf8("<p>Picture</p><picture>"
+                + "<source media='(max-width: 10px)' srcset='" + green + "'>"
+                + "<source media='(min-width: 100px)' srcset='" + blue + "'>"
+                + "<img src='" + red + "' alt='fallback'></picture>"));
+        Pdf pdf = convert(page, options());
+        assertEquals(1, pdf.images());
+        int[] image = onlyImage(dir.resolve("picture.html.pdf"));
+        assertEquals(300, image[0], "the matching-media source candidate wins");
+        int rgb = image[2];
+        assertTrue((rgb >> 16 & 0xFF) < 80 && (rgb & 0xFF) > 150, "expected the blue source image");
+    }
+
+    @Test
+    void pictureFallsBackToTheImgWhenNoSourceMatchesOrIsSupported() throws IOException {
+        String red = dataUri(100, 50, Color.RED);
+        String green = dataUri(200, 50, Color.GREEN);
+        String cyan = dataUri(250, 50, Color.CYAN);
+        Path page = Files.write(dir.resolve("picture-fallback.html"), utf8("<p>Picture</p><picture>"
+                + "<source media='(max-width: 10px)' srcset='" + green + "'>"
+                + "<source type='image/avif' srcset='" + cyan + "'>"
+                + "<img src='" + red + "' alt='fallback'></picture>"));
+        Pdf pdf = convert(page, options());
+        assertEquals(1, pdf.images());
+        int[] image = onlyImage(dir.resolve("picture-fallback.html.pdf"));
+        assertEquals(100, image[0], "the img fallback wins when no source matches");
+        int rgb = image[2];
+        assertTrue((rgb >> 16 & 0xFF) > 200 && (rgb >> 8 & 0xFF) < 80, "expected the red img fallback");
+    }
+
+    @Test
+    void sizesAndWidthDescriptorsPickTheCandidatePrintNeeds() throws IOException {
+        String red = dataUri(100, 50, Color.RED);
+        String blue = dataUri(400, 100, Color.BLUE);
+        String green = dataUri(800, 100, Color.GREEN);
+        String srcset = red + " 100w, " + blue + " 400w, " + green + " 800w";
+        // slot 400px: densities 0.25 / 1.0 / 2.0, so the 400w candidate is the print pick, even though src is present
+        Path page = Files.write(dir.resolve("sizes.html"), utf8("<p>Sizes</p><img src='" + red + "' srcset='"
+                + srcset + "' sizes='400px' alt='sized'>"));
+        Pdf pdf = convert(page, options());
+        assertEquals(1, pdf.images());
+        int[] image = onlyImage(dir.resolve("sizes.html.pdf"));
+        assertEquals(400, image[0], "400w at a 400px slot is density 1.0");
+        assertTrue((image[2] & 0xFF) > 150 && (image[2] >> 16 & 0xFF) < 80, "expected the blue 400w candidate");
+        // a matching sizes media condition widens the slot to 800px, so now the 800w candidate is density 1.0
+        Path wide = Files.write(dir.resolve("sizes-wide.html"), utf8("<p>Sizes</p><img srcset='" + srcset
+                + "' sizes='(min-width: 10px) 800px, 400px' alt='sized'>"));
+        Pdf widePdf = convert(wide, options());
+        assertEquals(1, widePdf.images());
+        int[] wideImage = onlyImage(dir.resolve("sizes-wide.html.pdf"));
+        assertEquals(800, wideImage[0], "800w at an 800px slot is density 1.0");
+        assertTrue((wideImage[2] >> 8 & 0xFF) > 150 && (wideImage[2] >> 16 & 0xFF) < 80,
+                "expected the green 800w candidate");
+    }
+
+    @Test
+    void srcsetParsingSizesAndPickingFollowPrintDensity() throws IOException {
+        String red = dataUri(10, 10, Color.RED);
+        String green = dataUri(10, 10, Color.GREEN);
+        var byX = HtmlImages.parseSrcset(red + " 1x, " + green + " 2x");
+        assertEquals(2, byX.size());
+        assertEquals(red, byX.get(0).url(), "the comma inside a data URI is not a candidate split");
+        assertEquals(1.0, byX.get(0).density(), 0.001);
+        assertEquals(2.0, byX.get(1).density(), 0.001);
+        assertEquals(red, HtmlImages.pick(byX, null, 700, 12), "density 1.0 is enough at print");
+        var bare = HtmlImages.parseSrcset("a.png, b.png 2x");
+        assertEquals(-1, bare.get(0).width());
+        assertEquals(-1, bare.get(0).density(), 0.001);
+        assertEquals("a.png", HtmlImages.pick(bare, null, 700, 12));
+        assertTrue(HtmlImages.parseSrcset(" , ").isEmpty());
+        assertTrue(HtmlImages.parseSrcset(null).isEmpty());
+        var byW = HtmlImages.parseSrcset("s.png 100w, m.png 400w, l.png 800w");
+        assertEquals(400, byW.get(1).width());
+        assertEquals("m.png", HtmlImages.pick(byW, "400px", 700, 12), "400w in a 400px slot is density 1.0");
+        assertEquals("l.png", HtmlImages.pick(byW, "(min-width: 600px) 800px, 400px", 700, 12));
+        assertEquals("m.png", HtmlImages.pick(byW, "(min-width: 600px) 800px, 400px", 500, 12));
+        assertEquals("l.png", HtmlImages.pick(byW, "2000px", 700, 12), "nothing reaches density 1, so the densest wins");
+        assertEquals(800f, HtmlImages.sourceSizePx("(min-width: 600px) 800px, 400px", 700, 12), 0.01f);
+        assertEquals(400f, HtmlImages.sourceSizePx("(min-width: 600px) 800px, 400px", 500, 12), 0.01f);
+        assertEquals(350f, HtmlImages.sourceSizePx("50vw", 700, 12), 0.01f);
+        assertEquals(700f, HtmlImages.sourceSizePx(null, 700, 12), 0.01f, "no sizes means a 100vw slot");
+        assertEquals(700f, HtmlImages.sourceSizePx("nonsense", 700, 12), 0.01f);
+    }
+
+    @Test
+    void synthPictureFixtureDrawsTheSourceAndSizedCandidates() throws IOException {
+        Path in = Path.of("src/test/resources/synth/picture-source/input.html");
+        assertTrue(Files.exists(in), "missing synth fixture " + in.toAbsolutePath());
+        Pdf pdf = convert(in, options());
+        assertEquals(2, pdf.images(), pdf.result().warnings().toString());
+        java.util.List<Integer> widths = new ArrayList<>();
+        try (PDDocument doc = Loader.loadPDF(dir.resolve("input.html.pdf").toFile())) {
+            for (PDPage page : doc.getPages()) {
+                for (var n : page.getResources().getXObjectNames()) {
+                    if (page.getResources().getXObject(n) instanceof PDImageXObject image) {
+                        BufferedImage painted = image.getImage();
+                        widths.add(painted.getWidth());
+                        int rgb = painted.getRGB(painted.getWidth() / 2, painted.getHeight() / 2);
+                        assertTrue((rgb >> 16 & 0xFF) < 80 && (rgb & 0xFF) > 150,
+                                "expected blue winners only, neither the red fallbacks nor the green candidates");
+                    }
+                }
+            }
+        }
+        assertEquals(java.util.List.of(300, 400), widths.stream().sorted().toList(),
+                "the 300px picture source and the 400w sizes winner");
+    }
+
     @Test
     void callerAssetsResolveAgainstAUrlBase() throws IOException {
         byte[] logo = png(50, 20, Color.ORANGE);

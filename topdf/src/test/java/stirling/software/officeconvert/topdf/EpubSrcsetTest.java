@@ -201,6 +201,32 @@ class EpubSrcsetTest {
     }
 
     @Test
+    void pictureSourceSrcsetIsPackagedAndItsMediaKept() throws IOException {
+        String html = rewrittenHtml("picture.epub", srcsetBook("<p><picture>"
+                + "<source media=\"(min-width: 100px)\" srcset=\"../images/small.png 480w,"
+                + " ../images/large.png 1200w\"/>"
+                + "<img src=\"../images/placeholder.png\" alt=\"\"/></picture></p>"));
+        assertTrue(html.contains("srcset=\"/OEBPS/images/large.png\""), html);
+        assertTrue(html.contains("media=\"(min-width: 100px)\""), html);
+        assertFalse(html.contains("../images/large.png"), html);
+    }
+
+    @Test
+    void epubPictureSourceIsDrawnInsteadOfTheImgPlaceholder() throws IOException {
+        Map<String, byte[]> entries = srcsetBook("<p><picture>"
+                + "<source media=\"(min-width: 100px)\" srcset=\"../images/large.png 1200w\"/>"
+                + "<img src=\"../images/placeholder.png\" alt=\"\"/></picture></p>");
+        Path out = dir.resolve("picture.pdf");
+        OfficeToPdf.convert(epub("picture-drawn.epub", entries), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            BufferedImage rendered = new PDFRenderer(doc).renderImage(0, 1f);
+            assertTrue(hasColor(rendered, Color.BLUE), "expected the blue picture source in PDF");
+            assertFalse(hasColor(rendered, Color.MAGENTA), "img placeholder src must not be drawn");
+        }
+    }
+
+    @Test
     void synthFixtureDrawsBestCandidatesNotPlaceholders() throws IOException {
         Path in = Path.of("src/test/resources/synth/epub-srcset/input.epub");
         assertTrue(Files.exists(in), "missing synth fixture " + in.toAbsolutePath());
