@@ -56,11 +56,27 @@ final class MarkdownBlocks {
         return footnotes;
     }
 
+    private final List<Paragraph> tabbed = new ArrayList<>();
+
+    private int tabCount = -1;
+
     void paragraph(StringBuilder sb, Paragraph p) throws IOException {
         if (codeBlocks && codeLine(p)) {
+            flushTabs(sb);
             code(sb, p);
             return;
         }
+        int tabs = tabbable(p);
+        if (tabs > 0) {
+            flush(sb);
+            if (tabCount >= 0 && tabs != tabCount) {
+                flushTabs(sb);
+            }
+            tabCount = tabs;
+            tabbed.add(p);
+            return;
+        }
+        flushTabs(sb);
         flush(sb);
         List<Inline> before = new ArrayList<>();
         List<Inline> after = new ArrayList<>();
@@ -86,8 +102,94 @@ final class MarkdownBlocks {
         floats(sb, after);
     }
 
+    /** Tab-aligned paragraphs (stream-mode tables: aligned columns without ruling lines) are buffered and emitted as pipe */
+    private int tabbable(Paragraph p) {
+        if (p.list != null || heading(p.style) > 0) {
+            return 0;
+        }
+        int tabs = 0;
+        int cells = 0;
+        StringBuilder cell = new StringBuilder();
+        for (Inline in : p.inlines) {
+            if (isFloat(in)) {
+                return 0;
+            }
+            if (in instanceof Inline.Tab) {
+                tabs++;
+                if (!cell.isEmpty()) {
+                    cells++;
+                }
+                cell.setLength(0);
+            } else if (in instanceof Inline.Text t) {
+                cell.append(clean(t.text()));
+            }
+        }
+        if (!cell.isEmpty()) {
+            cells++;
+        }
+        return tabs > 0 && cells >= 2 ? tabs : 0;
+    }
+
+    private List<String> tabCells(Paragraph p) throws IOException {
+        List<String> cells = new ArrayList<>();
+        Paragraph seg = new Paragraph();
+        for (Inline in : p.inlines) {
+            if (in instanceof Inline.Tab) {
+                cells.add(inline(seg, " ", true, false).strip().replace("\n", " "));
+                seg = new Paragraph();
+            } else {
+                seg.inlines.add(in);
+            }
+        }
+        cells.add(inline(seg, " ", true, false).strip().replace("\n", " "));
+        return cells;
+    }
+
+    void flushTabs(StringBuilder sb) throws IOException {
+        if (tabbed.isEmpty()) {
+            return;
+        }
+        List<Paragraph> rows = new ArrayList<>(tabbed);
+        tabbed.clear();
+        tabCount = -1;
+        if (rows.size() == 1) {
+            Paragraph p = rows.getFirst();
+            String text = inline(p, "  \n", false, false);
+            if (!text.isBlank()) {
+                block(sb, startSafe(text.strip()), false);
+            }
+            return;
+        }
+        int columns = 0;
+        List<List<String>> all = new ArrayList<>();
+        for (Paragraph p : rows) {
+            List<String> cells = tabCells(p);
+            columns = Math.max(columns, cells.size());
+            all.add(cells);
+        }
+        StringBuilder out = new StringBuilder();
+        for (int r = 0; r < all.size(); r++) {
+            List<String> cells = all.get(r);
+            out.append('|');
+            for (int c = 0; c < columns; c++) {
+                String cell = c < cells.size() ? cells.get(c) : "";
+                out.append(' ').append(cell.isEmpty() ? " " : cell).append(" |");
+            }
+            out.append('\n');
+            if (r == 0) {
+                out.append('|');
+                for (int c = 0; c < columns; c++) {
+                    out.append(" --- |");
+                }
+                out.append('\n');
+            }
+        }
+        block(sb, out.toString().stripTrailing(), false);
+    }
+
     void table(StringBuilder sb, Table t) throws IOException {
         flush(sb);
+        flushTabs(sb);
         int columns = 0;
         for (Table.Row row : t.rows) {
             int n = 0;
@@ -152,6 +254,7 @@ final class MarkdownBlocks {
 
     void note(StringBuilder sb, int id, List<Paragraph> paragraphs) throws IOException {
         flush(sb);
+        flushTabs(sb);
         List<String> parts = new ArrayList<>();
         for (Paragraph p : paragraphs) {
             String s = inline(p, " ", false, false).strip();

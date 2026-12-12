@@ -31,6 +31,7 @@ class MarkdownBlocksTest {
             blocks.paragraph(sb, p);
         }
         blocks.flush(sb);
+        blocks.flushTabs(sb);
         return sb.toString();
     }
 
@@ -49,6 +50,34 @@ class MarkdownBlocksTest {
         after.inlines.add(new Inline.Text("Plain *text*", new RunStyle("Arial", 10, false, false, false, false, 0, -1, 0, false), null, -1));
         blocks.paragraph(sb, after);
         assertEquals("```\nserver:\n  port: 8080\n  name: `x`\n```\n\nPlain \\*text\\*", sb.toString());
+    }
+
+    private static Paragraph tabbed(String... cells) {
+        Paragraph p = new Paragraph();
+        p.inlines.add(new Inline.Text(cells[0], PLAIN, null, -1));
+        for (int i = 1; i < cells.length; i++) {
+            p.inlines.add(new Inline.Tab(PLAIN));
+            p.inlines.add(new Inline.Text(cells[i], PLAIN, null, -1));
+        }
+        return p;
+    }
+
+    @Test
+    void tabAlignedParagraphsBecomePipeTable() throws IOException {
+        String out = write(tabbed("Name", "Age"), tabbed("Alice", "30"), tabbed("Bob", "41"));
+        assertEquals("| Name | Age |\n| --- | --- |\n| Alice | 30 |\n| Bob | 41 |", out);
+    }
+
+    @Test
+    void singleTabbedParagraphStaysParagraph() throws IOException {
+        String out = write(tabbed("Name", "Age"));
+        assertEquals("Name Age", out);
+    }
+
+    @Test
+    void tabCountChangeStartsNewGroup() throws IOException {
+        String out = write(tabbed("A", "B"), tabbed("1", "2", "3"), tabbed("4", "5", "6"));
+        assertEquals("A B\n\n| 1 | 2 | 3 |\n| --- | --- | --- |\n| 4 | 5 | 6 |", out);
     }
 
     @Test

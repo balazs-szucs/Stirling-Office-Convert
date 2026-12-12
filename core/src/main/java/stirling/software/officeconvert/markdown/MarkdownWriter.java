@@ -123,6 +123,7 @@ public final class MarkdownWriter implements DocSink, Closeable {
             String author) throws IOException {
         StringBuilder sb = new StringBuilder();
         blocks.flush(sb);
+        blocks.flushTabs(sb);
         List<Integer> referenced = new ArrayList<>(new LinkedHashSet<>(blocks.footnotes()));
         for (Integer id : notes.keySet()) {
             if (!referenced.contains(id)) {
