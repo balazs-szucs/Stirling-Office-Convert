@@ -10,8 +10,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
@@ -61,12 +63,24 @@ final class FormAppearances {
         if (form.getDefaultAppearance() == null || form.getDefaultAppearance().isBlank()) {
             form.setDefaultAppearance("/Helv 0 Tf 0 g");
         }
+        if (refresh) {
+            // PDFBox appends regenerated content to an existing appearance
+            // stream instead of replacing it, so the stale value would stay
+            // painted underneath the fresh one. Drop the stale stream first
+            // so generation produces exactly the stored value.
+            for (PDField field : missing) {
+                for (PDAnnotationWidget widget : field.getWidgets()) {
+                    widget.getCOSObject().removeItem(COSName.AP);
+                }
+            }
+        }
         Set<PDField> failed = Collections.newSetFromMap(new IdentityHashMap<>());
         for (PDField field : missing) {
             if (!refresh(form, field)) {
                 failed.add(field);
             }
         }
+        invalidateAppearances(missing);
         for (PDField field : missing) {
             if (!field.getValueAsString().isEmpty() && (failed.contains(field)
                     || field.getWidgets().stream().anyMatch(widget -> widget.getNormalAppearanceStream() == null))) {
@@ -74,6 +88,32 @@ final class FormAppearances {
             }
         }
         report.warn("Generated form appearances from the stored text and choice values");
+    }
+
+    // refreshAppearances writes appearance streams through PDFBox directly,
+    // bypassing ContentTokens.write. Without invalidation, later stages
+    // salvage the cached pre-refresh bytes and the stale stream returns.
+    private static void invalidateAppearances(List<PDField> fields) {
+        ContentCache cache = ContentCache.current();
+        if (cache == null) {
+            return;
+        }
+        for (PDField field : fields) {
+            for (PDAnnotationWidget widget : field.getWidgets()) {
+                COSDictionary ap = ContentGraph.dict(widget.getCOSObject().getDictionaryObject(COSName.AP));
+                invalidate(cache, ap == null ? null : ap.getDictionaryObject(COSName.N));
+            }
+        }
+    }
+
+    private static void invalidate(ContentCache cache, COSBase normal) {
+        if (normal instanceof COSStream stream) {
+            cache.changed(stream);
+        } else if (normal instanceof COSDictionary states) {
+            for (COSName key : states.keySet()) {
+                invalidate(cache, states.getDictionaryObject(key));
+            }
+        }
     }
 
     private static boolean refresh(PDAcroForm form, PDField field) throws IOException {

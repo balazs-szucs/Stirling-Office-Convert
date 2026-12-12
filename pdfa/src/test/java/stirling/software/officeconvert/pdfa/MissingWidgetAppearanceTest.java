@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.pdfa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,6 +13,7 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.rendering.PDFRenderer;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -46,6 +48,35 @@ class MissingWidgetAppearanceTest {
                 }
             }
             assertTrue(ink > 50, "The stored field value must be visible");
+        }
+    }
+
+    @Test
+    void needAppearancesReplacesStaleAppearanceInsteadOfKeepingIt() throws Exception {
+        RawPdf pdf = RawPdf.page("", "");
+        pdf.add(RawPdf.stream("/Resources<</Font<</Helv 6 0 R>>>>/BBox[0 0 160 30]",
+                "q BT /Helv 12 Tf 2 10 Td (STALE) Tj ET Q"));
+        pdf.add("<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>");
+        pdf.add("<</Type/Annot/Subtype/Widget/FT/Tx/T(name)/V(FRESH-VALUE)/DA(/Helv 12 Tf 0 g)"
+                + "/Rect[20 20 180 50]/F 4/AP<</N 5 0 R>>>>");
+        pdf.set(1, "<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[7 0 R]/DA(/Helv 12 Tf 0 g)"
+                + "/DR<</Font<</Helv 6 0 R>>>>/NeedAppearances true>>>>");
+        pdf.set(3, "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Resources<<" + RawPdf.helvetica()
+                + ">>/Contents 4 0 R/Annots[7 0 R]>>");
+        Path output = dir.resolve("needapp.pdf");
+        PdfToPdfA.convert(Hostile.write(dir, "needapp", pdf), output, PdfToPdfA.Options.defaults());
+        VeraPdf.assertCompliant(output, PdfALevel.A2B);
+        try (PDDocument doc = Loader.loadPDF(output.toFile())) {
+            var form = doc.getDocumentCatalog().getAcroForm();
+            var field = form.getField("name");
+            assertEquals("FRESH-VALUE", field.getValueAsString());
+            assertFalse(form.getNeedAppearances());
+            var stream = field.getWidgets().getFirst().getNormalAppearanceStream();
+            assertNotNull(stream);
+            String appearance = new String(Decoded.bytes(stream.getCOSObject(), 4096, "appearance"),
+                    java.nio.charset.StandardCharsets.ISO_8859_1);
+            assertTrue(appearance.contains("(FRESH-VALUE)"), appearance);
+            assertFalse(appearance.contains("STALE"), appearance);
         }
     }
 
