@@ -19,12 +19,10 @@ import org.jsoup.select.Elements;
 
 import stirling.software.officeconvert.model.Paragraph;
 
-/** Side-by-side layouts (flex rows and grids) as a page can hold them: short items as one line, the rest as
- * the columns of a borderless table. */
+/** Side-by-side layouts (flex rows and grids) as a page can hold them: short items as one line, the rest as the columns of */
 final class Layout {
 
-    /** How a container's visible children sit side by side: on one line, or as {@code columns} with these widths.
-     * Named grid areas give {@code areas}: per row, cells of {item or -1, column span, vertical merge}. */
+    /** How a container's visible children sit side by side: on one line, or as {@code columns} with these widths. */
     record Plan(List<Element> items, boolean inline, int columns, float[] widths, float gap, List<List<int[]>> areas) {
         Plan(List<Element> items, boolean inline, int columns, float[] widths, float gap) {
             this(items, inline, columns, widths, gap, null);
@@ -61,8 +59,15 @@ final class Layout {
             return null;
         }
         float gap = gap(d, look);
-        if (flex && allShort(items) && (inCell || !framed(items, look, ctx) || !placed(items, look, ctx))) {
+        if (flex && allShort(items) && (inCell || !framed(items, look, ctx))) {
             return new Plan(items, true, items.size(), null, gap);
+        }
+        if (flex && !inCell && allShort(items) && framed(items, look, ctx) && !placed(items, look, ctx)) {
+            // Framed short items keep their boxes as table cells at their content width, not half an inline line
+            float[] natural = naturalWidths(items, look, room, ctx, gap);
+            if (natural != null) {
+                return new Plan(items, false, items.size(), natural, gap);
+            }
         }
         int columns = grid ? gridColumns(d.get("grid-template-columns"), look, room) : items.size();
         if (grid && columns < 2) {
@@ -85,7 +90,7 @@ final class Layout {
             if (room / columns < 36) {
                 continue;
             }
-            float[] widths = widths(items, columns, look, room, ctx, grid ? d : null);
+            float[] widths = widths(items, columns, look, room, ctx, d);
             if (widths == null) {
                 return null;
             }
@@ -97,6 +102,75 @@ final class Layout {
             }
         }
         return null;
+    }
+
+    // Content widths plus each item's own padding, borders and margins; null when the row cannot fit them
+    private static float[] naturalWidths(List<Element> items, Look look, float room, HtmlContext ctx, float gap) {
+        if (items.size() > MAX_COLUMNS * 2) {
+            return null;
+        }
+        float[] w = new float[items.size()];
+        float sum = 0;
+        float gapShare = items.size() > 1 ? gap * (items.size() - 1) / items.size() : 0;
+        for (int i = 0; i < items.size(); i++) {
+            Map<String, String> cd = ctx.declared(items.get(i), look);
+            Look il = look.child(cd, room, false);
+            float sides = side(cd, il, "left") + side(cd, il, "right")
+                    + BoxCss.border(cd, "left") + BoxCss.border(cd, "right");
+            w[i] = Math.max(24, widestLineWidth(items.get(i), il, ctx) * 1.02f + 2 + sides + gapShare);
+            sum += w[i];
+        }
+        return sum <= room ? w : null;
+    }
+
+    // The widest line of an item measured in its own font, so a capital-heavy word is not squeezed into wrapping
+    private static float widestLineWidth(Element item, Look look, HtmlContext ctx) {
+        float widest = 0;
+        float line = 0;
+        java.util.ArrayDeque<Node> stack = new java.util.ArrayDeque<>();
+        for (int i = item.childNodeSize() - 1; i >= 0; i--) {
+            stack.push(item.childNode(i));
+        }
+        int seen = 0;
+        while (!stack.isEmpty() && seen++ < 2_000) {
+            Node n = stack.pop();
+            if (n instanceof TextNode t) {
+                String s = t.text().strip();
+                if (!s.isEmpty()) {
+                    float w = Glyphs.measured(s, look.size, look.font, look.bold, look.italic);
+                    if (w <= 0) {
+                        w = Glyphs.word(s, look.size, look.bold, look.font);
+                    }
+                    line += w + look.spacing * s.length();
+                    if (line > w) {
+                        float space = Glyphs.measured(" ", look.size, look.font, look.bold, look.italic);
+                        line += space > 0 ? space : Glyphs.word(" ", look.size, look.bold, look.font);
+                    }
+                }
+            } else if (n instanceof Element c) {
+                String tag = c.normalName();
+                if (tag.equals("br") || stacks(c, tag, ctx.declared(c, look), look, ctx)) {
+                    widest = Math.max(widest, line);
+                    line = 0;
+                }
+                for (int i = c.childNodeSize() - 1; i >= 0; i--) {
+                    stack.push(c.childNode(i));
+                }
+            }
+        }
+        return Math.max(widest, line);
+    }
+
+    private static float longestWordWidth(Element item, Look look) {
+        float widest = 0;
+        for (String word : text(item, 2_000).split("[ \\u00a0\\t\\n]+")) {
+            if (word.isEmpty()) {
+                continue;
+            }
+            float w = Glyphs.measured(word, look.size, look.font, look.bold, look.italic);
+            widest = Math.max(widest, w > 0 ? w : Glyphs.word(word, look.size, look.bold, look.font));
+        }
+        return widest;
     }
 
     private static boolean spanAll(List<Element> items, int columns, Look look, HtmlContext ctx) {
@@ -448,7 +522,9 @@ final class Layout {
             Map<String, String> grid) {
         float[] w = new float[columns];
         float[] weight = new float[columns];
-        if (grid != null && grid.get("grid-template-columns") != null) {
+        String shown = grid.getOrDefault("display", "").strip().toLowerCase(Locale.ROOT);
+        boolean isGrid = shown.equals("grid") || shown.equals("inline-grid");
+        if (isGrid && grid.get("grid-template-columns") != null) {
             List<String> list = tracks(grid.get("grid-template-columns").strip().toLowerCase(Locale.ROOT));
             if (list.size() == columns) {
                 for (int c = 0; c < columns; c++) {
@@ -470,6 +546,13 @@ final class Layout {
                     return null;
                 }
                 if (pt != null && pt > 0) {
+                    // a content-box width is the content alone; the column must also hold padding and borders
+                    if (!"border-box".equalsIgnoreCase(cd.getOrDefault("box-sizing", "").strip())) {
+                        Look il = look.child(cd, room, false);
+                        pt += Math.max(0, BoxCss.length(cd.get("padding-left"), il.size, room))
+                                + Math.max(0, BoxCss.length(cd.get("padding-right"), il.size, room))
+                                + BoxCss.border(cd, "left") + BoxCss.border(cd, "right");
+                    }
                     w[c] = pt;
                 } else {
                     weight[c] = grows(cd) ? 3f : Math.max(0.5f, Math.min(3f, text(items.get(c), 200).length() / 60f));
@@ -481,6 +564,37 @@ final class Layout {
         for (int c = 0; c < columns; c++) {
             fixed += w[c];
             weights += weight[c] > 0 || w[c] > 0 ? weight[c] : 1;
+        }
+        // Fixed-width flex items that do not grow keep their width instead of stretching to fill the row; justify-content that
+        String justify = grid.getOrDefault("justify-content", "normal").strip().toLowerCase(Locale.ROOT);
+        boolean spread = Set.of("space-between", "space-around", "space-evenly", "center", "flex-end", "end",
+                "right").contains(justify);
+        boolean allFixed = !isGrid && !spread;
+        for (int c = 0; c < columns; c++) {
+            allFixed &= w[c] > 0 && weight[c] <= 0;
+        }
+        if (allFixed) {
+            // the gap columns a framed row inserts are taken back out of these widths, so add each item's share
+            float gapShare = columns > 1 ? gap(grid, look) * (columns - 1) / columns : 0;
+            for (int c = 0; c < columns && c < items.size(); c++) {
+                // a word wider than the content box overflows it in a browser; widen instead of breaking the word
+                Map<String, String> cd = ctx.declared(items.get(c), look);
+                Look il = look.child(cd, room, false);
+                float sides = side(cd, il, "left") + side(cd, il, "right")
+                        + BoxCss.border(cd, "left") + BoxCss.border(cd, "right");
+                float needed = longestWordWidth(items.get(c), il) * 1.02f + 2 + sides + gapShare;
+                w[c] = Math.max(w[c], needed - gapShare);
+            }
+            float total = 0;
+            for (float v : w) {
+                total += v;
+            }
+            total += gapShare * columns;
+            float scale = total > room && total > 0 ? room / total : 1;
+            for (int c = 0; c < columns; c++) {
+                w[c] = Math.max(24, (w[c] + gapShare) * scale);
+            }
+            return w;
         }
         float rest = Math.max(0, room - fixed);
         for (int c = 0; c < columns; c++) {

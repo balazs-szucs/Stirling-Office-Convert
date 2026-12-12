@@ -1119,6 +1119,74 @@ class HtmlLayoutTest {
         assertEquals(0xCC, rgb & 0xFF, Integer.toHexString(rgb));
     }
 
+    private static int countColor(BufferedImage page, int r, int g, int b, int tol) {
+        int count = 0;
+        for (int y = 0; y < page.getHeight(); y++) {
+            for (int x = 0; x < page.getWidth(); x++) {
+                int rgb = page.getRGB(x, y);
+                if (Math.abs((rgb >> 16 & 0xFF) - r) <= tol && Math.abs((rgb >> 8 & 0xFF) - g) <= tol
+                        && Math.abs((rgb & 0xFF) - b) <= tol) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    @Test
+    void aFramedFlexContainerFramesItsItems() throws IOException {
+        Laid l = lay("""
+                <html><head><style>body{margin:0}
+                .row{display:flex;gap:14px;padding:22px;border:3px solid #800020;background:#ffe2e2}
+                .card{border:2px solid #102080;padding:12px;background:#dde6ff}
+                </style></head><body>
+                <div class=row><div class=card>InnerOne</div><div class=card>InnerTwo</div></div></body></html>""");
+        Word one = l.word("InnerOne");
+        Word two = l.word("InnerTwo");
+        assertEquals(one.top(), two.top(), 1f, l.words().toString());
+        assertTrue(two.left() > one.right(), l.words().toString());
+        assertTrue(countColor(l.first(), 0x80, 0, 0x20, 24) > 100,
+                "container border not painted: " + countColor(l.first(), 0x80, 0, 0x20, 24));
+        assertTrue(countColor(l.first(), 0x10, 0x20, 0x80, 24) > 100, "card borders not painted");
+        assertTrue(countColor(l.first(), 0xFF, 0xE2, 0xE2, 12) > 1000, "container background not painted");
+    }
+
+    @Test
+    void spanFlexItemsKeepTheirPaddingAndBorder() throws IOException {
+        Laid l = lay("""
+                <html><head><style>body{margin:0}
+                .row{display:flex;gap:14px}
+                .chip{border:3px solid #102080;padding:14px;background:#dde6ff}
+                </style></head><body>
+                <div class=row><span class=chip>SpanChipOne</span><span class=chip>SpanChipTwo</span></div></body></html>""");
+        Word one = l.word("SpanChipOne");
+        assertTrue(l.word("SpanChipTwo").left() > one.right(), l.words().toString());
+        assertTrue(countColor(l.first(), 0x10, 0x20, 0x80, 24) > 100, "chip borders not painted");
+        int x = Math.round(one.left()) + 2;
+        int fill = 0;
+        for (int y = Math.max(0, Math.round(one.top()) - 24); y < one.top() + 30; y++) {
+            int rgb = l.first().getRGB(x, y);
+            if ((rgb >> 16 & 0xFF) == 0xDD && (rgb >> 8 & 0xFF) == 0xE6 && (rgb & 0xFF) == 0xFF) {
+                fill++;
+            }
+        }
+        assertTrue(fill >= 28, "chip padding above and below the text not painted: " + fill);
+    }
+
+    @Test
+    void fixedWidthFlexItemsDoNotStretchToFillTheRow() throws IOException {
+        Laid l = lay("""
+                <html><head><style>body{margin:0}
+                .row{display:flex;gap:14px}
+                .card{width:150px;box-sizing:border-box;border:3px solid #102080;padding:18px;background:#dde6ff}
+                </style></head><body>
+                <div class=row><div class=card>BorderBoxCard</div><div class=card>SecondCard</div></div></body></html>""");
+        Word first = l.word("BorderBoxCard");
+        float apart = l.word("SecondCard").left() - first.left();
+        assertTrue(apart > 110 && apart < 140, "second card at " + apart + " in " + l.words());
+        assertEquals(first.top(), l.word("SecondCard").top(), 1f);
+    }
+
     @Test
     void tallLinesCentreTheirText() throws IOException {
         Laid l = lay("""

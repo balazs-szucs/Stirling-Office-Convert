@@ -29,8 +29,7 @@ import stirling.software.officeconvert.model.Table;
 import stirling.software.officeconvert.sink.Links;
 import stirling.software.officeconvert.topdf.docx.BlockFlow;
 
-/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space
- * before the next paragraph, and padding and nesting add up to its indents. */
+/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space */
 final class Flow {
 
     // Compiled once: String.matches compiles its pattern again on every call, once per element here
@@ -115,6 +114,7 @@ final class Flow {
     private Block waiting;
     private boolean outrun;
     private Element sized;
+    private Element blockItem;
     private Element aroundOf;
     private Element stackedCell;
     private Paragraph.Align aroundAlign;
@@ -556,6 +556,13 @@ final class Flow {
             d.put("text-align", "start");
         }
         String display = d.getOrDefault("display", BLOCKS.contains(tag) ? "block" : "inline").strip().toLowerCase(Locale.ROOT);
+        if (e == blockItem) {
+            // a flex or grid item is blockified however it was declared, so its padding and borders form a box
+            blockItem = null;
+            if (!display.equals("none") && !display.equals("contents")) {
+                display = "block";
+            }
+        }
         if (display.equals("none")) {
             return;
         }
@@ -1020,6 +1027,7 @@ final class Flow {
             clipLeft = Math.min(clipLeft, clip);
         }
         float inside = clipLeft;
+        boolean boxedPlan = false;
         boolean spacer = plan == null && absolutes.isEmpty() && BoxCss.height(d, look) > 0
                 && BoxCss.height(d, look) <= MAX_SPACER
                 && "none".equalsIgnoreCase(d.getOrDefault("float", "none").strip()) && blankSpacer(e);
@@ -1029,6 +1037,9 @@ final class Flow {
             walkChildren(e, look, inner, depth);
         } else if (plan.inline()) {
             inlineRow(plan, d, look, inner, depth);
+        } else if (boxed(e, tag, d, fill, paddedCell)) {
+            boxedPlan = true;
+            boxedRow(plan, e, d, look, frame, inner, depth, fill);
         } else {
             row(plan, look, inner, depth);
         }
@@ -1060,7 +1071,7 @@ final class Flow {
             pendingMarker = null;
         }
         float borderBottom = BoxCss.border(d, "bottom");
-        float padBottom = BoxCss.padding(d.get("padding-bottom"), em, frame.width());
+        float padBottom = boxedPlan ? 0 : BoxCss.padding(d.get("padding-bottom"), em, frame.width());
         Block last = lastBlock();
         if (borderBottom > 0 && last != null && last != before && !inCell
                 && (!held.isEmpty() || BoxCss.border(d, "left") <= 0 && BoxCss.border(d, "right") <= 0)) {
@@ -1673,6 +1684,11 @@ final class Flow {
             Flow inner = new Flow(ctx, cell::add, true);
             inner.clipLeft = clipLeft;
             inner.sized = item;
+            String itemDisplay = d.getOrDefault("display", BLOCKS.contains(item.normalName()) ? "block" : "inline")
+                    .strip().toLowerCase(Locale.ROOT);
+            if (itemDisplay.equals("inline") && (Layout.framed(d) || BoxCss.hasPadding(d))) {
+                inner.blockItem = item;
+            }
             inner.besideLeft = besideLeft;
             inner.besideRight = besideRight;
             ctx.enterCell();
@@ -1797,6 +1813,73 @@ final class Flow {
             space(0);
         }
         breakBefore(t, pendingBreak, frame);
+        ctx.count();
+        emit(t);
+    }
+
+    // A framed flex or grid container as one outer cell around its row table: the row's cells keep the items' framing, the
+    private void boxedRow(Layout.Plan plan, Element e, Map<String, String> d, Look look, Frame frame, Frame inner,
+            int depth, int fill) throws IOException {
+        float em = look.size;
+        float padLeft = Math.max(0, BoxCss.padding(d.get("padding-left"), em, frame.width()));
+        float padRight = Math.max(0, BoxCss.padding(d.get("padding-right"), em, frame.width()));
+        float padTop = Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width()));
+        float padBottom = Math.max(0, BoxCss.padding(d.get("padding-bottom"), em, frame.width()));
+        float[] narrow = narrowed(e, d, look, frame.width());
+        float marginLeft = Math.max(0, BoxCss.length(d.get("margin-left"), em, frame.width())) + narrow[0];
+        float marginRight = Math.max(0, BoxCss.length(d.get("margin-right"), em, frame.width())) + narrow[1];
+        float width = Math.max(36, frame.width() - marginLeft - marginRight);
+        Table.Cell cell = new Table.Cell();
+        cell.shading = fill >= 0 && (fill != 0xFFFFFF || ctx.canvas() >= 0) ? fill : -1;
+        cell.top = HtmlTables.border(d, "top", 0);
+        cell.bottom = HtmlTables.border(d, "bottom", 0);
+        cell.left = HtmlTables.border(d, "left", 0);
+        cell.right = HtmlTables.border(d, "right", 0);
+        if (padTop >= 1) {
+            cell.add(CellBoxes.bar(padTop, look));
+        }
+        Flow innerFlow = new Flow(ctx, cell::add, true);
+        innerFlow.clipLeft = clipLeft;
+        innerFlow.blockLook = look;
+        innerFlow.blockFrame = inner;
+        ctx.enterCell();
+        try {
+            innerFlow.row(plan, look, inner, depth);
+        } finally {
+            ctx.leaveCell();
+        }
+        for (Table.Nested nested : cell.tables) {
+            nested.table().indent = 0;
+        }
+        if (padBottom >= 1) {
+            cell.add(CellBoxes.bar(padBottom, look));
+        }
+        Table t = new Table();
+        Table.Row row = new Table.Row();
+        row.splits = !BoxCss.avoidsBreaks(d);
+        float drawnHeight = Measure.height(cell.blocks(), Math.max(24, width - padLeft - padRight))
+                + cell.top.width() + cell.bottom.width();
+        if (CellBoxes.decorate(ctx, blockLook, cell, d, look, -padLeft, width, drawnHeight, frame.shading())) {
+            row.splits = false;
+            row.height = Math.max(row.height, Math.min(drawnHeight, ctx.pageRoom()));
+        }
+        t.columnWidths.add(width);
+        t.indent = frame.left() + marginLeft;
+        if (look.rightToLeft) {
+            t.rightToLeft = true;
+            t.indent = frame.right() + marginRight;
+        }
+        t.cellMarginLeft = padLeft;
+        t.cellMarginRight = padRight;
+        row.cells.add(cell);
+        t.rows.add(row);
+        float outside = Math.max(0, pendingSpace - padTop);
+        if (outside > 0) {
+            spacer(outside, frame);
+            space(0);
+        }
+        breakBefore(t, pendingBreak && !sectionStarted, frame);
+        sectionStarted = false;
         ctx.count();
         emit(t);
     }
