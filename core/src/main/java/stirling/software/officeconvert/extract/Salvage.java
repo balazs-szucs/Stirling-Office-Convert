@@ -141,9 +141,11 @@ public final class Salvage {
         if (emptyOnly && !declaresPages(inheritedFrom)) {
             return null;
         }
+        byte[] header = text.contains("%PDF-") ? new byte[0]
+                : "%PDF-1.7\n%\u00e2\u00e3\u00cf\u00d3\n".getBytes(StandardCharsets.ISO_8859_1);
         StringBuilder added = new StringBuilder();
         TreeMap<Integer, Long> extra = new TreeMap<>();
-        long position = appendPacked(packed, pagesNumber, added, extra, data.length + 1);
+        long position = appendPacked(packed, pagesNumber, added, extra, data.length + 1L + header.length);
         StringBuilder kids = kids(pages, packed, generations);
         String pagesObject = pagesNumber + " " + pagesGeneration + " obj\n<</Type/Pages"
                 + inherited(inheritedFrom) + "/Kids[" + kids + "]/Count " + pages.size() + ">>\nendobj\n";
@@ -159,7 +161,7 @@ public final class Salvage {
             position += catalogObject.length();
         }
         TreeMap<Integer, Long> all = new TreeMap<>();
-        offsets.forEach((n, o) -> all.put(n, (long) o));
+        offsets.forEach((n, o) -> all.put(n, (long) o + header.length));
         all.putAll(extra);
         int size = Math.max(all.lastKey(), next - 1) + 1;
         long xref = position;
@@ -167,6 +169,7 @@ public final class Salvage {
         table.append("trailer\n<</Size ").append(size).append("/Root ").append(catalogNumber)
                 .append(' ').append(catalogGeneration).append(" R>>\nstartxref\n").append(xref).append("\n%%EOF\n");
         try (OutputStream os = Files.newOutputStream(out)) {
+            os.write(header);
             os.write(data);
             os.write('\n');
             os.write(added.toString().getBytes(StandardCharsets.ISO_8859_1));
@@ -210,7 +213,58 @@ public final class Salvage {
                 catalog = e.getKey();
             }
         }
+        if (pages.isEmpty() && catalog >= 0) {
+            treeLeaves(bodies, catalog, pages);
+        }
         return catalog;
+    }
+
+    private static final Pattern KIDS = Pattern.compile("/Kids\\s*\\[([^\\]]*)\\]");
+
+    private static final Pattern REFERENCE = Pattern.compile("(\\d+)\\s+\\d+\\s+R");
+
+    private static void treeLeaves(Map<Integer, String> bodies, int catalog, List<Integer> pages) {
+        Matcher pagesRef = PAGES_REF.matcher(bodies.getOrDefault(catalog, ""));
+        if (!pagesRef.find()) {
+            return;
+        }
+        int root;
+        try {
+            root = Integer.parseInt(pagesRef.group(1));
+        } catch (NumberFormatException e) {
+            return;
+        }
+        var visited = new java.util.HashSet<Integer>();
+        var stack = new java.util.ArrayDeque<Integer>();
+        stack.push(root);
+        while (!stack.isEmpty() && pages.size() + visited.size() <= MAX_OBJECTS) {
+            int number = stack.pop();
+            if (!visited.add(number)) {
+                continue;
+            }
+            String body = bodies.get(number);
+            if (body == null) {
+                continue;
+            }
+            Matcher kids = KIDS.matcher(body);
+            if (!kids.find()) {
+                if (number != root) {
+                    pages.add(number);
+                }
+                continue;
+            }
+            Matcher refs = REFERENCE.matcher(kids.group(1));
+            java.util.List<Integer> children = new java.util.ArrayList<>();
+            while (refs.find()) {
+                try {
+                    children.add(Integer.parseInt(refs.group(1)));
+                } catch (NumberFormatException e) {
+                }
+            }
+            for (int i = children.size() - 1; i >= 0; i--) {
+                stack.push(children.get(i));
+            }
+        }
     }
 
     private static long appendPacked(TreeMap<Integer, String> packed, int pagesNumber, StringBuilder added,
