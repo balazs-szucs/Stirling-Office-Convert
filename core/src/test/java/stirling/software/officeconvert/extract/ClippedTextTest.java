@@ -1,6 +1,8 @@
 package stirling.software.officeconvert.extract;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -72,6 +74,76 @@ class ClippedTextTest {
             }
             page.setContents(stream);
             assertEquals("Shown", read(document));
+        }
+    }
+
+    @Test
+    void evenOddClipExcludesTheOverlap() throws IOException {
+        String content = "100 400 300 200 re 200 450 100 100 re W* n\n"
+                + "BT /F1 18 Tf 220 480 Td (Hole) Tj ET\nBT /F1 18 Tf 110 420 Td (Ring) Tj ET\n";
+        String text = raw(content);
+        assertFalse(text.contains("Hole"), text);
+        assertTrue(text.contains("Ring"), text);
+    }
+
+    @Test
+    void fillClipTextHidesLaterTextOutsideTheGlyphs() throws IOException {
+        String content = "BT /F1 120 Tf 4 Tr 100 500 Td (O) Tj ET\n"
+                + "BT /F1 12 Tf 0 Tr 125 538 Td (Hole) Tj ET\n"
+                + "BT /F1 12 Tf 0 Tr 105 538 Td (I) Tj ET\n"
+                + "BT /F1 12 Tf 0 Tr 300 500 Td (Far) Tj ET\n";
+        String text = raw(content);
+        assertTrue(text.contains("O"), text);
+        assertTrue(text.contains("I"), text);
+        assertFalse(text.contains("Hole"), text);
+        assertFalse(text.contains("Far"), text);
+    }
+
+    @Test
+    void strokeClipTextHidesLaterTextOutsideTheGlyphs() throws IOException {
+        for (int mode : new int[] {5, 6}) {
+            String content = "BT /F1 120 Tf " + mode + " Tr 100 500 Td (O) Tj ET\n"
+                    + "BT /F1 12 Tf 0 Tr 125 538 Td (Hole) Tj ET\n"
+                    + "BT /F1 12 Tf 0 Tr 300 500 Td (Far) Tj ET\n";
+            String text = raw(content);
+            assertFalse(text.contains("Hole"), mode + " Tr: " + text);
+            assertFalse(text.contains("Far"), mode + " Tr: " + text);
+        }
+    }
+
+    @Test
+    void neitherClipTextHidesLaterTextOutsideTheGlyphs() throws IOException {
+        String content = "BT /F1 120 Tf 7 Tr 100 500 Td (O) Tj ET\n"
+                + "BT /F1 12 Tf 0 Tr 125 538 Td (Hole) Tj ET\n"
+                + "BT /F1 12 Tf 0 Tr 300 500 Td (Far) Tj ET\n";
+        String text = raw(content);
+        assertFalse(text.contains("Hole"), text);
+        assertFalse(text.contains("Far"), text);
+    }
+
+    @Test
+    void textClipEndsWithItsGraphicsState() throws IOException {
+        String content = "q BT /F1 120 Tf 4 Tr 100 500 Td (O) Tj ET\n"
+                + "BT /F1 12 Tf 0 Tr 125 538 Td (Hole) Tj ET Q\n"
+                + "BT /F1 12 Tf 0 Tr 300 500 Td (Far) Tj ET\n";
+        String text = raw(content);
+        assertFalse(text.contains("Hole"), text);
+        assertTrue(text.contains("Far"), text);
+    }
+
+    private static String raw(String content) throws IOException {
+        try (PDDocument document = new PDDocument()) {
+            PDPage page = new PDPage();
+            PDResources resources = new PDResources();
+            resources.put(COSName.getPDFName("F1"), new PDType1Font(Standard14Fonts.FontName.HELVETICA));
+            page.setResources(resources);
+            document.addPage(page);
+            PDStream stream = new PDStream(document);
+            try (OutputStream out = stream.createOutputStream()) {
+                out.write(content.getBytes(StandardCharsets.US_ASCII));
+            }
+            page.setContents(stream);
+            return read(document);
         }
     }
 

@@ -1,6 +1,8 @@
 package stirling.software.officeconvert.extract;
 
 import java.io.IOException;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.GeneralPath;
 import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
@@ -67,6 +69,8 @@ import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
 import org.apache.pdfbox.pdmodel.font.PDSimpleFont;
+import org.apache.pdfbox.pdmodel.font.PDType1CFont;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.font.PDVectorFont;
 import org.apache.pdfbox.pdmodel.font.encoding.DictionaryEncoding;
@@ -120,7 +124,6 @@ final class GlyphCollector extends PDFStreamEngine {
     }
 
     private final FontResolver fonts;
-    // The TeX maths name test is a regex, so it runs once per resolved font rather than per glyph
     private FontInfo texChecked;
     private boolean texMath;
     private COSDictionary scaledFont;
@@ -163,6 +166,9 @@ final class GlyphCollector extends PDFStreamEngine {
     private final ClipPath clipPath = new ClipPath();
     private final ClipArea clipArea = new ClipArea();
     private final TextClips clips = new TextClips();
+    private GeneralPath textClipPath;
+    private Rectangle2D textClipBounds;
+    private int textClipGlyphs;
 
     private final TextObjects textObjects = new TextObjects();
     private int currentPageNo;
@@ -389,6 +395,7 @@ final class GlyphCollector extends PDFStreamEngine {
         blankPagesBefore(pageIndex);
         current = new ArrayList<>();
         clips.reset();
+        clearTextClip();
         textObjects.reset();
         hiddenContent.reset();
         spans.clear();
@@ -437,6 +444,9 @@ final class GlyphCollector extends PDFStreamEngine {
             skippedHidden();
             return;
         }
+        if (getGraphicsState().getTextState().getRenderingMode().isClip()) {
+            addTextClipGlyph(trm, font, code);
+        }
         TextPosition position = clippedAway(trm, displacement) ? null
                 : positions.of(getGraphicsState(), getTextMatrix(), trm, font, code, displacement);
         if (position != null) {
@@ -457,6 +467,63 @@ final class GlyphCollector extends PDFStreamEngine {
             open.hiddenBaseline = getCurrentPage().getCropBox().getUpperRightY() - trm.getTranslateY();
         }
     }
+
+    @Override
+    public void beginText() throws IOException {
+        super.beginText();
+        clearTextClip();
+    }
+
+    @Override
+    public void endText() throws IOException {
+        super.endText();
+        applyTextClip();
+    }
+
+    private void addTextClipGlyph(Matrix trm, PDFont font, int code) {
+        if (!(font instanceof PDVectorFont vector)) {
+            return;
+        }
+        try {
+            AffineTransform at = trm.createAffineTransform();
+            if (font instanceof PDType1Font || font instanceof PDType1CFont) {
+                at.concatenate(font.getFontMatrix().createAffineTransform());
+            } else {
+                at.scale(0.001, 0.001);
+            }
+            GeneralPath glyph = new GeneralPath();
+            glyph.append(vector.getNormalizedPath(code).getPathIterator(at), false);
+            if (textClipPath == null) {
+                textClipPath = new GeneralPath();
+                textClipBounds = new Rectangle2D.Double();
+            }
+            Rectangle2D bounds = glyph.getBounds2D();
+            if (!bounds.isEmpty()) {
+                textClipBounds.add(bounds);
+            }
+            if (++textClipGlyphs <= MAX_TEXT_CLIP_GLYPHS) {
+                textClipPath.append(glyph.getPathIterator(null), false);
+            }
+        } catch (IOException | RuntimeException e) {
+        }
+    }
+
+    private void applyTextClip() {
+        if (textClipPath == null) {
+            return;
+        }
+        GeneralPath clip = textClipGlyphs > MAX_TEXT_CLIP_GLYPHS ? new GeneralPath(textClipBounds) : textClipPath;
+        clearTextClip();
+        getGraphicsState().intersectClippingPath(clip);
+    }
+
+    private void clearTextClip() {
+        textClipPath = null;
+        textClipBounds = null;
+        textClipGlyphs = 0;
+    }
+
+    private static final int MAX_TEXT_CLIP_GLYPHS = 5_000;
 
     private boolean clippedAway(Matrix trm, Vector displacement) {
         PDGraphicsState gs = getGraphicsState();
@@ -1100,7 +1167,6 @@ final class GlyphCollector extends PDFStreamEngine {
         return tone >= 0 ? tone : PdfColours.toRgb(colour, 0);
     }
 
-    // Glyphs run in one font, so its scale and metrics are kept for the next glyph instead of looked up again
     private float fontScale(PDFont font) {
         COSDictionary key = font == null ? null : font.getCOSObject();
         if (key == null || key != scaledFont) {
