@@ -24,6 +24,7 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.pattern.PDTilingPattern;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationSquare;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary;
@@ -137,6 +138,103 @@ public class GuardedRendererTest {
         }
     }
 
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aTilingPatternWithStepsBelowItsBoxIsLeftOut() throws IOException {
+        try (PDDocument doc = tiling(new float[]{0, 0, 20, 10}, 10, 10, PDTilingPattern.PAINT_COLORED,
+                "0 0 0 rg 10 0 10 10 re f", "/Pattern cs /P scn 0 0 100 100 re f", null)) {
+            Watched r = new Watched(doc);
+            r.draw(0, 1f, ImageType.RGB);
+            assertTrue(r.drawer.leftOut());
+        }
+        try (PDDocument doc = tiling(new float[]{0, 0, 100, 100}, 0.001f, 0.001f, PDTilingPattern.PAINT_COLORED,
+                "0 0 0 rg 90 90 10 10 re f", "/Pattern cs /P scn 0 0 100 100 re f", null)) {
+            Watched r = new Watched(doc);
+            r.draw(0, 1f, ImageType.RGB);
+            assertTrue(r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aTilingPatternWithHugeStepsIsLeftOut() throws IOException {
+        try (PDDocument doc = tiling(new float[]{0, 0, 3950, 350}, 90000, 90000, PDTilingPattern.PAINT_COLORED,
+                "1 0 0 rg 50 50 3950 300 re f 0 0 0 RG 50 50 3950 300 re S",
+                "/Pattern cs /P scn 50 50 3950 350 re f", new PDRectangle(4000, 400))) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertTrue(r.drawer.leftOut());
+            assertEquals(0xFFFFFF, image.getRGB(3050, 400 - 200) & 0xFFFFFF);
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aTilingPatternWithoutABoxIsLeftOutRatherThanFailingThePage() throws IOException {
+        try (PDDocument doc = tiling(null, 10, 10, PDTilingPattern.PAINT_COLORED,
+                "1 0 0 rg 0 0 10 10 re f", "/Pattern cs /P scn 0 0 100 100 re f", null)) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertTrue(image.getWidth() > 0);
+            assertTrue(r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void ordinaryTilingPatternsStillDraw() throws IOException {
+        try (PDDocument doc = tiling(new float[]{0, 0, 10, 10}, 10, 10, PDTilingPattern.PAINT_COLORED,
+                "1 0 0 rg 0 0 10 10 re f", "/Pattern cs /P scn 0 0 100 100 re f", null)) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertEquals(0xFF0000, image.getRGB(50, 792 - 50) & 0xFFFFFF);
+            assertTrue(!r.drawer.leftOut());
+        }
+        try (PDDocument doc = tiling(new float[]{0, 0, 10, 10}, 10, 10, PDTilingPattern.PAINT_UNCOLORED,
+                "0 0 10 10 re f", "/cs1 cs 0 0 1 /P scn 0 0 100 100 re f", null)) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertEquals(0x0000FF, image.getRGB(50, 792 - 50) & 0xFFFFFF);
+            assertTrue(!r.drawer.leftOut());
+        }
+        try (PDDocument doc = tiling(new float[]{0, 0, 10, 10}, 0, 0, PDTilingPattern.PAINT_COLORED,
+                "0 0 0 rg 5 0 5 10 re f", "/Pattern cs /P scn 0 0 100 100 re f", null)) {
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertEquals(0x000000, image.getRGB(7, 792 - 5) & 0xFFFFFF);
+            assertEquals(0xFFFFFF, image.getRGB(2, 792 - 5) & 0xFFFFFF);
+            assertTrue(!r.drawer.leftOut());
+        }
+    }
+
+    public static PDDocument tiling(float[] bbox, float xStep, float yStep, int paintType,
+            String tileContent, String pageContent, PDRectangle box) throws IOException {
+        PDDocument doc = new PDDocument();
+        PDTilingPattern tile = new PDTilingPattern();
+        tile.setPaintType(paintType);
+        tile.setTilingType(PDTilingPattern.TILING_CONSTANT_SPACING);
+        if (bbox != null) {
+            tile.setBBox(new PDRectangle(bbox[0], bbox[1], bbox[2], bbox[3]));
+        }
+        tile.setXStep(xStep);
+        tile.setYStep(yStep);
+        COSDictionary patterns = new COSDictionary();
+        patterns.setItem(COSName.getPDFName("P"), tile.getCOSObject());
+        PDResources tileResources = new PDResources();
+        tileResources.getCOSObject().setItem(COSName.PATTERN, patterns);
+        tile.setResources(tileResources);
+        write(tile.getContentStream(), tileContent);
+        PDPage page = page(doc, box == null ? PDRectangle.LETTER : box, pageContent);
+        page.getResources().getCOSObject().setItem(COSName.PATTERN, patterns);
+        COSArray space = new COSArray();
+        space.add(COSName.getPDFName("Pattern"));
+        space.add(COSName.DEVICERGB);
+        COSDictionary spaces = new COSDictionary();
+        spaces.setItem(COSName.getPDFName("cs1"), space);
+        page.getResources().getCOSObject().setItem(COSName.COLORSPACE, spaces);
+        return doc;
+    }
+
     public static PDDocument fanOut() throws IOException {
         PDDocument doc = new PDDocument();
         PDFormXObject a = form(doc);
@@ -234,7 +332,11 @@ public class GuardedRendererTest {
     }
 
     private static PDPage page(PDDocument doc, String content) throws IOException {
-        PDPage page = new PDPage(PDRectangle.LETTER);
+        return page(doc, PDRectangle.LETTER, content);
+    }
+
+    private static PDPage page(PDDocument doc, PDRectangle box, String content) throws IOException {
+        PDPage page = new PDPage(box);
         page.setResources(new PDResources());
         PDStream stream = new PDStream(doc);
         write(stream.getCOSObject(), content);

@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.extract;
 
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.Shape;
@@ -18,6 +19,7 @@ import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
@@ -27,6 +29,7 @@ import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.pattern.PDTilingPattern;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -42,6 +45,8 @@ public class GuardedRenderer extends PDFRenderer {
     public static final int MAX_ANNOTATIONS = 10_000;
 
     public static final int MAX_TYPE3_DEPTH = 8;
+
+    public static final double MAX_TILE_EDGE = 3000;
 
     private final String pass;
 
@@ -128,7 +133,6 @@ public class GuardedRenderer extends PDFRenderer {
             }
         }
 
-        // True for the stand-in operator that replays the page's recorded content in place
         public boolean replays(Operator operator) {
             return replay != null && PageTokens.REPLAY.equals(operator.getName());
         }
@@ -160,12 +164,45 @@ public class GuardedRenderer extends PDFRenderer {
             if (!(color.getColorSpace() instanceof PDPattern)) {
                 return super.getPaint(color);
             }
+            if (unsafeTiling(color)) {
+                left = true;
+                return new Color(0, 0, 0, 0);
+            }
             patterns++;
             try {
                 return super.getPaint(color);
             } finally {
                 patterns--;
             }
+        }
+
+        private boolean unsafeTiling(PDColor color) {
+            try {
+                if (!(((PDPattern) color.getColorSpace()).getPattern(color)
+                        instanceof PDTilingPattern tiling)) {
+                    return false;
+                }
+                PDRectangle bbox = tiling.getBBox();
+                if (bbox == null || !(bbox.getWidth() > 0) || !(bbox.getHeight() > 0)) {
+                    return true;
+                }
+                float xStep = step(tiling.getXStep(), bbox.getWidth());
+                float yStep = step(tiling.getYStep(), bbox.getHeight());
+                if (!Float.isFinite(xStep) || !Float.isFinite(yStep)
+                        || Math.abs(xStep) < bbox.getWidth() || Math.abs(yStep) < bbox.getHeight()) {
+                    return true;
+                }
+                Matrix matrix = Matrix.concatenate(getInitialMatrix(), tiling.getMatrix());
+                double width = Math.abs((double) xStep * matrix.getScalingFactorX());
+                double height = Math.abs((double) yStep * matrix.getScalingFactorY());
+                return width * height > MAX_TILE_EDGE * MAX_TILE_EDGE;
+            } catch (IOException | RuntimeException e) {
+                return false;
+            }
+        }
+
+        private static float step(float step, float box) {
+            return step == 0 ? box : step;
         }
 
         @Override
