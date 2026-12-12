@@ -2,10 +2,13 @@ package stirling.software.officeconvert.rtf;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import stirling.software.officeconvert.model.Inline;
 import stirling.software.officeconvert.model.Paragraph;
@@ -54,7 +57,51 @@ final class RtfBody {
         return styleNumbers.computeIfAbsent(id, k -> styleNumbers.size());
     }
 
+    private Set<Inline.Shape> droppedBackdrops = Set.of();
+    private int droppedBackdropHighlight = -1;
+
+    // A filled rectangle riding under a paragraph's text: RTF readers that honour behind-text shapes are rare.
+    private Set<Inline.Shape> backdrops(Paragraph p, int[] shading) {
+        Set<Inline.Shape> out = Collections.newSetFromMap(new IdentityHashMap<>());
+        if (p.shading >= 0 || p.textWidth <= 0) {
+            return out;
+        }
+        float font = 0;
+        boolean text = false;
+        for (Inline in : p.inlines) {
+            RunStyle s = in instanceof Inline.Text t ? t.style() : in instanceof Inline.RunningText r ? r.style() : null;
+            if (s != null) {
+                text = true;
+                font = Math.max(font, s.size());
+            }
+        }
+        if (!text || font <= 0) {
+            return out;
+        }
+        for (Inline in : p.inlines) {
+            if (!(in instanceof Inline.Shape s) || !s.fromParagraph() || s.rounded() || s.ellipse() || s.rgb() < 0
+                    || (s.lineRgb() >= 0 && s.lineWidth() > 0)) {
+                continue;
+            }
+            if (s.height() < 0.6f * font || s.width() < 0.75f * p.textWidth) {
+                continue;
+            }
+            if (out.isEmpty()) {
+                float line = p.lineRule != Paragraph.LineRule.AUTO && p.lineHeight > 0 ? p.lineHeight : 1.2f * font;
+                if (s.height() >= 1.8f * line) {
+                    shading[0] = s.rgb();
+                } else {
+                    shading[1] = s.rgb();
+                }
+            }
+            out.add(s);
+        }
+        return out;
+    }
+
     void paragraph(StringBuilder sb, Paragraph p, End end, boolean inCell, boolean flow) throws IOException {
+        int[] backdropShading = {-1, -1};
+        Set<Inline.Shape> backdropSet = backdrops(p, backdropShading);
         StyleSheet.Style style = sheet.get(p.style);
         sb.append("\\pard\\plain ");
         if (inCell) {
@@ -97,12 +144,14 @@ final class RtfBody {
         if (p.list != null && flow) {
             sb.append("\\ls").append(p.list.numId()).append("\\ilvl").append(Math.max(0, Math.min(8, p.list.level())));
         }
-        if (p.shading >= 0) {
-            sb.append("\\cbpat").append(tables.colour(p.shading));
+        int shading = p.shading >= 0 ? p.shading : backdropShading[0];
+        if (shading >= 0) {
+            sb.append("\\cbpat").append(tables.colour(shading));
         }
         if (p.borderBottom > 0) {
-            sb.append("\\brdrb\\brdrs\\brdrw").append(borderWidth(p.borderBottom)).append("\\brsp20\\brdrcf")
-                    .append(tables.colour(p.borderBottomRgb));
+            sb.append("\\brdrb").append(p.borderBottomDouble ? "\\brdrdb" : "\\brdrs").append("\\brdrw")
+                    .append(borderWidth(p.borderBottomDouble ? p.borderBottom / 3 : p.borderBottom))
+                    .append("\\brsp20\\brdrcf").append(tables.colour(p.borderBottomRgb));
         }
         tabs(sb, p);
         sb.append(' ');
@@ -110,7 +159,13 @@ final class RtfBody {
             String name = RtfText.text(p.bookmark);
             sb.append("{\\*\\bkmkstart ").append(name).append("}{\\*\\bkmkend ").append(name).append('}');
         }
+        Set<Inline.Shape> savedBackdrops = droppedBackdrops;
+        int savedHighlight = droppedBackdropHighlight;
+        droppedBackdrops = backdropSet;
+        droppedBackdropHighlight = backdropShading[1];
         inlines(sb, p.inlines);
+        droppedBackdrops = savedBackdrops;
+        droppedBackdropHighlight = savedHighlight;
         RunStyle mark = p.markStyle != null ? p.markStyle : style.run();
         sb.append(props(mark.withVertAlign(0), false)).append(' ');
         switch (end) {
@@ -181,7 +236,11 @@ final class RtfBody {
                             .append("}}{\\fldrslt {").append(props).append(" 1}}}");
                 }
                 case Inline.Image img -> shapes.picture(sb, img.picture());
-                case Inline.Shape shape -> shapes.shape(sb, shape);
+                case Inline.Shape shape -> {
+                    if (!droppedBackdrops.contains(shape)) {
+                        shapes.shape(sb, shape);
+                    }
+                }
                 case Inline.TextBox box -> shapes.textBox(sb, box);
                 case Inline.FormControl f -> inlines(sb, f.shown().inlines);
                 case Inline.FootnoteRef ref -> note(sb, ref);
@@ -216,6 +275,11 @@ final class RtfBody {
             return;
         }
         RunStyle s = styleOr(style);
+        if (droppedBackdropHighlight >= 0 && s.highlight() < 0) {
+            s = new RunStyle(s.font(), s.size(), s.bold(), s.italic(), s.underline(), s.strike(), s.rgb(),
+                    droppedBackdropHighlight, s.vertAlign(), s.symbol(), s.spacing(), s.scale(), s.smallCaps(),
+                    s.border(), s.lineHeight(), s.math());
+        }
         for (String[] seg : directionSegments(text)) {
             sb.append('{').append(props(s, seg[1] != null, seg[0])).append(' ');
             RtfText.text(sb, seg[0]);
@@ -256,6 +320,13 @@ final class RtfBody {
         }
         if (s.smallCaps()) {
             common.append("\\scaps");
+        }
+        if (s.border() >= 0) {
+            int border = tables.colour(s.border());
+            for (String side : new String[] {"t", "l", "b", "r"}) {
+                common.append("\\chbrdr").append(side).append("\\brdrs\\brdrw").append(borderWidth(0.5f))
+                        .append("\\brsp20\\brdrcf").append(border);
+            }
         }
         if ((s.rgb() & 0xFFFFFF) != 0) {
             common.append("\\cf").append(tables.colour(s.rgb()));
