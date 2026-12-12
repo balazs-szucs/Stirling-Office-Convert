@@ -103,7 +103,7 @@ final class XmpProperties {
         return String.join("; ", names);
     }
 
-    String array(String prefix, String namespace, String name, String kind, String value) {
+    String array(String prefix, String namespace, String name, String kind, String value, boolean singleEntry) {
         if (value == null) {
             return "";
         }
@@ -123,6 +123,12 @@ final class XmpProperties {
             container = (Element) XmpCarryOver.children(property).getFirst();
         }
         if (namespace.equals(DC) && name.equals("creator")) {
+            // The Seq entries already match the Info Author joined with "; " (XmpInfo.authors keeps them in step).
+            String joined = String.join("; ", XmpCarryOver.children(container).stream()
+                    .map(Node::getTextContent).map(Metadata::clean).toList());
+            if (!singleEntry && original != null && joined.equals(value)) {
+                return XmpCarryOver.serialise(List.of(property), Map.of(), Map.of());
+            }
             while (container.hasChildNodes()) {
                 container.removeChild(container.getFirstChild());
             }

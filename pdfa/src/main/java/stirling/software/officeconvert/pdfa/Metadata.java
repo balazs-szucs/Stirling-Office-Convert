@@ -136,9 +136,9 @@ final class Metadata {
         x.append("<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n")
                 .append("<dc:format>application/pdf</dc:format>\n");
         x.append("</rdf:Description>\n");
-        x.append(preserved.array("dc", XmpProperties.DC, "title", "Alt", v[0]));
-        x.append(preserved.array("dc", XmpProperties.DC, "creator", "Seq", v[1]));
-        x.append(preserved.array("dc", XmpProperties.DC, "description", "Alt", v[2]));
+        x.append(preserved.array("dc", XmpProperties.DC, "title", "Alt", v[0], false));
+        x.append(preserved.array("dc", XmpProperties.DC, "creator", "Seq", v[1], level.part() == 1));
+        x.append(preserved.array("dc", XmpProperties.DC, "description", "Alt", v[2], false));
         x.append("<rdf:Description rdf:about=\"\" xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\">\n");
         if (trapped != null) {
             x.append("<pdf:Trapped>").append(trapped).append("</pdf:Trapped>\n");

@@ -72,13 +72,15 @@ final class ImageDepth {
         }
         byte[] out = new byte[data.length / 2];
         for (int i = 0; i < out.length; i++) {
-            out[i] = data[2 * i];
+            int sample = (data[2 * i] & 0xFF) << 8 | data[2 * i + 1] & 0xFF;
+            out[i] = (byte) Math.round(sample * 255.0 / 65535.0);
         }
         write(s, out, 8);
         if (s.getDictionaryObject(COSName.MASK) instanceof COSArray key) {
             COSArray scaled = new COSArray();
             for (int i = 0; i < key.size(); i++) {
-                scaled.add(key.getObject(i) instanceof COSNumber n ? COSInteger.get(n.intValue() >> 8) : key.get(i));
+                scaled.add(key.getObject(i) instanceof COSNumber n
+                        ? COSInteger.get((int) Math.round(n.intValue() * 255.0 / 65535.0)) : key.get(i));
             }
             s.setItem(COSName.MASK, scaled);
         }
