@@ -111,6 +111,14 @@ final class BodyXml {
         if (p.noHangingPunctuation) {
             sb.append("<w:overflowPunct w:val=\"0\"/>");
         }
+        if (p.alignLast != null) {
+            sb.append("<so:jcLast w:val=\"").append(switch (p.alignLast) {
+                case CENTER -> "center";
+                case RIGHT -> "right";
+                case JUSTIFY -> "justify";
+                default -> "left";
+            }).append("\"/>");
+        }
         if (!styles.autoSpace && (p.autoSpaceLetters || p.autoSpaceDigits)) {
             sb.append("<w:autoSpaceDE w:val=\"").append(p.autoSpaceLetters ? 1 : 0)
                     .append("\" so:em=\"0.125\"/><w:autoSpaceDN w:val=\"").append(p.autoSpaceDigits ? 1 : 0)

@@ -40,6 +40,8 @@ final class Look {
     float spacing;
     Paragraph.Align align = Paragraph.Align.LEFT;
     boolean alignFixed;
+    Paragraph.Align alignLast;
+    boolean alignLastFixed;
     float lineMultiple;
     float linePoints;
     float textIndent;
@@ -77,6 +79,8 @@ final class Look {
         l.spacing = spacing;
         l.align = align;
         l.alignFixed = alignFixed;
+        l.alignLast = alignLast;
+        l.alignLastFixed = alignLastFixed;
         l.lineMultiple = lineMultiple;
         l.hyphens = hyphens;
         l.autoSpaceLetters = autoSpaceLetters;
@@ -175,6 +179,19 @@ final class Look {
             l.alignFixed = keyword.contains("left") || keyword.contains("right")
                     || !keyword.equals("start") && !keyword.equals("end") && l.align == align && alignFixed;
             l.legacyAlign = WEBKIT_ALIGN.matcher(keyword).matches();
+            // Shorthand resets text-align-last to auto.
+            l.alignLast = null;
+            l.alignLastFixed = false;
+        }
+        if ((v = d.get("text-align-last")) != null) {
+            String keyword = v.strip().toLowerCase(Locale.ROOT);
+            if (keyword.equals("auto") || keyword.equals("match-parent")) {
+                l.alignLast = null;
+                l.alignLastFixed = false;
+            } else {
+                l.alignLast = align(v, alignLast);
+                l.alignLastFixed = keyword.contains("left") || keyword.contains("right");
+            }
         }
         if ((v = d.get("line-height")) != null) {
             lineHeight(l, v.strip().toLowerCase(Locale.ROOT));
@@ -423,6 +440,17 @@ final class Look {
             case LEFT -> Paragraph.Align.RIGHT;
             case RIGHT -> Paragraph.Align.LEFT;
             default -> align;
+        };
+    }
+
+    Paragraph.Align visualAlignLast() {
+        if (alignLast == null || !rightToLeft || alignLastFixed) {
+            return alignLast;
+        }
+        return switch (alignLast) {
+            case LEFT -> Paragraph.Align.RIGHT;
+            case RIGHT -> Paragraph.Align.LEFT;
+            default -> alignLast;
         };
     }
 

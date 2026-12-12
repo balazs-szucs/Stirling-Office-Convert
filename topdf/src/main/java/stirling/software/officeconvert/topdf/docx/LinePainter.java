@@ -48,6 +48,10 @@ final class LinePainter {
         if (free <= 0.01f) {
             return;
         }
+        if (pp.jcLast != null && line.breakType != null) {
+            alignLast(line, pp.jcLast, free, logical);
+            return;
+        }
         switch (jc) {
             case "center" -> shift(line, free / 2);
             case "right", "end" -> shift(line, free);
@@ -64,6 +68,28 @@ final class LinePainter {
                 }
             }
             default -> {
+            }
+        }
+    }
+
+    private static void alignLast(Line line, String jcLast, float free, boolean logical) {
+        String jc = jcLast;
+        if (logical) {
+            jc = switch (jcLast) {
+                case "left" -> "right";
+                case "right" -> "left";
+                default -> jcLast;
+            };
+        }
+        switch (jc) {
+            case "center" -> shift(line, free / 2);
+            case "right", "end" -> shift(line, free);
+            case "justify" -> {
+                justify(line, free, false);
+                float rest = line.right - line.end + line.hang;
+                if (rest > 0.01f) {
+                    shift(line, rest / 2);
+                }
             }
         }
     }

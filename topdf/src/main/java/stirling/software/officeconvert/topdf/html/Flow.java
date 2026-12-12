@@ -1924,6 +1924,7 @@ final class Flow {
         Frame f = blockFrame;
         Paragraph p = new Paragraph();
         p.align = l.visualAlign();
+        p.alignLast = l.visualAlignLast();
         p.indentLeft = f.left();
         p.indentRight = f.right();
         p.indentFirst = l.textIndent;
