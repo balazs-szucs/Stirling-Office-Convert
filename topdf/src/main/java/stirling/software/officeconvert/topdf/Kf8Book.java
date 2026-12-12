@@ -97,7 +97,7 @@ final class Kf8Book {
             if (record >= 0 && pdb.startsWith(record, "FONT")) {
                 return font(pdb.record(record));
             }
-            return record >= 0 && pdb.picture(record) ? pdb.record(record) : null;
+            return record >= 0 ? pdb.image(record) : null;
         });
         int coverOffset = k.number(MobiHeader.EXTH_COVER) >= 0 ? k.number(MobiHeader.EXTH_COVER)
                 : first.number(MobiHeader.EXTH_COVER);
