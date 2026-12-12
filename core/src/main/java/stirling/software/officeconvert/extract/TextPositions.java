@@ -12,6 +12,7 @@ import org.apache.commons.logging.LogFactory;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.fontbox.util.BoundingBox;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDCIDFont;
@@ -120,11 +121,24 @@ final class TextPositions {
         }
         float spaceWidthDisplay = spaceWidthText * trm.getScalingFactorX();
         String unicode = builtInText(font, code);
+        if (unicode == null && font instanceof PDType0Font type0
+                && type0.getCOSObject().getDictionaryObject(COSName.TO_UNICODE) == null) {
+            // With no ToUnicode stream, the selected collection's predefined UCS2 map outranks
+            // PDFBox's embedded/substituted cmap fallback, which invents glyphs for CIDs a
+            // supplement-capped resource misses and for non-embedded descendants. A present
+            // ToUnicode stream still wins through the toUnicode call below.
+            unicode = CidLookup.predefined(type0, code);
+        }
         if (unicode == null) {
             unicode = font.toUnicode(code, GLYPHS);
         }
         if (unicode == null) {
             unicode = LigatureNames.text(font, code, GLYPHS);
+        }
+        if (unicode == null && font instanceof PDType0Font type0 && CidLookup.adobe(type0)) {
+            // An Adobe CJK collection fixes each CID's meaning; the predefined UCS2 map
+            // outranks the embedded program, whose glyph order need not follow CIDs.
+            unicode = CidLookup.predefined(type0, code);
         }
         if (unicode == null) {
             unicode = unmapped.text(font, code, trm);
@@ -146,6 +160,9 @@ final class TextPositions {
                 nextY += dy;
             }
         }
+        if (unicode == null && font instanceof PDType0Font type0) {
+            unicode = CidLookup.predefined(type0, code);
+        }
         if (unicode == null) {
             if (!(font instanceof PDSimpleFont)) {
                 return null;
@@ -165,7 +182,8 @@ final class TextPositions {
 
     boolean mapped(PDFont font, int code) {
         return builtInText(font, code) != null || font.toUnicode(code, GLYPHS) != null
-                || LigatureNames.text(font, code, GLYPHS) != null;
+                || LigatureNames.text(font, code, GLYPHS) != null
+                || font instanceof PDType0Font type0 && CidLookup.predefined(type0, code) != null;
     }
 
     private static boolean boundedAffine(Matrix matrix) {
