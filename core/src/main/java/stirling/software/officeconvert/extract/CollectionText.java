@@ -32,7 +32,7 @@ final class CollectionText {
     }
 
     String text(int code, String unicode) {
-        if (unicode.codePointCount(0, unicode.length()) != 1 || unicode.codePointAt(0) != code) {
+        if (unicode == null || unicode.codePointCount(0, unicode.length()) != 1 || unicode.codePointAt(0) != code) {
             return null;
         }
         if (toUnicode != null && toUnicode.toUnicode(code) != null) {
