@@ -172,7 +172,7 @@ public final class PdfToPdfA {
                     long size = Files.size(in);
                     Admission.Ticket ticket = Admission.jvm().enter(estimate(size, 0));
                     try (PDDocument doc = PdfFiles.open(in, options.password())) {
-                        long content = ContentBudget.peakBytes(doc);
+                        long content = contentEstimate(doc, size);
                         ticket.close();
                         ticket = Admission.jvm().enter(estimate(size, content));
                         try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
@@ -205,7 +205,7 @@ public final class PdfToPdfA {
                 long size = sourceBytes(document);
                 Admission.Ticket ticket = Admission.jvm().enter(estimate(size, 0));
                 try {
-                    long content = ContentBudget.peakBytes(document);
+                    long content = contentEstimate(document, size);
                     ticket.close();
                     ticket = Admission.jvm().enter(estimate(size, content));
                     try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
@@ -246,5 +246,15 @@ public final class PdfToPdfA {
 
     static long estimate(long bytes, long content) {
         return Admission.BASE_BYTES * 8 + Math.min(bytes, 256L << 20) * 3 + content;
+    }
+
+    // Admission is sized from a sampled content peak, exactly scanned only when the sampled estimate comes within
+    // a quarter of the budget, where a missed stream could turn admission into refusal (or the reverse).
+    private static long contentEstimate(PDDocument doc, long size) throws IOException {
+        long sampled = ContentBudget.sampledPeakBytes(doc);
+        if (estimate(size, sampled) <= Admission.jvm().status().budgetBytes() / 4) {
+            return sampled;
+        }
+        return ContentBudget.peakBytes(doc);
     }
 }

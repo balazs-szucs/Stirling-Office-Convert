@@ -77,7 +77,7 @@ final class ContentTokens {
     }
 
     static long checkedTokens(byte[] content) throws IOException {
-        long n = tokens(content);
+        long n = tokensUpTo(content, MAX_TOKENS);
         if (n > MAX_TOKENS) {
             throw new Decoded.TooLarge("A content stream has more than " + MAX_TOKENS + " operators and operands");
         }
@@ -106,6 +106,11 @@ final class ContentTokens {
     }
 
     static long tokens(byte[] content) {
+        return tokensUpTo(content, Long.MAX_VALUE);
+    }
+
+    /** Token count that stops scanning as soon as it exceeds {@code limit}, returning {@code limit + 1}. */
+    static long tokensUpTo(byte[] content, long limit) {
         long n = 0;
         boolean inside = false;
         for (byte b : content) {
@@ -114,7 +119,9 @@ final class ContentTokens {
                 inside = false;
             } else {
                 if (!inside || kind == DELIMITER) {
-                    n++;
+                    if (++n > limit) {
+                        return n;
+                    }
                 }
                 inside = true;
             }

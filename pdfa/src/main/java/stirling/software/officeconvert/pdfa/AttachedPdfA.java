@@ -103,7 +103,7 @@ final class AttachedPdfA {
                 CosWalk.walk(doc, b -> ok[0] = ok[0] && allowed(b, depth, checked, partFour, budget, carriesAnyFile));
                 parser.checkBudget();
                 FontProgramBounds.run(doc);
-                ContentBudget.peakBytes(doc);
+                ContentBudget.withinLimits(doc);
                 return ok[0] && AttachmentValidation.compliant(data, profile);
             }
         } catch (IOException | RuntimeException e) {
