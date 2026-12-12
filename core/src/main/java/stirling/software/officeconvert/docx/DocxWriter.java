@@ -7,8 +7,11 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -47,6 +50,7 @@ public final class DocxWriter implements DocSink, Closeable {
     private final ZipOutputStream zip;
     private final Writer out;
     private final Map<Object, Picture.MediaRef> mediaByKey = new HashMap<>();
+    private final Map<String, Picture.MediaRef> mediaByContent = new HashMap<>();
     private final List<Object[]> mediaFiles = new ArrayList<>();
     private final PartContext ctx = new PartContext();
     private BodyXml body;
@@ -124,6 +128,15 @@ public final class DocxWriter implements DocSink, Closeable {
         if (existing != null) {
             return existing;
         }
+        // Distinct XObjects can carry identical rasters (e.g. repeated bullet
+        // images from web capture); key-based dedup misses those, so also
+        // dedup on the encoded bytes themselves.
+        String contentId = ext + ":" + digest(bytes);
+        Picture.MediaRef same = mediaByContent.get(contentId);
+        if (same != null) {
+            mediaByKey.put(key, same);
+            return same;
+        }
         String name = "image" + (mediaFiles.size() + 1) + "." + ext;
         Picture.MediaRef ref =
                 new Picture.MediaRef(name, "jpeg".equals(ext) ? "image/jpeg" : "image/png", pixelWidth, pixelHeight);
@@ -134,7 +147,16 @@ public final class DocxWriter implements DocSink, Closeable {
             mediaFiles.add(new Object[] {name, bytes});
         }
         mediaByKey.put(key, ref);
+        mediaByContent.put(contentId, ref);
         return ref;
+    }
+
+    private static String digest(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is part of every Java runtime", e);
+        }
     }
 
     @Override
