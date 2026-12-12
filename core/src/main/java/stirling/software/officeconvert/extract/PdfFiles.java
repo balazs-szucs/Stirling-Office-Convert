@@ -15,11 +15,18 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSDocument;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSObject;
+import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessRead;
 import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 
 import stirling.software.officeconvert.UnsupportedFormatException;
@@ -188,14 +195,98 @@ public final class PdfFiles {
                 doc.close();
                 throw new IOException("The PDF could not be opened: " + e.getMessage(), e);
             }
+            doc = completeBySalvage(pdf, password, allStreams, tolerant, doc);
         }
         return doc;
+    }
+
+    private static PDDocument completeBySalvage(Path pdf, String password, boolean allStreams, boolean tolerant,
+            PDDocument doc) throws IOException {
+        int missing = incompletePages(doc);
+        if (missing == 0) {
+            return doc;
+        }
+        PDDocument salvaged = salvage(pdf, password, allStreams, tolerant, null);
+        if (salvaged == null) {
+            return doc;
+        }
+        if (incompletePages(salvaged) < missing) {
+            doc.close();
+            return salvaged;
+        }
+        salvaged.close();
+        return doc;
+    }
+
+    private static int incompletePages(PDDocument doc) {
+        int missing = 0;
+        try {
+            for (PDPage page : doc.getPages()) {
+                if (!hasContents(page)) {
+                    missing++;
+                }
+                if (!hasFonts(page)) {
+                    missing++;
+                }
+            }
+        } catch (RuntimeException e) {
+            return 1;
+        }
+        return missing;
+    }
+
+    private static boolean hasContents(PDPage page) {
+        COSBase contents = page.getCOSObject().getItem(COSName.CONTENTS);
+        if (contents == null) {
+            return true;
+        }
+        try {
+            if (contents instanceof COSArray array) {
+                if (array.size() == 0) {
+                    return true;
+                }
+                for (COSBase item : array) {
+                    if (!(resolve(item) instanceof COSStream)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return resolve(contents) instanceof COSStream;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static boolean hasFonts(PDPage page) {
+        try {
+            if (page.getResources() == null) {
+                return true;
+            }
+            COSDictionary fonts = page.getResources().getCOSObject().getCOSDictionary(COSName.FONT);
+            if (fonts == null) {
+                return true;
+            }
+            for (COSBase font : fonts.entrySet().stream().map(Map.Entry::getValue).toList()) {
+                if (!(resolve(font) instanceof COSDictionary)) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static COSBase resolve(COSBase base) {
+        return base instanceof COSObject ref ? ref.getObject() : base;
     }
 
     private static PDDocument salvage(Path pdf, String password, boolean allStreams, boolean tolerant,
             Exception failure)
             throws IOException {
-        if (failure instanceof BrotliBudget.Spent || failure.getCause() instanceof BrotliBudget.Spent) {
+        if (failure instanceof BrotliBudget.Spent
+                || failure != null && failure.getCause() instanceof BrotliBudget.Spent) {
             return null;
         }
         Path rebuilt = Files.createTempFile("pdf-salvage-", ".pdf");
