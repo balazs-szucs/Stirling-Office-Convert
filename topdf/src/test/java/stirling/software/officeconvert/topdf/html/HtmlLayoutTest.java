@@ -1451,6 +1451,88 @@ class HtmlLayoutTest {
         }
     }
 
+    private static String quadrantPicture() throws IOException {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(80, 80,
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = img.createGraphics();
+        g.setColor(java.awt.Color.RED);
+        g.fillRect(0, 0, 40, 40);
+        g.setColor(new java.awt.Color(0, 200, 0));
+        g.fillRect(40, 0, 40, 40);
+        g.setColor(java.awt.Color.BLUE);
+        g.fillRect(0, 40, 40, 40);
+        g.setColor(new java.awt.Color(255, 220, 0));
+        g.fillRect(40, 40, 40, 40);
+        g.dispose();
+        java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "png", png);
+        return "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(png.toByteArray());
+    }
+
+    private static int[] nonWhiteBox(java.awt.image.BufferedImage page) {
+        int minX = Integer.MAX_VALUE;
+        int minY = Integer.MAX_VALUE;
+        int maxX = -1;
+        int maxY = -1;
+        for (int y = 0; y < page.getHeight(); y++) {
+            for (int x = 0; x < page.getWidth(); x++) {
+                int rgb = page.getRGB(x, y);
+                if ((rgb >> 16 & 0xFF) < 240 || (rgb >> 8 & 0xFF) < 240 || (rgb & 0xFF) < 240) {
+                    minX = Math.min(minX, x);
+                    maxX = Math.max(maxX, x);
+                    minY = Math.min(minY, y);
+                    maxY = Math.max(maxY, y);
+                }
+            }
+        }
+        return new int[] {minX, minY, maxX, maxY};
+    }
+
+    private static void assertColour(java.awt.image.BufferedImage page, int x, int y, int r, int g, int b) {
+        int rgb = page.getRGB(x, y);
+        assertTrue((rgb >> 16 & 0xFF) > r && (rgb >> 8 & 0xFF) > g && (rgb & 0xFF) > b,
+                "at " + x + "," + y + " got " + Integer.toHexString(rgb));
+    }
+
+    @Test
+    void objectFitCoverFillsItsBoxAndCropsThePicture() throws IOException {
+        String src = quadrantPicture();
+        String style = "width:240px;height:120px;display:block;object-fit:cover";
+        Laid l = lay("<!doctype html><html><body style=\"margin:0\"><img src=\"" + src + "\" style=\""
+                + style + "\"></body></html>");
+        int[] box = nonWhiteBox(l.first());
+        assertEquals(180, box[2] - box[0] + 1, 3, java.util.Arrays.toString(box));
+        assertEquals(90, box[3] - box[1] + 1, 3, java.util.Arrays.toString(box));
+        assertColour(l.first(), box[0] + 9, box[1] + 9, 150, -1, -1);
+        assertTrue((l.first().getRGB(box[0] + 9, box[1] + 9) >> 16 & 0xFF) > 150);
+        assertTrue((l.first().getRGB(box[0] + 9, box[3] - 9) & 0xFF) > 150,
+                "the lower half shows the picture's lower quadrants, cropped: "
+                        + Integer.toHexString(l.first().getRGB(box[0] + 9, box[3] - 9)));
+        assertTrue((l.first().getRGB(box[0] + 9, box[3] - 9) >> 16 & 0xFF) < 80);
+        Laid top = lay("<!doctype html><html><body style=\"margin:0\"><img src=\"" + src + "\" style=\""
+                + style + ";object-position:left top\"></body></html>");
+        int[] topBox = nonWhiteBox(top.first());
+        assertTrue((top.first().getRGB(topBox[0] + 9, topBox[3] - 9) >> 16 & 0xFF) > 150,
+                "object-position:top shows the picture's top quadrants at the bottom of the box: "
+                        + Integer.toHexString(top.first().getRGB(topBox[0] + 9, topBox[3] - 9)));
+    }
+
+    @Test
+    void objectFitContainCentresThePictureInItsBox() throws IOException {
+        String src = quadrantPicture();
+        Laid cover = lay("<!doctype html><html><body style=\"margin:0\"><img src=\"" + src
+                + "\" style=\"width:240px;height:120px;display:block;object-fit:cover\"></body></html>");
+        int[] coverBox = nonWhiteBox(cover.first());
+        Laid contained = lay("<!doctype html><html><body style=\"margin:0\"><img src=\"" + src
+                + "\" style=\"width:240px;height:120px;display:block;object-fit:contain\"></body></html>");
+        int[] box = nonWhiteBox(contained.first());
+        assertEquals(90, box[2] - box[0] + 1, 3, java.util.Arrays.toString(box));
+        assertEquals(90, box[3] - box[1] + 1, 3, java.util.Arrays.toString(box));
+        assertEquals(coverBox[0] + 45, box[0], 3, java.util.Arrays.toString(box));
+        int side = contained.first().getRGB(coverBox[0] + 9, box[1] + 9);
+        assertEquals(0xFFFFFF, side & 0xFFFFFF, Integer.toHexString(side));
+    }
+
     @Test
     void fontSizesBetweenHalfPointsKeepTheirSize() throws IOException {
         Laid l = lay("<p style=\"font-family:TestSans;font-size:9.35pt\">exactsizeexactsize</p>"

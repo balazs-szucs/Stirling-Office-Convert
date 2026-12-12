@@ -1,6 +1,9 @@
 package stirling.software.officeconvert.topdf.html;
 
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -9,6 +12,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+
+import javax.imageio.ImageIO;
+import javax.imageio.stream.ImageOutputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -20,8 +27,7 @@ import stirling.software.officeconvert.json.MediaBytes;
 import stirling.software.officeconvert.model.Picture;
 import stirling.software.officeconvert.topdf.io.PictureDecoder;
 
-/** Pictures given inline: data: URIs and SVG drawn in the page. Nothing else is loaded: a picture on the web or on
- * disk is left out. */
+/** Pictures given inline: data: URIs and SVG drawn in the page. */
 final class HtmlImages {
 
     static final String NOT_FETCHED = "Pictures linked from the web or from disk were left out: only pictures inside"
@@ -41,6 +47,7 @@ final class HtmlImages {
     private final Map<String, Picture.MediaRef> seen = new HashMap<>();
     private final Map<String, Svg.Painted> painted = new HashMap<>();
     private final Map<String, Picture.MediaRef> gradients = new HashMap<>();
+    private final Map<String, Picture.MediaRef> fittedPads = new HashMap<>();
     private long gradientPixels;
     private long dataChars;
     private int added;
@@ -84,7 +91,8 @@ final class HtmlImages {
         float[] box = box(d, look, ref.pixelWidth() * 0.75f, ref.pixelHeight() * 0.75f, maxWidth, maxHeight);
         Picture p = new Picture(ref, box[0], box[1]);
         p.description = img.attr("alt");
-        return p;
+        String source = src;
+        return fitted(p, d, look, ref, maxWidth, maxHeight, () -> dataBytes(source), source);
     }
 
     /** An inline svg element painted at the size its CSS or attributes give it. */
@@ -185,7 +193,8 @@ final class HtmlImages {
         float[] box = box(d, look, ref.pixelWidth() * 0.75f, ref.pixelHeight() * 0.75f, maxWidth, maxHeight);
         Picture p = new Picture(ref, box[0], box[1]);
         p.description = img.attr("alt");
-        return p;
+        byte[] raster = bytes;
+        return fitted(p, d, look, ref, maxWidth, maxHeight, () -> raster, reference);
     }
 
     record Source(MediaBytes raster, Element svg, Map<String, Element> ids, float width, float height, String key) {}
@@ -465,10 +474,17 @@ final class HtmlImages {
         // A percentage height needs a container of known height, which flowing content never has
         Float h = percent(d.get("height")) ? null : size(d.get("height"), look, maxHeight);
         String fit = d.getOrDefault("object-fit", "fill").strip().toLowerCase(Locale.ROOT);
-        if (w != null && h != null && (fit.equals("cover") || fit.equals("contain") || fit.equals("scale-down"))) {
+        if (w != null && h != null && fit.equals("contain")) {
             float s = Math.min(w / natW, h / natH);
             w = natW * s;
             h = natH * s;
+        } else if (w != null && h != null && fit.equals("scale-down")) {
+            float s = Math.min(1, Math.min(w / natW, h / natH));
+            w = natW * s;
+            h = natH * s;
+        } else if (w != null && h != null && fit.equals("none")) {
+            w = natW;
+            h = natH;
         } else if (w == null && h == null) {
             w = natW;
             h = natH;
@@ -483,6 +499,198 @@ final class HtmlImages {
         float tall = Math.min(maxHeight, maxH == null ? Float.MAX_VALUE : maxH);
         float scale = Math.min(1f, Math.min(room / Math.max(0.1f, w), tall / Math.max(0.1f, h)));
         return new float[] {Math.max(0.5f, w * scale), Math.max(0.5f, h * scale)};
+    }
+
+    private interface Bytes {
+        byte[] get() throws IOException;
+    }
+
+    // object-fit with both sizes set: cover crops the picture to the box, contain and scale-down centre it inside the box on
+    private Picture fitted(Picture p, Map<String, String> d, Look look, Picture.MediaRef ref, float maxWidth,
+            float maxHeight, Bytes bytes, String key) throws IOException {
+        Float w = size(d.get("width"), look, maxWidth);
+        Float h = percent(d.get("height")) ? null : size(d.get("height"), look, maxHeight);
+        if (w == null || h == null) {
+            return p;
+        }
+        float natW = ref.pixelWidth() * 0.75f;
+        float natH = ref.pixelHeight() * 0.75f;
+        if (!(natW > 0) || !(natH > 0)) {
+            return p;
+        }
+        String fit = d.getOrDefault("object-fit", "fill").strip().toLowerCase(Locale.ROOT);
+        if (fit.equals("cover")) {
+            float bw = p.width;
+            float bh = p.height;
+            float s = Math.max(bw / natW, bh / natH);
+            if (!(s > 0)) {
+                return p;
+            }
+            float[] pos = objectPosition(d.get("object-position"), look, natW * s - bw, natH * s - bh);
+            float visW = Math.min(1, bw / (natW * s));
+            float visH = Math.min(1, bh / (natH * s));
+            p.cropLeft = clamp01((1 - visW) * pos[0]);
+            p.cropTop = clamp01((1 - visH) * pos[1]);
+            p.cropRight = clamp01((1 - visW) * (1 - pos[0]));
+            p.cropBottom = clamp01((1 - visH) * (1 - pos[1]));
+            return p;
+        }
+        if (!fit.equals("contain") && !fit.equals("scale-down")) {
+            return p;
+        }
+        float s = Math.min(w / natW, h / natH);
+        if (fit.equals("scale-down")) {
+            s = Math.min(1, s);
+        }
+        float fittedW = natW * s;
+        float fittedH = natH * s;
+        if (!(fittedW > 0) || !(fittedH > 0)) {
+            return p;
+        }
+        float clamp = Math.min(p.width / fittedW, p.height / fittedH);
+        float contW = w * clamp;
+        float contH = h * clamp;
+        if (Math.abs(contW - p.width) < 0.51f && Math.abs(contH - p.height) < 0.51f) {
+            return p;
+        }
+        float[] pos = objectPosition(d.get("object-position"), look, contW - p.width, contH - p.height);
+        String padKey = key + "|" + Math.round(contW * 10) + "x" + Math.round(contH * 10) + "|"
+                + Math.round(p.width * 10) + "x" + Math.round(p.height * 10) + "|" + Math.round(pos[0] * 100)
+                + "," + Math.round(pos[1] * 100);
+        Picture.MediaRef padded = fittedPads.get(padKey);
+        if (padded == null) {
+            if (fittedPads.size() >= 64) {
+                return p;
+            }
+            padded = paddedPicture(bytes.get(), ref, contW, contH, p.width, p.height, pos);
+            if (padded == null) {
+                return p;
+            }
+            fittedPads.put(padKey, padded);
+        }
+        Picture placed = new Picture(padded, contW, contH);
+        placed.description = p.description;
+        placed.cropLeft = p.cropLeft;
+        placed.cropTop = p.cropTop;
+        placed.cropRight = p.cropRight;
+        placed.cropBottom = p.cropBottom;
+        return placed;
+    }
+
+    private Picture.MediaRef paddedPicture(byte[] bytes, Picture.MediaRef ref, float contW, float contH,
+            float fitW, float fitH, float[] pos) throws IOException {
+        if (bytes == null || (long) ref.pixelWidth() * ref.pixelHeight() > 32_000_000L) {
+            return null;
+        }
+        byte[] raw = bytes;
+        if (WebP.is(bytes)) {
+            MediaBytes redrawn = WebP.redraw(bytes);
+            if (redrawn == null) {
+                return null;
+            }
+            raw = redrawn.bytes();
+        }
+        int canvasW = Math.max(1, Math.round(contW / 0.75f));
+        int canvasH = Math.max(1, Math.round(contH / 0.75f));
+        if (canvasW > 16_384 || canvasH > 16_384 || (long) canvasW * canvasH > 32_000_000L) {
+            return null;
+        }
+        int innerW = Math.max(1, Math.min(canvasW, Math.round(fitW / 0.75f)));
+        int innerH = Math.max(1, Math.min(canvasH, Math.round(fitH / 0.75f)));
+        BufferedImage source = PictureDecoder.readRaster(raw, (long) ref.pixelWidth() * ref.pixelHeight());
+        if (source == null) {
+            return null;
+        }
+        int x = Math.max(0, Math.min(canvasW - innerW, Math.round((canvasW - innerW) * pos[0])));
+        int y = Math.max(0, Math.min(canvasH - innerH, Math.round((canvasH - innerH) * pos[1])));
+        BufferedImage canvas = new BufferedImage(canvasW, canvasH, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = canvas.createGraphics();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(source, x, y, innerW, innerH, null);
+        } finally {
+            g.dispose();
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {
+            if (!ImageIO.write(canvas, "png", ios)) {
+                return null;
+            }
+        }
+        return sink.media(out.toByteArray(), "png", canvasW, canvasH, "fit:" + (++added));
+    }
+
+    private static byte[] dataBytes(String src) {
+        if (!src.regionMatches(true, 0, "data:", 0, 5)) {
+            return null;
+        }
+        int comma = src.indexOf(',');
+        if (comma < 0 || !src.substring(5, comma).toLowerCase(Locale.ROOT).endsWith(";base64")) {
+            return null;
+        }
+        try {
+            return Base64.getMimeDecoder().decode(src.substring(comma + 1));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    // The fractions of the spare room at the left and top that object-position leaves; keywords and percents mostly, lengths
+    private static float[] objectPosition(String value, Look look, float excessW, float excessH) {
+        float x = 0.5f;
+        float y = 0.5f;
+        boolean setX = false;
+        boolean setY = false;
+        if (value != null) {
+            for (String token : Css.tokens(value.strip().toLowerCase(Locale.ROOT))) {
+                if (token.equals("left") || token.equals("right")) {
+                    x = token.equals("left") ? 0 : 1;
+                    setX = true;
+                } else if (token.equals("top") || token.equals("bottom")) {
+                    y = token.equals("top") ? 0 : 1;
+                    setY = true;
+                } else if (token.equals("center")) {
+                    if (!setX) {
+                        x = 0.5f;
+                        setX = true;
+                    } else if (!setY) {
+                        y = 0.5f;
+                        setY = true;
+                    }
+                } else {
+                    Float frac = fraction(token, look, !setX ? excessW : excessH);
+                    if (frac != null) {
+                        if (!setX) {
+                            x = frac;
+                            setX = true;
+                        } else if (!setY) {
+                            y = frac;
+                            setY = true;
+                        }
+                    }
+                }
+            }
+        }
+        return new float[] {clamp01(x), clamp01(y)};
+    }
+
+    private static Float fraction(String token, Look look, float excess) {
+        if (token.endsWith("%")) {
+            try {
+                return clamp01(Float.parseFloat(token.substring(0, token.length() - 1)) / 100f);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        if (!(excess > 0)) {
+            return null;
+        }
+        Float pt = Css.length(token, look.size, excess);
+        return pt == null ? null : clamp01(pt / excess);
+    }
+
+    private static float clamp01(float v) {
+        return Math.max(0, Math.min(1, v));
     }
 
     static float aspectRatio(String v) {
