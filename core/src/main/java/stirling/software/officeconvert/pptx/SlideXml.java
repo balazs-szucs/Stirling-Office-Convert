@@ -106,7 +106,10 @@ final class SlideXml {
         Picture pic = p.picture();
         int id = nextId++;
         sb.append("<p:pic><p:nvPicPr><p:cNvPr id=\"").append(id).append("\" name=\"Picture ").append(id - 1)
-                .append("\" descr=\"").append(String.join("&#10;", pic.description.lines().map(Ooxml::esc).toList())).append("\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/>")
+                .append("\" descr=\"").append(String.join("&#10;", pic.description.lines().map(Ooxml::esc).toList()))
+                .append("\">");
+        text.shapeLink(sb, p.link(), p.anchorPage());
+        sb.append("</p:cNvPr><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/>")
                 .append("</p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"")
                 .append(rels.image(pic.media.name())).append("\"/>");
         if (pic.cropLeft > 0 || pic.cropTop > 0 || pic.cropRight > 0 || pic.cropBottom > 0) {
