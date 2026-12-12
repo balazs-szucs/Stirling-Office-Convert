@@ -177,6 +177,54 @@ class WebFontsTrueTypeTest {
     }
 
     @Test
+    void cidFontType2TooShortMapFallsBackToIdentityPastItsEnd() throws Exception {
+        try (TrueTypeFont lib = Samples.liberation(); PDDocument d = new PDDocument()) {
+            byte[] program = stripped(lib, null);
+            COSDictionary fd = new COSDictionary();
+            fd.setItem(COSName.TYPE, COSName.FONT_DESC);
+            fd.setName(COSName.FONT_NAME, "ABCDEF+Subset");
+            fd.setInt(COSName.FLAGS, 4);
+            fd.setItem(COSName.FONT_FILE2, stream(d, program));
+            // The stream covers only CID 0 and CID 1 ('A'); codes past its end read as identity.
+            byte[] map = new byte[4];
+            int ga = gid(lib, 'A');
+            map[2] = (byte) (ga >> 8);
+            map[3] = (byte) ga;
+            Map<Integer, Character> tu = new TreeMap<>();
+            for (int i = 0; i < TEXT.length(); i++) {
+                tu.put(i + 1, TEXT.charAt(i));
+            }
+            COSDictionary cid = new COSDictionary();
+            cid.setItem(COSName.TYPE, COSName.FONT);
+            cid.setItem(COSName.SUBTYPE, COSName.CID_FONT_TYPE2);
+            cid.setName(COSName.BASE_FONT, "ABCDEF+Subset");
+            COSDictionary info = new COSDictionary();
+            info.setString(COSName.REGISTRY, "Adobe");
+            info.setString(COSName.ORDERING, "Identity");
+            info.setInt(COSName.SUPPLEMENT, 0);
+            cid.setItem(COSName.CIDSYSTEMINFO, info);
+            cid.setItem(COSName.FONT_DESC, fd);
+            cid.setItem(COSName.CID_TO_GID_MAP, stream(d, map));
+            COSDictionary t0 = new COSDictionary();
+            t0.setItem(COSName.TYPE, COSName.FONT);
+            t0.setItem(COSName.SUBTYPE, COSName.TYPE0);
+            t0.setName(COSName.BASE_FONT, "ABCDEF+Subset");
+            t0.setItem(COSName.ENCODING, COSName.IDENTITY_H);
+            COSArray kids = new COSArray();
+            kids.add(cid);
+            t0.setItem(COSName.DESCENDANT_FONTS, kids);
+            t0.setItem(COSName.TO_UNICODE, toUnicode(d, 2, tu));
+            byte[] converted = WebFonts.toTrueType(PDFontFactory.createFont(t0));
+            assertTrue(TrueTypeSanity.sane(converted));
+            try (TrueTypeFont t = parse(converted)) {
+                assertEquals(ga, t.getUnicodeCmapLookup().getGlyphId('A'));
+                assertEquals(2, t.getUnicodeCmapLookup().getGlyphId('B'));
+                assertEquals(3, t.getUnicodeCmapLookup().getGlyphId('C'));
+            }
+        }
+    }
+
+    @Test
     void openTypeFontFile3WithTrueTypeOutlinesConverts() throws Exception {
         try (TrueTypeFont lib = Samples.liberation(); PDDocument d = new PDDocument()) {
             byte[] program = stripped(lib, Cmaps.table(List.of(new Cmaps.Subtable(1, 0, codes(lib, 0)))));

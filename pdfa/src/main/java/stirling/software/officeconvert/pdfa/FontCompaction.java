@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.pdfa;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -149,8 +150,17 @@ final class FontCompaction {
             if (cid) {
                 PDCIDFontType2 c = (PDCIDFontType2) ((PDType0Font) f).getDescendantFont();
                 TreeMap<Integer, Integer> map = cidMaps.computeIfAbsent(c.getCOSObject(), k -> new TreeMap<>());
+                int entries = mapEntries(c);
                 for (int code : codes) {
                     int gid = c.codeToGID(code);
+                    if (gid == 0 && entries >= 0) {
+                        // Past the end of a short CIDToGIDMap stream readers fall back to the
+                        // identity glyph, as MuPDF draws it; glyph 0 would blank drawn codes.
+                        int cid2 = c.codeToCID(code);
+                        if (cid2 >= entries && cid2 > 0 && cid2 < ttf.getNumberOfGlyphs()) {
+                            gid = cid2;
+                        }
+                    }
                     map.put(c.codeToCID(code), gid);
                     map.putIfAbsent(CidLookup.cid((PDType0Font) f, code), gid);
                     keep.add(gid);
@@ -330,6 +340,15 @@ final class FontCompaction {
             subs.add(new Cmaps.Subtable(3, 1, new TreeMap<>()));
         }
         return Cmaps.table(subs);
+    }
+
+    static int mapEntries(PDCIDFontType2 c) throws IOException {
+        if (c.getCOSObject().getDictionaryObject(COSName.CID_TO_GID_MAP) instanceof COSStream s) {
+            try (InputStream in = s.createInputStream()) {
+                return in.readNBytes(2 * 65_536).length / 2;
+            }
+        }
+        return -1;
     }
 
     private void cidToGid(COSDictionary cidFont, TreeMap<Integer, Integer> cids, Map<Integer, Integer> remap)

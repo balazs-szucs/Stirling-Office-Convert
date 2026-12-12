@@ -234,7 +234,18 @@ final class FontRebuild {
         if (font instanceof PDTrueTypeFont tt) {
             return tt.codeToGID(code);
         }
-        return ((PDType0Font) font).codeToGID(code);
+        PDType0Font t0 = (PDType0Font) font;
+        int gid = t0.codeToGID(code);
+        if (gid == 0 && t0.getDescendantFont() instanceof PDCIDFontType2 c2) {
+            // Past the end of a short CIDToGIDMap stream the identity glyph is drawn.
+            int entries = FontCompaction.mapEntries(c2);
+            TrueTypeFont own = ownTrueType(font);
+            int cid = t0.codeToCID(code);
+            if (entries >= 0 && cid >= entries && cid > 0 && own != null && cid < own.getNumberOfGlyphs()) {
+                gid = cid;
+            }
+        }
+        return gid;
     }
 
     private void updateSimple(PDFont font, String name, COSDictionary fd, Set<Integer> codes, Map<Integer, Float> widths)

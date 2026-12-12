@@ -220,7 +220,7 @@ final class UnicodeRecovery {
         private boolean isBlank(int c) {
             try {
                 int gid = gid(c);
-                if (gid <= 0 || ttf.getGlyph() == null) {
+                if (gid <= 0 || gid >= ttf.getNumberOfGlyphs() || ttf.getGlyph() == null) {
                     return false;
                 }
                 GlyphData data = ttf.getGlyph().getGlyph(gid);

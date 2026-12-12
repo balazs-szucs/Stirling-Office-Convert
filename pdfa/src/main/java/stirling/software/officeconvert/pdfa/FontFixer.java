@@ -497,6 +497,10 @@ final class FontFixer {
                         present.add(c);
                     }
                 }
+                // Past the end of a short stream the identity glyph is the drawn one.
+                for (int c = b.length / 2; c < n; c++) {
+                    present.add(c);
+                }
             } else {
                 for (int c = 0; c < n; c++) {
                     present.add(c);

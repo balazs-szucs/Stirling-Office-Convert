@@ -396,7 +396,9 @@ public final class WebFonts {
             try (InputStream in = s.createInputStream()) {
                 map = in.readNBytes(2 * 65_536);
             }
-            return c -> c >= 0 && 2 * c + 1 < map.length ? (map[2 * c] & 0xFF) << 8 | map[2 * c + 1] & 0xFF : 0;
+            // A stream that ends early is read as identity past its end, as MuPDF reads it;
+            // mapping those codes to glyph 0 would blank glyphs the page draws.
+            return c -> c < 0 ? 0 : 2 * c + 1 < map.length ? (map[2 * c] & 0xFF) << 8 | map[2 * c + 1] & 0xFF : c;
         }
         return c -> c;
     }

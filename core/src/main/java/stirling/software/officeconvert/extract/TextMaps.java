@@ -112,6 +112,7 @@ final class TextMaps {
                     || cid.getTrueTypeFont() == null) {
                 return;
             }
+            t0 = extendShortMap(doc, ref, t0, cid);
             Map<Integer, String> text = UnicodeRecovery.programText(t0, codes(cid));
             if (text.isEmpty()) {
                 return;
@@ -127,6 +128,44 @@ final class TextMaps {
         } catch (IOException | RuntimeException e) {
             LOG.debug("No text map read from the font program", e);
         }
+    }
+
+    // A CIDToGIDMap stream that ends before the program's glyph count is drawn as identity
+    // past its end (MuPDF reads it that way), while PDFBox maps those codes to glyph 0.
+    // Lengthen the stream with identity entries in this in-memory copy so the program read
+    // below, and every later glyph lookup, sees the drawn glyphs. With a ToUnicode present
+    // the map is left alone: the text map already names the codes.
+    private static PDType0Font extendShortMap(PDDocument doc, COSBase ref, PDType0Font t0, PDCIDFontType2 cid)
+            throws IOException {
+        if (!(cid.getCOSObject().getDictionaryObject(COSName.CID_TO_GID_MAP) instanceof COSStream stream)) {
+            return t0;
+        }
+        int glyphs = cid.getTrueTypeFont().getNumberOfGlyphs();
+        byte[] old;
+        try (java.io.InputStream in = stream.createInputStream()) {
+            old = in.readAllBytes();
+        }
+        int entries = old.length / 2;
+        if (entries >= glyphs) {
+            return t0;
+        }
+        byte[] grown = new byte[glyphs * 2];
+        System.arraycopy(old, 0, grown, 0, entries * 2);
+        for (int c = entries; c < glyphs; c++) {
+            grown[2 * c] = (byte) (c >> 8);
+            grown[2 * c + 1] = (byte) c;
+        }
+        COSStream map = doc.getDocument().createCOSStream();
+        try (OutputStream out = map.createOutputStream()) {
+            out.write(grown);
+        }
+        cid.getCOSObject().setItem(COSName.CID_TO_GID_MAP, map);
+        if (ref instanceof COSObject indirect && doc.getResourceCache() != null) {
+            doc.getResourceCache().put(indirect, (PDFont) null);
+        }
+        // The descendant font caches the map it was built with; rebuild it from the grown stream.
+        PDFont fresh = PDFontFactory.createFont(t0.getCOSObject());
+        return fresh instanceof PDType0Font ft ? ft : t0;
     }
 
     private static int codes(PDCIDFontType2 cid) throws IOException {

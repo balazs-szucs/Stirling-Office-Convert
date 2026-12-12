@@ -135,6 +135,107 @@ class BrokenTextMapTest {
     }
 
     @Test
+    void compositeFontWithTooShortCidToGidMapIsReadFromItsProgram() throws Exception {
+        String line = "Côtes du Rhône, Südliche Rhône.";
+        Path saved = dir.resolve("shortmapped.pdf");
+        try (PDDocument doc = new PDDocument(); InputStream ttf = PDTrueTypeFont.class.getResourceAsStream(FONT)) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            doc.addPage(page);
+            PDType0Font font = PDType0Font.load(doc, ttf, false);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(font, 14);
+                cs.newLineAtOffset(72, 720);
+                cs.showText(line);
+                cs.endText();
+            }
+            doc.save(saved.toFile());
+        }
+        Path pdf = dir.resolve("shortmap.pdf");
+        try (PDDocument doc = org.apache.pdfbox.Loader.loadPDF(saved.toFile())) {
+            for (COSName name : doc.getPage(0).getResources().getFontNames()) {
+                PDType0Font font = (PDType0Font) doc.getPage(0).getResources().getFont(name);
+                font.getCOSObject().removeItem(COSName.TO_UNICODE);
+                // Only CID 0 is covered; every drawn CID past the stream end reads as identity.
+                COSStream map = doc.getDocument().createCOSStream();
+                try (OutputStream out = map.createOutputStream()) {
+                    out.write(new byte[] {0, 0});
+                }
+                font.getDescendantFont().getCOSObject().setItem(COSName.CID_TO_GID_MAP, map);
+            }
+            doc.save(pdf.toFile());
+        }
+        Path txt = dir.resolve("shortmap.txt");
+        PdfToText.convert(pdf, txt, PdfToDocx.Options.defaults());
+        String text = Files.readString(txt, StandardCharsets.UTF_8);
+        assertTrue(text.contains(line), text);
+    }
+
+    @Test
+    void textMapWinsWhenTheMapNamesAGlyphPastTheProgram() throws Exception {
+        String line = "Toruń leży nad Wisłą.";
+        Path pdf = dir.resolve("pastglyph.pdf");
+        try (PDDocument doc = new PDDocument(); InputStream ttf = PDTrueTypeFont.class.getResourceAsStream(FONT)) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            doc.addPage(page);
+            PDType0Font font = PDType0Font.load(doc, ttf, false);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(font, 14);
+                cs.newLineAtOffset(72, 720);
+                cs.showText(line);
+                cs.endText();
+            }
+            StringBuilder chars = new StringBuilder();
+            int mapped = 0;
+            int maxCode = 0;
+            int firstCode = -1;
+            for (int i = 0; i < line.length(); i++) {
+                char c = line.charAt(i);
+                byte[] encoded = font.encode(String.valueOf(c));
+                String code = HexFormat.of().withUpperCase().formatHex(encoded);
+                int value = encoded.length == 2 ? (encoded[0] & 0xFF) << 8 | encoded[1] & 0xFF : encoded[0] & 0xFF;
+                maxCode = Math.max(maxCode, value);
+                if (firstCode < 0) {
+                    firstCode = value;
+                }
+                if (chars.indexOf("<" + code + ">") < 0) {
+                    chars.append('<').append(code).append("> <").append(String.format("%04X", (int) c))
+                            .append(">\n");
+                    mapped++;
+                }
+            }
+            String cmap = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+                    + "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n"
+                    + "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n" + mapped
+                    + " beginbfchar\n" + chars + "endbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
+            COSStream map = doc.getDocument().createCOSStream();
+            try (OutputStream out = map.createOutputStream()) {
+                out.write(cmap.getBytes(StandardCharsets.US_ASCII));
+            }
+            font.getCOSObject().setItem(COSName.TO_UNICODE, map);
+            byte[] glyphs = new byte[(maxCode + 1) * 2];
+            for (int i = 0; i < line.length(); i++) {
+                byte[] encoded = font.encode(String.valueOf(line.charAt(i)));
+                int value = encoded.length == 2 ? (encoded[0] & 0xFF) << 8 | encoded[1] & 0xFF : encoded[0] & 0xFF;
+                int gid = value == firstCode ? 9999 : font.codeToGID(value);
+                glyphs[2 * value] = (byte) (gid >> 8);
+                glyphs[2 * value + 1] = (byte) gid;
+            }
+            COSStream glyphMap = doc.getDocument().createCOSStream();
+            try (OutputStream out = glyphMap.createOutputStream()) {
+                out.write(glyphs);
+            }
+            font.getDescendantFont().getCOSObject().setItem(COSName.CID_TO_GID_MAP, glyphMap);
+            doc.save(pdf.toFile());
+        }
+        Path txt = dir.resolve("pastglyph.txt");
+        PdfToText.convert(pdf, txt, PdfToDocx.Options.defaults());
+        String text = Files.readString(txt, StandardCharsets.UTF_8);
+        assertTrue(text.contains(line), text);
+    }
+
+    @Test
     void textMapThatNamesTheDrawnGlyphsWinsOverAShuffledFontCmap() throws Exception {
         String drawn = "Some text";
         String codes = "!\"#$ %$&%";
