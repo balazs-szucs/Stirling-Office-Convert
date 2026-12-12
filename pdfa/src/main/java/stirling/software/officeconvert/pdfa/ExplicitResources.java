@@ -18,7 +18,11 @@ final class ExplicitResources {
 
     private ExplicitResources() {}
 
-    static void run(ContentGraph graph) throws IOException {
+    // True when a Type3 font gained a subset resources dictionary: the graph's type3
+    // snapshot then lags the document, unlike stream owners, whose live dictionary
+    // ContentGraph.absorbLiveResources can pick up.
+    static boolean run(ContentGraph graph) throws IOException {
+        boolean created = false;
         for (ContentGraph.Node n : graph.nodes()) {
             if (n.resources() == null && n.kind() != ContentGraph.Kind.GLYPH
                     && n.owner().getDictionaryObject(COSName.RESOURCES) == null) {
@@ -48,7 +52,9 @@ final class ExplicitResources {
                 }
             }
             font.setItem(COSName.RESOURCES, subset(e.getValue(), used(glyphs), font));
+            created = true;
         }
+        return created;
     }
 
     private static Set<COSName> used(List<COSStream> streams) throws IOException {

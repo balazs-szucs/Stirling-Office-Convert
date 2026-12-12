@@ -5,12 +5,19 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 
 import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.pdmodel.DefaultResourceCache;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 
 import stirling.software.officeconvert.extract.PdfFiles;
 
@@ -43,7 +50,14 @@ final class Conversion {
         int pages = doc.getNumberOfPages();
         pageLimit(pages, options);
         FontProgramBounds.run(doc);
-        ContentFixer.salvage(ContentGraph.of(doc), report);
+        // One graph for the whole conversion: PAGE nodes re-read /Contents live and
+        // non-page streams are rewritten in place, so later passes see current streams.
+        // A pass that restructures the content topology (wraps a page in a form, replaces
+        // an annotation appearance, registers baked copies) invalidates that snapshot, so
+        // the graph is rebuilt only when such a pass reports a change.
+        ContentGraph graph = ContentGraph.of(doc);
+        Set<COSBase> appearances = appearanceStreams(doc);
+        ContentFixer.salvage(graph, report);
         if (level.tagged()) {
             try {
                 Tagging.run(doc, level, report);
@@ -65,20 +79,22 @@ final class Conversion {
             OptionalContent.configure(doc, level);
         }
         PdfFiles.stopIfInterrupted();
-        PageSize.run(doc, level, report);
+        boolean scaled = PageSize.run(doc, level, report);
         Limits.names(doc, level, report);
-        ContentGraph graph = ContentGraph.of(doc);
+        if (scaled || !appearanceStreams(doc).equals(appearances)) {
+            graph = ContentGraph.of(doc);
+        }
         FontUsage usage = new FontUsage();
         DeviceColours colours = new DeviceColours();
         DeviceNReduction.run(doc, census, graph, level, report);
         SpotColours.run(doc, census, level, report);
         FontFixer.repairSubtypes(graph, report);
         FontFixer.dropUnreadable(graph, report);
-        ContentFixer.run(graph, level, report, usage, colours);
+        boolean nested = ContentFixer.run(graph, level, report, usage, colours);
         FontFixer.run(doc, usage, level, options::fontLibrary, report);
         doc.setResourceCache(new DefaultResourceCache());
         SilentGlyphs.run(graph, usage.silent(), level);
-        TransferBaking.run(doc, graph, report, colours);
+        boolean baked = TransferBaking.run(doc, graph, report, colours);
         PdfFiles.stopIfInterrupted();
         FontCompaction compaction = new FontCompaction(doc, usage, level);
         CosWalk.Visitor jpx = JpxImages.visitor(doc, level, report);
@@ -87,8 +103,9 @@ final class Conversion {
             jpx.visit(b);
         });
         compaction.run();
+        boolean flattened = false;
         if (level.part() == 1) {
-            Transparency.run(doc, options.flattenDpi(), report);
+            flattened = Transparency.run(doc, options.flattenDpi(), report);
         }
         if (level.tagged()) {
             try {
@@ -97,7 +114,10 @@ final class Conversion {
                 level = reduced(level, options, report, e);
             }
         }
-        graph = ContentGraph.of(doc);
+        if (nested || baked || flattened) {
+            graph = ContentGraph.of(doc);
+        }
+        graph.absorbLiveResources();
         BigDictionaries.run(doc, census, graph, level, report);
         WideStructure.run(doc, level, report);
         ColourFixer.run(doc, graph, level, report, colours, Limits.prepare(doc, level, report));
@@ -110,6 +130,42 @@ final class Conversion {
         save(doc, out, level);
         return new PdfToPdfA.Result(options.level(), pages, report.warnings(), report.flattenedPages(),
                 report.substitutedFonts(), level, report.unverified());
+    }
+
+    // Identity set of every annotation appearance stream, so a pass that adds, removes
+    // or replaces an appearance (new/removed annots, regenerated appearances) is detected
+    // without walking resources. Content rewrites in place keep stream identity.
+    private static Set<COSBase> appearanceStreams(PDDocument doc) throws IOException {
+        Set<COSBase> streams = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (PDPage page : doc.getPages()) {
+            PdfFiles.stopIfInterrupted();
+            COSArray annots = ContentGraph.array(
+                    page.getCOSObject().getDictionaryObject(COSName.ANNOTS));
+            if (annots == null) {
+                continue;
+            }
+            for (int i = 0; i < annots.size(); i++) {
+                COSDictionary annot = ContentGraph.dict(annots.getObject(i));
+                COSDictionary ap = annot == null ? null
+                        : ContentGraph.dict(annot.getDictionaryObject(COSName.AP));
+                if (ap == null) {
+                    continue;
+                }
+                for (COSName key : ap.keySet()) {
+                    COSBase value = ap.getDictionaryObject(key);
+                    if (value instanceof COSStream stream) {
+                        streams.add(stream);
+                    } else if (value instanceof COSDictionary states) {
+                        for (COSName state : states.keySet()) {
+                            if (states.getDictionaryObject(state) instanceof COSStream stream) {
+                                streams.add(stream);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return streams;
     }
 
     private static PdfALevel reduced(PdfALevel level, PdfToPdfA.Options options, Report report, LevelANotMet e)
