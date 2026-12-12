@@ -38,20 +38,63 @@ final class Gradient {
     private final String corner;
     private final float[] fractions;
     private final Color[] colors;
+    private final Gradient[] layers;
+    private final boolean alpha;
 
-    private Gradient(String source, boolean radial, double angle, String corner, float[] fractions, Color[] colors) {
+    private Gradient(String source, boolean radial, double angle, String corner, float[] fractions, Color[] colors,
+            Gradient[] layers) {
         this.source = source;
         this.radial = radial;
         this.angle = angle;
         this.corner = corner;
         this.fractions = fractions;
         this.colors = colors;
+        this.layers = layers;
+        boolean anyAlpha = false;
+        if (layers != null) {
+            for (Gradient layer : layers) {
+                anyAlpha |= layer.alpha;
+            }
+        } else {
+            for (Color stop : colors) {
+                anyAlpha |= stop.getAlpha() < 255;
+            }
+        }
+        this.alpha = anyAlpha;
+    }
+
+    boolean hasAlpha() {
+        return alpha;
     }
 
     static Gradient parse(String css) {
         if (css == null) {
             return null;
         }
+        String s = css.strip().toLowerCase(Locale.ROOT);
+        List<String> parts = Css.splitTopLevel(s, ',');
+        if (parts.size() > 1) {
+            // the first layer paints on top: composite the rest beneath it, keeping their order
+            List<Gradient> parsed = new ArrayList<>();
+            for (String part : parts) {
+                Gradient layer = single(part.strip());
+                if (layer != null) {
+                    parsed.add(layer);
+                }
+            }
+            if (parsed.isEmpty()) {
+                return null;
+            }
+            if (parsed.size() == 1) {
+                return parsed.getFirst();
+            }
+            return new Gradient(s, false, 180, null, new float[] {0, 1},
+                    new Color[] {Color.BLACK, Color.BLACK}, parsed.toArray(new Gradient[0]));
+        }
+        return single(s);
+    }
+
+    private static Gradient single(String css) {
         String s = css.strip().toLowerCase(Locale.ROOT);
         boolean radial = s.startsWith("radial-gradient(");
         if (!radial && !s.startsWith("linear-gradient(") || !s.endsWith(")")) {
@@ -76,11 +119,13 @@ final class Gradient {
         List<Color> stops = new ArrayList<>();
         for (int i = first; i < args.size() && stops.size() < MAX_STOPS; i++) {
             List<String> parts = Css.tokens(args.get(i).strip());
-            Integer c = parts.isEmpty() ? null : Css.color(parts.get(0));
+            Integer c = parts.isEmpty() ? null : Css.opaque(parts.get(0));
             if (c == null) {
                 continue;
             }
-            Color color = c < 0 ? Color.WHITE : new Color(c);
+            int a = Math.round(255 * Css.alpha(parts.get(0)));
+            Color color = c < 0 ? new Color(0, 0, 0, 0)
+                    : new Color(c >> 16 & 0xFF, c >> 8 & 0xFF, c & 0xFF, a);
             Float pos = parts.size() > 1 ? position(parts.get(1)) : null;
             stops.add(color);
             at.add(pos);
@@ -92,7 +137,7 @@ final class Gradient {
         if (stops.size() < 2) {
             return null;
         }
-        return new Gradient(s, radial, angle, corner, fractions(at), stops.toArray(new Color[0]));
+        return new Gradient(s, radial, angle, corner, fractions(at), stops.toArray(new Color[0]), null);
     }
 
     private static Integer startsAsColor(String arg) {
@@ -213,22 +258,31 @@ final class Gradient {
         int w = px[0];
         int h = px[1];
         boolean rounded = cornerPt > 0;
-        BufferedImage img = new BufferedImage(w, h, rounded ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
+        boolean composite = layers != null || alpha;
+        BufferedImage img = new BufferedImage(w, h,
+                rounded || composite ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
         try {
-            g.setPaint(paint(w, h));
             if (rounded) {
                 double arc = 2 * Math.min(cornerPt * w / widthPt, Math.min(w, h) / 2.0);
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g.fill(new RoundRectangle2D.Double(0, 0, w, h, arc, arc));
+                g.setClip(new RoundRectangle2D.Double(0, 0, w, h, arc, arc));
+            }
+            if (layers != null) {
+                // the last layer is at the bottom, the first on top of it
+                for (int i = layers.length - 1; i >= 0; i--) {
+                    g.setPaint(layers[i].paint(w, h));
+                    g.fillRect(0, 0, w, h);
+                }
             } else {
+                g.setPaint(paint(w, h));
                 g.fillRect(0, 0, w, h);
             }
         } finally {
             g.dispose();
         }
         try {
-            return rounded ? new Painted(png(img), "png", w, h) : new Painted(jpeg(img), "jpeg", w, h);
+            return rounded || composite ? new Painted(png(img), "png", w, h) : new Painted(jpeg(img), "jpeg", w, h);
         } catch (IOException e) {
             return null;
         }

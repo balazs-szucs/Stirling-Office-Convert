@@ -341,6 +341,7 @@ final class Layout {
         Integer fill = Css.color(cd.get("background-color"));
         String shadow = cd.getOrDefault("box-shadow", "none").strip().toLowerCase(Locale.ROOT);
         return edges >= 3 || fill != null && fill >= 0 && fill != 0xFFFFFF
+                || cd.getOrDefault("background-gradient", "").contains("gradient(")
                 || !shadow.isEmpty() && !shadow.equals("none") && !shadow.startsWith("inset");
     }
 

@@ -20,9 +20,9 @@ final class CellBoxes {
 
     private CellBoxes() {}
 
-    static boolean gradient(HtmlContext ctx, Table.Cell cell, String css, float width, float height, float padLeft,
-            float corner, Look look) throws IOException {
-        Gradient g = Gradient.parse(css);
+    static boolean gradient(HtmlContext ctx, Table.Cell cell, Map<String, String> d, float width, float height,
+            float padLeft, float corner, Look look) throws IOException {
+        Gradient g = Gradient.parse(d.get("background-gradient"));
         Picture pic = g == null ? null : ctx.images().gradient(g, width, height, corner);
         if (pic == null) {
             return false;
@@ -31,11 +31,19 @@ final class CellBoxes {
         pic.behind = true;
         pic.x = -padLeft;
         pic.y = 0;
+        // only an author-declared colour underlays: a first-stop synthesized one must not
+        // show through a translucent layer as if the author had painted it there
+        int under = Css.synthesizedBackground(d) ? -1 : cell.shading;
         if (!(cell.blocks().getFirst() instanceof Paragraph)) {
             cell.tables.replaceAll(n -> new Table.Nested(n.before() + 1, n.table()));
             cell.paragraphs.addFirst(bar(1, look));
         }
         cell.paragraphs.getFirst().inlines.addFirst(new Inline.Image(pic));
+        if (under >= 0 && g.hasAlpha()) {
+            // a translucent top layer shows the declared background colour through it
+            cell.paragraphs.getFirst().inlines.addFirst(new Inline.Shape(-padLeft, 0, width, height, under, -1, 0,
+                    corner > 0, false, true, 0, corner));
+        }
         cell.shading = -1;
         return true;
     }
@@ -74,6 +82,12 @@ final class CellBoxes {
             pic.behind = true;
             pic.x = x;
             pic.y = 0;
+            int under = Css.synthesizedBackground(d) ? -1
+                    : fill >= 0 ? fill : own != null && own >= 0 ? own : -1;
+            if (under >= 0 && gradient.hasAlpha()) {
+                // a translucent top layer shows the declared background colour through it
+                drawn.add(new Inline.Shape(x, 0, width, height, under, -1, 0, corner > 0, false, true, 0, corner));
+            }
             drawn.add(new Inline.Image(pic));
         } else {
             float inset = stroked ? edge.width() / 2 : 0;
@@ -114,8 +128,7 @@ final class CellBoxes {
                 : Math.max(0, BoxCss.padding(d.get("padding-top"), look.size, width))
                 + Math.max(0, BoxCss.padding(d.get("padding-bottom"), look.size, width))));
         int fill = cell.shading;
-        if (gradient(ctx, cell, d.get("background-gradient"), width, high, margin, BoxCss.corner(d, look, width, high),
-                look)) {
+        if (gradient(ctx, cell, d, width, high, margin, BoxCss.corner(d, look, width, high), look)) {
             for (Paragraph p : cell.paragraphs) {
                 if (p.shading == fill) {
                     p.shading = -1;

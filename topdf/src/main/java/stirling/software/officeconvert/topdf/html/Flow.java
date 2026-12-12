@@ -1311,7 +1311,8 @@ final class Flow {
         }
         boolean painted = fill >= 0 && (fill != 0xFFFFFF || paddedCell && ctx.canvas() >= 0)
                 && fill != blockFrame.shading()
-                || Backgrounds.url(d) != null && Backgrounds.drawable(d, ctx.images());
+                || Backgrounds.url(d) != null && Backgrounds.drawable(d, ctx.images())
+                || d.getOrDefault("background-gradient", "").contains("gradient(");
         boolean bar = BoxCss.border(d, "left") > 0 || BoxCss.border(d, "right") > 0;
         boolean shadow = !BoxPaint.shadows(d.get("box-shadow"), Look.ROOT_SIZE, 0).isEmpty();
         return (painted || edges >= 3 || bar || shadow) && Layout.text(e, BOX_TEXT).length() < BOX_TEXT;
@@ -1466,7 +1467,7 @@ final class Flow {
             float high = Math.min(ctx.pageRoom(),
                     tall + (borderBox ? 0
                             : Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width())) + padBottom));
-            if (CellBoxes.gradient(ctx, cell, d.get("background-gradient"), width, high, padLeft,
+            if (CellBoxes.gradient(ctx, cell, d, width, high, padLeft,
                     BoxCss.corner(d, look, width, high), look)) {
                 row.height = high;
                 painted = true;

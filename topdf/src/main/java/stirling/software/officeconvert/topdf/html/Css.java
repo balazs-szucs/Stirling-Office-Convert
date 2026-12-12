@@ -265,6 +265,23 @@ final class Css {
             "page-break-after", "margin-inline", "padding-inline", "margin-block", "padding-block", "margin-block-start",
             "margin-block-end", "padding-block-start", "padding-block-end");
 
+    // internal marker (like background-gradient): the background-color in a declared map was
+    // synthesized from a gradient's first stop by expand() above, not declared by the author
+    static final String BACKGROUND_FROM_GRADIENT = "background-color-from-gradient";
+
+    static boolean synthesizedBackground(Map<String, String> d) {
+        return "true".equals(d.get(BACKGROUND_FROM_GRADIENT));
+    }
+
+    /** The author-declared background colour, or -1 when there is none or it was only synthesized. */
+    static int authorBackground(Map<String, String> d) {
+        if (synthesizedBackground(d)) {
+            return -1;
+        }
+        Integer c = color(d.get("background-color"));
+        return c == null ? -1 : c;
+    }
+
     /** Splits the shorthands that held var() into their parts, once var() has been filled in. */
     static void expandShorthands(Map<String, String> d) {
         for (String name : SHORTHANDS) {
@@ -344,20 +361,37 @@ final class Css {
             case "background", "background-image" -> {
                 out.put("background-gradient", "none");
                 boolean coloured = false;
+                List<String> gradients = new ArrayList<>();
+                for (String layer : splitTopLevel(value, ',')) {
+                    String gradient = gradientFunction(layer);
+                    if (gradient != null) {
+                        gradients.add(gradient);
+                    }
+                }
+                if (!gradients.isEmpty()) {
+                    // a gradient is drawn as its first colour, which keeps light text on it readable;
+                    // a see-through first stop is not flattened onto the colour, it shows what is beneath
+                    String first = firstStop(gradients.getFirst());
+                    if (first != null && !out.containsKey("background-color") && alpha(first) >= 0.99f) {
+                        out.put("background-color", first);
+                        // marks the colour above as synthesized from the first stop, not author-declared:
+                        // layered-background underlays must not paint it as if the author had declared it
+                        out.put(BACKGROUND_FROM_GRADIENT, "true");
+                    }
+                    // every layer, first on top, as the painter composites them
+                    out.put("background-gradient", String.join(",", gradients));
+                }
                 for (String token : tokens(value)) {
                     String t = token.toLowerCase(Locale.ROOT);
                     if (t.contains("gradient(")) {
-                        // a gradient is drawn as its first colour, which keeps light text on it readable
-                        String first = firstStop(token);
-                        if (first != null && !out.containsKey("background-color")) {
-                            out.put("background-color", first);
-                        }
-                        out.put("background-gradient", token);
+                        continue;
                     } else if (name.equals("background") && (color(token) != null || t.equals("transparent"))) {
                         out.put("background-color", token);
+                        out.remove(BACKGROUND_FROM_GRADIENT);
                         coloured = true;
                     } else if (name.equals("background") && t.equals("none") && !coloured) {
                         out.put("background-color", token);
+                        out.remove(BACKGROUND_FROM_GRADIENT);
                     }
                 }
                 if (name.equals("background")) {
@@ -467,6 +501,34 @@ final class Css {
     private static int index(String s, String what, int from) {
         int at = s.indexOf(what, from);
         return at < 0 ? Integer.MAX_VALUE : at;
+    }
+
+    private static final String[] GRADIENTS = {"linear-gradient(", "radial-gradient(", "conic-gradient(",
+            "repeating-linear-gradient(", "repeating-radial-gradient(", "repeating-conic-gradient("};
+
+    /** The gradient function in one background layer, with any position, size or colour around it left behind. */
+    private static String gradientFunction(String layer) {
+        String lower = layer.toLowerCase(Locale.ROOT);
+        int at = -1;
+        for (String name : GRADIENTS) {
+            int found = lower.indexOf(name);
+            if (found >= 0 && (at < 0 || found < at)) {
+                at = found;
+            }
+        }
+        if (at < 0) {
+            return null;
+        }
+        int depth = 0;
+        for (int i = layer.indexOf('(', at); i < layer.length(); i++) {
+            char c = layer.charAt(i);
+            if (c == '(') {
+                depth++;
+            } else if (c == ')' && --depth == 0) {
+                return layer.substring(at, i + 1);
+            }
+        }
+        return null;
     }
 
     private static String firstStop(String gradient) {
