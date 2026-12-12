@@ -171,7 +171,7 @@ public final class OdfDocument implements Closeable {
         try {
             if (isZip(file)) {
                 try (BoundedZip z = BoundedZip.open(file)) {
-                    return kindOf(mimetype(z));
+                    return kindOf(z);
                 }
             }
             return flatKind(file);
@@ -232,7 +232,7 @@ public final class OdfDocument implements Closeable {
             if (z.size() > MAX_ENTRIES) {
                 throw new OfficeZip.Oversized("The document is too large: it has more than " + MAX_ENTRIES + " parts");
             }
-            Kind kind = kindOf(mimetype(z));
+            Kind kind = kindOf(z);
             if (kind == null) {
                 throw new UnsupportedFormatException("The file is not an OpenDocument text, spreadsheet or presentation");
             }
@@ -607,12 +607,47 @@ public final class OdfDocument implements Closeable {
         }
     }
 
+    private static Kind kindOf(BoundedZip z) throws IOException {
+        Kind kind = kindOf(mimetype(z));
+        return kind != null ? kind : kindOf(contentMimetype(z));
+    }
+
+    private static String contentMimetype(BoundedZip z) {
+        ZipEntry e = z.entry("content.xml");
+        if (e == null) {
+            return null;
+        }
+        long cap = Math.min(Math.max(1, e.getSize()), 1L << 20);
+        try (InputStream in = z.open(e, cap)) {
+            XMLStreamReader r = SecureXml.reader(in);
+            try {
+                while (r.hasNext()) {
+                    if (r.next() == XMLStreamConstants.START_ELEMENT) {
+                        if (Ns.OFFICE.equals(r.getNamespaceURI()) && "document-content".equals(r.getLocalName())) {
+                            return r.getAttributeValue(Ns.OFFICE, "mimetype");
+                        }
+                        return null;
+                    }
+                }
+                return null;
+            } finally {
+                r.close();
+            }
+        } catch (IOException | RuntimeException | javax.xml.stream.XMLStreamException ignored) {
+            return null;
+        }
+    }
+
     private static String mimetype(BoundedZip z) throws IOException {
         ZipEntry e = z.entry("mimetype");
+        String declared = null;
         if (e != null && e.getSize() <= 512) {
             try (InputStream in = z.open(e, 512)) {
-                return new String(in.readNBytes(512), StandardCharsets.US_ASCII).trim();
+                declared = new String(in.readNBytes(512), StandardCharsets.US_ASCII).trim();
             }
+        }
+        if (kindOf(declared) != null) {
+            return declared;
         }
         ZipEntry m = z.entry("META-INF/manifest.xml");
         if (m == null || m.getSize() > (4L << 20)) {
