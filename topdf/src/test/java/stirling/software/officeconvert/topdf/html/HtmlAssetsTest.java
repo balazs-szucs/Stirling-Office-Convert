@@ -364,4 +364,80 @@ class HtmlAssetsTest {
         assertEquals("https://cdn.test/x.css", linked.resolve("https://e.test/a.html", "//cdn.test/x.css"));
         assertEquals("https://cdn.test/x.css", linked.resolve("index.html", "//cdn.test/x.css"));
     }
+
+    // A repeating background is baked into one canvas; a single bilinear drawImage at a large
+    // reduction point-samples and aliases (measured 15.0 dB against the area-averaged tile,
+    // 17.2 dB when the reduction is halved in steps). Chrome tiles the original instead.
+    @Test
+    void tiledBackgroundDownscaleAveragesInsteadOfPointSampling() throws IOException {
+        BufferedImage srcImg = new BufferedImage(800, 600, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = srcImg.createGraphics();
+        for (int y = 0; y < 600; y += 5) {
+            for (int x = 0; x < 800; x += 5) {
+                g.setColor((x / 5 + y / 5) % 2 == 0 ? Color.WHITE : Color.BLACK);
+                g.fillRect(x, y, 5, 5);
+            }
+        }
+        g.dispose();
+        ByteArrayOutputStream pngOut = new ByteArrayOutputStream();
+        ImageIO.write(srcImg, "png", pngOut);
+        String html = "<style>div{width:400px;height:300px;background-image:url(data:image/png;base64,"
+                + java.util.Base64.getEncoder().encodeToString(pngOut.toByteArray())
+                + ");background-size:200px 150px}</style><div></div>";
+        Path page = dir.resolve("tile.html");
+        Files.writeString(page, html);
+        Path out = dir.resolve("tile.pdf");
+        OfficeToPdf.convert(page, out, options());
+        BufferedImage baked = null;
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            for (PDPage p : doc.getPages()) {
+                for (var n : p.getResources().getXObjectNames()) {
+                    if (p.getResources().getXObject(n) instanceof PDImageXObject img
+                            && (baked == null || img.getWidth() > baked.getWidth())) {
+                        baked = img.getImage();
+                    }
+                }
+            }
+        }
+        assertNotNull(baked, "tiled background was not drawn");
+        int tileW = baked.getWidth() / 2;
+        int tileH = baked.getHeight() / 2;
+        assertTrue(tileW > 0 && tileH > 0);
+        double mse = 0;
+        for (int y = 0; y < tileH; y++) {
+            for (int x = 0; x < tileW; x++) {
+                double[] want = areaAverage(srcImg, x * 800.0 / tileW, (x + 1) * 800.0 / tileW,
+                        y * 600.0 / tileH, (y + 1) * 600.0 / tileH);
+                int got = baked.getRGB(x, y);
+                mse += sq(want[0] - ((got >> 16) & 0xFF)) + sq(want[1] - ((got >> 8) & 0xFF))
+                        + sq(want[2] - (got & 0xFF));
+            }
+        }
+        mse /= 3.0 * tileW * tileH;
+        double psnr = 10 * Math.log10(255.0 * 255.0 / mse);
+        assertTrue(psnr > 16.0, "tiled background aliases: PSNR vs area-averaged tile = " + psnr + " dB");
+    }
+
+    private static double sq(double v) {
+        return v * v;
+    }
+
+    private static double[] areaAverage(BufferedImage img, double x0, double x1, double y0, double y1) {
+        double[] acc = new double[3];
+        double total = 0;
+        for (int y = (int) Math.floor(y0); y < Math.ceil(y1); y++) {
+            for (int x = (int) Math.floor(x0); x < Math.ceil(x1); x++) {
+                double w = (Math.min(x1, x + 1) - Math.max(x0, x)) * (Math.min(y1, y + 1) - Math.max(y0, y));
+                if (w <= 0) {
+                    continue;
+                }
+                int rgb = img.getRGB(x, y);
+                acc[0] += w * ((rgb >> 16) & 0xFF);
+                acc[1] += w * ((rgb >> 8) & 0xFF);
+                acc[2] += w * (rgb & 0xFF);
+                total += w;
+            }
+        }
+        return new double[] {acc[0] / total, acc[1] / total, acc[2] / total};
+    }
 }
