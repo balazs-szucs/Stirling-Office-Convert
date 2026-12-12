@@ -45,6 +45,9 @@ final class FontCheck {
                 if (cid == null || !embedded(cid.getFontDescriptor()) || t0.isDamaged() || isDamaged(cid)) {
                     return Verdict.SUBSTITUTE;
                 }
+                if (TrueTypeSanity.truncated(cid.getFontDescriptor())) {
+                    return Verdict.SUBSTITUTE;
+                }
                 if (!TrueTypeSanity.sane(cid.getFontDescriptor())
                         || level.part() == 1 && TrueTypeSanity.cffOutlines(cid.getFontDescriptor())) {
                     return Verdict.REBUILD;
@@ -53,7 +56,7 @@ final class FontCheck {
                 if (cid instanceof PDCIDFontType0 && CMapFixer.maxCid(encoding) > CMapFixer.MAX_CID) {
                     return Verdict.REBUILD;
                 }
-                return glyphsAndWidths(font, codes) ? Verdict.OK : Verdict.REBUILD;
+                return verdict(font, codes);
             }
             if (!(font instanceof PDSimpleFont simple)) {
                 return Verdict.OK;
@@ -61,15 +64,31 @@ final class FontCheck {
             if (!embedded(font.getFontDescriptor()) || font.isDamaged()) {
                 return Verdict.SUBSTITUTE;
             }
+            if (TrueTypeSanity.truncated(font.getFontDescriptor())) {
+                return Verdict.SUBSTITUTE;
+            }
             if (font instanceof PDTrueTypeFont tt && (!TrueTypeSanity.sane(tt.getFontDescriptor())
                     || level.part() == 1 && TrueTypeSanity.cffOutlines(tt.getFontDescriptor())
                     || !trueTypeEncodingOk(tt, simple, level))) {
                 return Verdict.REBUILD;
             }
-            return glyphsAndWidths(font, codes) ? Verdict.OK : Verdict.REBUILD;
+            return verdict(font, codes);
         } catch (IOException | RuntimeException e) {
             return Verdict.SUBSTITUTE;
         }
+    }
+
+    // A font that lacks glyphs for used codes cannot be rebuilt from its own program.
+    private static Verdict verdict(PDFont font, Set<Integer> codes) throws IOException {
+        if (glyphsAndWidths(font, codes)) {
+            return Verdict.OK;
+        }
+        for (int code : codes) {
+            if (code != 0 && !present(font, code)) {
+                return Verdict.SUBSTITUTE;
+            }
+        }
+        return Verdict.REBUILD;
     }
 
     static boolean embedded(PDFontDescriptor fd) {

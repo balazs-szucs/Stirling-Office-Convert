@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.image.BufferedImage;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Path;
 
 import org.apache.pdfbox.Loader;
@@ -18,6 +19,7 @@ import org.apache.pdfbox.pdmodel.font.PDTrueTypeFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.font.encoding.WinAnsiEncoding;
 import org.apache.pdfbox.rendering.PDFRenderer;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -79,5 +81,83 @@ class FontCompactionTest {
         }
         assertEquals(Converted.text(in), Converted.text(out));
         VeraPdf.assertCompliant(out, level);
+    }
+
+    // A subset program that dropped the glyph for 'A' (and whose .notdef is empty, as fontTools subsets leave it).
+    @Test
+    void aFontMissingAGlyphForUsedTextSubstitutesInsteadOfBlanking() throws Exception {
+        Path in = dir.resolve("missing-glyph.pdf");
+        try (PDDocument d = new PDDocument()) {
+            PDFont simple;
+            try (InputStream a = new java.io.ByteArrayInputStream(subsetWithoutA())) {
+                simple = PDTrueTypeFont.load(d, a, WinAnsiEncoding.INSTANCE);
+            }
+            PDPage p = Samples.page(d);
+            // Raw content: PDFBox refuses to encode a character the subset lacks.
+            org.apache.pdfbox.pdmodel.PDResources resources = new org.apache.pdfbox.pdmodel.PDResources();
+            resources.put(COSName.getPDFName("F1"), simple);
+            p.setResources(resources);
+            org.apache.pdfbox.pdmodel.common.PDStream stream = new org.apache.pdfbox.pdmodel.common.PDStream(d);
+            try (OutputStream out = stream.createOutputStream()) {
+                out.write("BT /F1 14 Tf 72 700 Td (Missing A glyph) Tj ET"
+                        .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            }
+            p.setContents(stream);
+            d.save(in.toFile());
+        }
+        Path out = dir.resolve("missing-glyph-out.pdf");
+        PdfToPdfA.convert(in, out, PdfToPdfA.Options.defaults().level(PdfALevel.A2B));
+        assertTrue(stirling.software.officeconvert.OfficeConvert.text(out).contains("Missing A glyph"),
+                stirling.software.officeconvert.OfficeConvert.text(out));
+        try (PDDocument after = Loader.loadPDF(out.toFile())) {
+            for (COSName name : after.getPage(0).getResources().getFontNames()) {
+                PDFont f = after.getPage(0).getResources().getFont(name);
+                PDFontDescriptor fd = f.getFontDescriptor();
+                byte[] program;
+                try (InputStream s = fd.getFontFile2().getCOSObject().createInputStream()) {
+                    program = s.readAllBytes();
+                }
+                try (org.apache.fontbox.ttf.TrueTypeFont ttf = new org.apache.fontbox.ttf.TTFParser(true)
+                        .parse(new org.apache.pdfbox.io.RandomAccessReadBuffer(program))) {
+                    int gid = -1;
+                    org.apache.fontbox.ttf.CmapTable cmap = ttf.getCmap();
+                    if (cmap != null) {
+                        for (org.apache.fontbox.ttf.CmapSubtable sub : cmap.getCmaps()) {
+                            int g = sub.getGlyphId(0xF000 + 'A');
+                            if (g <= 0) {
+                                g = sub.getGlyphId('A');
+                            }
+                            gid = Math.max(gid, g);
+                        }
+                    }
+                    assertTrue(gid > 0 && ttf.getGlyph() != null
+                            && ttf.getGlyph().getGlyph(gid).getNumberOfContours() > 0,
+                            "glyph for A is blank in rebuilt font");
+                }
+            }
+        }
+    }
+
+    private static byte[] subsetWithoutA() throws Exception {
+        byte[] full;
+        try (InputStream in = PDDocument.class.getResourceAsStream(FONT)) {
+            full = in.readAllBytes();
+        }
+        try (org.apache.fontbox.ttf.TrueTypeFont ttf = new org.apache.fontbox.ttf.TTFParser(true)
+                .parse(new org.apache.pdfbox.io.RandomAccessReadBuffer(full))) {
+            TrueTypeWriter w = new TrueTypeWriter(ttf);
+            w.replaceNotdef(new java.awt.geom.GeneralPath(), 500);
+            java.util.TreeMap<Integer, Integer> cmap = new java.util.TreeMap<>();
+            java.util.Set<Integer> done = new java.util.HashSet<>();
+            for (char c : "Missing glyph ".toCharArray()) {
+                if (!done.add((int) c)) {
+                    continue;
+                }
+                int gid = ttf.getCmap().getSubtable(3, 1).getGlyphId(c);
+                int slot = w.addCopy(gid, ttf.getHorizontalMetrics().getAdvanceWidth(gid));
+                cmap.put((int) c, slot);
+            }
+            return w.build("LiberationSans", cmap, 1);
+        }
     }
 }

@@ -27,6 +27,9 @@ final class Sfnt {
 
     private static final Set<String> LOOKUP = Set.of("cmap", "OS/2");
 
+    // Colour glyphs keep their paint outside glyf (layers, bitmaps, SVG paths).
+    private static final Set<String> COLOUR = Set.of("COLR", "CPAL", "sbix", "CBDT", "CBLC", "SVG ");
+
     private static final int MAX_COMPONENT_DEPTH = 64;
 
     private static final int TRUE = 0x74727565;
@@ -100,6 +103,11 @@ final class Sfnt {
         List<Table> tables = tables(font);
         if (tables == null || !glyphsInside(font, tables)) {
             return null;
+        }
+        for (Table t : tables) {
+            if (COLOUR.contains(t.tag)) {
+                return null;
+            }
         }
         Table head = find(tables, "head");
         Table maxp = find(tables, "maxp");

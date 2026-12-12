@@ -181,6 +181,20 @@ class SfntTest {
     }
 
     @Test
+    void aSubsetRefusesColourFonts() throws Exception {
+        Map<String, byte[]> tables = tables(liberation());
+        tables.put("COLR", new byte[14]);
+        tables.put("CPAL", new byte[12]);
+        byte[] font = font(tables, 0);
+        BitSet used = new BitSet();
+        try (TrueTypeFont parsed = new TTFParser(true)
+                .parse(new RandomAccessReadBuffer(font))) {
+            used.set(parsed.getCmap().getSubtable(3, 1).getGlyphId('A'));
+        }
+        assertNull(Sfnt.subset(font, used, true));
+    }
+
+    @Test
     void aSubsetRefusesLocaOffsetsThatRunBackwards() {
         int glyphs = 32_766;
         ByteBuffer loca = ByteBuffer.allocate((glyphs + 1) * 2);

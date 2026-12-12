@@ -21,6 +21,38 @@ final class TrueTypeSanity {
         return b != null && sane(b);
     }
 
+    // Table directory runs past the bytes actually present: the missing outlines cannot be rebuilt from this program.
+    static boolean truncated(PDFontDescriptor fd) {
+        if (fd == null || fd.getFontFile2() == null) {
+            return false;
+        }
+        byte[] b = StreamFixer.read(fd.getFontFile2().getCOSObject());
+        if (b == null) {
+            return true;
+        }
+        int base = 0;
+        if (b.length >= 16 && b[0] == 't' && b[1] == 't' && b[2] == 'c' && b[3] == 'f') {
+            base = (b[12] & 0xFF) << 24 | (b[13] & 0xFF) << 16 | (b[14] & 0xFF) << 8 | b[15] & 0xFF;
+        }
+        if (base < 0 || base + 6 > b.length) {
+            return true;
+        }
+        ByteBuffer buf = ByteBuffer.wrap(b, base, b.length - base);
+        int tables = buf.getShort(4) & 0xFFFF;
+        if (12 + 16L * tables > buf.capacity()) {
+            return true;
+        }
+        for (int i = 0; i < tables; i++) {
+            int at = 12 + 16 * i;
+            long offset = buf.getInt(at + 8) & 0xFFFFFFFFL;
+            long length = buf.getInt(at + 12) & 0xFFFFFFFFL;
+            if (offset + length > b.length) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static boolean cffOutlines(PDFontDescriptor fd) {
         if (fd == null || fd.getFontFile2() == null) {
             return false;

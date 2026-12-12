@@ -140,6 +140,15 @@ final class FontCompaction {
         if (ttf == null || ttf.getTableMap().get("glyf") == null || ttf.getIndexToLocation() == null) {
             return;
         }
+        // The rebuilt font carries glyf outlines only: a colour font would lose its paint tables and render blank.
+        byte[] raw = StreamFixer.read(program);
+        if (raw == null || hasColourTables(raw)) {
+            return;
+        }
+        // A used code with no glyph in the program (a subset that dropped it.
+        if (!usableGlyphs(ttf, loaded, cid)) {
+            return;
+        }
         TreeSet<Integer> keep = new TreeSet<>();
         Map<Integer, Integer> unicode = new TreeMap<>();
         Map<Integer, Integer> macRoman = new TreeMap<>();
@@ -267,6 +276,73 @@ final class FontCompaction {
     private static COSDictionary descriptor(PDFont f) {
         COSDictionary owner = f instanceof PDType0Font t0 ? t0.getDescendantFont().getCOSObject() : f.getCOSObject();
         return ContentGraph.dict(owner.getDictionaryObject(COSName.FONT_DESC));
+    }
+
+    private static final Set<String> COLOUR_TABLES = Set.of("COLR", "CPAL", "sbix", "CBDT", "CBLC", "SVG ");
+
+    private static boolean hasColourTables(byte[] font) {
+        int base = 0;
+        if (font.length >= 16 && font[0] == 't' && font[1] == 't' && font[2] == 'c' && font[3] == 'f') {
+            base = (font[12] & 0xFF) << 24 | (font[13] & 0xFF) << 16 | (font[14] & 0xFF) << 8 | font[15] & 0xFF;
+        }
+        if (base < 0 || base + 6 > font.length) {
+            return false;
+        }
+        int n = (font[base + 4] & 0xFF) << 8 | font[base + 5] & 0xFF;
+        for (int i = 0; i < n; i++) {
+            int r = base + 12 + 16 * i;
+            if (r + 4 > font.length) {
+                return false;
+            }
+            if (COLOUR_TABLES.contains(new String(font, r, 4,
+                    java.nio.charset.StandardCharsets.ISO_8859_1))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean usableGlyphs(TrueTypeFont ttf, List<PDFont> loaded, boolean cid) throws IOException {
+        long[] loca = ttf.getIndexToLocation().getOffsets();
+        // Directory lengths survive truncation; the bytes actually available do not.
+        long glyfLength = ttf.getTableBytes(ttf.getTableMap().get("glyf")).length;
+        for (PDFont f : loaded) {
+            for (int code : usage.codes().get(f.getCOSObject())) {
+                int gid;
+                try {
+                    gid = cid ? ((PDCIDFontType2) ((PDType0Font) f).getDescendantFont()).codeToGID(code)
+                            : ((PDTrueTypeFont) f).codeToGID(code);
+                } catch (IOException | RuntimeException e) {
+                    return false;
+                }
+                if (code == 0) {
+                    continue;
+                }
+                if (gid <= 0) {
+                    return false;
+                }
+                boolean blank = gid + 1 >= loca.length || loca[gid + 1] <= loca[gid]
+                        || loca[gid + 1] > glyfLength;
+                if (blank && !spaceLike(f, code)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean spaceLike(PDFont f, int code) {
+        try {
+            String unicode = f.toUnicode(code);
+            if (unicode == null || unicode.isEmpty()) {
+                return false;
+            }
+            int cp = unicode.codePointAt(0);
+            return Character.isWhitespace(cp) || Character.isISOControl(cp) || cp == 0x200B || cp == 0x200C
+                    || cp == 0x200D || cp == 0xFEFF || cp == 0x00AD;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private boolean strictlyFound(List<PDFont> loaded, byte[] table, Map<Integer, Integer> remap)
