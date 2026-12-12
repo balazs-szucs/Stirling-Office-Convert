@@ -4,11 +4,15 @@ import java.awt.geom.Point2D;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.apache.fontbox.afm.AFMParser;
+import org.apache.fontbox.afm.FontMetrics;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.fontbox.util.BoundingBox;
 import org.apache.pdfbox.cos.COSDictionary;
@@ -44,11 +48,22 @@ final class TextPositions {
     private PDRectangle pageSize;
     private Matrix translateMatrix;
 
+    private COSDictionary runFont;
+    private float runWrongX;
+    private float runWrongY;
+    private float runCorrX;
+    private float runCorrY;
+    private float runAdvX;
+    private float runAdvY;
+    private float runUsedX;
+    private float runUsedY;
+
     TextPositions(UnmappedGlyphs unmapped) {
         this.unmapped = unmapped;
     }
 
     void page(PDPage page) {
+        runFont = null;
         pageRotation = page.getRotation();
         pageSize = page.getCropBox();
         if (Float.compare(pageSize.getLowerLeftX(), 0) == 0 && Float.compare(pageSize.getLowerLeftY(), 0) == 0) {
@@ -79,7 +94,11 @@ final class TextPositions {
                 displacementX *= 1000f / ttf.getUnitsPerEm();
             }
         }
-        float tx = displacementX * fontSize * horizontalScaling;
+        float trueWidth = font.isVertical() ? Float.NaN : synthesizedWidth(font, code);
+        boolean correcting = Float.isFinite(trueWidth) && trueWidth > 0
+                && Math.abs(trueWidth - displacementX * 1000f) > Math.max(1f, trueWidth * 0.005f);
+        float effectiveX = correcting ? trueWidth / 1000f : displacementX;
+        float tx = effectiveX * fontSize * horizontalScaling;
         float ty = displacement.getY() * fontSize;
         float nextX;
         float nextY;
@@ -93,6 +112,41 @@ final class TextPositions {
             Matrix next = Matrix.getTranslateInstance(tx, ty).multiply(textMatrix).multiply(ctm);
             nextX = next.getTranslateX();
             nextY = next.getTranslateY();
+        }
+        if (correcting) {
+            float wrongX = trm.getTranslateX();
+            float wrongY = trm.getTranslateY();
+            float advX = nextX - wrongX;
+            float advY = nextY - wrongY;
+            float corrX = wrongX;
+            float corrY = wrongY;
+            if (runFont == font.getCOSObject()) {
+                float kernX = wrongX - (runWrongX + runUsedX);
+                float kernY = wrongY - (runWrongY + runUsedY);
+                float tol = Math.max(2f, fontSize * 1.25f * Math.max(0.5f, Math.abs(horizontalScaling)));
+                if (Math.abs(kernX) <= tol && Math.abs(kernY) <= tol) {
+                    corrX = runCorrX + runAdvX + kernX;
+                    corrY = runCorrY + runAdvY + kernY;
+                }
+            }
+            if (corrX != wrongX || corrY != wrongY) {
+                trm = trm.clone();
+                trm.setValue(2, 0, corrX);
+                trm.setValue(2, 1, corrY);
+                nextX += corrX - wrongX;
+                nextY += corrY - wrongY;
+            }
+            runFont = font.getCOSObject();
+            runWrongX = wrongX;
+            runWrongY = wrongY;
+            runCorrX = corrX;
+            runCorrY = corrY;
+            runAdvX = advX;
+            runAdvY = advY;
+            runUsedX = effectiveX > 0 ? advX * displacementX / effectiveX : 0;
+            runUsedY = effectiveX > 0 ? advY * displacementX / effectiveX : 0;
+        } else {
+            runFont = null;
         }
         float dxDisplay = nextX - trm.getTranslateX();
         Float fontHeight = fontHeights.get(font.getCOSObject());
@@ -176,6 +230,95 @@ final class TextPositions {
                 && Math.abs(matrix.getScaleY()) <= POINT_TRANSFORM_LIMIT
                 && Math.abs(matrix.getTranslateX()) <= POINT_TRANSFORM_LIMIT
                 && Math.abs(matrix.getTranslateY()) <= POINT_TRANSFORM_LIMIT;
+    }
+
+    private static float synthesizedWidth(PDFont font, int code) throws IOException {
+        if (!(font instanceof PDType0Font t0) || t0.hasExplicitWidth(code)) {
+            return Float.NaN;
+        }
+        float fromFont = Float.NaN;
+        try {
+            fromFont = t0.getWidthFromFont(code);
+        } catch (IOException | RuntimeException e) {
+            fromFont = Float.NaN;
+        }
+        if (Float.isFinite(fromFont) && fromFont > 0) {
+            return fromFont;
+        }
+        String unicode = font.toUnicode(code, GLYPHS);
+        if (unicode != null && !unicode.isEmpty()) {
+            FontMetrics afm = afmFor(font);
+            if (afm != null) {
+                String name = GLYPHS.codePointToName(unicode.codePointAt(0));
+                if (name != null) {
+                    float w = afm.getCharacterWidth(name);
+                    if (w > 0) {
+                        return w;
+                    }
+                }
+            }
+        }
+        PDFontDescriptor fd = font.getFontDescriptor();
+        if (fd == null && t0.getDescendantFont() != null) {
+            fd = t0.getDescendantFont().getFontDescriptor();
+        }
+        return fd != null && fd.getAverageWidth() > 0 ? fd.getAverageWidth() : Float.NaN;
+    }
+
+    private static FontMetrics afmFor(PDFont font) {
+        String resource = afmResource(font.getName());
+        if (resource == null) {
+            return null;
+        }
+        FontMetrics cached = AFMS.get(resource);
+        if (cached != null) {
+            return cached;
+        }
+        try (InputStream in = TextPositions.class.getResourceAsStream(resource)) {
+            if (in == null) {
+                return null;
+            }
+            FontMetrics parsed = new AFMParser(in).parse();
+            AFMS.put(resource, parsed);
+            return parsed;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static final Map<String, FontMetrics> AFMS = new ConcurrentHashMap<>();
+
+    private static String afmResource(String baseFont) {
+        if (baseFont == null) {
+            return null;
+        }
+        String n = FontNames.stripSubset(baseFont);
+        String lower = n.toLowerCase(Locale.ROOT);
+        if (lower.contains("zapfdin") || lower.contains("dingbats")) {
+            return "/org/apache/pdfbox/resources/afm/ZapfDingbats.afm";
+        }
+        if (lower.contains("symbol")) {
+            return "/org/apache/pdfbox/resources/afm/Symbol.afm";
+        }
+        boolean bold = lower.contains("bold");
+        boolean italic = lower.contains("italic") || lower.contains("oblique");
+        String family;
+        if (lower.contains("times") || lower.contains("serif")) {
+            family = "Times";
+        } else if (lower.contains("courier") || lower.contains("mono")) {
+            family = "Courier";
+        } else if (lower.contains("arial") || lower.contains("helvetica") || lower.contains("sans")) {
+            family = "Helvetica";
+        } else {
+            return null;
+        }
+        String suffix;
+        if ("Times".equals(family)) {
+            suffix = bold && italic ? "-BoldItalic" : bold ? "-Bold" : italic ? "-Italic" : "-Roman";
+        } else {
+            suffix = bold && italic ? "-BoldOblique" : bold ? "-Bold" : italic ? "-Oblique" : "";
+        }
+        return "/org/apache/pdfbox/resources/afm/" + family + suffix + ".afm";
     }
 
     private String builtInText(PDFont font, int code) {
