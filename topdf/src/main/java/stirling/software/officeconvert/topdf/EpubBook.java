@@ -170,7 +170,7 @@ final class EpubBook {
                 if (styles.length() + body.length() + style.data().length() > MAX_BOOK_CHARS) {
                     throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
                 }
-                styles.append(scoped(style.data(), i, 0)).append('\n');
+                styles.append(scoped(packageUrls(style.data(), path), i, 0)).append('\n');
             }
             Element b = doc.body();
             unwrapSvgPictures(b);
@@ -722,9 +722,17 @@ final class EpubBook {
                 }
             }
         }
+        if (body.hasAttr("style")) {
+            body.attr("style", packageUrls(body.attr("style"), chapterPath));
+        }
+        for (Element e : body.select("[style]")) {
+            e.attr("style", packageUrls(e.attr("style"), chapterPath));
+        }
         for (Element a : body.select("a[href]")) {
             String href = a.attr("href").strip();
             if (href.startsWith("#")) {
+                // the fragment stays percent-encoded here: Flow percent-decodes it once when
+                // the link is laid out, so decoding it again here would double-decode it
                 a.attr("href", "#epub-c" + chapter + "-" + href.substring(1));
                 continue;
             }
