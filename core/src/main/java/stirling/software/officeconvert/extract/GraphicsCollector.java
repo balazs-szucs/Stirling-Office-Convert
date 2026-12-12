@@ -269,7 +269,14 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
         if (annotation instanceof PDAnnotationHighlight highlight && highlightQuads(highlight)) {
             return;
         }
-        runner.processAnnotation(annotation, appearance);
+        boolean art = Annotations.artLayer(annotation);
+        boolean previous = artAnnotation;
+        artAnnotation = art || previous;
+        try {
+            runner.processAnnotation(annotation, appearance);
+        } finally {
+            artAnnotation = previous;
+        }
     }
 
     private boolean highlightQuads(PDAnnotationHighlight highlight) {
@@ -349,7 +356,7 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
         if (mode == RenderingMode.NEITHER_CLIP) {
             clipsText = true;
         }
-        if (slantAsArt && mode.isFill() && SkewedText.skewed(renderingMatrix())) {
+        if (mode.isFill() && (artAnnotation || slantAsArt && SkewedText.skewed(renderingMatrix()))) {
             super.showText(string);
         }
     }
@@ -406,6 +413,8 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
     private final Set<Object> slantedMarks = Collections.newSetFromMap(new IdentityHashMap<>());
 
     private boolean slantAsArt;
+
+    private boolean artAnnotation;
 
     private boolean lightText(PDGraphicsState gs) {
         if (!skewedGlyph) {

@@ -327,6 +327,9 @@ final class GlyphCollector extends PDFStreamEngine {
 
     @Override
     protected void processAnnotation(PDAnnotation annotation, PDAppearanceStream appearance) throws IOException {
+        if (Annotations.artLayer(annotation)) {
+            return;
+        }
         int mark = clips.mark();
         int level = clips.level();
         try {

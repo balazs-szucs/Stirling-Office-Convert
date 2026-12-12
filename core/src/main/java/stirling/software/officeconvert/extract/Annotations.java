@@ -26,6 +26,12 @@ final class Annotations {
         }
     }
 
+    // Stamp and watermark annotations are artwork layers: their appearance text is lettering to draw, never body text.
+    static boolean artLayer(PDAnnotation annotation) {
+        String subtype = annotation.getSubtype();
+        return "Stamp".equals(subtype) || "Watermark".equals(subtype);
+    }
+
     static boolean any(PDPage page) {
         return page.getCOSObject().getDictionaryObject(COSName.ANNOTS) instanceof COSArray annots && annots.size() > 0;
     }
