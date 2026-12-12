@@ -27,8 +27,15 @@ import org.apache.pdfbox.contentstream.operator.markedcontent.EndMarkedContentSe
 import org.apache.pdfbox.contentstream.operator.state.Concatenate;
 import org.apache.pdfbox.contentstream.operator.state.Restore;
 import org.apache.pdfbox.contentstream.operator.state.Save;
+import org.apache.pdfbox.contentstream.operator.state.SetFlatness;
 import org.apache.pdfbox.contentstream.operator.state.SetGraphicsStateParameters;
+import org.apache.pdfbox.contentstream.operator.state.SetLineCapStyle;
+import org.apache.pdfbox.contentstream.operator.state.SetLineDashPattern;
+import org.apache.pdfbox.contentstream.operator.state.SetLineJoinStyle;
+import org.apache.pdfbox.contentstream.operator.state.SetLineMiterLimit;
+import org.apache.pdfbox.contentstream.operator.state.SetLineWidth;
 import org.apache.pdfbox.contentstream.operator.state.SetMatrix;
+import org.apache.pdfbox.contentstream.operator.state.SetRenderingIntent;
 import org.apache.pdfbox.contentstream.operator.text.BeginText;
 import org.apache.pdfbox.contentstream.operator.text.EndText;
 import org.apache.pdfbox.contentstream.operator.text.MoveText;
@@ -120,7 +127,6 @@ final class GlyphCollector extends PDFStreamEngine {
     }
 
     private final FontResolver fonts;
-    // The TeX maths name test is a regex, so it runs once per resolved font rather than per glyph
     private FontInfo texChecked;
     private boolean texMath;
     private COSDictionary scaledFont;
@@ -200,6 +206,13 @@ final class GlyphCollector extends PDFStreamEngine {
         addOperator(new DrawObject(this));
         addOperator(new EndText(this));
         addOperator(new SetGraphicsStateParameters(this));
+        addOperator(new SetFlatness(this));
+        addOperator(new SetLineCapStyle(this));
+        addOperator(new SetLineDashPattern(this));
+        addOperator(new SetLineJoinStyle(this));
+        addOperator(new SetLineMiterLimit(this));
+        addOperator(new SetLineWidth(this));
+        addOperator(new SetRenderingIntent(this));
         addOperator(new Save(this));
         addOperator(new Restore(this));
         addOperator(new NextLine(this));
@@ -1100,7 +1113,6 @@ final class GlyphCollector extends PDFStreamEngine {
         return tone >= 0 ? tone : PdfColours.toRgb(colour, 0);
     }
 
-    // Glyphs run in one font, so its scale and metrics are kept for the next glyph instead of looked up again
     private float fontScale(PDFont font) {
         COSDictionary key = font == null ? null : font.getCOSObject();
         if (key == null || key != scaledFont) {
