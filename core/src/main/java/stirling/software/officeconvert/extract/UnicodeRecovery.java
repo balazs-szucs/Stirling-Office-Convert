@@ -17,6 +17,7 @@ import org.apache.fontbox.ttf.WGL4Names;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
 import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDSimpleFont;
 import org.apache.pdfbox.pdmodel.font.PDTrueTypeFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.font.encoding.GlyphList;
@@ -78,15 +79,15 @@ final class UnicodeRecovery {
         if (pua && (info.symbolic() || info.substituted())) {
             return unicode;
         }
+        int code = tp.getCharacterCodes()[0];
         Lookup lookup = lookups.get(font.getCOSObject());
         if (lookup == null) {
             lookup = Lookup.of(font);
             if (lookup == null) {
-                return unicode;
+                return c1Named(font, code, unicode);
             }
             lookups.put(font.getCOSObject(), lookup);
         }
-        int code = tp.getCharacterCodes()[0];
         if (mark) {
             String drawn = lookup.encoded(code, unicode);
             if (!drawn.isEmpty()) {
@@ -96,6 +97,31 @@ final class UnicodeRecovery {
         }
         String found = lookup.text(code);
         return found == null ? unicode : found;
+    }
+
+    // A passthrough text map can leave a drawn glyph as a C1 control; the encoding name still names it
+    private static String c1Named(PDFont font, int code, String unicode) {
+        if (!(font instanceof PDSimpleFont simple) || unicode.codePointCount(0, unicode.length()) != 1) {
+            return unicode;
+        }
+        int cp = unicode.codePointAt(0);
+        if (cp < 0x80 || cp > 0x9F) {
+            return unicode;
+        }
+        try {
+            var encoding = simple.getEncoding();
+            String name = encoding == null ? null : encoding.getName(code);
+            String named = name == null ? null : GlyphList.getAdobeGlyphList().toUnicode(name);
+            if (named != null && named.codePointCount(0, named.length()) == 1) {
+                int namedCp = named.codePointAt(0);
+                if (namedCp > 0x1F && (namedCp < 0x7F || namedCp > 0x9F)) {
+                    return named;
+                }
+            }
+        } catch (RuntimeException e) {
+            return unicode;
+        }
+        return unicode;
     }
 
     static boolean privateUse(String s) {
@@ -185,8 +211,22 @@ final class UnicodeRecovery {
 
         private String composite(PDType0Font t0, int code, String unicode) throws IOException {
             int gid = t0.codeToGID(code);
-            int said = cmap.getGlyphId(unicode.codePointAt(0));
-            if (gid <= 0 || said <= 0 || said == gid) {
+            if (gid <= 0) {
+                return "";
+            }
+            int saidCp = unicode.codePointAt(0);
+            if (saidCp >= 0x80 && saidCp <= 0x9F) {
+                // Passthrough map: the codepoint names no glyph, the program's own character is the drawn one
+                List<Integer> ownC1 = cmap.getCharCodes(gid);
+                if (ownC1 == null || ownC1.isEmpty()) {
+                    return "";
+                }
+                int drawnCp = ownC1.getFirst();
+                return drawnCp > 0x1F && (drawnCp < 0x7F || drawnCp > 0x9F) && !presentationForm(drawnCp)
+                        ? Character.toString(drawnCp) : "";
+            }
+            int said = cmap.getGlyphId(saidCp);
+            if (said <= 0 || said == gid) {
                 return "";
             }
             List<Integer> own = cmap.getCharCodes(gid);
