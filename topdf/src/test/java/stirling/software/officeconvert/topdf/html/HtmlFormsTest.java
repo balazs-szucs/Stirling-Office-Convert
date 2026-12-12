@@ -244,6 +244,27 @@ class HtmlFormsTest {
         assertEquals(3, xml.split("<wp:inline ", -1).length - 1);
     }
 
+    @Test
+    void defaultTextAndAreaSizesMatchTheirExplicitSpecDefaults() throws IOException {
+        Path pdf = convert(page("""
+                <p><input name=def value=x> <input name=s20 value=x size=20></p>
+                <p><textarea name=tdef>x</textarea> <textarea name=t202 rows=2 cols=20>x</textarea></p>
+                """));
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            PDAcroForm form = doc.getDocumentCatalog().getAcroForm();
+            var def = form.getField("def").getWidgets().get(0).getRectangle();
+            var s20 = form.getField("s20").getWidgets().get(0).getRectangle();
+            assertEquals(s20.getWidth(), def.getWidth(), 0.6f,
+                    "default text field matches size=20");
+            var tdef = form.getField("tdef").getWidgets().get(0).getRectangle();
+            var t202 = form.getField("t202").getWidgets().get(0).getRectangle();
+            assertEquals(t202.getWidth(), tdef.getWidth(), 0.6f,
+                    "default textarea matches cols=20");
+            assertEquals(t202.getHeight(), tdef.getHeight(), 0.6f,
+                    "default textarea matches rows=2");
+        }
+    }
+
     private static String part(byte[] zip, String name) throws IOException {
         try (ZipInputStream in = new ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
             for (ZipEntry e; (e = in.getNextEntry()) != null; ) {
