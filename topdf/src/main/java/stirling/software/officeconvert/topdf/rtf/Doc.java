@@ -89,4 +89,9 @@ final class Doc {
     Charset charset(int font) {
         return fonts.charset(font, ansi);
     }
+
+    // LibreOffice decodes with the \ansicpg codepage until an explicit \f or \af selection switches the encoding.
+    Charset charsetFor(CharProps c, ParaProps p) {
+        return c.fontSwitched ? charset(effectiveFont(c, p)) : ansi;
+    }
 }

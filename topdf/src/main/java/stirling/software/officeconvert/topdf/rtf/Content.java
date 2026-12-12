@@ -25,8 +25,6 @@ final class Content {
 
     SectProps sect = new SectProps(docPage);
 
-    private boolean sectStarted;
-
     private RowProps row = new RowProps();
 
     private RowProps nestRow = new RowProps();
@@ -159,7 +157,6 @@ final class Content {
                 next.headers.putAll(sect.headers);
                 next.footers.putAll(sect.footers);
                 sect = next;
-                sectStarted = true;
             }
             case "chftn" -> footnoteMark(r, g);
             case "chpgn" -> field(g, "PAGE");
@@ -258,9 +255,7 @@ final class Content {
 
     private boolean document(String w, int p, boolean has) {
         if (docPage.apply(w, p)) {
-            if (!sectStarted) {
-                sect.page.apply(w, p);
-            }
+            sect.page.apply(w, p);
             return true;
         }
         switch (w) {
