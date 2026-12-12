@@ -18,6 +18,7 @@ import java.util.WeakHashMap;
 import org.apache.pdfbox.cos.COSDocument;
 import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessRead;
+import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
@@ -173,8 +174,7 @@ public final class PdfFiles {
             throws IOException {
         PDDocument doc;
         try {
-            doc = parse(new InterruptibleRead(new RandomAccessReadBufferedFile(pdf.toFile())), password, allStreams,
-                    tolerant);
+            doc = parse(source(pdf), password, allStreams, tolerant);
         } catch (Unopened e) {
             doc = salvage(pdf, password, allStreams, tolerant, e.getCause());
             if (doc == null) {
@@ -259,6 +259,28 @@ public final class PdfFiles {
     }
 
     private static final int HEADER_SEARCH_BYTES = 1 << 20;
+
+    /**
+     * Opens the file as-is unless its newest incremental xref chain resolves
+     * some object to an earlier revision than the last one present (stale
+     * entries from a metadata editor), in which case the corrected bytes are
+     * parsed instead; see {@link StaleXref}. Correction is best-effort: any
+     * doubt falls back to the original file, and interruption still propagates.
+     */
+    private static RandomAccessRead source(Path pdf) throws IOException {
+        byte[] corrected;
+        try {
+            corrected = StaleXref.correctedIfStale(pdf);
+        } catch (InterruptedIOException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            corrected = null;
+        }
+        if (corrected != null) {
+            return new InterruptibleRead(new RandomAccessReadBuffer(corrected));
+        }
+        return new InterruptibleRead(new RandomAccessReadBufferedFile(pdf.toFile()));
+    }
 
     private static IOException unopened(Path pdf, Exception e) {
         try (InputStream in = Files.newInputStream(pdf)) {
