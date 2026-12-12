@@ -124,6 +124,13 @@ final class Flow {
     private String floatOf = "none";
     private boolean sectionStarted;
     private Paragraph rightOf;
+    private final Deque<String> pageStack = new ArrayDeque<>();
+    private String pendingPage;
+    private boolean pageContentWritten;
+    private String writtenPage = "";
+    private boolean applyingPage;
+    private int atomicPage;
+    private int floatPage;
     private String pendingBookmark;
     private Paragraph leaderOf;
     private int leaderFrom;
@@ -168,7 +175,12 @@ final class Flow {
         String top = d.get("margin-top");
         margin(top == null ? HtmlDocument.BODY_MARGIN : Math.max(0, BoxCss.length(top, look.size, frame.width())));
         pad(BoxCss.padding(d.get("padding-top"), look.size, frame.width()));
-        children(body, look, frame);
+        pageStack.push(pageNameOf(d.get("page")));
+        try {
+            children(body, look, frame);
+        } finally {
+            pageStack.pop();
+        }
         if (waiting != null) {
             out.add(waiting);
             waiting = null;
@@ -483,6 +495,7 @@ final class Flow {
     private void floatRow(List<Element> sides, List<Element> beside, Look look, Frame frame, int depth)
             throws IOException {
         flush();
+        pendingFromStack();
         Element side = sides.getFirst();
         Map<String, String> d = ctx.declared(side, look);
         boolean left = d.get("float").strip().equalsIgnoreCase("left");
@@ -654,10 +667,20 @@ final class Flow {
                 } else if (inline) {
                     long boundary = edgeBoundary;
                     leadingGap(edge(d, "left", look, frame), look);
-                    if (forceInline > 0 && display.endsWith("flex")) {
-                        flexInline(e, look, frame, depth, Layout.gap(d, look));
-                    } else {
-                        walkChildren(e, look, frame, depth);
+                    boolean atomic = display.equals("inline-block");
+                    if (atomic) {
+                        atomicPage++;
+                    }
+                    try {
+                        if (forceInline > 0 && display.endsWith("flex")) {
+                            flexInline(e, look, frame, depth, Layout.gap(d, look));
+                        } else {
+                            walkChildren(e, look, frame, depth);
+                        }
+                    } finally {
+                        if (atomic) {
+                            atomicPage--;
+                        }
                     }
                     trailingGap(edge(d, "right", look, frame), look, boundary);
                 } else {
@@ -875,32 +898,53 @@ final class Flow {
     private void block(Element e, String tag, Map<String, String> d, Look look, Frame frame, int depth)
             throws IOException {
         flush();
-        frame = page(d.get("page"), frame);
-        float em = look.size;
-        Transform turn = forceInline > 0 ? Transform.NONE : Transform.of(d.get("transform"), em, frame.width(), 0);
-        if (!turn.shiftOnly() && ctx.positions()) {
-            lifted(e, d, look, frame, depth);
-            return;
-        }
-        float[] shift = BoxCss.relativeShift(d, look, frame, turn);
-        float lowered = 0;
-        if (shift[0] != 0 || shift[1] != 0) {
-            frame = new Frame(frame.left() + shift[0], frame.right() - shift[0], frame.width(), frame.shading());
-            float before = pendingSpace;
-            pendingSpace = Math.max(0, pendingSpace + shift[1]);
-            lowered = pendingSpace - before;
-        }
-        List<Positioned.Item> absolutes = Positioned.contains(d) && ctx.positions() && !tag.equals("body")
-                && !tag.equals("html") ? Positioned.absolutes(ctx, e, look, frame.width()) : List.of();
-        for (Positioned.Item item : absolutes) {
-            ctx.place(item.element());
+        // Floats keep their container's page group.
+        boolean floated = !d.getOrDefault("float", "none").strip().equalsIgnoreCase("none");
+        pageStack.push(floated ? pageNameOf(null) : pageNameOf(d.get("page")));
+        if (floated) {
+            floatPage++;
         }
         try {
-            contained(e, tag, d, look, frame, depth, absolutes);
-        } finally {
-            if (lowered != 0) {
-                pendingSpace = Math.max(0, pendingSpace - lowered);
+            if (!floated && !inCell && atomicPage == 0
+                    && HtmlDocument.BOOK_COVER.equals(pageStack.peek())
+                    && !HtmlDocument.BOOK_COVER.equals(ctx.pageName())) {
+                ctx.pageName(HtmlDocument.BOOK_COVER);
+                frame = cover(HtmlDocument.BOOK_COVER, frame);
             }
+            if (!floated && leafContent(e, look)) {
+                frame = pageGroup(frame, e, look);
+            }
+            float em = look.size;
+            Transform turn = forceInline > 0 ? Transform.NONE : Transform.of(d.get("transform"), em, frame.width(), 0);
+            if (!turn.shiftOnly() && ctx.positions()) {
+                lifted(e, d, look, frame, depth);
+                return;
+            }
+            float[] shift = BoxCss.relativeShift(d, look, frame, turn);
+            float lowered = 0;
+            if (shift[0] != 0 || shift[1] != 0) {
+                frame = new Frame(frame.left() + shift[0], frame.right() - shift[0], frame.width(), frame.shading());
+                float before = pendingSpace;
+                pendingSpace = Math.max(0, pendingSpace + shift[1]);
+                lowered = pendingSpace - before;
+            }
+            List<Positioned.Item> absolutes = Positioned.contains(d) && ctx.positions() && !tag.equals("body")
+                    && !tag.equals("html") ? Positioned.absolutes(ctx, e, look, frame.width()) : List.of();
+            for (Positioned.Item item : absolutes) {
+                ctx.place(item.element());
+            }
+            try {
+                contained(e, tag, d, look, frame, depth, absolutes);
+            } finally {
+                if (lowered != 0) {
+                    pendingSpace = Math.max(0, pendingSpace - lowered);
+                }
+            }
+        } finally {
+            if (floated) {
+                floatPage--;
+            }
+            pageStack.pop();
         }
     }
 
@@ -1207,6 +1251,13 @@ final class Flow {
     }
 
     private void emit(Block b) throws IOException {
+        if (pendingPage != null && !applyingPage && pageContent(b)) {
+            applyPendingPage();
+        }
+        if (pageContent(b) && floatPage == 0) {
+            pageContentWritten = true;
+            writtenPage = ctx.pageName();
+        }
         edgeTop = false;
         quirkyMargin = 0;
         emitted++;
@@ -1502,32 +1553,117 @@ final class Flow {
         space(bottom);
     }
 
-    // A block on a page of another name starts a new section on that page's size and margins
-    private Frame page(String name, Frame frame) throws IOException {
-        if (name == null || inCell || name.isBlank()) {
+    // Own page name, else the enclosing block's.
+    private String pageNameOf(String own) {
+        if (own == null || own.isBlank() || own.strip().equalsIgnoreCase("auto")) {
+            return pageStack.isEmpty() ? "" : pageStack.peek();
+        }
+        return own.strip();
+    }
+
+    // Block has no block-level child content.
+    private boolean leafContent(Element e, Look look) {
+        for (Node child : e.childNodes()) {
+            if (child instanceof TextNode t) {
+                if (!t.getWholeText().replace("\u00A0", " ").isBlank()) {
+                    return true;
+                }
+            } else if (child instanceof Element c) {
+                String tag = c.normalName();
+                if (SKIPPED.contains(tag) || c.hasAttr("hidden")) {
+                    continue;
+                }
+                Map<String, String> cd = ctx.declared(c, look);
+                String disp = cd.getOrDefault("display", BLOCKS.contains(tag) ? "block" : "inline")
+                        .strip().toLowerCase(Locale.ROOT);
+                if (disp.equals("none") || disp.startsWith("inline") || Positioned.outOfFlow(cd)) {
+                    continue;
+                }
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // New page group, deferred to its first content.
+    private Frame pageGroup(Frame frame, Element e, Look look) {
+        if (inCell || atomicPage > 0) {
             return frame;
         }
-        boolean back = name.strip().equalsIgnoreCase("auto");
-        String next = back ? "" : name.strip();
-        if (next.equals(ctx.pageName()) || !back && ctx.section(next) == null) {
+        String pending = pageStack.peek();
+        if (pending.equals(ctx.pageName())) {
+            pendingPage = null;
             return frame;
         }
-        if (ctx.nothingWritten()) {
-            ctx.pageName(next);
-            return cover(next, frame);
+        if (orthogonal(e, look)) {
+            return frame;
         }
-        Section ending = ctx.section(ctx.pageName());
-        Paragraph mark = new Paragraph();
-        mark.indentLeft = frame.left();
-        mark.lineRule = Paragraph.LineRule.EXACT;
-        mark.lineHeight = 1;
-        mark.endsSection = ctx.ending(ending != null ? ending : ctx.defaultSection());
-        emit(mark);
-        ctx.continuing(false);
+        pendingPage = pending;
+        return frame;
+    }
+
+    private boolean orthogonal(Element e, Look look) {
+        List<Element> parents = e.parents();
+        if (parents.isEmpty()) {
+            return false;
+        }
+        Element root = parents.getLast();
+        String rootMode = writingMode(root, look);
+        for (Element p : parents) {
+            String tag = p.normalName();
+            if (p == root || tag.equals("body") || tag.equals("html")) {
+                continue;
+            }
+            String mode = writingMode(p, look);
+            if (mode != null && !mode.equals(rootMode)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String writingMode(Element e, Look look) {
+        String mode = ctx.declared(e, look).get("writing-mode");
+        return mode == null ? null : mode.strip().toLowerCase(Locale.ROOT);
+    }
+
+    private void pendingFromStack() {
+        if (inCell || atomicPage > 0 || pageStack.isEmpty()) {
+            return;
+        }
+        String pending = pageStack.peek();
+        pendingPage = pending.equals(ctx.pageName()) ? null : pending;
+    }
+
+    private void applyPendingPage() throws IOException {
+        String next = pendingPage;
+        pendingPage = null;
+        if (pageContentWritten && !writtenPage.equals(next)) {
+            Section ending = ctx.section(writtenPage);
+            Paragraph mark = new Paragraph();
+            mark.lineRule = Paragraph.LineRule.EXACT;
+            mark.lineHeight = 1;
+            mark.endsSection = ctx.ending(ending != null ? ending : ctx.defaultSection());
+            applyingPage = true;
+            try {
+                emit(mark);
+            } finally {
+                applyingPage = false;
+            }
+            ctx.continuing(false);
+            // New section already starts a page.
+            sectionStarted = true;
+        }
         ctx.pageName(next);
-        // the new section starts a page already, so a forced break right after it is the same break
-        sectionStarted = true;
-        return cover(next, frame);
+    }
+
+    private static boolean pageContent(Block b) {
+        return switch (b) {
+            case Paragraph p -> p.inlines.stream().anyMatch(i -> !(i instanceof Inline.Text t)
+                    || !t.text().replace("\u00A0", " ").isBlank());
+            case Table t -> !t.rows.isEmpty();
+            default -> false;
+        };
     }
 
     private Frame cover(String name, Frame frame) {
@@ -1536,6 +1672,9 @@ final class Flow {
         }
         Section from = ctx.defaultSection();
         Section to = ctx.section(name);
+        if (to == null) {
+            return frame;
+        }
         float extra = from.marginLeft + from.marginRight - to.marginLeft - to.marginRight;
         return new Frame(frame.left(), frame.right(), frame.width() + extra, frame.shading());
     }
@@ -2231,6 +2370,7 @@ final class Flow {
     private void table(Element e, Map<String, String> d, Look look, Frame frame, Paragraph.Align legacy, int depth)
             throws IOException {
         flush();
+        pendingFromStack();
         if (inCell && (paragraphsOnly || e.parents().stream().filter(p -> p.normalName().equals("table")).count() >= Table.MAX_NESTING
                 || HtmlTables.least(e, look) > frame.width())) {
             nestedTable(e, look, frame, depth);

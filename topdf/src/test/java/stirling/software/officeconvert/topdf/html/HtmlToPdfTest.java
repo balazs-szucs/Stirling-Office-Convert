@@ -306,12 +306,25 @@ class HtmlToPdfTest {
         Path out = dir.resolve("named.pdf");
         OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
         try (PDDocument doc = Loader.loadPDF(out.toFile())) {
-            assertEquals(3, doc.getNumberOfPages());
+            // Named page without an @page rule uses the default size.
+            assertEquals(4, doc.getNumberOfPages());
             assertEquals(595.3f, doc.getPage(0).getMediaBox().getWidth(), 1f);
             assertEquals(841.9f, doc.getPage(1).getMediaBox().getWidth(), 1f);
             assertEquals(419.5f, doc.getPage(2).getMediaBox().getWidth(), 1f);
+            assertEquals(595.3f, doc.getPage(3).getMediaBox().getWidth(), 1f);
             assertTrue(new PDFTextStripper().getText(doc).contains("Still small"));
         }
+    }
+
+    @Test
+    void namedPagesWithoutPageRulesStillGroupTheirBlocks() throws IOException {
+        Pdf p = convert("named-groups.html",
+                "<div style=\"page:b\">a</div><div style=\"page:b\">b</div><div>c</div>");
+        assertEquals(2, p.pages());
+        assertTrue(p.text().contains("a") && p.text().contains("b") && p.text().contains("c"), p.text());
+        Pdf nested = convert("named-nested.html",
+                "<div style=\"page:a\">a</div><div style=\"page:b\"><div style=\"page:a\">b</div></div>");
+        assertEquals(1, nested.pages());
     }
 
     @Test
