@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.extract;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
@@ -11,6 +12,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.zip.DataFormatException;
+import java.util.zip.Inflater;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -43,6 +46,7 @@ public final class StreamGuard {
     public static int check(PDDocument doc) throws InterruptedIOException {
         COSDocument cos = doc.getDocument();
         int emptied = 0;
+        int damaged = 0;
         for (Map.Entry<COSObjectKey, Long> e : new ArrayList<>(cos.getXrefTable().entrySet())) {
             if (Thread.currentThread().isInterrupted()) {
                 throw new InterruptedIOException("Conversion interrupted");
@@ -64,6 +68,9 @@ public final class StreamGuard {
                         EMPTIED.put(s, Boolean.TRUE);
                         emptied++;
                     }
+                    if (!EMPTIED.containsKey(s) && isDamaged(s)) {
+                        damaged++;
+                    }
                 }
             } catch (InterruptedIOException stop) {
                 throw stop;
@@ -74,6 +81,9 @@ public final class StreamGuard {
         }
         if (emptied > 0) {
             Warnings.leftOut(LOG, emptied + " stream(s) inflate past " + (MAX_DECODED >> 20) + " MB and were left out");
+        }
+        if (damaged > 0) {
+            Warnings.leftOut(LOG, damaged + " stream(s) are damaged; only the data before the damage is kept");
         }
         return emptied;
     }
@@ -130,6 +140,198 @@ public final class StreamGuard {
         try (InputStream raw = s.createRawInputStream()) {
             return overflows(filters, raw, s.getLength(), s);
         }
+    }
+
+    private static final long MAX_CHECKED_RAW = 64L << 20;
+
+    // The stock filters return the decoded prefix of a damaged stream as if it were whole,
+    // so a stream that breaks off would lose its tail without a word. Checking the encoded
+    // form strictly (finished deflate, LZW end code, run lengths that fit) names the loss;
+    // the prefix itself is still read and used, as before.
+    private static boolean isDamaged(COSStream s) throws IOException {
+        if (s.getDictionaryObject(COSName.getPDFName("F")) != null
+                || s.getDictionaryObject(COSName.getPDFName("FFilter")) != null) {
+            return true;
+        }
+        List<COSName> filters = filters(s.getFilters());
+        if (filters.isEmpty() || COSName.IMAGE.equals(s.getDictionaryObject(COSName.SUBTYPE))) {
+            return false;
+        }
+        for (COSName filter : filters) {
+            if ("BrotliDecode".equals(filter.getName())) {
+                return false;
+            }
+            try {
+                FilterFactory.INSTANCE.getFilter(filter);
+            } catch (IOException unknown) {
+                return true;
+            }
+        }
+        if (s.getLength() > MAX_CHECKED_RAW) {
+            return false;
+        }
+        byte[] data;
+        try (InputStream raw = s.createRawInputStream()) {
+            data = raw.readAllBytes();
+        } catch (InterruptedIOException stop) {
+            throw stop;
+        } catch (IOException | RuntimeException broken) {
+            return true;
+        }
+        if (data.length == 0 || data.length > MAX_CHECKED_RAW) {
+            return false;
+        }
+        for (int i = 0; i < filters.size(); i++) {
+            COSName filter = filters.get(i);
+            COSDictionary parms = decodeParms(s, i);
+            switch (filter.getName()) {
+                case "FlateDecode", "Fl" -> {
+                    if (!inflateFinished(data)) {
+                        return true;
+                    }
+                }
+                case "LZWDecode", "LZW" -> {
+                    if (!lzwValid(data, parms == null || parms.getInt(COSName.EARLY_CHANGE, 1) != 0)) {
+                        return true;
+                    }
+                }
+                case "RunLengthDecode", "RL" -> {
+                    if (!runLengthValid(data)) {
+                        return true;
+                    }
+                }
+                case "ASCII85Decode", "A85", "ASCIIHexDecode", "AHx" -> {
+                }
+                default -> {
+                    return false;
+                }
+            }
+            if (i + 1 < filters.size()) {
+                data = decodedStage(s, filter, data, parms, i);
+                if (data == null) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static byte[] decodedStage(COSStream s, COSName filter, byte[] data, COSDictionary parms, int index)
+            throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            FilterFactory.INSTANCE.getFilter(filter).decode(new ByteArrayInputStream(data), out, s, index);
+        } catch (InterruptedIOException stop) {
+            throw stop;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        if (out.size() > MAX_CHECKED_RAW) {
+            return null;
+        }
+        return out.toByteArray();
+    }
+
+    private static COSDictionary decodeParms(COSStream s, int index) {
+        COSBase parms = s.getDictionaryObject(COSName.getPDFName("DP"), COSName.DECODE_PARMS);
+        if (parms instanceof COSDictionary d) {
+            return index == 0 ? d : null;
+        }
+        if (parms instanceof COSArray a && index < a.size()
+                && a.getObject(index) instanceof COSDictionary d) {
+            return d;
+        }
+        return null;
+    }
+
+    private static boolean inflateFinished(byte[] data) {
+        Inflater inflater = new Inflater(true);
+        int skip = Math.min(2, data.length);
+        inflater.setInput(data, skip, data.length - skip);
+        byte[] buffer = new byte[8192];
+        java.util.zip.Adler32 adler = new java.util.zip.Adler32();
+        try {
+            while (!inflater.finished()) {
+                if (inflater.needsInput()) {
+                    return false;
+                }
+                int got = inflater.inflate(buffer);
+                adler.update(buffer, 0, got);
+                if (got == 0 && !inflater.finished() && !inflater.needsInput()) {
+                    return false;
+                }
+            }
+            int trailer = skip + (data.length - skip - inflater.getRemaining());
+            if (trailer + 4 > data.length) {
+                return true;
+            }
+            long expected = (data[trailer] & 0xFFL) << 24 | (data[trailer + 1] & 0xFFL) << 16
+                    | (data[trailer + 2] & 0xFFL) << 8 | data[trailer + 3] & 0xFFL;
+            return expected == adler.getValue();
+        } catch (DataFormatException e) {
+            return false;
+        } finally {
+            inflater.end();
+        }
+    }
+
+    private static boolean lzwValid(byte[] data, boolean earlyChange) {
+        int bits = data.length * 8;
+        int at = 0;
+        int width = 9;
+        int table = 258;
+        boolean previous = false;
+        while (true) {
+            if (at + width > bits) {
+                return false;
+            }
+            int code = 0;
+            for (int b = 0; b < width; b++) {
+                int p = at + b;
+                code = code << 1 | (data[p >> 3] >> (7 - (p & 7)) & 1);
+            }
+            at += width;
+            if (code == 256) {
+                table = 258;
+                width = 9;
+                previous = false;
+                continue;
+            }
+            if (code == 257) {
+                return true;
+            }
+            if (code > table || code == table && !previous) {
+                return false;
+            }
+            if (previous) {
+                table++;
+            }
+            previous = true;
+            int grown = table + (earlyChange ? 1 : 0);
+            width = grown >= 2048 ? 12 : grown >= 1024 ? 11 : grown >= 512 ? 10 : 9;
+        }
+    }
+
+    private static boolean runLengthValid(byte[] data) {
+        int i = 0;
+        while (i < data.length) {
+            int header = data[i++] & 0xFF;
+            if (header == 128) {
+                return true;
+            }
+            if (header <= 127) {
+                if (data.length - i < header + 1) {
+                    return false;
+                }
+                i += header + 1;
+            } else {
+                if (i >= data.length) {
+                    return false;
+                }
+                i++;
+            }
+        }
+        return true;
     }
 
     static InputStream head(COSStream s, long limit) throws IOException {
