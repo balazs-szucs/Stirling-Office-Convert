@@ -198,6 +198,85 @@ class PdfToEpubTest {
         }
     }
 
+    private Path pdfWithPictureAt(String name, float firstW, float firstH, float secondW, float secondH)
+            throws IOException {
+        Path pdf = dir.resolve(name);
+        try (PDDocument doc = new PDDocument()) {
+            BufferedImage source = new BufferedImage(2400, 1600, BufferedImage.TYPE_INT_RGB);
+            for (int y = 0; y < source.getHeight(); y++) {
+                for (int x = 0; x < source.getWidth(); x++) {
+                    source.setRGB(x, y, x * 255 / source.getWidth() << 16
+                            | y * 255 / source.getHeight() << 8 | (x + y) * 255 / 4000);
+                }
+            }
+            var picture = LosslessFactory.createFromImage(doc, source);
+            float[][] sizes = {{firstW, firstH}, {secondW, secondH}};
+            String[] headings = {"Small First", "Large Second"};
+            for (int c = 0; c < 2; c++) {
+                PDPage page = new PDPage(PDRectangle.LETTER);
+                doc.addPage(page);
+                try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                    text(cs, BOLD, 24, 72, 700, headings[c]);
+                    float y = 660;
+                    for (int line = 0; line < 10; line++, y -= 16) {
+                        text(cs, REGULAR, 12, 72, y, "Body line " + (line + 1) + " explains the steps clearly.");
+                    }
+                    cs.drawImage(picture, 72, 300, sizes[c][0], sizes[c][1]);
+                }
+            }
+            doc.save(pdf.toFile());
+        }
+        return pdf;
+    }
+
+    private static Map<String, byte[]> epubParts(Path epub) throws IOException {
+        Map<String, byte[]> out = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                out.put(e.getName(), zip.readAllBytes());
+            }
+        }
+        return out;
+    }
+
+    private static BufferedImage chapterPicture(Map<String, byte[]> book, String chapter) throws IOException {
+        String xhtml = new String(book.get("OEBPS/text/" + chapter), StandardCharsets.UTF_8);
+        Matcher img = Pattern.compile("<img src=\"\\.\\./(images/[^\"]+)\"").matcher(xhtml);
+        assertTrue(img.find(), xhtml);
+        return ImageIO.read(new ByteArrayInputStream(book.get("OEBPS/" + img.group(1))));
+    }
+
+    @Test
+    void aPictureDrawnLargerLaterIsNotStretchedFromItsThumbnailEncoding() throws IOException {
+        Path pdf = pdfWithPictureAt("rising.pdf", 60, 40, 300, 200);
+        Path epub = dir.resolve("rising.epub");
+        OfficeConvert.convert(pdf, epub);
+        Map<String, byte[]> book = epubParts(epub);
+        assertTrue(chapterPicture(book, "ch1.xhtml").getWidth() < 400);
+        assertTrue(chapterPicture(book, "ch2.xhtml").getWidth() >= 1000,
+                "second drawing was stretched from the first encoding: "
+                        + chapterPicture(book, "ch2.xhtml").getWidth());
+    }
+
+    @Test
+    void aPictureRepeatedAtTheSameSizeStillSharesOneFile() throws IOException {
+        Path pdf = pdfWithPictureAt("repeated.pdf", 300, 200, 300, 200);
+        Path epub = dir.resolve("repeated.epub");
+        OfficeConvert.convert(pdf, epub);
+        Map<String, byte[]> book = epubParts(epub);
+        assertEquals(1, book.keySet().stream().filter(n -> n.startsWith("OEBPS/images/p")).count());
+    }
+
+    @Test
+    void aPictureDrawnSmallerLaterReusesTheLargerEncoding() throws IOException {
+        Path pdf = pdfWithPictureAt("falling.pdf", 300, 200, 60, 40);
+        Path epub = dir.resolve("falling.epub");
+        OfficeConvert.convert(pdf, epub);
+        Map<String, byte[]> book = epubParts(epub);
+        assertEquals(1, book.keySet().stream().filter(n -> n.startsWith("OEBPS/images/p")).count());
+        assertTrue(chapterPicture(book, "ch2.xhtml").getWidth() >= 1000);
+    }
+
     @Test
     void firstPageIsTheCoverPicture() throws IOException {
         byte[] cover = parts.get("OEBPS/images/cover.png");
