@@ -78,8 +78,9 @@ final class PageSvg extends PDFGraphicsStreamEngine {
 
     static final int MAX_PATH_SEGMENTS = 2_000_000;
 
-    private static final Set<String> GENERATED = Set.of("Circle", "Highlight", "Ink", "Popup", "Square",
-            "Squiggly", "StrikeOut", "Text", "Underline");
+    private static final Set<String> GENERATED = Set.of("Caret", "Circle", "FileAttachment", "FreeText",
+            "Highlight", "Ink", "Line", "Polygon", "PolyLine", "Popup", "Square", "Squiggly", "StrikeOut",
+            "Text", "Underline");
     private static final COSName MATTE = COSName.getPDFName("Matte");
     private static final AffineTransform FLIP = new AffineTransform(1, 0, 0, -1, 0, 0);
 
