@@ -33,6 +33,16 @@ class SvgTest {
         return img.getRGB(Math.round(fx * (img.getWidth() - 1)), Math.round(fy * (img.getHeight() - 1))) & 0xFFFFFF;
     }
 
+    private static void assertNear(int actual, int expected, int tol) {
+        for (int shift = 16; shift >= 0; shift -= 8) {
+            int a = (actual >> shift) & 0xFF;
+            int e = (expected >> shift) & 0xFF;
+            int s = shift;
+            assertTrue(Math.abs(a - e) <= tol, () -> "channel shift " + s + ": actual "
+                    + Integer.toHexString(actual) + " expected ~" + Integer.toHexString(expected));
+        }
+    }
+
     @Test
     void shapesAreDrawnInTheirViewBox() throws IOException {
         Svg.Painted p = paint("<svg viewBox=\"0 0 100 100\"><rect width=\"50\" height=\"100\" fill=\"#ff0000\"/>"
@@ -41,6 +51,64 @@ class SvgTest {
         assertEquals(0xFF0000, pixel(p, 0.25f, 0.5f));
         assertEquals(0x0000FF, pixel(p, 0.75f, 0.5f));
         assertEquals(0, pixel(p, 0.75f, 0.05f), "transparent where nothing is drawn");
+    }
+
+    @Test
+    void linearGradientFillInterpolatesBetweenStops() throws IOException {
+        Svg.Painted p = paint("<svg viewBox=\"0 0 100 100\"><defs>"
+                + "<linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\">"
+                + "<stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/>"
+                + "</linearGradient></defs><rect width=\"100\" height=\"100\" fill=\"url(#g)\"/></svg>", 30, 30);
+        assertNotNull(p);
+        assertNear(pixel(p, 0.08f, 0.5f), 0xE6001A, 24);
+        assertNear(pixel(p, 0.5f, 0.5f), 0x800080, 16);
+        assertNear(pixel(p, 0.92f, 0.5f), 0x1A00E6, 24);
+    }
+
+    @Test
+    void radialGradientCentreIsTheInnerStop() throws IOException {
+        Svg.Painted p = paint("<svg viewBox=\"0 0 100 100\"><defs>"
+                + "<radialGradient id=\"rg\"><stop offset=\"0\" stop-color=\"#ffffff\"/>"
+                + "<stop offset=\"1\" stop-color=\"#000000\"/></radialGradient></defs>"
+                + "<circle cx=\"50\" cy=\"50\" r=\"50\" fill=\"url(#rg)\"/></svg>", 30, 30);
+        assertNotNull(p);
+        assertNear(pixel(p, 0.5f, 0.5f), 0xFFFFFF, 24);
+        assertNear(pixel(p, 0.75f, 0.5f), 0x808080, 24);
+    }
+
+    @Test
+    void userSpaceGradientAndFallbackAndHrefInheritanceWork() throws IOException {
+        Svg.Painted user = paint("<svg viewBox=\"0 0 100 100\"><defs>"
+                + "<linearGradient id=\"u\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\">"
+                + "<stop offset=\"0\" stop-color=\"red\"/><stop offset=\"1\" stop-color=\"blue\"/>"
+                + "</linearGradient></defs><rect x=\"50\" width=\"50\" height=\"100\" fill=\"url(#u)\"/></svg>",
+                30, 30);
+        assertNotNull(user);
+        assertNear(pixel(user, 0.75f, 0.5f), 0x4000BF, 24);
+
+        Svg.Painted fb = paint("<svg viewBox=\"0 0 100 100\">"
+                + "<rect width=\"100\" height=\"100\" fill=\"url(#missing) #00ff00\"/></svg>", 30, 30);
+        assertNotNull(fb);
+        assertEquals(0x00FF00, pixel(fb, 0.5f, 0.5f));
+
+        Svg.Painted inh = paint("<svg viewBox=\"0 0 100 100\"><defs>"
+                + "<linearGradient id=\"base\"><stop offset=\"0\" stop-color=\"#ff0000\"/>"
+                + "<stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient>"
+                + "<linearGradient id=\"child\" x1=\"0\" x2=\"1\" href=\"#base\"/></defs>"
+                + "<rect width=\"100\" height=\"100\" fill=\"url(#child)\"/></svg>", 30, 30);
+        assertNotNull(inh);
+        assertNear(pixel(inh, 0.5f, 0.5f), 0x800080, 16);
+    }
+
+    @Test
+    void strokeGradientAndStyleStopsWork() throws IOException {
+        Svg.Painted p = paint("<svg viewBox=\"0 0 100 100\"><defs>"
+                + "<linearGradient id=\"g\"><stop offset=\"0\" style=\"stop-color:#ff0000\"/>"
+                + "<stop offset=\"1\" style=\"stop-color:#0000ff;stop-opacity:1\"/></linearGradient></defs>"
+                + "<rect x=\"10\" y=\"10\" width=\"80\" height=\"80\" fill=\"none\" stroke=\"url(#g)\""
+                + " stroke-width=\"20\"/></svg>", 30, 30);
+        assertNotNull(p);
+        assertNear(pixel(p, 0.5f, 0.1f), 0x800080, 24);
     }
 
     @Test
