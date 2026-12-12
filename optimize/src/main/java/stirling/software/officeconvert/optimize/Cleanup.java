@@ -147,32 +147,139 @@ final class Cleanup {
         if (orphans.isEmpty()) {
             return removals;
         }
+        // A dead page can be reached through several hops (holder -> indirect
+        // action -> Next action -> page), so candidates are every object that
+        // can reach an orphan, not only its direct referrers.
+        Set<Integer> targets = new HashSet<>(orphans);
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            for (int id = 0; id < index.size(); id++) {
+                if ((id & 4095) == 0) {
+                    PdfFiles.stopIfInterrupted();
+                }
+                if (!targets.contains(id) && refersTo(index, id, targets)) {
+                    targets.add(id);
+                    grew = true;
+                }
+            }
+        }
         Map<Integer, List<Removal>> all = new HashMap<>(removals);
         for (int id = 0; id < index.size(); id++) {
             if ((id & 4095) == 0) {
                 PdfFiles.stopIfInterrupted();
             }
-            if (orphans.contains(id) || !refersTo(index, id, orphans)
+            if (orphans.contains(id) || !targets.contains(id)
                     || !(source.load(index.key(id)) instanceof COSDictionary d) || d instanceof COSStream) {
                 continue;
             }
             Set<COSName> dead = new HashSet<>();
-            if (deadTarget(d.getItem(COSName.DEST), index, orphans)) {
+            if (deadTarget(deref(index, source, d.getItem(COSName.DEST)), index, orphans)) {
                 dead.add(COSName.DEST);
             }
-            if (d.getDictionaryObject(COSName.A) instanceof COSDictionary action && !(d.getItem(COSName.A)
-                    instanceof COSObject) && GO_TO.equals(action.getCOSName(COSName.S))
-                    && deadTarget(action.getItem(COSName.D), index, orphans)) {
+            Resolved action = resolveDict(index, source, id, new Object[] {COSName.A}, d.getItem(COSName.A));
+            if (action != null && deadGoTo(index, source, action.dict, orphans)) {
                 dead.add(COSName.A);
+            } else if (action != null) {
+                stripDeadNext(all, index, source, action, orphans, 0);
             }
-            if (id == root && deadTarget(d.getItem(COSName.OPEN_ACTION), index, orphans)) {
-                dead.add(COSName.OPEN_ACTION);
+            Resolved aa = resolveDict(index, source, id, new Object[] {AA}, d.getItem(AA));
+            if (aa != null) {
+                for (Map.Entry<COSName, COSBase> e : aa.dict.entrySet()) {
+                    Resolved step = resolveDict(index, source, aa.holder, child(aa.path, e.getKey()), e.getValue());
+                    if (step != null && deadGoTo(index, source, step.dict, orphans)) {
+                        addRemoval(all, aa.holder, aa.path, e.getKey());
+                    } else if (step != null) {
+                        stripDeadNext(all, index, source, step, orphans, 0);
+                    }
+                }
+            }
+            if (id == root) {
+                Resolved open = resolveDict(index, source, id, new Object[] {COSName.OPEN_ACTION},
+                        d.getItem(COSName.OPEN_ACTION));
+                if (open != null && deadGoTo(index, source, open.dict, orphans)) {
+                    dead.add(COSName.OPEN_ACTION);
+                } else if (open != null) {
+                    stripDeadNext(all, index, source, open, orphans, 0);
+                } else if (deadTarget(deref(index, source, d.getItem(COSName.OPEN_ACTION)), index, orphans)) {
+                    dead.add(COSName.OPEN_ACTION);
+                }
             }
             if (!dead.isEmpty()) {
                 all.computeIfAbsent(id, k -> new ArrayList<>()).add(new Removal(new Object[0], dead));
             }
         }
         return all;
+    }
+
+    private static final COSName NEXT = COSName.getPDFName("Next");
+
+    private static final COSName AA = COSName.getPDFName("AA");
+
+    private record Resolved(int holder, Object[] path, COSDictionary dict) {}
+
+    private static Object[] child(Object[] path, Object step) {
+        Object[] p = java.util.Arrays.copyOf(path, path.length + 1);
+        p[path.length] = step;
+        return p;
+    }
+
+    private static COSBase deref(Index index, Source source, COSBase v) throws IOException {
+        if (v instanceof COSObject o && o.getKey() != null) {
+            int id = index.find(o.getKey());
+            return id >= 0 ? source.load(index.key(id)) : null;
+        }
+        return v;
+    }
+
+    private static Resolved resolveDict(Index index, Source source, int holder, Object[] path, COSBase v)
+            throws IOException {
+        if (v instanceof COSObject o && o.getKey() != null) {
+            int id = index.find(o.getKey());
+            if (id < 0) {
+                return null;
+            }
+            COSBase loaded = source.load(index.key(id));
+            return loaded instanceof COSDictionary d && !(loaded instanceof COSStream)
+                    ? new Resolved(id, new Object[0], d) : null;
+        }
+        return v instanceof COSDictionary d && !(v instanceof COSStream) ? new Resolved(holder, path, d) : null;
+    }
+
+    private static boolean deadGoTo(Index index, Source source, COSDictionary action, Set<Integer> orphans)
+            throws IOException {
+        return GO_TO.equals(action.getCOSName(COSName.S))
+                && deadTarget(deref(index, source, action.getItem(COSName.D)), index, orphans);
+    }
+
+    private static void addRemoval(Map<Integer, List<Removal>> all, int holder, Object[] path, COSName key) {
+        all.computeIfAbsent(holder, k -> new ArrayList<>()).add(new Removal(path, Set.of(key)));
+    }
+
+    private static void stripDeadNext(Map<Integer, List<Removal>> all, Index index, Source source,
+            Resolved action, Set<Integer> orphans, int depth) throws IOException {
+        if (depth > 32) {
+            return;
+        }
+        COSBase next = action.dict.getItem(NEXT);
+        if (next instanceof COSArray array) {
+            for (int i = 0; i < array.size(); i++) {
+                Resolved step = resolveDict(index, source, action.holder,
+                        child(child(action.path, NEXT), i), array.get(i));
+                if (step != null && deadGoTo(index, source, step.dict, orphans)) {
+                    addRemoval(all, step.holder, step.path, COSName.D);
+                } else if (step != null) {
+                    stripDeadNext(all, index, source, step, orphans, depth + 1);
+                }
+            }
+            return;
+        }
+        Resolved step = resolveDict(index, source, action.holder, child(action.path, NEXT), next);
+        if (step != null && deadGoTo(index, source, step.dict, orphans)) {
+            addRemoval(all, action.holder, action.path, NEXT);
+        } else if (step != null) {
+            stripDeadNext(all, index, source, step, orphans, depth + 1);
+        }
     }
 
     private static boolean refersTo(Index index, int id, Set<Integer> targets) {

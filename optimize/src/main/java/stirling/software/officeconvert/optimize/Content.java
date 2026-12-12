@@ -229,7 +229,7 @@ final class Content {
                 } else if (lex.operator("scn") || lex.operator("SCN")) {
                     category = Category.PATTERN;
                     operand = operandNames.size() - 1;
-                } else if (lex.operator("BDC") || lex.operator("DP")) {
+                } else if (lex.operator("BDC") || lex.operator("DP") || lex.operator("MP")) {
                     category = Category.PROPERTIES;
                     operand = operandNames.size() - 1;
                 }
