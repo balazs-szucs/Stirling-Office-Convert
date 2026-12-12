@@ -61,6 +61,8 @@ final class Look {
     String lang = "";
     int widows = 2;
     int orphans = 2;
+    // image-rendering: pixelated/crisp-edges, inherited as CSS Images 3 specifies
+    boolean nearestImage;
 
     Look copy() {
         Look l = new Look();
@@ -84,6 +86,7 @@ final class Look {
         l.lang = lang;
         l.widows = widows;
         l.orphans = orphans;
+        l.nearestImage = nearestImage;
         l.linePoints = linePoints;
         l.textIndent = textIndent;
         l.whiteSpace = whiteSpace;
@@ -104,6 +107,7 @@ final class Look {
         Look l = copy();
         l.vars = Vars.scope(vars, d);
         l.opacity = opacity * Css.opacity(d.get("opacity"));
+        l.nearestImage = HtmlImages.nearest(d, this);
         if (!inline) {
             // A background is painted by the box that sets it, so a block inside an inline does not inherit it
             l.vertAlign = 0;
