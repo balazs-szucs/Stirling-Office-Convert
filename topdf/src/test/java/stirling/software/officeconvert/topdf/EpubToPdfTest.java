@@ -480,6 +480,27 @@ class EpubToPdfTest {
     }
 
     @Test
+    void externalSvgFilesAreDrawnWhereTheImgPoints() throws IOException {
+        Map<String, byte[]> e = book();
+        e.put("OEBPS/content.opf", utf8(new String(e.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("<item id=\"c2\"", "<item id=\"svg\" href=\"images/diagram.svg\" media-type=\"image/svg+xml\"/><item id=\"c2\"")));
+        e.put("OEBPS/text/one.xhtml", utf8(chapter("", "<h1>Chapter One</h1><p>Before the diagram.</p>"
+                + "<p><img src=\"../images/diagram.svg\" alt=\"diagram\" width=\"200\" height=\"100\"/></p>"
+                + "<p>After the diagram.</p>")));
+        e.put("OEBPS/images/diagram.svg", utf8("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 100\">"
+                + "<rect x=\"0\" y=\"0\" width=\"200\" height=\"100\" fill=\"#ff0000\"/>"
+                + "<text x=\"10\" y=\"50\" font-size=\"20\">SVGEXTLABEL</text></svg>"));
+        Path out = dir.resolve("svg-file.pdf");
+        OfficeToPdf.convert(epub("svg-file.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("SVGEXTLABEL"), text);
+            assertTrue(text.contains("Before the diagram") && text.contains("After the diagram"), text);
+        }
+    }
+
+    @Test
     void contentsPagesCountAgainstThePageLimit() throws IOException {
         Path in = epub("limited.epub", book());
         Path out = dir.resolve("limited.pdf");

@@ -193,6 +193,7 @@ final class EpubBook {
             String style = (i == 0 || !afterCover && brief(b) ? "" : "page-break-before:always;")
                     + (coverPage ? "page:" + HtmlDocument.BOOK_COVER + ";" : covered ? "page:auto;" : "") + b.attr("style");
             afterCover = coverPage;
+            inlineExternalSvg(files, b);
             body.append("<section id=\"epub-c").append(i).append("\"");
             if (!b.attr("class").isBlank()) {
                 body.append(" class=\"").append(escape(b.attr("class"))).append('"');
@@ -561,6 +562,44 @@ final class EpubBook {
                 img.attr("width", box[0]).attr("height", box[1]);
             }
             svg.replaceWith(img);
+        }
+    }
+
+    private static void inlineExternalSvg(HtmlAssets files, Element body) throws IOException {
+        for (Element img : body.select("img[src]")) {
+            String src = img.attr("src").strip();
+            if (!src.startsWith("/") || !src.toLowerCase(Locale.ROOT).endsWith(".svg")) {
+                continue;
+            }
+            String svgPath = src.substring(1);
+            byte[] bytes = files.read(svgPath);
+            if (bytes == null) {
+                continue;
+            }
+            Element svg = Jsoup.parseBodyFragment(xhtmlAsHtml(markup(bytes))).body().firstElementChild();
+            if (svg == null || !svg.normalName().equals("svg")) {
+                continue;
+            }
+            for (String attr : new String[] {"width", "height"}) {
+                if (img.hasAttr(attr) && !svg.hasAttr(attr)) {
+                    svg.attr(attr, img.attr(attr));
+                }
+            }
+            if (img.hasAttr("style")) {
+                String own = svg.attr("style").strip();
+                svg.attr("style", own.isEmpty() ? img.attr("style") : own + ";" + img.attr("style"));
+            }
+            if (!img.attr("alt").isBlank() && !svg.hasAttr("aria-label")) {
+                svg.attr("aria-label", img.attr("alt"));
+            }
+            for (Element ref : svg.select("image, use")) {
+                for (String attr : new String[] {"href", "xlink:href"}) {
+                    if (ref.hasAttr(attr)) {
+                        packageAbsolute(ref, attr, svgPath);
+                    }
+                }
+            }
+            img.replaceWith(svg);
         }
     }
 
