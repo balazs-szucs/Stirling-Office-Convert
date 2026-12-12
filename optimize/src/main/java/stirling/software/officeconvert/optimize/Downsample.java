@@ -357,6 +357,10 @@ final class Downsample {
             byte[] jpeg = jpeg(resized.image, quality);
             if (toGray) {
                 jpeg = noLargerThan(resized.image, quality, jpeg, stream.getLength());
+                byte[] optimized = Jpeg.optimize(jpeg);
+                if (optimized != null) {
+                    jpeg = optimized;
+                }
             }
             Encoded dct = new Encoded(jpeg, COSName.DCT_DECODE, null, 8, width, height,
                     grayOut ? Output.GRAY : Output.RGB, null);
@@ -391,9 +395,11 @@ final class Downsample {
             }
         }
         long profile = profileCost(best);
-        if (!toGray && cost(best) >= stream.getLength() * MIN_SAVING) {
-            if (profile > 0 && cost(best) - profile < stream.getLength() * MIN_SAVING) {
+        if (cost(best) >= stream.getLength() * (toGray ? 1.0 : MIN_SAVING)) {
+            if (!toGray && profile > 0 && cost(best) - profile < stream.getLength() * MIN_SAVING) {
                 waitingForProfile.put(stream, inchesPerPixel);
+            } else if (toGray) {
+                colourKeyed++;
             }
             return false;
         }
