@@ -451,10 +451,17 @@ final class Layout {
         if (grid != null && grid.get("grid-template-columns") != null) {
             List<String> list = tracks(grid.get("grid-template-columns").strip().toLowerCase(Locale.ROOT));
             if (list.size() == columns) {
+                float[][] intrinsic = null;
                 for (int c = 0; c < columns; c++) {
                     String tr = list.get(c);
                     if (tr.endsWith("fr")) {
                         weight[c] = number(tr.substring(0, tr.length() - 2));
+                    } else if (isIntrinsic(tr)) {
+                        if (intrinsic == null) {
+                            intrinsic = columnIntrinsic(items, columns, look, room, ctx);
+                        }
+                        Float pt = trackSize(tr, look, room, intrinsic[0][c], intrinsic[1][c]);
+                        w[c] = pt == null ? 0 : pt;
                     } else {
                         Float pt = Css.length(tr, look.size, room);
                         w[c] = pt == null ? 0 : pt;
@@ -496,6 +503,80 @@ final class Layout {
             w[c] = Math.max(24, w[c] * room / Math.max(1, sum));
         }
         return w;
+    }
+
+    private static boolean isIntrinsic(String tr) {
+        return tr.equals("min-content") || tr.equals("max-content") || tr.equals("auto")
+                || tr.equals("fit-content") || tr.startsWith("fit-content(") || tr.startsWith("minmax(");
+    }
+
+    private static Float trackSize(String tr, Look look, float room, float least, float most) {
+        float min = Math.min(least, most);
+        if (tr.startsWith("minmax(") && tr.endsWith(")")) {
+            List<String> parts = Css.splitTopLevel(tr.substring(7, tr.length() - 1), ',');
+            if (parts.size() == 2 && !parts.get(1).strip().endsWith("fr")) {
+                Float lo = bound(parts.get(0).strip(), look, room, least, most, true);
+                Float hi = bound(parts.get(1).strip(), look, room, least, most, false);
+                float low = lo == null ? 0 : lo;
+                float high = hi == null ? most : Math.max(hi, low);
+                return Math.max(low, Math.min(most, high));
+            }
+            return null;
+        }
+        return bound(tr, look, room, least, most, false);
+    }
+
+    private static Float bound(String tok, Look look, float room, float least, float most, boolean lower) {
+        float min = Math.min(least, most);
+        switch (tok) {
+            case "min-content" -> {
+                return min;
+            }
+            case "max-content", "fit-content" -> {
+                return most;
+            }
+            case "auto" -> {
+                return lower ? min : most;
+            }
+            default -> {
+            }
+        }
+        if (tok.startsWith("fit-content(") && tok.endsWith(")")) {
+            Float limit = Css.length(tok.substring(12, tok.length() - 1).strip(), look.size, room);
+            return limit == null ? most : Math.max(min, Math.min(limit, most));
+        }
+        return Css.length(tok, look.size, room);
+    }
+
+    // Per-column min/max content.
+    private static float[][] columnIntrinsic(List<Element> items, int columns, Look look, float room,
+            HtmlContext ctx) {
+        float[] least = new float[columns];
+        float[] most = new float[columns];
+        for (int i = 0; i < items.size(); i++) {
+            int c = i % columns;
+            Map<String, String> cd = ctx.declared(items.get(i), look);
+            Look il = look.child(cd, room, false);
+            String text = text(items.get(i), 2_000).strip();
+            if (text.isEmpty()) {
+                continue;
+            }
+            float sides = side(cd, il, "left") + side(cd, il, "right") + BoxCss.border(cd, "left")
+                    + BoxCss.border(cd, "right");
+            float wordWidest = 0;
+            for (String word : text.split("\\s+")) {
+                if (!word.isEmpty()) {
+                    wordWidest = Math.max(wordWidest, Glyphs.word(word, il.size, il.bold, il.font));
+                }
+            }
+            least[c] = Math.max(least[c], wordWidest + sides);
+            float unwrapped = Glyphs.measured(text, il.size, il.font, il.bold, false);
+            if (unwrapped <= 0) {
+                unwrapped = Glyphs.estimate(text, il.size, il.font, il.bold);
+            }
+            most[c] = Math.max(most[c], unwrapped + sides);
+        }
+        return new float[][] {least, most};
     }
 
     static List<Paragraph.TabStop> stops(Plan plan, Map<String, String> d, Look look, float room, HtmlContext ctx) {
