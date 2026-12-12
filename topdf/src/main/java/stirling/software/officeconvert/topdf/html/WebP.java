@@ -18,13 +18,13 @@ import stirling.software.officeconvert.json.MediaBytes;
 
 /** WebP pictures, which pages mostly serve their photos as, redrawn as JPEG or PNG. The size is read from the header
  * and checked before anything is decoded; the decoder is called directly, never looked up in the ImageIO registry. */
-final class WebP {
+public final class WebP {
 
     static final long MAX_PIXELS = 25_000_000L;
 
     private WebP() {}
 
-    static boolean is(byte[] b) {
+    public static boolean is(byte[] b) {
         return b.length >= 30 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' && b[8] == 'W' && b[9] == 'E'
                 && b[10] == 'B' && b[11] == 'P';
     }
@@ -65,7 +65,7 @@ final class WebP {
     }
 
     // The canvas size from the first chunk: VP8X (extended), VP8L (lossless) or VP8 (lossy)
-    static int[] size(byte[] b) {
+    public static int[] size(byte[] b) {
         if (!is(b)) {
             return null;
         }

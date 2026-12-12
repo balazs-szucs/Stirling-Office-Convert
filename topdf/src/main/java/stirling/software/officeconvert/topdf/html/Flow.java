@@ -1530,14 +1530,19 @@ final class Flow {
         return cover(next, frame);
     }
 
+    // a named page lays its lines out at that page's content width, not the default page's the frame was built for
     private Frame cover(String name, Frame frame) {
-        if (!HtmlDocument.BOOK_COVER.equals(name)) {
-            return frame;
-        }
         Section from = ctx.defaultSection();
         Section to = ctx.section(name);
-        float extra = from.marginLeft + from.marginRight - to.marginLeft - to.marginRight;
-        return new Frame(frame.left(), frame.right(), frame.width() + extra, frame.shading());
+        if (to == null) {
+            to = from;
+        }
+        float extra = (to.pageWidth - to.marginLeft - to.marginRight)
+                - (from.pageWidth - from.marginLeft - from.marginRight);
+        if (extra == 0) {
+            return frame;
+        }
+        return new Frame(frame.left(), frame.right(), Math.max(36, frame.width() + extra), frame.shading());
     }
 
     private void inlineRow(Layout.Plan plan, Map<String, String> d, Look look, Frame frame, int depth)
