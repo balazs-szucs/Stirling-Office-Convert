@@ -5,6 +5,10 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.LinearGradientPaint;
+import java.awt.MultipleGradientPaint;
+import java.awt.Paint;
+import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
@@ -174,12 +178,12 @@ final class Svg {
     }
 
     private record Style(Color fill, Color stroke, float strokeWidth, float opacity, boolean evenOdd, int color,
-            float fontSize, String fontFamily, boolean bold, String anchor) {
+            float fontSize, String fontFamily, boolean bold, String anchor, Element fillServer, Element strokeServer) {
 
         static final String INHERITED_FAMILY = "SansSerif";
 
         static Style initial(int color) {
-            return new Style(Color.BLACK, null, 1, 1, false, color, 16, INHERITED_FAMILY, false, "start");
+            return new Style(Color.BLACK, null, 1, 1, false, color, 16, INHERITED_FAMILY, false, "start", null, null);
         }
     }
 
@@ -289,7 +293,14 @@ final class Svg {
         if (label(g, text, x + width * anchorShare(style.anchor()), y, style, width)) {
             return;
         }
-        g.setColor(style.fill());
+        Paint textPaint = style.fillServer() == null ? null : gradientPaint(style.fillServer(),
+                new Rectangle2D.Float(x, y - style.fontSize(), Math.max(1, width), style.fontSize() * 1.2f),
+                style.fill().getAlpha() / 255f);
+        if (textPaint != null) {
+            g.setPaint(textPaint);
+        } else {
+            g.setColor(style.fill());
+        }
         g.drawString(text, x, y);
     }
 
@@ -311,7 +322,7 @@ final class Svg {
 
     private boolean label(Graphics2D g, String text, float x, float y, Style style, float width) {
         AffineTransform t = g.getTransform();
-        if (labels == null || labels.size() >= MAX_LABELS || Math.abs(t.getShearX()) > 1e-6
+        if (labels == null || style.fillServer() != null || labels.size() >= MAX_LABELS || Math.abs(t.getShearX()) > 1e-6
                 || Math.abs(t.getShearY()) > 1e-6 || t.getScaleX() <= 0 || t.getScaleY() <= 0
                 || Math.abs(t.getScaleX() / t.getScaleY() - 1) > 0.02 || style.fill().getAlpha() < 128
                 || g.getComposite() instanceof AlphaComposite a && a.getAlpha() < 0.5f) {
@@ -351,11 +362,23 @@ final class Svg {
             if (shape instanceof Path2D p) {
                 p.setWindingRule(style.evenOdd() ? Path2D.WIND_EVEN_ODD : Path2D.WIND_NON_ZERO);
             }
-            g.setColor(style.fill());
+            Paint fillPaint = style.fillServer() == null ? null
+                    : gradientPaint(style.fillServer(), shape.getBounds2D(), style.fill().getAlpha() / 255f);
+            if (fillPaint != null) {
+                g.setPaint(fillPaint);
+            } else {
+                g.setColor(style.fill());
+            }
             g.fill(shape);
         }
         if (style.stroke() != null && style.strokeWidth() > 0) {
-            g.setColor(style.stroke());
+            Paint strokePaint = style.strokeServer() == null ? null
+                    : gradientPaint(style.strokeServer(), shape.getBounds2D(), style.stroke().getAlpha() / 255f);
+            if (strokePaint != null) {
+                g.setPaint(strokePaint);
+            } else {
+                g.setColor(style.stroke());
+            }
             g.setStroke(new BasicStroke(Math.min(style.strokeWidth(), 1000), BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
             g.draw(shape);
         }
@@ -438,7 +461,128 @@ final class Svg {
         String weight = props.getOrDefault("font-weight", p.bold() ? "bold" : "normal");
         return new Style(fill, stroke, width, p.opacity(), evenOdd, color, size == null ? p.fontSize() : size / 0.75f,
                 props.getOrDefault("font-family", p.fontFamily()),
-                weight.equals("bold") || weight.matches("[6-9]00"), props.getOrDefault("text-anchor", p.anchor()));
+                weight.equals("bold") || weight.matches("[6-9]00"), props.getOrDefault("text-anchor", p.anchor()),
+                server(props.get("fill"), p.fillServer()), server(props.get("stroke"), p.strokeServer()));
+    }
+
+    private Element server(String v, Element inherited) {
+        if (v == null || v.strip().equalsIgnoreCase("inherit")) {
+            return inherited;
+        }
+        String s = v.strip().toLowerCase(Locale.ROOT);
+        if (!s.startsWith("url(") || ids == null) {
+            return null;
+        }
+        int close = s.indexOf(')');
+        String ref = s.substring(4, close < 0 ? s.length() : close).strip();
+        if (ref.length() >= 2 && (ref.startsWith("\"") && ref.endsWith("\"")
+                || ref.startsWith("'") && ref.endsWith("'"))) {
+            ref = ref.substring(1, ref.length() - 1);
+        }
+        Element target = ref.startsWith("#") ? ids.get(ref.substring(1)) : null;
+        if (target == null) {
+            return null;
+        }
+        String tag = target.normalName();
+        int colon = tag.indexOf(':');
+        if (colon >= 0) {
+            tag = tag.substring(colon + 1);
+        }
+        return tag.equals("lineargradient") || tag.equals("radialgradient") ? target : null;
+    }
+
+    private Paint gradientPaint(Element gradient, Rectangle2D box, float alpha) {
+        if (gradient == null || box == null || !(box.getWidth() > 0) || !(box.getHeight() > 0)) {
+            return null;
+        }
+        List<Float> at = new ArrayList<>();
+        List<Color> colours = new ArrayList<>();
+        for (Element stop : gradient.children()) {
+            if (!"stop".equals(stop.normalName()) || colours.size() >= 64) {
+                continue;
+            }
+            Map<String, String> sp = Css.declarations(stop.attr("style"));
+            String colour = stop.hasAttr("stop-color") ? stop.attr("stop-color") : sp.get("stop-color");
+            Integer rgb = colorValue(colour);
+            float stopAlpha = number(stop.hasAttr("stop-opacity") ? stop.attr("stop-opacity")
+                    : sp.getOrDefault("stop-opacity", "1"), 1f);
+            int r = rgb == null || rgb < 0 ? 0 : rgb >> 16 & 0xFF;
+            int g = rgb == null || rgb < 0 ? 0 : rgb >> 8 & 0xFF;
+            int b = rgb == null || rgb < 0 ? 0 : rgb & 0xFF;
+            colours.add(new Color(r, g, b,
+                    Math.round(255 * Math.clamp(alpha * Math.clamp(stopAlpha, 0, 1), 0, 1))));
+            at.add(Math.clamp(number(stop.attr("offset"), colours.size() == 1 ? 0f : 1f), 0, 1));
+        }
+        if (colours.isEmpty()) {
+            return null;
+        }
+        if (colours.size() == 1) {
+            return colours.get(0);
+        }
+        float[] fractions = new float[at.size()];
+        float last = 0;
+        for (int i = 0; i < at.size(); i++) {
+            fractions[i] = Math.max(at.get(i), i == 0 ? 0 : last);
+            last = fractions[i];
+        }
+        if (fractions[fractions.length - 1] <= 0) {
+            return colours.get(colours.size() - 1);
+        }
+        Color[] stops = colours.toArray(new Color[0]);
+        boolean userSpace = "userspaceonuse".equalsIgnoreCase(gradient.attr("gradientUnits"));
+        MultipleGradientPaint.CycleMethod cycle = switch (gradient.attr("spreadMethod").strip().toLowerCase(Locale.ROOT)) {
+            case "repeat" -> MultipleGradientPaint.CycleMethod.REPEAT;
+            case "reflect" -> MultipleGradientPaint.CycleMethod.REFLECT;
+            default -> MultipleGradientPaint.CycleMethod.NO_CYCLE;
+        };
+        try {
+            if ("radialgradient".equals(gradient.normalName())) {
+                float cx = coord(gradient, "cx", userSpace, box, true, 0.5f);
+                float cy = coord(gradient, "cy", userSpace, box, false, 0.5f);
+                float r = userSpace ? number(gradient.attr("r"), 0.5f)
+                        : number(gradient.attr("r"), 0.5f) * (float) Math.hypot(box.getWidth(), box.getHeight()) / 1.414f;
+                if (!(r > 0)) {
+                    return stops[stops.length - 1];
+                }
+                AffineTransform t = new AffineTransform();
+                t.translate(cx, cy);
+                if (!userSpace && box.getWidth() != box.getHeight()) {
+                    float rx = number(gradient.attr("r"), 0.5f) * (float) box.getWidth();
+                    float ry = number(gradient.attr("r"), 0.5f) * (float) box.getHeight();
+                    t.scale(1, Math.max(1e-3f, ry / Math.max(1e-3f, rx)));
+                    r = rx;
+                }
+                return new RadialGradientPaint(new Point2D.Float(0, 0), Math.max(1e-3f, r),
+                        new Point2D.Float(0, 0), fractions, stops, cycle,
+                        MultipleGradientPaint.ColorSpaceType.SRGB, t);
+            }
+            float x1 = coord(gradient, "x1", userSpace, box, true, 0);
+            float y1 = coord(gradient, "y1", userSpace, box, false, 0);
+            float x2 = coord(gradient, "x2", userSpace, box, true, 1);
+            float y2 = coord(gradient, "y2", userSpace, box, false, 0);
+            if (x1 == x2 && y1 == y2) {
+                return stops[stops.length - 1];
+            }
+            return new LinearGradientPaint(new Point2D.Float(x1, y1), new Point2D.Float(x2, y2), fractions, stops,
+                    cycle);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static float coord(Element e, String name, boolean userSpace, Rectangle2D box, boolean x,
+            float fallback) {
+        float v = e.hasAttr(name) ? number(e.attr(name), fallback) : fallback;
+        return userSpace ? v : x ? (float) box.getX() + v * (float) box.getWidth()
+                : (float) box.getY() + v * (float) box.getHeight();
+    }
+
+    private static Integer colorValue(String v) {
+        if (v == null) {
+            return null;
+        }
+        Integer c = Css.color(v.strip().toLowerCase(Locale.ROOT));
+        return c == null || c < 0 ? null : c;
     }
 
     private static Color paint(String v, Color inherited, int currentColor, float opacity) {
@@ -447,7 +591,7 @@ final class Svg {
         }
         String s = v.toLowerCase(Locale.ROOT);
         if (s.equals("none") || s.startsWith("url(")) {
-            // gradients and patterns are referenced by url(#id); a flat middle grey stands in better than nothing
+            // Patterns keep the grey stand-in.
             return s.equals("none") ? null : withOpacity(new Color(0x808080), opacity);
         }
         if (s.equals("currentcolor")) {

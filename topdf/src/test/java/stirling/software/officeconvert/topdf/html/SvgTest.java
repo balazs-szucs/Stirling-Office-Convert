@@ -44,6 +44,28 @@ class SvgTest {
     }
 
     @Test
+    void gradientFillsArePaintedNotGrey() throws IOException {
+        Svg.Painted p = paint("<svg viewBox=\"0 0 100 100\"><defs>"
+                + "<linearGradient id=\"lg\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\">"
+                + "<stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/>"
+                + "</linearGradient>"
+                + "<radialGradient id=\"rg\"><stop offset=\"0\" stop-color=\"#ffffff\"/>"
+                + "<stop offset=\"1\" stop-color=\"#006600\"/></radialGradient></defs>"
+                + "<rect x=\"0\" y=\"0\" width=\"50\" height=\"100\" fill=\"url(#lg)\"/>"
+                + "<rect x=\"50\" y=\"0\" width=\"50\" height=\"100\" fill=\"url(#rg)\"/></svg>", 30, 30);
+        assertNotNull(p);
+        int left = pixel(p, 0.05f, 0.5f);
+        int right = pixel(p, 0.45f, 0.5f);
+        assertTrue((left >> 16 & 0xFF) > 150 && (left & 0xFF) < 110, "linear start is red, got " + Integer.toHexString(left));
+        assertTrue((right & 0xFF) > 150 && (right >> 16 & 0xFF) < 110, "linear end is blue, got " + Integer.toHexString(right));
+        int centre = pixel(p, 0.75f, 0.5f);
+        int corner = pixel(p, 0.55f, 0.08f);
+        assertTrue((centre >> 16 & 0xFF) > 180, "radial centre is light, got " + Integer.toHexString(centre));
+        assertTrue((corner >> 8 & 0xFF) < (centre >> 8 & 0xFF) && corner != 0x808080,
+                "radial corner is darker than the centre, got " + Integer.toHexString(corner));
+    }
+
+    @Test
     void pathsWithEveryCommandParse() {
         Rectangle2D b = SvgPath.parse("M10 10 h20 v20 H10 Z m40 0 l10 10 c5 5 10 5 15 0 s10-5 15 0 q5 5 10 0 t10 0"
                 + " a10 10 0 0 1 20 0 A5 5 0 1 0 100 40 z").getBounds2D();
