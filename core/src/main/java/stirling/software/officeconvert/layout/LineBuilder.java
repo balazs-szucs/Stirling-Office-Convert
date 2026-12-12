@@ -108,6 +108,10 @@ public final class LineBuilder {
                 if (ideographic(prev) != ideographic(g)) {
                     threshold = Math.max(threshold, 0.3f * size);
                 }
+                if (!spaceBetween && indicCluster(prev) && indicCluster(g)
+                        && gap < 1.5f * Math.min(prev.spaceWidth, g.spaceWidth)) {
+                    threshold = Math.max(threshold, gap);
+                }
                 boolean split = spaceBetween && gap > -0.05f * size || gap > threshold;
                 if (split) {
                     words.add(new Word(current));
@@ -121,6 +125,15 @@ public final class LineBuilder {
             words.add(new Word(current));
         }
         return words;
+    }
+
+    // A multi-codepoint glyph from an Indic script: a shaped cluster (vowel sign, virama conjunct)
+    private static boolean indicCluster(Glyph g) {
+        if (g.text.codePointCount(0, g.text.length()) < 2) {
+            return false;
+        }
+        int cp = g.text.codePointAt(0);
+        return cp >= 0x0900 && cp <= 0x0DFF || cp >= 0x1000 && cp <= 0x109F || cp >= 0x1780 && cp <= 0x17FF;
     }
 
     private static boolean ideographic(Glyph g) {

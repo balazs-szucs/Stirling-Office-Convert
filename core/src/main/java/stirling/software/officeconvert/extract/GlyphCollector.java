@@ -813,7 +813,7 @@ final class GlyphCollector extends PDFStreamEngine {
         String raw = notdef ? null : recovery.text(tp, tp.getUnicode());
         String tex = notdef ? null : TexControlCodes.placeholder(tp, raw);
         String unicode = notdef ? null : tex != null ? tex : clean(raw);
-        if (unicode == null && outerActual != null) {
+        if (outerActual != null && (unicode == null || unicode.equals(UnmappedGlyphs.STAND_IN))) {
             unicode = HIDDEN;
         }
         if (unicode == null) {

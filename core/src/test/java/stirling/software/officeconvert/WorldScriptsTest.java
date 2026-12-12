@@ -70,6 +70,21 @@ class WorldScriptsTest {
     }
 
     @Test
+    void leftEmbeddedRightToLeftRunsKeepLogicalOrder() throws Exception {
+        String body = "This is a straightforward English sentence that sets the left edge";
+        String[] lines = {
+            "\u05E9\u05DC\u05D5\u05DD John 123 \u05E2\u05D5\u05DC\u05DD",
+            "\u0642\u0627\u0644 \u0627\u0644\u0637\u0627\u0644\u0628 John \u0623\u0645\u0633 \u062D\u0635\u0644 \u0639\u0644\u0649 123 \u0646\u0642\u0637\u0629",
+            "\u0627\u0644\u0633\u0639\u0631 1234 \u0631\u064A\u0627\u0644 \u0648\u0639\u062F\u062F \u0665\u0666\u0667",
+        };
+        for (String line : lines) {
+            byte[] pdf = WorldPdfs.mapped(List.of(Text.line(body, false, 100), Text.line(body, false, 140),
+                    Text.line(line, false, 200), Text.line(body, false, 260)));
+            assertTrue(lines(text(pdf)).contains(line), text(pdf));
+        }
+    }
+
+    @Test
     void actualTextReplacesTheGlyphMap() throws Exception {
         byte[] pdf = WorldPdfs.mapped(List.of(Text.line(HEBREW, true, 100).withActualText("#"),
                 Text.line(ARABIC, true, 160).withActualText("\u0004")));

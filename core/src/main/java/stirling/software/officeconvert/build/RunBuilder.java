@@ -602,7 +602,9 @@ final class RunBuilder {
                 boolean fromRight = start > 0 && Marker.startIndex(line) > 0;
                 int from = fromRight ? 0 : start;
                 int to = fromRight ? line.words.size() - start : line.words.size();
-                appendLogical(sink, line, from, to, hostSize, p.bidi || LogicalOrder.rtlBase(line));
+                appendLogical(sink, line, from, to, hostSize,
+                        p.bidi || !LogicalOrder.hasLtr(line)
+                                || (p.align != Paragraph.Align.LEFT && LogicalOrder.rtlBase(line)));
                 continue;
             }
             for (int wi = start; wi < line.words.size(); wi++) {

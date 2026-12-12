@@ -133,6 +133,10 @@ public final class LogicalOrder {
     }
 
     public static List<Token> of(Line line, int fromWord, int toWord, boolean rtlBase) {
+        return candidate(sequence(line, fromWord, toWord), rtlBase);
+    }
+
+    private static List<Token> sequence(Line line, int fromWord, int toWord) {
         List<Token> seq = new ArrayList<>();
         for (int i = fromWord; i < toWord; i++) {
             if (i > fromWord) {
@@ -142,6 +146,11 @@ public final class LogicalOrder {
                 seq.add(new Token(g, g.text, (byte) 0));
             }
         }
+        return seq;
+    }
+
+    private static List<Token> candidate(List<Token> original, boolean rtlBase) {
+        List<Token> seq = new ArrayList<>(original);
         boolean[] rtlContext = new boolean[seq.size()];
         if (rtlBase) {
             Collections.reverse(seq);

@@ -79,7 +79,9 @@ public final class ParagraphBuilder {
 
         boolean hyphenated = endsWithHyphen(prev);
         boolean centred = !room.narrowed(prev) && !room.narrowed(cur) && room.centred(prev) && room.centred(cur);
-        boolean rtl = rtl(prev) && rtl(cur);
+        boolean leftStart = room.rel(prev) <= EDGE && room.rel(cur) <= EDGE
+                && (room.right(prev) - prev.right > EDGE || room.right(cur) - cur.right > EDGE);
+        boolean rtl = rtl(prev) && rtl(cur) && !leftStart;
         float prevRel = startRel(room, prev, rtl);
         float curRel = startRel(room, cur, rtl);
         float bodyRel = para.lines.size() >= 2 ? startRel(room, para.lines.get(1), rtl) : prevRel;
@@ -106,7 +108,7 @@ public final class ParagraphBuilder {
         if (centred || hyphenated) {
             return false;
         }
-        if (rtl(prev) && rtl(cur)) {
+        if (rtl) {
             return rtlBreak(room, prev, cur);
         }
         float right = room.narrowed(prev) ? room.wrap(prev) : Math.max(room.wrap(prev), Math.max(prev.right, cur.right));

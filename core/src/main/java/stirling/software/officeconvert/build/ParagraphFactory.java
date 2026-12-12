@@ -113,7 +113,8 @@ final class ParagraphFactory {
             }
             anyRtl |= LogicalOrder.hasRtl(l);
         }
-        p.bidi = d.rtl || rtlLines * 2 > d.lines.size() || anyRtl && d.align == Align.RIGHT && stats.scripts.rightToLeft();
+        p.bidi = !d.rtl && d.align == Align.LEFT ? false
+                : d.rtl || rtlLines * 2 > d.lines.size() || anyRtl && d.align == Align.RIGHT && stats.scripts.rightToLeft();
         boolean markerTab = markers && d.role == ParaDraft.Role.BODY && (d.align == Align.LEFT || d.align == Align.JUSTIFY)
                 && literalMarker(d);
         if (markerTab) {
