@@ -40,7 +40,7 @@ final class Kf8Writer {
             "<navPoint\\b|</navPoint>|<navLabel><text>(.*?)</text></navLabel><content src=\"([^\"]*)\"", Pattern.DOTALL);
 
     private static final Pattern COVER = Pattern.compile(
-            "<item id=\"[^\"]+\" href=\"([^\"]+)\" media-type=\"image/jpeg\" properties=\"cover-image\"");
+            "<item id=\"[^\"]+\" href=\"([^\"]+)\" media-type=\"image/(?:jpeg|png)\" properties=\"cover-image\"");
 
     private static final Pattern BODY_MATTER = Pattern.compile("epub:type=\"bodymatter\" href=\"([^\"]*)\"");
 
