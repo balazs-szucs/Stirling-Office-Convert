@@ -77,22 +77,33 @@ enum OutputFormat {
     }
 
     static OutputFormat of(String extension) {
+        String ext = canonical(extension);
         for (OutputFormat f : values()) {
-            if (f.extension().equals(extension)) {
+            if (f.extension().equals(ext)) {
                 return f;
             }
         }
         return null;
     }
 
+    // The long and short spellings of the two formats whose names differ from their file extensions
+    static String canonical(String extension) {
+        return switch (extension) {
+            case "markdown" -> "md";
+            case "htm" -> "html";
+            default -> extension;
+        };
+    }
+
     static String known(String format) throws Usage {
-        if ("doc".equals(format)) {
+        String canonical = canonical(format);
+        if ("doc".equals(canonical)) {
             throw new Usage("Word 97-2003 .doc output is not supported: use docx, or rtf for a file Word 97 opens");
         }
-        if (!PDF.equals(format) && of(format) == null) {
+        if (!PDF.equals(canonical) && of(canonical) == null) {
             throw new Usage("unknown output format '" + format + "': use " + choices() + " (pdf for Office input)");
         }
-        return format;
+        return canonical;
     }
 
     static String choices() {
