@@ -339,6 +339,19 @@ public final class FontLibrary {
         return known.orElse(null);
     }
 
+    public byte[] localFace(String name, boolean bold, boolean italic) {
+        FontFace face = exact(name, bold, italic);
+        if (face == null) {
+            return null;
+        }
+        try {
+            byte[] bytes = face.program().whole();
+            return bytes.length <= MAX_DOCUMENT_FONT_BYTES ? bytes : null;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
     public FontFace fallback(int codePoint, boolean bold, boolean italic) {
         long key = (long) codePoint << 2 | (bold ? 2 : 0) | (italic ? 1 : 0);
         Optional<FontFace> known = fallbacks.get(key);

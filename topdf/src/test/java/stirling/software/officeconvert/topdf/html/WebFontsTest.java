@@ -33,6 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
 import stirling.software.officeconvert.topdf.HtmlAssets;
 import stirling.software.officeconvert.topdf.OfficeToPdf;
 import stirling.software.officeconvert.topdf.font.FontLibrary;
+import stirling.software.officeconvert.topdf.font.FontSet;
 
 class WebFontsTest {
 
@@ -146,6 +147,45 @@ class WebFontsTest {
         Out out = convert("ttf", page("url(" + uri + ") format('truetype')"), OfficeToPdf.Options.defaults());
         assertTrue(uses(out), out.fonts().toString());
         assertTrue(out.text().contains("Webfont words here"), out.text());
+    }
+
+    private static OfficeToPdf.Options localOptions() throws IOException {
+        return OfficeToPdf.Options.defaults()
+                .fonts(FontSet.builder().font(ttf()).systemFonts(false).build());
+    }
+
+    @Test
+    void aLocalFontNamedInAnyCssFormDrawsTheText() throws IOException {
+        String[] sources = {"local('Liberation Sans')", "local(\"Liberation Sans\")", "local(Liberation Sans)",
+                "local('LiberationSans')"};
+        for (int i = 0; i < sources.length; i++) {
+            Out out = convert("local-form-" + i, page(sources[i]), localOptions());
+            assertTrue(uses(out), sources[i] + " " + out.fonts());
+            assertTrue(out.text().contains("Webfont words here"), sources[i] + " " + out.text());
+            assertTrue(out.result().warnings().stream().noneMatch(w -> w.contains("@font-face")),
+                    sources[i] + " " + out.result().warnings());
+        }
+    }
+
+    @Test
+    void aLocalMissFallsThroughToTheNextSource() throws IOException {
+        String uri = "data:font/ttf;base64," + Base64.getEncoder().encodeToString(ttf());
+        Out out = convert("local-miss-then-url",
+                page("local('No Such Font XYZ'), url(" + uri + ") format('truetype')"), localOptions());
+        assertTrue(uses(out), out.fonts().toString());
+        assertTrue(out.text().contains("Webfont words here"), out.text());
+        assertTrue(out.result().warnings().stream().noneMatch(w -> w.contains("@font-face")),
+                out.result().warnings().toString());
+    }
+
+    @Test
+    void aLocalMissAloneWarnsAndKeepsTheTextReadable() throws IOException {
+        Out out = convert("local-miss", page("local('No Such Font XYZ')"), localOptions());
+        assertFalse(uses(out), out.fonts().toString());
+        assertTrue(out.text().replaceAll("\\s+", " ").contains("Webfont words here"), out.text());
+        assertTrue(out.result().warnings().stream().anyMatch(w -> w.contains("@font-face"))
+                && out.result().warnings().stream().anyMatch(w -> w.contains("local()")),
+                out.result().warnings().toString());
     }
 
     @Test
