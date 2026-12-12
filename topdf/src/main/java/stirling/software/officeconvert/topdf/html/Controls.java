@@ -147,10 +147,12 @@ final class Controls {
         } else if (kind.equals("button")) {
             float measured = own != null ? labelWidth(text, look) : textWidth(text, em);
             contentW = Math.min(room - outsideX, measured + 0.1f * em);
-        } else if (kind.equals("textarea") && digits(e.attr("cols"))) {
-            contentW = Integer.parseInt(e.attr("cols").strip()) * 0.55f * em;
-        } else if (kind.equals("text") && digits(e.attr("size"))) {
-            contentW = Integer.parseInt(e.attr("size").strip()) * 0.55f * em;
+        } else if (kind.equals("textarea")) {
+            // Default cols is 20.
+            contentW = (digits(e.attr("cols")) ? Integer.parseInt(e.attr("cols").strip()) : 20) * 0.55f * em;
+        } else if (kind.equals("text")) {
+            // Default size is 20.
+            contentW = (digits(e.attr("size")) ? Integer.parseInt(e.attr("size").strip()) : 20) * 0.55f * em;
         } else {
             contentW = 20 * em;
         }
@@ -160,7 +162,8 @@ final class Controls {
         } else if (check) {
             contentH = 0.7f * em;
         } else if (kind.equals("textarea")) {
-            contentH = digits(e.attr("rows")) ? Integer.parseInt(e.attr("rows").strip()) * 1.2f * em : 3 * em;
+            // Default rows is 2.
+            contentH = (digits(e.attr("rows")) ? Integer.parseInt(e.attr("rows").strip()) : 2) * 1.2f * em;
         } else if (kind.equals("select") && e.hasAttr("multiple")) {
             contentH = 3.6f * em;
         } else if (own != null) {
