@@ -448,6 +448,8 @@ final class LineBreaker {
         if (core.isEmpty() || h.doNotHyphenateCaps && core.equals(core.toUpperCase(java.util.Locale.ROOT))) {
             return null;
         }
+        // EN patterns only: a run in any other language is never split here, it
+        // wraps whole; a DOCX export still carries its w:lang for Word to use
         Hyphenator hy = Hyphenator.forLanguage(word.get(0).item.lang);
         if (hy == null) {
             return null;

@@ -710,11 +710,11 @@ final class Flow {
         }
         RunStyle s = look.run();
         RunStyle plain = new RunStyle(s.font(), s.size(), false, false, false, false, s.rgb(), -1, 0, false, 0,
-                s.scale(), false, -1);
+                s.scale(), false, -1).withLang(s.lang());
         float measured = Glyphs.drawn(0xA0, s.size(), s.font(), false, false);
         float space = measured > 0 ? measured : Measure.width("\u00a0", plain);
         RunStyle g = new RunStyle(s.font(), s.size(), false, false, false, false, s.rgb(), -1, 0, false,
-                Math.max(-space + 0.1f, Math.min(MAX_INLINE_GAP, pt) - space), s.scale(), false, -1);
+                Math.max(-space + 0.1f, Math.min(MAX_INLINE_GAP, pt) - space), s.scale(), false, -1).withLang(s.lang());
         return new Inline.Text("\u00a0", g, null, -1);
     }
 
@@ -1896,6 +1896,12 @@ final class Flow {
         if (para == null) {
             start();
         }
+        // an inline element may ask for hyphens:auto in a language of its own inside
+        // a block that does not: the paragraph must not suppress auto-hyphenation
+        // then, or the drawer's per-run language check never decides
+        if (look != null && look.hyphenates()) {
+            para.hyphenate = true;
+        }
         if (pendingGap != null) {
             // the gap between two items is written only once both have something to show
             if (!para.inlines.isEmpty()) {
@@ -2084,8 +2090,8 @@ final class Flow {
                 float size = e.hasAttr("alt") ? r.size() : Math.max(r.size(), BROKEN_PICTURE);
                 float box = e.hasAttr("alt") ? 0 : BROKEN_PICTURE;
                 inline(new Inline.Text("\u00a0", new RunStyle(r.font(), size, false, false, false, false, r.rgb(),
-                        box > 0 ? BROKEN_PICTURE_FILL : -1, 0, false, box - size * 0.25f, r.scale(), false, -1), link,
-                        -1), look);
+                        box > 0 ? BROKEN_PICTURE_FILL : -1, 0, false, box - size * 0.25f, r.scale(), false, -1)
+                        .withLang(r.lang()), link, -1), look);
             }
             return;
         }

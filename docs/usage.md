@@ -650,7 +650,12 @@ It depends on the core module, `org.apache.pdfbox:pdfbox:3.0.8`, `org.apache.poi
 `de.rototor.pdfbox:graphics2d:3.0.5`, all Apache-2.0 apart from
 `curvesapi` (BSD-3-Clause), `org.jsoup:jsoup:1.23.2` (MIT) for HTML, and `org.commonmark:commonmark:0.33.0` with its
 `gfm-tables`, `gfm-strikethrough`, `task-list-items` and `footnotes` extensions (BSD-2-Clause) for Markdown. Automatic hyphenation uses the English Hyphen patterns bundled under
-`stirling/software/officeconvert/topdf/docx/hyph/` (BSD-style licence beside them).
+`stirling/software/officeconvert/topdf/docx/hyph/` (BSD-style licence beside them), and English only:
+`en-GB` (and `en-AU`, `en-NZ`, `en-IE`, `en-ZA`, `en-IN`) take the British patterns, every other `en` the US
+patterns. For HTML, `hyphens:auto` hyphenates a run only when the run's language — the nearest `lang` or
+`xml:lang` on the element or an ancestor, carried onto each run — is English; a run in any other language, or
+with no language, is never split at English pattern points and wraps whole instead (a DOCX written from such
+HTML still carries the run's language as `w:lang`, so Word can hyphenate it with its own dictionaries).
 
 HTML (`.html .htm .xhtml`, or any file whose content starts `<!DOCTYPE html` or `<html`, such as a Word "web page"
 saved as `.doc`) is laid out without a browser and drawn by the DOCX renderer: headings, paragraphs, lists, tables
