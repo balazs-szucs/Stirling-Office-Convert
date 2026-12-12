@@ -47,13 +47,11 @@ import org.apache.pdfbox.contentstream.operator.text.ShowTextLine;
 import org.apache.pdfbox.contentstream.operator.text.ShowTextLineAndSpace;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingColor;
-import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingColorN;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingColorSpace;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingDeviceCMYKColor;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingDeviceGrayColor;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingDeviceRGBColor;
 import org.apache.pdfbox.contentstream.operator.color.SetStrokingColor;
-import org.apache.pdfbox.contentstream.operator.color.SetStrokingColorN;
 import org.apache.pdfbox.contentstream.operator.color.SetStrokingColorSpace;
 import org.apache.pdfbox.contentstream.operator.color.SetStrokingDeviceCMYKColor;
 import org.apache.pdfbox.contentstream.operator.color.SetStrokingDeviceGrayColor;
@@ -229,9 +227,9 @@ final class GlyphCollector extends PDFStreamEngine {
         addOperator(new SetStrokingDeviceGrayColor(this));
         addOperator(new SetNonStrokingDeviceGrayColor(this));
         addOperator(new SetStrokingColor(this));
-        addOperator(new SetStrokingColorN(this));
+        addOperator(new SetStrokingColourN(this));
         addOperator(new SetNonStrokingColor(this));
-        addOperator(new SetNonStrokingColorN(this));
+        addOperator(new SetNonStrokingColourN(this));
         ClipOperators.all(this, clipPath).forEach(this::addOperator);
     }
 

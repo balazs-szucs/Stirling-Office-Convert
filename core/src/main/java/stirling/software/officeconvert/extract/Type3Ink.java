@@ -51,6 +51,8 @@ final class Type3Ink extends PDFGraphicsStreamEngine {
 
     private Type3Ink(UnmappedGlyphs owner) {
         super(new PDPage(new PDRectangle(1, 1)));
+        addOperator(new SetNonStrokingColourN(this));
+        addOperator(new SetStrokingColourN(this));
         this.owner = owner;
     }
 

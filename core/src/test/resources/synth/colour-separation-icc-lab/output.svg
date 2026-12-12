@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="612pt" height="792pt" viewBox="0 0 612 792" xml:space="preserve">
+<rect width="612" height="792" fill="#fff"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 36 34)" font-size="13" x="0 8.67 15.9 23.13 30.35 34.68 41.91 45.53 48.41 55.64 62.87 66.48 75.87 83.1 90.32 97.55 101.17 109.84 112.72 115.61 119.22 122.84 126.45 135.84 145.22 148.84 158.22 162.55 165.44 168.32 175.55 179.17 182.78 190.01 197.24 204.46 208.08 217.46 224.69 227.58 231.19 238.42 242.03 249.26 256.49 259.38 266.6 270.22" font-family="'Helvetica',sans-serif" fill="#000000">Separation None/All, ICC N-lie, Lab white points</text>
+<path d="M36 132L128 132L128 98L36 98Z" fill="#ffffff"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 36 144)" font-size="7" x="0 4.67 8.56 12.45 17.51 21.4 25.29 29.18 33.07 35.02" font-family="'Helvetica',sans-serif" fill="#000000">SepNone_t1</text>
+<path d="M148 132L240 132L240 98L148 98Z" fill="#ffffff"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 148 144)" font-size="7" x="0 4.67 8.56 12.45 17.51 21.4 25.29 29.18 33.07 35.02 36.97" font-family="'Helvetica',sans-serif" fill="#000000">SepNone_t.5</text>
+<path d="M260 132L352 132L352 98L260 98Z" fill="#000000"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 260 144)" font-size="7" x="0 4.67 8.56 12.45 17.12 18.68 20.23 24.12 26.07" font-family="'Helvetica',sans-serif" fill="#000000">SepAll_t1</text>
+<path d="M372 132L464 132L464 98L372 98Z" fill="#808080"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 372 144)" font-size="7" x="0 4.67 8.56 12.45 17.12 18.68 20.23 24.12 26.07 28.01" font-family="'Helvetica',sans-serif" fill="#000000">SepAll_t.5</text>
+<path d="M484 132L576 132L576 98L484 98Z" fill="#00aeef"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 484 144)" font-size="7" x="0 4.67 8.56 12.45 14.4 18.29 20.24 24.13 26.46 29.96 33.85 37.74 39.69 42.02 45.91 47.47" font-family="'Helvetica',sans-serif" fill="#000000">Spot_t1(control)</text>
+<path d="M36 202L128 202L128 168L36 168Z" fill="#3366cc"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 36 214)" font-size="7" x="0 1.95 7 12.05 17.11 21 22.55 26.45 30.34 34.23 40.06 41.61" font-family="'Helvetica',sans-serif" fill="#000000">ICCNLie3_mix</text>
+<path d="M148 202L240 202L240 168L148 168Z" fill="#807288"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 148 214)" font-size="7" x="0 3.89 7.78 11.68 16.73 20.62 24.51 28.41 34.24 35.79" font-family="'Helvetica',sans-serif" fill="#000000">LabD65_mid</text>
+<path d="M260 202L352 202L352 168L260 168Z" fill="#827188"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 260 214)" font-size="7" x="0 3.89 7.78 11.68 16.73 20.62 24.51 28.41 34.24 35.79" font-family="'Helvetica',sans-serif" fill="#000000">LabD50_mid</text>
+</svg>

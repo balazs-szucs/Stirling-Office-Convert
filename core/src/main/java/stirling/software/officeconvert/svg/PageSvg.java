@@ -64,6 +64,8 @@ import stirling.software.officeconvert.extract.HiddenContent;
 import stirling.software.officeconvert.extract.ImageBudget;
 import stirling.software.officeconvert.extract.OperatorBudget;
 import stirling.software.officeconvert.extract.PdfColours;
+import stirling.software.officeconvert.extract.SetNonStrokingColourN;
+import stirling.software.officeconvert.extract.SetStrokingColourN;
 import stirling.software.officeconvert.sink.Links;
 
 final class PageSvg extends PDFGraphicsStreamEngine {
@@ -147,6 +149,8 @@ final class PageSvg extends PDFGraphicsStreamEngine {
     PageSvg(org.apache.pdfbox.pdmodel.PDDocument document, PDPage page, SvgFonts fonts, HiddenContent hidden,
             float width, float height, AffineTransform toSvg) {
         super(page);
+        addOperator(new SetNonStrokingColourN(this));
+        addOperator(new SetStrokingColourN(this));
         this.document = document;
         this.fonts = fonts;
         this.hidden = hidden;

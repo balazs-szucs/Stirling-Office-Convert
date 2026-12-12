@@ -128,6 +128,8 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
 
     private GraphicsCollector(PDPage page, AffineTransform toDisplay, float w, float h, ParsedStreams parsed) {
         super(page);
+        addOperator(new SetNonStrokingColourN(this));
+        addOperator(new SetStrokingColourN(this));
         this.runner = new StreamRunner(new StreamRunner.Host() {
             @Override
             public PDGraphicsState state() {
