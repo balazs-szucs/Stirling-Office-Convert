@@ -14,6 +14,7 @@ import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSBoolean;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSNull;
 import org.apache.pdfbox.cos.COSNumber;
@@ -37,8 +38,8 @@ public final class ContentTokens {
 
     private final byte[] data;
     private final int length;
-    private final RandomAccessReadBuffer source;
-    private final PDFStreamParser parser;
+    private RandomAccessReadBuffer source;
+    private PDFStreamParser parser;
     private int pos;
     private boolean closed;
 
@@ -131,12 +132,254 @@ public final class ContentTokens {
         }
         source.seek(start);
         Object exact = parser.parseNextToken();
-        if (source.isClosed()) {
-            closed = true;
-        } else {
-            pos = (int) source.getPosition();
+        if (exact != null) {
+            if (source.isClosed()) {
+                closed = true;
+            } else {
+                pos = (int) source.getPosition();
+            }
+            return exact;
         }
-        return exact;
+        if (!source.isClosed()) {
+            pos = (int) source.getPosition();
+            if (pos >= length) {
+                return null;
+            }
+        }
+        // PDFBox stops a content-stream dictionary or array it cannot parse
+        // (e.g. one holding an indirect reference, "999 0 R"), closes the
+        // source and reports end-of-stream although bytes remain. Re-read
+        // that object tolerantly so the rest of the page is not lost with it.
+        Object salvaged = salvaged(start);
+        if (salvaged == null) {
+            closed = true;
+            return null;
+        }
+        closed = false;
+        if (source.isClosed()) {
+            source = new RandomAccessReadBuffer(ByteBuffer.wrap(data, 0, length));
+            parser = new PDFStreamParser(new Source(source));
+        }
+        return salvaged;
+    }
+
+    private Object salvaged(int start) {
+        pos = start;
+        Object value = salvageValue(0);
+        if (value != UNUSUAL && value != null) {
+            return value;
+        }
+        int c = data[start] & 0xFF;
+        if (c != '<' && c != '[') {
+            pos = start + 1;
+            return COSNull.NULL;
+        }
+        int end = resync(start);
+        if (end < 0) {
+            closed = true;
+            return null;
+        }
+        pos = Math.max(end, start + 1);
+        return c == '<' ? new COSDictionary() : new COSArray();
+    }
+
+    private Object salvageValue(int depth) {
+        if (depth > MAX_NESTING) {
+            return UNUSUAL;
+        }
+        pos = skipSpaces(pos);
+        int c = peekAt(pos);
+        if (c < 0) {
+            return UNUSUAL;
+        }
+        try {
+            switch (c) {
+                case '(':
+                    return string();
+                case '/':
+                    return name();
+                case '<':
+                    return peekAt(pos + 1) == '<' ? salvageDict(depth) : hex();
+                case '[':
+                    return salvageArray(depth);
+                case 't':
+                case 'f':
+                case 'n': {
+                    String word = readString();
+                    if ("true".equals(word)) {
+                        return COSBoolean.TRUE;
+                    }
+                    if ("false".equals(word)) {
+                        return COSBoolean.FALSE;
+                    }
+                    return "null".equals(word) ? COSNull.NULL : UNUSUAL;
+                }
+                default:
+                    if (c >= '0' && c <= '9' || c == '-' || c == '+' || c == '.') {
+                        return salvageNumberOrRef();
+                    }
+                    return UNUSUAL;
+            }
+        } catch (IOException | RuntimeException e) {
+            return UNUSUAL;
+        }
+    }
+
+    private Object salvageNumberOrRef() throws IOException {
+        Object first = arrayNumber();
+        int afterFirst = pos;
+        int secondAt = skipSpaces(pos);
+        if (secondAt < length && isNumberStart(data[secondAt] & 0xFF)) {
+            pos = secondAt;
+            arrayNumber();
+            int refAt = skipSpaces(pos);
+            if (refAt < length && data[refAt] == 'R' && endOfName(peekAt(refAt + 1))) {
+                pos = refAt + 1;
+                // An indirect reference cannot be resolved here; fail open
+                // (the referenced object carries no visible meaning) and
+                // keep the entries around it.
+                return COSNull.NULL;
+            }
+            pos = afterFirst;
+        }
+        return first;
+    }
+
+    private Object salvageDict(int depth) {
+        pos += 2;
+        COSDictionary dict = new COSDictionary();
+        while (true) {
+            pos = skipSpaces(pos);
+            int c = peekAt(pos);
+            if (c < 0) {
+                return UNUSUAL;
+            }
+            if (c == '>') {
+                pos++;
+                if (peekAt(pos) == '>') {
+                    pos++;
+                }
+                return dict;
+            }
+            if (c != '/') {
+                if (salvageValue(depth + 1) == UNUSUAL) {
+                    pos++;
+                }
+                continue;
+            }
+            Object key = name();
+            if (key == UNUSUAL) {
+                pos++;
+                continue;
+            }
+            Object value = salvageValue(depth + 1);
+            if (value != UNUSUAL && value != null) {
+                dict.setItem((COSName) key, (COSBase) value);
+            }
+        }
+    }
+
+    private Object salvageArray(int depth) {
+        pos++;
+        COSArray array = new COSArray();
+        while (true) {
+            pos = skipSpaces(pos);
+            int c = peekAt(pos);
+            if (c < 0) {
+                return UNUSUAL;
+            }
+            if (c == ']') {
+                pos++;
+                return array;
+            }
+            Object item = salvageValue(depth + 1);
+            if (item == UNUSUAL) {
+                pos++;
+                continue;
+            }
+            if (item != null) {
+                array.add((COSBase) item);
+            }
+        }
+    }
+
+    private int resync(int start) {
+        int dicts = 0;
+        int arrays = 0;
+        int i = start;
+        while (i < length) {
+            int c = data[i] & 0xFF;
+            if (c == '%') {
+                while (i < length && data[i] != '\n' && data[i] != '\r') {
+                    i++;
+                }
+            } else if (c == '(') {
+                i = skipString(i);
+            } else if (c == '<') {
+                if (peekAt(i + 1) == '<') {
+                    dicts++;
+                    i += 2;
+                } else {
+                    i++;
+                    while (i < length && data[i] != '>') {
+                        i++;
+                    }
+                    if (i < length) {
+                        i++;
+                    }
+                }
+            } else if (c == '[') {
+                arrays++;
+                i++;
+            } else if (c == ']') {
+                i++;
+                if (arrays > 0) {
+                    arrays--;
+                }
+                if (dicts == 0 && arrays == 0) {
+                    return i;
+                }
+            } else if (c == '>' && peekAt(i + 1) == '>') {
+                i += 2;
+                if (dicts > 0) {
+                    dicts--;
+                }
+                if (dicts == 0 && arrays == 0) {
+                    return i;
+                }
+            } else {
+                i++;
+            }
+        }
+        return -1;
+    }
+
+    private int skipString(int at) {
+        int braces = 0;
+        int i = at;
+        while (i < length) {
+            int c = data[i] & 0xFF;
+            if (c == '\\') {
+                i += 2;
+                continue;
+            }
+            if (c == '(') {
+                braces++;
+            } else if (c == ')') {
+                braces--;
+                i++;
+                if (braces == 0) {
+                    return i;
+                }
+                continue;
+            }
+            i++;
+        }
+        return i;
+    }
+
+    private static boolean isNumberStart(int c) {
+        return c >= '0' && c <= '9' || c == '-' || c == '+' || c == '.';
     }
 
     private Object token() throws IOException {

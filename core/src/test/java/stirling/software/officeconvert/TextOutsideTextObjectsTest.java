@@ -53,6 +53,15 @@ class TextOutsideTextObjectsTest {
     }
 
     @Test
+    void textAfterADictionaryWithADanglingReferenceIsKept() throws IOException {
+        String content = "BT /F0 24 Tf 50 650 Td (Before) Tj ET\n"
+                + "/Span << /OC 999 0 R /MCID 3 >> BDC\nEMC\n"
+                + DamagedPdf.HELLO;
+        String shown = text(content).replaceAll("\\s+", " ").strip();
+        assertTrue(shown.contains("Before") && shown.contains("Hello PDF-world!"), shown);
+    }
+
+    @Test
     void wellFormedTextIsUnchanged() throws IOException {
         assertEquals("Hello PDF-world!", text(DamagedPdf.HELLO));
     }

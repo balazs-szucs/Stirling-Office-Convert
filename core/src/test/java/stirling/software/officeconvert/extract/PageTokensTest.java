@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.extract;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -13,6 +14,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
+import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBoolean;
 import org.apache.pdfbox.cos.COSDictionary;
@@ -144,6 +146,22 @@ class PageTokensTest {
         }
         try (PDDocument doc = GreyGroupPages.darkGreyInAnIsolatedGroup(COSName.DEVICEGRAY)) {
             assertSameDrawing(doc);
+        }
+    }
+
+    @Test
+    void aDictionaryWithADanglingReferenceKeepsTheRestOfThePage() throws IOException {
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = page(doc, "0 0 1 rg 10 10 50 50 re f"
+                    + " /Span << /OC 999 0 R >> BDC 1 0 0 rg 100 100 50 50 re f EMC");
+            Object[] tokens = new PageTokens().of(page);
+            assertNotNull(tokens);
+            long fills = Arrays.stream(tokens)
+                    .filter(t -> t instanceof Operator op && "f".equals(op.getName()))
+                    .count();
+            assertEquals(2, fills);
+            BufferedImage image = new Drawing(doc, new PageTokens()).renderImage(0, 1f, ImageType.ARGB);
+            assertEquals(0xFF0000, image.getRGB(125, 300 - 125) & 0xFFFFFF);
         }
     }
 

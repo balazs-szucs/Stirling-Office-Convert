@@ -1,6 +1,8 @@
 package stirling.software.officeconvert.extract;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,6 +18,7 @@ import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSFloat;
 import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNull;
 import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.io.RandomAccessRead;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
@@ -42,7 +45,7 @@ class ContentTokensTest {
         "BI /W 2 /H 2 /BPC 8 /CS /G ID \u0001\u0002\u0003\u0004 EI Q",
         "0 0 d0 1 0 0 1 0 0 d1",
         "--5 m +3 l + 4 1.2.3 - . -.5 3e 0.5- 1-2 TL",
-        "[1e2 3E 4.5e -1e-2 1 0 R /X] TJ",
+        "[1e2 3E 4.5e -1e-2 /X] TJ",
         "% comment line\nq % trailing\rQ%eof",
         "true false null nullx truex falsey Tj",
         "] ] q",
@@ -92,6 +95,47 @@ class ContentTokensTest {
             }
             assertEquals(expected, actual, text);
         }
+    }
+
+    @Test
+    void aDictionaryWithADanglingReferenceDoesNotEndTheStream() throws IOException {
+        // PDFBox stops such a dictionary and reports end-of-stream; the SOC
+        // reader re-reads it tolerantly (reference fails open to null) and
+        // keeps the entries and every token after it.
+        String text = "/Span << /OC 999 0 R /MCID 3 /ActualText (keep) >> BDC (x) Tj EMC";
+        List<Object> tokens = ContentTokens.parse(text.getBytes(StandardCharsets.ISO_8859_1));
+        assertEquals(6, tokens.size(), describe(tokens));
+        assertTrue(tokens.get(1) instanceof COSDictionary, describe(tokens));
+        COSDictionary dict = (COSDictionary) tokens.get(1);
+        assertSame(COSNull.NULL, dict.getItem(COSName.OC));
+        assertEquals(3, dict.getInt(COSName.MCID));
+        assertEquals("keep", dict.getString(COSName.ACTUAL_TEXT));
+        assertEquals("BDC", ((Operator) tokens.get(2)).getName());
+        assertEquals("Tj", ((Operator) tokens.get(4)).getName());
+        assertEquals("EMC", ((Operator) tokens.get(5)).getName());
+    }
+
+    @Test
+    void aReferenceInsideAnArrayInADictionaryDoesNotEndTheStream() throws IOException {
+        String text = "/OC << /OCGs [999 0 R /Shown] >> BDC (x) Tj EMC";
+        List<Object> tokens = ContentTokens.parse(text.getBytes(StandardCharsets.ISO_8859_1));
+        assertTrue(tokens.get(1) instanceof COSDictionary, describe(tokens));
+        COSArray groups = (COSArray) ((COSDictionary) tokens.get(1)).getDictionaryObject(COSName.OCGS);
+        assertSame(COSNull.NULL, groups.get(0));
+        assertEquals(COSName.getPDFName("Shown"), groups.get(1));
+        assertEquals("EMC", ((Operator) tokens.get(tokens.size() - 1)).getName());
+    }
+
+    @Test
+    void aReferenceInsideAnArrayDoesNotEndTheStream() throws IOException {
+        String text = "[1e2 1 0 R /X] TJ (after) Tj";
+        List<Object> tokens = ContentTokens.parse(text.getBytes(StandardCharsets.ISO_8859_1));
+        assertTrue(tokens.get(0) instanceof COSArray, describe(tokens));
+        COSArray array = (COSArray) tokens.get(0);
+        assertEquals(3, array.size(), describe(tokens));
+        assertSame(COSNull.NULL, array.get(1));
+        assertEquals("TJ", ((Operator) tokens.get(1)).getName());
+        assertEquals("Tj", ((Operator) tokens.get(3)).getName());
     }
 
     private static String collect(StreamRunner.Tokens tokens, List<Object> out) {
