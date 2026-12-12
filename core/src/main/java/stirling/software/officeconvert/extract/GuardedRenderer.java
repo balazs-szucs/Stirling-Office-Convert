@@ -12,10 +12,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.apache.fontbox.FontBoxFont;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.font.PDFont;
@@ -39,9 +42,13 @@ import stirling.software.officeconvert.memory.Admission;
 
 public class GuardedRenderer extends PDFRenderer {
 
+    private static final Log LOG = LogFactory.getLog(GuardedRenderer.class);
+
     public static final int MAX_ANNOTATIONS = 10_000;
 
     public static final int MAX_TYPE3_DEPTH = 8;
+
+    public static final int MAX_FORM_DEPTH = 50;
 
     private final String pass;
 
@@ -77,8 +84,11 @@ public class GuardedRenderer extends PDFRenderer {
         private static final Set<String> PAINTS = Set.of("sh", "f", "F", "f*", "B", "B*", "b", "b*", "S", "s");
 
         private final OperatorBudget budget;
+        private final String pass;
         private int annotations;
         private int type3;
+        private int formDepth;
+        private boolean depthLeftOut;
         private int patterns;
         private boolean left;
         private final Map<COSDictionary, String[]> builtIn = new HashMap<>();
@@ -101,6 +111,7 @@ public class GuardedRenderer extends PDFRenderer {
                 throws IOException {
             super(parameters);
             budget = new OperatorBudget(pass, maxForms);
+            this.pass = pass;
             this.pageTokens = pageTokens;
         }
 
@@ -128,7 +139,6 @@ public class GuardedRenderer extends PDFRenderer {
             }
         }
 
-        // True for the stand-in operator that replays the page's recorded content in place
         public boolean replays(Operator operator) {
             return replay != null && PageTokens.REPLAY.equals(operator.getName());
         }
@@ -178,6 +188,10 @@ public class GuardedRenderer extends PDFRenderer {
                 left = true;
                 return;
             }
+            if (operator.getName().equals("Do") && formDepth >= MAX_FORM_DEPTH && drawsForm(operands)) {
+                leftOutDepth();
+                return;
+            }
             if (!PAINTS.contains(operator.getName())) {
                 super.processOperator(operator, operands);
                 return;
@@ -190,21 +204,59 @@ public class GuardedRenderer extends PDFRenderer {
             }
         }
 
+        private boolean drawsForm(List<COSBase> operands) {
+            if (operands.isEmpty() || !(operands.get(0) instanceof COSName name)) {
+                return false;
+            }
+            try {
+                return getResources().getXObject(name) instanceof PDFormXObject;
+            } catch (IOException | RuntimeException e) {
+                return false;
+            }
+        }
+
+        private void leftOutDepth() {
+            left = true;
+            if (!depthLeftOut) {
+                depthLeftOut = true;
+                Warnings.leftOut(LOG, "A page nests forms past " + MAX_FORM_DEPTH + " deep while " + pass
+                        + "; the rest of it is left out");
+            }
+        }
+
         @Override
         public void showForm(PDFormXObject form) throws IOException {
-            if (budget.form()) {
-                super.showForm(form);
-            } else {
+            if (formDepth >= MAX_FORM_DEPTH) {
+                leftOutDepth();
+                return;
+            }
+            if (!budget.form()) {
                 left = true;
+                return;
+            }
+            formDepth++;
+            try {
+                super.showForm(form);
+            } finally {
+                formDepth--;
             }
         }
 
         @Override
         public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
-            if (budget.form()) {
-                super.showTransparencyGroup(form);
-            } else {
+            if (formDepth >= MAX_FORM_DEPTH) {
+                leftOutDepth();
+                return;
+            }
+            if (!budget.form()) {
                 left = true;
+                return;
+            }
+            formDepth++;
+            try {
+                super.showTransparencyGroup(form);
+            } finally {
+                formDepth--;
             }
         }
 
