@@ -16,6 +16,7 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSStream;
 
 import stirling.software.officeconvert.extract.BrotliBudget;
+import stirling.software.officeconvert.extract.CcittParms;
 
 final class Recoder {
 
@@ -34,7 +35,7 @@ final class Recoder {
         CONTENT, PAGE_CONTENT, IMAGE, KEEP, TRUETYPE, OTHER
     }
 
-    record Plan(byte[] data, Map<COSName, COSBase> replace, boolean recoded) {}
+    record Plan(byte[] data, Map<COSName, COSBase> replace, boolean recoded, boolean fax) {}
 
     private record Candidate(byte[] data, List<COSName> filters, List<COSBase> parms, long cost) {}
 
@@ -87,7 +88,7 @@ final class Recoder {
                 Map<COSName, COSBase> replace = new LinkedHashMap<>();
                 replace.put(DL, null);
                 replace.put(COSName.LENGTH, COSInteger.get(trimmed.length));
-                return new Plan(trimmed, replace, true);
+                return new Plan(trimmed, replace, true, false);
             }
         }
         if (!job.chained || kind == Kind.KEEP && !filters.contains(Filters.BROTLI_DECODE)) {
@@ -103,12 +104,27 @@ final class Recoder {
                 peeled++;
             }
         } catch (Filters.TooLarge e) {
-            return new Plan(null, null, false);
+            return new Plan(null, null, false, false);
         } catch (Filters.Undecodable e) {
             return original(raw);
         }
         List<COSName> rest = filters.subList(peeled, filters.size());
         List<COSBase> restParms = parms.subList(peeled, parms.size());
+        if (kind == Kind.IMAGE && peeled == 0 && rest.size() == 1 && CcittParms.isFax(rest.get(0))
+                && image != null && image.bitsPerComponent() == 1 && image.colors() == 1 && job.rows > 0) {
+            long need = (long) image.rowBytes() * job.rows;
+            if (need <= Math.min(limit, MAX_DECODED_BYTES)) {
+                COSBase p0 = resolve(restParms.get(0));
+                CcittParms.Trial trial = CcittParms.repair(data,
+                        p0 instanceof COSDictionary d ? d : null, rest.get(0), image.columns(), job.rows, need);
+                if (trial != null && trial.repaired()) {
+                    Map<COSName, COSBase> replace = new LinkedHashMap<>();
+                    replace.put(COSName.DECODE_PARMS, trial.parms());
+                    replace.put(COSName.LENGTH, COSInteger.get(data.length));
+                    return new Plan(data, replace, true, true);
+                }
+            }
+        }
         boolean tidied = false;
         if (kind == Kind.TRUETYPE && rest.isEmpty()) {
             byte[] tidy = Sfnt.tidy(data);
@@ -190,7 +206,7 @@ final class Recoder {
             replace.put(LENGTH1, COSInteger.get(decodedLength));
         }
         replace.put(COSName.LENGTH, COSInteger.get(best.data.length));
-        return new Plan(best.data, replace, true);
+        return new Plan(best.data, replace, true, false);
     }
 
     // Same bytes as readNBytes(limit), but one buffer sized from the declared length instead of 16 KB chunks
@@ -249,7 +265,7 @@ final class Recoder {
     private static Plan original(byte[] raw) {
         Map<COSName, COSBase> replace = new LinkedHashMap<>();
         replace.put(COSName.LENGTH, COSInteger.get(raw.length));
-        return new Plan(raw, replace, false);
+        return new Plan(raw, replace, false, false);
     }
 
     private static int imageRows(COSStream s) {

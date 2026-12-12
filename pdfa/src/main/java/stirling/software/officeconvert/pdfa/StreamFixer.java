@@ -14,6 +14,8 @@ import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 
+import stirling.software.officeconvert.extract.CcittParms;
+
 final class StreamFixer {
 
     private static final Set<String> INTENTS = Set.of("RelativeColorimetric", "AbsoluteColorimetric", "Perceptual",
@@ -201,7 +203,43 @@ final class StreamFixer {
                 : "Recompressed streams whose filter PDF/A does not allow, such as LZW, with Flate");
     }
 
+    // A bilevel fax image whose declared DecodeParms do not prove clean against its own
+    // dimensions gets the parameters its data actually decodes with (see CcittParms);
+    // the compressed bytes are kept as they are.
+    private void faxParms(COSStream s) throws IOException {
+        if (!(s.getDictionaryObject(COSName.FILTER) instanceof COSName filter) || !CcittParms.isFax(filter)) {
+            return;
+        }
+        int w = s.getInt(COSName.WIDTH, COSName.W, 0);
+        int h = s.getInt(COSName.HEIGHT, COSName.H, 0);
+        if (w < 1 || h < 1 || s.getInt(COSName.BITS_PER_COMPONENT, COSName.BPC, 1) != 1) {
+            return;
+        }
+        long expect = ((long) w + 7) / 8 * h;
+        if (expect < 1 || expect > Decoded.MAX_STREAM_BYTES) {
+            return;
+        }
+        long cap = Math.min(Decoded.MAX_STREAM_BYTES, 2 * expect + (64 << 10));
+        byte[] data;
+        try (InputStream in = s.createRawInputStream()) {
+            data = in.readNBytes((int) Math.min(cap + 1, Integer.MAX_VALUE - 8));
+        }
+        if (data.length > cap) {
+            return;
+        }
+        COSBase p = s.getDictionaryObject(COSName.DECODE_PARMS, COSName.DP);
+        CcittParms.Trial trial = CcittParms.repair(data, p instanceof COSDictionary d ? d : null, filter, w, h,
+                expect);
+        if (trial != null && trial.repaired()) {
+            s.setItem(COSName.DECODE_PARMS, trial.parms());
+            s.removeItem(COSName.DP);
+            report.warn("Corrected the CCITTFaxDecode parameters of an image whose declared parameters "
+                    + "did not match its data");
+        }
+    }
+
     private void image(COSStream s) throws IOException {
+        faxParms(s);
         String depth = ImageDepth.fix(s, level);
         if (depth != null) {
             report.warn(depth);

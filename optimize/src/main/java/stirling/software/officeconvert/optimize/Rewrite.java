@@ -89,6 +89,8 @@ final class Rewrite {
 
     private int brotli;
 
+    private int faxRepaired;
+
     private BrotliBudget brotliBudget;
 
     private Rewrite(Index index, Source source, PdfOptimizer.Options options, Spill spill, boolean encrypted) {
@@ -150,9 +152,6 @@ final class Rewrite {
                         : " font programs cut off by the end of the file were") + " recovered");
             }
             repairs.addAll(PageTree.repair(index, source, r.recorder, roles, root));
-            if (!repairs.isEmpty()) {
-                warnings.add("The PDF was damaged and has been repaired: " + String.join("; ", repairs));
-            }
             if (info >= 0 && index.kind(info) != Index.DICT) {
                 info = -1;
             }
@@ -186,6 +185,14 @@ final class Rewrite {
             float version = Math.max(cos.getVersion(), objectStreams ? 1.5f : 1.0f);
             COSBase id = trailer.getItem(COSName.ID) instanceof COSObject o ? o.getObject() : trailer.getItem(COSName.ID);
             r.plan(order, roles, new int[] {root, info});
+            if (r.faxRepaired > 0) {
+                repairs.add(r.faxRepaired == 1
+                        ? "one image's CCITTFaxDecode parameters were corrected to match its data"
+                        : r.faxRepaired + " images' CCITTFaxDecode parameters were corrected to match their data");
+            }
+            if (!repairs.isEmpty()) {
+                warnings.add("The PDF was damaged and has been repaired: " + String.join("; ", repairs));
+            }
             r.merge(root, info);
             int rootNode = r.rep[root];
             int infoNode = info < 0 ? -1 : r.rep[info];
@@ -514,6 +521,9 @@ final class Rewrite {
         recorder.record(i, s, p.replace());
         if (p.recoded()) {
             recoded++;
+        }
+        if (p.fax()) {
+            faxRepaired++;
         }
         if (wasBrotli) {
             brotli++;

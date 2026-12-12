@@ -22,6 +22,7 @@ import org.apache.pdfbox.filter.Filter;
 import org.apache.pdfbox.filter.FilterFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 
+import stirling.software.officeconvert.extract.CcittParms;
 import stirling.software.officeconvert.extract.PdfFiles;
 
 final class Decoded {
@@ -118,14 +119,21 @@ final class Decoded {
                 long cap = i == filters.size() - 1 ? Long.MAX_VALUE : stageLimit(need);
                 long bitmap = i == filters.size() - 1 ? limit : stageLimit(need);
                 boolean jbig2 = COSName.JBIG2_DECODE.equals(kept.get(i));
+                boolean fax = FAX.contains(kept.get(i));
                 Filter filter = filters.get(i);
                 InputStream from = in;
                 int index = i;
                 writers.add(Thread.ofVirtual().start(() -> {
                     try (from; OutputStream to = new Capped(out, cap)) {
                         try {
-                            InputStream input = jbig2 ? checkedJbig2(from, stream, index, need, bitmap) : from;
-                            filter.decode(input, to, stream, index);
+                            if (jbig2) {
+                                filter.decode(checkedJbig2(from, stream, index, need, bitmap), to, stream, index);
+                            } else if (fax && index == 0) {
+                                faxStage(from, to, stream, index, kept.get(index), filter, need,
+                                        index == filters.size() - 1);
+                            } else {
+                                filter.decode(from, to, stream, index);
+                            }
                         } catch (Throwable e) {
                             if (!pipe.closed) {
                                 failure.compareAndSet(null, e);
@@ -173,6 +181,39 @@ final class Decoded {
         byte[] data = read(from, stageLimit(need));
         checkJbig2(data, bitmap, height);
         return new ByteArrayInputStream(data);
+    }
+
+    // A leading fax stage (raw stream input) whose declared parameters do not prove clean
+    // against the image's own dimensions is decoded again with corrected parameters (see
+    // CcittParms). The input is recorded only up to the stage cap: when the recording is
+    // incomplete repair is skipped and the declared decoding streams through the recording
+    // plus the rest, as before. A fax stage behind another filter is never recorded --
+    // reading ahead of the decoder would let an inflating filter in front run into its cap.
+    private static void faxStage(InputStream from, OutputStream to, COSStream stream, int index,
+            COSName name, Filter filter, long need, boolean last) throws IOException {
+        int width = stream.getInt(COSName.WIDTH, COSName.W, 0);
+        int height = stream.getInt(COSName.HEIGHT, COSName.H, 0);
+        if (width < 1 || height < 1) {
+            filter.decode(from, to, stream, index);
+            return;
+        }
+        java.io.PushbackInputStream rest = new java.io.PushbackInputStream(from, 1);
+        int cap = (int) Math.min(stageLimit(need), Integer.MAX_VALUE - 8);
+        byte[] data = rest.readNBytes(cap);
+        int extra = rest.read();
+        if (extra >= 0) {
+            rest.unread(extra);
+            filter.decode(new java.io.SequenceInputStream(new ByteArrayInputStream(data), rest), to, stream, index);
+            return;
+        }
+        COSDictionary declared = parameters(stream, index);
+        CcittParms.Trial trial = CcittParms.repair(data, declared.size() == 0 ? null : declared, name,
+                width, height, last ? need : -1);
+        if (trial != null) {
+            to.write(trial.decoded());
+        } else {
+            filter.decode(new ByteArrayInputStream(data), to, stream, index);
+        }
     }
 
     private static byte[] read(InputStream in, long cap) throws IOException {

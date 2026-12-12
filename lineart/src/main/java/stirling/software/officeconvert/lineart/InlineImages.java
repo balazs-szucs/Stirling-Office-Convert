@@ -27,6 +27,7 @@ import org.apache.pdfbox.filter.FilterFactory;
 import org.apache.pdfbox.pdfparser.PDFStreamParser;
 import org.apache.pdfbox.pdmodel.graphics.image.PDInlineImage;
 
+import stirling.software.officeconvert.extract.CcittParms;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.memory.Admission;
 
@@ -172,6 +173,13 @@ final class InlineImages {
         byte[] data = spot.data();
         DecodeResult result = null;
         for (int i = 0; i < filters.size(); i++) {
+            if (CcittParms.isFax(filters.get(i))) {
+                CcittParms.Trial trial = faxTrial(given, filters, i, data, limit);
+                if (trial != null) {
+                    data = trial.decoded();
+                    continue;
+                }
+            }
             Capped out = new Capped(limit);
             result = FilterFactory.INSTANCE.getFilter(filters.get(i)).decode(new ByteArrayInputStream(data), out,
                     given, i);
@@ -184,6 +192,34 @@ final class InlineImages {
             parameters.removeItem(key);
         }
         return new PDInlineImage(parameters, data, content.resources());
+    }
+
+    // Trial-decodes an inline fax image against its own W/H; only a clean 1-bit decoding
+    // within the caller's byte limit is used, anything else falls back to the declared decode.
+    private static CcittParms.Trial faxTrial(COSDictionary given, List<COSName> filters, int index,
+            byte[] data, long limit) throws IOException {
+        int w = given.getInt(COSName.W, COSName.WIDTH, -1);
+        int h = given.getInt(COSName.H, COSName.HEIGHT, -1);
+        int bpc = given.getInt(COSName.BPC, COSName.BITS_PER_COMPONENT, 1);
+        if (w < 1 || h < 1 || bpc != 1) {
+            return null;
+        }
+        long expect = ((long) w + 7) / 8 * h;
+        if (expect < 1 || expect > limit) {
+            return null;
+        }
+        COSBase p = given.getDictionaryObject(COSName.DP, COSName.DECODE_PARMS);
+        COSDictionary declared = null;
+        if (filters.size() == 1 && p instanceof COSDictionary d) {
+            declared = d;
+        } else if (p instanceof COSArray a && index < a.size()
+                && a.getObject(index) instanceof COSDictionary d) {
+            declared = d;
+        } else if (p instanceof COSDictionary d && index == 0) {
+            declared = d;
+        }
+        return CcittParms.repair(data, declared, filters.get(index), w, h,
+                index == filters.size() - 1 ? expect : -1);
     }
 
     private static byte[] replacement(Spot spot, PDInlineImage image, LineArt.Options options,
