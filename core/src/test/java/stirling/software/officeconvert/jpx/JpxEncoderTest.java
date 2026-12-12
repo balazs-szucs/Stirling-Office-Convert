@@ -304,4 +304,116 @@ class JpxEncoderTest {
         assertEquals("jp2 ", new String(jp2, 20, 4, java.nio.charset.StandardCharsets.US_ASCII));
         assertEquals("jp2h", new String(jp2, 36, 4, java.nio.charset.StandardCharsets.US_ASCII));
     }
+
+    private static JpxEncoder.Planes lineart(int w, int h) {
+        int[][] s = new int[3][w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int i = y * w + x;
+                int v = (y % 28 >= 20) && ((x / 37 + y / 28) % 3 != 2) ? 0 : 255;
+                s[0][i] = v;
+                s[1][i] = v;
+                s[2][i] = v;
+                if (x > w * 3 / 5 && y > h / 2 && x < w * 4 / 5 && y < h * 3 / 4) {
+                    s[0][i] = 0;
+                    s[1][i] = 160;
+                    s[2][i] = 0;
+                }
+                if (x > w / 6 && x < w / 3 && y > h / 6 && y < h / 3) {
+                    s[0][i] = 0;
+                    s[1][i] = 0;
+                    s[2][i] = 200;
+                }
+            }
+        }
+        return new JpxEncoder.Planes(w, h, s, new int[] {8, 8, 8}, null, JpxEncoder.Colour.SRGB, -1);
+    }
+
+    private static JpxEncoder.Planes smoothPhoto(int w, int h, long seed) {
+        Random rnd = new Random(seed);
+        int[][] s = new int[3][w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int i = y * w + x;
+                double r = 128 + 70 * Math.sin(x * 0.012 + Math.sin(y * 0.008) * 2)
+                        + 40 * Math.cos(y * 0.009 - x * 0.003) + rnd.nextGaussian() * 4;
+                double g = 128 + 65 * Math.cos(y * 0.011 + Math.sin(x * 0.006) * 1.5)
+                        + 35 * Math.sin((x + y) * 0.004) + rnd.nextGaussian() * 4;
+                double b = 128 + 60 * Math.sin((x - y) * 0.007) + 45 * Math.cos(x * 0.005 + y * 0.013)
+                        + rnd.nextGaussian() * 4;
+                s[0][i] = Math.clamp(Math.round(r), 0, 255);
+                s[1][i] = Math.clamp(Math.round(g), 0, 255);
+                s[2][i] = Math.clamp(Math.round(b), 0, 255);
+            }
+        }
+        return new JpxEncoder.Planes(w, h, s, new int[] {8, 8, 8}, null, JpxEncoder.Colour.SRGB, -1);
+    }
+
+    private static java.awt.image.BufferedImage imageOf(JpxEncoder.Planes p) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(p.width(), p.height(),
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        int[][] s = p.samples();
+        for (int y = 0; y < p.height(); y++) {
+            for (int x = 0; x < p.width(); x++) {
+                int i = y * p.width() + x;
+                img.setRGB(x, y, s[0][i] << 16 | s[1][i] << 8 | s[2][i]);
+            }
+        }
+        return img;
+    }
+
+    private static byte[] jpegOf(java.awt.image.BufferedImage img, float quality) throws IOException {
+        javax.imageio.ImageWriter writer = javax.imageio.ImageIO.getImageWritersByFormatName("jpeg").next();
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (javax.imageio.stream.ImageOutputStream out = javax.imageio.ImageIO
+                .createImageOutputStream(bytes)) {
+            javax.imageio.ImageWriteParam param = writer.getDefaultWriteParam();
+            param.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
+            param.setCompressionQuality(quality);
+            writer.setOutput(out);
+            writer.write(null, new javax.imageio.IIOImage(img, null, null), param);
+        } finally {
+            writer.dispose();
+        }
+        return bytes.toByteArray();
+    }
+
+    @Test
+    void aRateAboveTheLosslessSizeReturnsTheLosslessEncoding() throws IOException {
+        JpxEncoder.Planes p = lineart(256, 192);
+        byte[] exact = JpxEncoder.encode(p, JpxEncoder.Options.exact());
+        for (double bpp : new double[] {2, 4}) {
+            byte[] rated = JpxEncoder.encode(p, JpxEncoder.Options.rate(bpp));
+            assertTrue(rated.length <= exact.length,
+                    "rate(" + bpp + ") gave " + rated.length + " bytes, exact gives " + exact.length);
+            int[][] back = decoded(rated);
+            for (int c = 0; c < 3; c++) {
+                assertArrayEquals(p.samples()[c], back[c], "rate(" + bpp + ") component " + c);
+            }
+        }
+    }
+
+    @Test
+    void encodeAsCloseUsesTheByteBudgetWhenTheQualityPredictionOvershoots() throws IOException {
+        JpxEncoder.Planes p = smoothPhoto(256, 192, 42);
+        byte[] jpeg = jpegOf(imageOf(p), 0.75f);
+        JpxEncoder.Planes reference;
+        try (javax.imageio.stream.ImageInputStream in = javax.imageio.ImageIO
+                .createImageInputStream(new java.io.ByteArrayInputStream(jpeg))) {
+            javax.imageio.ImageReader reader = javax.imageio.ImageIO.getImageReadersByFormatName("jpeg").next();
+            reader.setInput(in, true, true);
+            reference = JpxEncoder.planes(reader.read(0));
+            reader.dispose();
+        }
+        JpxEncoder.Target target = JpxEncoder.target(p, reference);
+        byte[] data = JpxEncoder.encodeAsClose(p, target, jpeg.length);
+        assertNotNull(data, "no JPX candidate at the JPEG budget of " + jpeg.length + " bytes");
+        assertTrue(data.length < jpeg.length);
+        JpxEncoder.Planes back = new JpxEncoder.Planes(p.width(), p.height(), decoded(data), p.depths(), null,
+                p.colour(), -1);
+        assertTrue(p.psnr(back) >= target.psnr(),
+                "psnr " + p.psnr(back) + " below jpeg target " + target.psnr());
+        assertTrue(p.ssim(back) >= target.ssim(),
+                "ssim " + p.ssim(back) + " below jpeg target " + target.ssim());
+    }
 }

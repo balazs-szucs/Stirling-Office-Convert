@@ -393,7 +393,27 @@ public final class JpxEncoder {
     public static byte[] encode(Planes planes, Options options) throws IOException {
         Objects.requireNonNull(planes, "planes");
         Objects.requireNonNull(options, "options");
-        return new EncodeJob(planes, options).run();
+        EncodeJob job = new EncodeJob(planes, options);
+        byte[] data = job.run();
+        if (!options.lossless()) {
+            // On sharp or flat content the reversible coding can be both
+            // smaller and exact, notably when the rate budget is generous.
+            // Never return a lossy file that the lossless encoding of the
+            // same planes beats on size as well as fidelity.
+            Options exact = new Options(true, 0, 0, options.levels(), options.layers(), options.tileSize(),
+                    options.blockSize(), options.order(), options.codestream(), options.threads());
+            try {
+                byte[] lossless = encode(planes, exact);
+                if (lossless.length < data.length) {
+                    return lossless;
+                }
+            } catch (java.io.InterruptedIOException e) {
+                throw e;
+            } catch (IOException | RuntimeException e) {
+                // The lossy result stands.
+            }
+        }
+        return data;
     }
 
     public record Target(double psnr, double ssim) {}
@@ -453,6 +473,20 @@ public final class JpxEncoder {
                 break;
             } else {
                 target = (failed + passed) / 2;
+            }
+        }
+        if (best == null && maxBytes > 1) {
+            // The quality-driven search only emits at its predicted PSNR; when
+            // that prediction overshoots the byte budget it finds nothing, even
+            // though a rate-capped emit at the budget can still meet the goal.
+            // Try that emit once, under the same PSNR and SSIM acceptance.
+            double bpp = (maxBytes - 1) * 8.0 / ((double) source.width() * source.height());
+            byte[] data = encode(source, Options.rate(bpp));
+            if (data.length < maxBytes) {
+                Similarity.Rows back = decoded(data, source, scratch);
+                if (source.psnr(back) >= psnr && source.ssim(back) >= ssim) {
+                    return data;
+                }
             }
         }
         return best;
