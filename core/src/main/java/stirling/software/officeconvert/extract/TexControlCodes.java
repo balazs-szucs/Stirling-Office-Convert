@@ -73,7 +73,7 @@ final class TexControlCodes {
             int code = g.text.charAt(0) - BASE;
             boolean before = kept > 0 && letterAt(glyphs.get(kept - 1).glyph(), g, true);
             boolean after = i + 1 < glyphs.size() && letterAt(glyphs.get(i + 1).glyph(), g, false);
-            String text = text(code, before, after);
+            String text = text(code, before, after, FontNames.isTexMath(g.font.postScriptName()));
             if (text != null) {
                 glyphs.set(kept++, new RawGlyph(g.withText(text), r.direction(), r.invisible(), r.originX(), r.originY()));
             }
@@ -81,10 +81,13 @@ final class TexControlCodes {
         glyphs.subList(kept, glyphs.size()).clear();
     }
 
-    private static String text(int code, boolean before, boolean after) {
+    private static String text(int code, boolean before, boolean after, boolean math) {
         boolean ligature = code >= 0x0B && code <= 0x0F || code >= 0x1B && code <= 0x1F;
         if (ligature) {
-            return before || after ? LIGATURES[(code & 0x0F) - 0x0B] : code == 0x0F ? "•" : null;
+            // Text fonts slot these codes as ligatures even standing alone
+            // (specimen/alphabet lines); math-symbol fonts reuse the slots
+            // (0x0F is a bullet there), so keep the neighbour guard for them.
+            return before || after || !math ? LIGATURES[(code & 0x0F) - 0x0B] : code == 0x0F ? "•" : null;
         }
         return switch (code) {
             case 0x10 -> before && after ? "ı" : "“";

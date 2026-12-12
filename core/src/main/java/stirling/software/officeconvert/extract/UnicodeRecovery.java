@@ -75,7 +75,11 @@ final class UnicodeRecovery {
         }
         PDFont font = tp.getFont();
         FontInfo info = fonts.resolve(font);
-        if (pua && (info.symbolic() || info.substituted())) {
+        // Substituted (non-office) embedded fonts still carry the drawn
+        // glyphs' own cmap/post names, which is exactly the recovery source
+        // for producer-broken PUA mappings (e.g. XeTeX small-caps subsets);
+        // symbolic/icon fonts keep their PUA semantics.
+        if (pua && (info.symbolic() || info.icons())) {
             return unicode;
         }
         Lookup lookup = lookups.get(font.getCOSObject());
@@ -242,8 +246,13 @@ final class UnicodeRecovery {
                 }
                 if (cmap != null) {
                     List<Integer> codes = cmap.getCharCodes(gid);
-                    if (codes != null && !codes.isEmpty()) {
-                        return Character.toString(codes.getFirst());
+                    if (codes != null) {
+                        for (int cp : codes) {
+                            String s = Character.toString(cp);
+                            if (!privateUse(s)) {
+                                return s;
+                            }
+                        }
                     }
                 }
                 String name = post == null ? null : post.getName(gid);
@@ -251,6 +260,17 @@ final class UnicodeRecovery {
                     name = WGL4Names.getGlyphName(gid);
                 }
                 String text = name == null ? null : GlyphList.getAdobeGlyphList().toUnicode(name);
+                if (text == null && name != null) {
+                    // Variant/ligature glyph names spell their base characters:
+                    // f_i -> fi, n.sc -> n, one.osf -> 1 (XeTeX PUA subsets).
+                    text = LigatureNames.text(name, GlyphList.getAdobeGlyphList());
+                }
+                if (text == null && name != null) {
+                    int dot = name.indexOf('.');
+                    if (dot > 0) {
+                        text = GlyphList.getAdobeGlyphList().toUnicode(name.substring(0, dot));
+                    }
+                }
                 return text == null || privateUse(text) ? null : text;
             } catch (IOException | RuntimeException e) {
                 return null;
