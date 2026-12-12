@@ -7,7 +7,7 @@ import org.commonmark.renderer.html.UrlSanitizer;
 
 final class SafeUrls implements UrlSanitizer {
 
-    private static final Pattern LINK = Pattern.compile("(?i)(?:https?://|mailto:|#).*", Pattern.DOTALL);
+    private static final Pattern LINK = Pattern.compile("(?i)(?:https?://|ftp://|mailto:|tel:|xmpp:|#).*", Pattern.DOTALL);
 
     private static final Pattern PICTURE = Pattern.compile(
             "(?i)data:image/(?:png|jpeg|jpg|gif|webp|bmp|svg\\+xml)[;,].*", Pattern.DOTALL);

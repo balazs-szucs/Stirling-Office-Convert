@@ -39,7 +39,8 @@ public final class Links {
         String lower = u.toLowerCase(Locale.ROOT);
         if (lower.startsWith("mailto:")) {
             u = mail(u);
-        } else if (!(lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("ftp://"))) {
+        } else if (!(lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("ftp://")
+                || lower.startsWith("tel:") || lower.startsWith("xmpp:"))) {
             return null;
         }
         StringBuilder sb = new StringBuilder(u.length());

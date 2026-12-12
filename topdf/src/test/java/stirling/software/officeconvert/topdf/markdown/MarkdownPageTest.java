@@ -62,7 +62,7 @@ class MarkdownPageTest {
         assertTrue(html.contains("href=\"http://www.commonmark.org/help\">www.commonmark.org/help</a>,"), html);
         assertTrue(html.contains("href=\"https://example.com/a_(b)\">https://example.com/a_(b)</a>)."), html);
         assertTrue(html.contains("href=\"mailto:foo@bar.baz\">foo@bar.baz</a>."), html);
-        assertFalse(html.contains("href=\"ftp://"), html);
+        assertTrue(html.contains("href=\"ftp://foo.bar.baz\">ftp://foo.bar.baz</a> and"), html);
         assertTrue(html.contains("href=\"https://x.example/#q\""), html);
         assertFalse(html.contains("no.example\""), html);
         assertFalse(html.contains("href=\"http://www.a_b"), html);
@@ -73,6 +73,44 @@ class MarkdownPageTest {
         String html = body("`www.example.com` [see www.example.com](https://a.example)\n");
         assertTrue(html.contains("<code>www.example.com</code>"), html);
         assertEquals(1, html.split("<a ", -1).length - 1, html);
+    }
+
+    @Test
+    void extendedAutolinksTrimASemicolonThatIsNotAnEntity() {
+        String html = body("www.google.com/search?q=x; www.example.com/a;. (www.example.com/a_(b)); "
+                + "https://example.com/a;. www.example.com/a&hl; www.example.com/a&;\n");
+        assertTrue(html.contains("href=\"http://www.google.com/search?q=x\">www.google.com/search?q=x</a>;"), html);
+        assertTrue(html.contains("href=\"http://www.example.com/a\">www.example.com/a</a>;."), html);
+        assertTrue(html.contains("href=\"http://www.example.com/a_(b)\">www.example.com/a_(b)</a>);"), html);
+        assertTrue(html.contains("href=\"https://example.com/a\">https://example.com/a</a>;."), html);
+        assertTrue(html.contains("href=\"http://www.example.com/a\">www.example.com/a</a>&amp;hl;"), html);
+        assertTrue(html.contains("href=\"http://www.example.com/a&amp;\">www.example.com/a&amp;</a>;"), html);
+    }
+
+    @Test
+    void protocolAutolinksKeepTheirSchemeInTheLabel() {
+        String html = body("mailto:foo@bar.baz mailto:a.b-c_d@a.b. mailto:a.b-c_d@a.b-\n\n"
+                + "xmpp:foo@bar.baz xmpp:foo@bar.baz. xmpp:foo@bar.baz/txt@bin.com xmpp:foo@bar.baz/txt/bin\n");
+        assertTrue(html.contains("href=\"mailto:foo@bar.baz\">mailto:foo@bar.baz</a>"), html);
+        assertTrue(html.contains("href=\"mailto:a.b-c_d@a.b\">mailto:a.b-c_d@a.b</a>."), html);
+        assertFalse(html.contains("href=\"mailto:a.b-c_d@a.b-\">"), html);
+        assertTrue(html.contains("mailto:a.b-c_d@a.b-</p>"), html);
+        assertTrue(html.contains("href=\"xmpp:foo@bar.baz\">xmpp:foo@bar.baz</a>"), html);
+        assertTrue(html.contains("href=\"xmpp:foo@bar.baz\">xmpp:foo@bar.baz</a>."), html);
+        assertTrue(html.contains("href=\"xmpp:foo@bar.baz/txt@bin.com\">xmpp:foo@bar.baz/txt@bin.com</a>"), html);
+        assertTrue(html.contains("href=\"xmpp:foo@bar.baz/txt\">xmpp:foo@bar.baz/txt</a>/bin"), html);
+    }
+
+    @Test
+    void angleAutolinksKeepSafeSchemesAndRejectBadOnes() {
+        String html = body("<tel:+1-555-0100> <foo@bar> <ftp://foo.bar.baz> <m:abc> "
+                + "<abcdefghijklmnopqrstuvwxyzabcdefg:xyz> <https://example.com>\n");
+        assertTrue(html.contains("href=\"tel:+1-555-0100\">tel:+1-555-0100</a>"), html);
+        assertTrue(html.contains("href=\"mailto:foo@bar\">foo@bar</a>"), html);
+        assertTrue(html.contains("href=\"ftp://foo.bar.baz\">ftp://foo.bar.baz</a>"), html);
+        assertTrue(html.contains("&lt;m:abc&gt;"), html);
+        assertTrue(html.contains("&lt;abcdefghijklmnopqrstuvwxyzabcdefg:xyz&gt;"), html);
+        assertTrue(html.contains("href=\"https://example.com\""), html);
     }
 
     @Test

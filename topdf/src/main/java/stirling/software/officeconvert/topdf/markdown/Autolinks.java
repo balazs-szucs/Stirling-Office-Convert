@@ -173,7 +173,7 @@ final class Autolinks implements PostProcessor {
                 if (k >= start && k < end - 2 && s.charAt(k) == '&') {
                     end = k;
                 } else {
-                    break;
+                    end--;
                 }
             } else {
                 break;
@@ -213,7 +213,30 @@ final class Autolinks implements PostProcessor {
         if (last == '-' || last == '_') {
             return null;
         }
+        for (String protocol : new String[] {"mailto:", "xmpp:"}) {
+            int proto = start - protocol.length();
+            if (proto < done || proto > 0 && Character.isLetterOrDigit(s.charAt(proto - 1))
+                    || !s.regionMatches(true, proto, protocol, 0, protocol.length())) {
+                continue;
+            }
+            int end = i;
+            if (protocol.equals("xmpp:") && end < s.length() && s.charAt(end) == '/') {
+                int r = end + 1;
+                while (r < s.length() && resourceChar(s.charAt(r))) {
+                    r++;
+                }
+                int trimmed = trail(s, proto, r);
+                if (trimmed > end + 1) {
+                    end = trimmed;
+                }
+            }
+            return new int[] {proto, end, 3};
+        }
         return new int[] {start, i, 2};
+    }
+
+    private static boolean resourceChar(char c) {
+        return c < 128 && (Character.isLetterOrDigit(c) || c == '@' || c == '.');
     }
 
     private static boolean local(char c) {

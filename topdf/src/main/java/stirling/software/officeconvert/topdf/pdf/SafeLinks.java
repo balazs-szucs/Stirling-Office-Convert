@@ -30,7 +30,12 @@ public final class SafeLinks {
             if (u.length() <= "mailto:".length()) {
                 return null;
             }
-        } else if (lower.startsWith("http://") || lower.startsWith("https://")) {
+        } else if (lower.startsWith("tel:") || lower.startsWith("xmpp:")) {
+            int colon = u.indexOf(':');
+            if (colon < 0 || u.length() <= colon + 1) {
+                return null;
+            }
+        } else if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("ftp://")) {
             String rest = u.substring(u.indexOf("//") + 2);
             if (rest.isEmpty() || rest.startsWith("/")) {
                 return null;

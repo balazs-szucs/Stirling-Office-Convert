@@ -144,6 +144,29 @@ class MarkdownToPdfTest {
     }
 
     @Test
+    void autolinkTrimmingAndSchemesReachPdfAnnotations() throws IOException {
+        String md = "See www.example.com/search?q=x; and (https://example.com/a_(b)); ftp://foo.bar.baz/path; "
+                + "xmpp:foo@bar.baz/txt mailto:foo@bar.baz. <tel:+1-555-0100>\n";
+        try (PDDocument doc = convert(write("autolinks.md", md), OPTIONS)) {
+            List<String> uris = new ArrayList<>();
+            for (PDPage page : doc.getPages()) {
+                for (PDAnnotation a : page.getAnnotations()) {
+                    if (a instanceof PDAnnotationLink link && link.getAction() instanceof PDActionURI uri) {
+                        uris.add(uri.getURI());
+                    }
+                }
+            }
+            assertTrue(uris.containsAll(List.of("http://www.example.com/search?q=x", "https://example.com/a_(b)",
+                    "ftp://foo.bar.baz/path", "xmpp:foo@bar.baz/txt", "mailto:foo@bar.baz", "tel:+1-555-0100")),
+                    uris.toString());
+            assertFalse(uris.stream().anyMatch(u -> u.endsWith(";") || u.endsWith(");")), uris.toString());
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("mailto:foo@bar.baz"), text);
+            assertTrue(text.contains("xmpp:foo@bar.baz/txt"), text);
+        }
+    }
+
+    @Test
     void codeIsSetInAMonospacedFont() throws IOException {
         try (PDDocument doc = convert(write("code.md", "Text\n\n```\nfixed_width()\n```\n"), OPTIONS)) {
             boolean fixed = false;
