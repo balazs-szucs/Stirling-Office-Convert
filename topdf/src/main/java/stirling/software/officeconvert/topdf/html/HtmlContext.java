@@ -151,8 +151,7 @@ final class HtmlContext {
         return d;
     }
 
-    /** Whether a child of {@code e}, or anything inside one, lays out as a row of columns; each element is
-     * judged once per document. */
+    /** Whether a child of {@code e}, or anything inside one, lays out as a row of columns; each element is judged once per */
     boolean holdsRow(Element e, Look look, float room) {
         for (Element c : e.children()) {
             if (widestRow(c, look, room) > 0) {
@@ -216,8 +215,7 @@ final class HtmlContext {
         return rows.get(root);
     }
 
-    /** Content that cannot wrap, like a preformatted line or a fixed width, wants to reach {@code pt} from the
-     * left edge of the text area. */
+    /** Content that cannot wrap, like a preformatted line or a fixed width, wants to reach {@code pt} from the left edge of */
     void wants(float pt) {
         if (scrollers == 0) {
             wanted = Math.max(wanted, Math.min(pt, 1e6f));
@@ -401,6 +399,57 @@ final class HtmlContext {
         Map<String, String[]> out = new java.util.LinkedHashMap<>();
         pairs.forEach((k, v) -> out.put(k, v.toArray(String[]::new)));
         return out;
+    }
+
+    /** A ::first-line rule waiting for the first paragraph flushed inside its element. */
+    static final class FirstLine {
+        final Map<String, String> declarations;
+        final Look look;
+        boolean done;
+
+        FirstLine(Map<String, String> declarations, Look look) {
+            this.declarations = declarations;
+            this.look = look;
+        }
+    }
+
+    private final java.util.Deque<FirstLine> firstLines = new java.util.ArrayDeque<>();
+
+    FirstLine pushFirstLine(Element e, Look look) {
+        Map<String, String> d = cascade.firstLine(e);
+        if (d.isEmpty()) {
+            return null;
+        }
+        Map<String, String> copy = new HashMap<>(d);
+        Vars.resolve(copy, look.vars);
+        Css.expandShorthands(copy);
+        FirstLine fl = new FirstLine(copy, look);
+        firstLines.push(fl);
+        return fl;
+    }
+
+    void popFirstLine(FirstLine fl) {
+        if (fl != null) {
+            firstLines.remove(fl);
+        }
+    }
+
+    /** The innermost unclaimed ::first-line, marking every waiting one spent: they share the same first line. */
+    FirstLine claimFirstLine() {
+        FirstLine found = null;
+        for (FirstLine fl : firstLines) {
+            if (!fl.done) {
+                found = fl;
+                break;
+            }
+        }
+        if (found == null) {
+            return null;
+        }
+        for (FirstLine fl : firstLines) {
+            fl.done = true;
+        }
+        return found;
     }
 
     Map<String, String> targetBookmarks() {

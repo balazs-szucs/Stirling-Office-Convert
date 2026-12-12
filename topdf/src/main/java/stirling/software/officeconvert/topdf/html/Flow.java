@@ -29,8 +29,7 @@ import stirling.software.officeconvert.model.Table;
 import stirling.software.officeconvert.sink.Links;
 import stirling.software.officeconvert.topdf.docx.BlockFlow;
 
-/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space
- * before the next paragraph, and padding and nesting add up to its indents. */
+/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space */
 final class Flow {
 
     // Compiled once: String.matches compiles its pattern again on every call, once per element here
@@ -931,7 +930,9 @@ final class Flow {
         if (paddedCell && fill < 0) {
             fill = frame.shading();
         }
+        HtmlContext.FirstLine firstLine = ctx.pushFirstLine(e, look);
         if (columns(e, d, look, frame, depth, left, right, top, bottom, fill)) {
+            ctx.popFirstLine(firstLine);
             return;
         }
         TextFit.measureFixed(ctx, e, d, look, frame, left, right);
@@ -947,7 +948,11 @@ final class Flow {
         }
         boolean tall = !absolutes.isEmpty() && BoxCss.height(d, look) > 0 && e.selectFirst("table") == null;
         if (plan == null && (tall || boxed(e, tag, d, fill, paddedCell)) && !ctx.holdsRow(e, look, inner.width())) {
-            box(e, d, look, frame, depth, fill, top, bottom, absolutes);
+            try {
+                box(e, d, look, frame, depth, fill, top, bottom, absolutes);
+            } finally {
+                ctx.popFirstLine(firstLine);
+            }
             return;
         }
         boolean avoid = !inCell && BoxCss.avoidsBreaks(d);
@@ -1109,6 +1114,7 @@ final class Flow {
         if (avoiding == 0) {
             keepTogether();
         }
+        ctx.popFirstLine(firstLine);
     }
 
     private boolean columns(Element e, Map<String, String> d, Look look, Frame frame, int depth, float left,
@@ -2006,6 +2012,12 @@ final class Flow {
         if (clipLeft != Float.MAX_VALUE && !fits(p)) {
             return;
         }
+        if (!paragraphsOnly) {
+            HtmlContext.FirstLine fl = ctx.claimFirstLine();
+            if (fl != null) {
+                firstLine(p, fl);
+            }
+        }
         TextFit.measureUnwrapped(ctx, p, blockLook.whiteSpace);
         p.anchors.addAll(pendingAnchors);
         pendingAnchors.clear();
@@ -2015,6 +2027,82 @@ final class Flow {
             p.keepNext = true;
         }
         emit(p);
+    }
+
+    // Restyle the runs of the first formatted line: tokens are measured at their restyled size, so a larger ::first-line font
+    private void firstLine(Paragraph p, HtmlContext.FirstLine fl) {
+        Map<String, String> d = fl.declarations;
+        RunStyle tmpl = fl.look.child(d, Math.max(24, blockFrame.width()), true).run();
+        boolean font = d.containsKey("font-family");
+        boolean size = d.containsKey("font-size");
+        boolean weight = d.containsKey("font-weight");
+        boolean style = d.containsKey("font-style");
+        boolean variant = d.containsKey("font-variant");
+        boolean color = d.containsKey("color");
+        boolean bg = d.containsKey("background-color");
+        boolean spacing = d.containsKey("letter-spacing");
+        boolean decoration = d.containsKey("text-decoration");
+        boolean valign = d.containsKey("vertical-align");
+        float avail = Math.max(24, blockFrame.width() - p.indentLeft - p.indentRight
+                - Math.max(0, p.indentFirst));
+        List<Inline> out = new ArrayList<>(p.inlines.size() + 4);
+        float x = 0;
+        boolean any = false;
+        boolean done = false;
+        for (Inline in : p.inlines) {
+            if (done || !(in instanceof Inline.Text t)) {
+                if (in instanceof Inline.Break) {
+                    done = true;
+                }
+                out.add(in);
+                continue;
+            }
+            RunStyle base = t.style();
+            String text = t.text();
+            int i = 0;
+            while (i < text.length()) {
+                boolean space = text.charAt(i) == ' ' || text.charAt(i) == '\t' || text.charAt(i) == '\u00a0';
+                int j = i + 1;
+                while (j < text.length()
+                        && (text.charAt(j) == ' ' || text.charAt(j) == '\t' || text.charAt(j) == '\u00a0') == space) {
+                    j++;
+                }
+                String token = text.substring(i, j);
+                if (space) {
+                    RunStyle own = any ? merged(base, tmpl, font, size, weight, style, variant, color, bg, spacing,
+                            decoration, valign) : base;
+                    out.add(new Inline.Text(token, own, t.link(), t.anchorPage()));
+                    if (any) {
+                        x += Measure.width(token, own);
+                    }
+                    i = j;
+                    continue;
+                }
+                RunStyle styled = merged(base, tmpl, font, size, weight, style, variant, color, bg, spacing,
+                        decoration, valign);
+                float w = Measure.width(token, styled);
+                if (any && x + w > avail) {
+                    done = true;
+                    out.add(new Inline.Text(text.substring(i), base, t.link(), t.anchorPage()));
+                    break;
+                }
+                out.add(new Inline.Text(token, styled, t.link(), t.anchorPage()));
+                x += w;
+                any = true;
+                i = j;
+            }
+        }
+        p.inlines.clear();
+        p.inlines.addAll(out);
+    }
+
+    private static RunStyle merged(RunStyle s, RunStyle t, boolean font, boolean size, boolean weight, boolean style,
+            boolean variant, boolean color, boolean bg, boolean spacing, boolean decoration, boolean valign) {
+        return new RunStyle(font ? t.font() : s.font(), size ? t.size() : s.size(), weight ? t.bold() : s.bold(),
+                style ? t.italic() : s.italic(), decoration ? t.underline() : s.underline(),
+                decoration ? t.strike() : s.strike(), color ? t.rgb() : s.rgb(), bg ? t.highlight() : s.highlight(),
+                valign ? t.vertAlign() : s.vertAlign(), s.symbol(), spacing ? t.spacing() : s.spacing(), s.scale(),
+                variant ? t.smallCaps() : s.smallCaps(), s.border(), s.lineHeight(), s.math());
     }
 
     // Spends the clip on a paragraph by its estimated height: whole lines that fit stay, the rest is cut

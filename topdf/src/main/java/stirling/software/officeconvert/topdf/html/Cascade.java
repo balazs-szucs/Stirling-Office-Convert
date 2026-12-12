@@ -23,9 +23,7 @@ import org.jsoup.select.QueryParser;
 
 import stirling.software.officeconvert.topdf.io.InterruptibleChars;
 
-/** The declarations each element gets from the document's style sheets, then its own style attribute. Rules are
- * indexed by the id, class or tag their last step needs, as browsers do, so an element is only tested against rules
- * that can match it. */
+/** The declarations each element gets from the document's style sheets, then its own style attribute. */
 final class Cascade {
 
     // Selector work past this much for one document stops matching, each test weighed by cost(selector): the rest
@@ -68,6 +66,9 @@ final class Cascade {
     private final Set<String> sheets = new HashSet<>();
     private final List<WebFonts.Face> faces = new ArrayList<>();
     private final List<Generated.Rule> pseudoRules = new ArrayList<>();
+    private final List<Generated.Rule> firstLineRules = new ArrayList<>();
+    private final Map<Element, Map<String, String>> firstLineCache = new IdentityHashMap<>();
+    private List<Generated.Rule> firstLineSorted;
     private final Map<Element, Map<String, String>> generated = new IdentityHashMap<>();
     private long sheetChars;
 
@@ -76,6 +77,9 @@ final class Cascade {
     private static final int MAX_NAMED_PAGES = 64;
 
     private static final Pattern GENERATED = Pattern.compile("(.*?)::?(before|after)\\s*", Pattern.CASE_INSENSITIVE
+            | Pattern.DOTALL);
+
+    private static final Pattern FIRST_LINE = Pattern.compile("(.*?)::?first-line\\s*", Pattern.CASE_INSENSITIVE
             | Pattern.DOTALL);
 
     /** {@code viewportPx} is the width media queries see, the page's text width in CSS pixels. */
@@ -148,6 +152,19 @@ final class Cascade {
                     Map<String, String> own = named.computeIfAbsent(rule.selector().substring(6), k -> new HashMap<>());
                     put(own, rule.declarations(), false);
                     put(own, rule.declarations(), true);
+                }
+                continue;
+            }
+            Matcher firstLine = FIRST_LINE.matcher(rule.selector());
+            if (firstLine.matches()) {
+                String base = firstLine.group(1).isBlank() ? "*" : usable(firstLine.group(1).strip());
+                if (base != null && firstLineRules.size() < Generated.MAX_RULES) {
+                    try {
+                        firstLineRules.add(new Generated.Rule(QueryParser.parse(base),
+                                "first-line", specificity(base), order, rule.declarations()));
+                    } catch (RuntimeException e) {
+                        // a selector shape the parser refuses keeps its place in the cascade as a no-op
+                    }
                 }
                 continue;
             }
@@ -948,6 +965,48 @@ final class Cascade {
 
     List<Generated.Rule> pseudoRules() {
         return pseudoRules;
+    }
+
+    /** The merged ::first-line declarations matching {@code e}, plain keys only (!important already applied). */
+    Map<String, String> firstLine(Element e) {
+        if (firstLineRules.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> known = firstLineCache.get(e);
+        if (known != null) {
+            return known;
+        }
+        if (firstLineSorted == null) {
+            firstLineSorted = new ArrayList<>(firstLineRules);
+            firstLineSorted.sort(Comparator.comparingInt(Generated.Rule::specificity)
+                    .thenComparingInt(Generated.Rule::order));
+        }
+        Map<String, String> out = new HashMap<>();
+        Set<String> important = new HashSet<>();
+        for (Generated.Rule r : firstLineSorted) {
+            boolean hit;
+            try {
+                hit = r.evaluator().matches(doc, e);
+            } catch (RuntimeException ex) {
+                hit = false;
+            }
+            if (!hit) {
+                continue;
+            }
+            for (Map.Entry<String, String> d : r.declarations().entrySet()) {
+                String key = d.getKey();
+                if (key.startsWith(Css.IMPORTANT_MARK)) {
+                    String plain = key.substring(Css.IMPORTANT_MARK.length());
+                    out.put(plain, d.getValue());
+                    important.add(plain);
+                } else if (!important.contains(key)) {
+                    out.put(key, d.getValue());
+                }
+            }
+        }
+        Map<String, String> result = out.isEmpty() ? Map.of() : Collections.unmodifiableMap(out);
+        firstLineCache.put(e, result);
+        return result;
     }
 
     void match(Element e) {
