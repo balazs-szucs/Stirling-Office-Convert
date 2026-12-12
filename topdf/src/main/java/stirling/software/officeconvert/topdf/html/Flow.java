@@ -1713,6 +1713,45 @@ final class Flow {
         return cell;
     }
 
+    // A flex/grid item that declares break-inside: avoid keeps its whole line together, as a native table row
+    // does, unless the item is taller than a page, in which case a browser breaks it anyway
+    private boolean itemAvoids(Element item, Table.Cell cell, float width, Look look) {
+        return item != null && !cell.empty() && BoxCss.avoidsBreaks(ctx.declared(item, look))
+                && fitsOnPage(cell, width, look);
+    }
+
+    private boolean fitsOnPage(Table.Cell cell, float width, Look look) {
+        float height = 0;
+        for (Paragraph p : cell.flatParagraphs()) {
+            float size = Math.max(1, look.size);
+            int chars = 0;
+            int breaks = 0;
+            for (Inline in : p.inlines) {
+                if (in instanceof Inline.Text t) {
+                    chars += t.text().length();
+                    if (t.style() != null) {
+                        size = Math.max(size, t.style().size());
+                    }
+                } else if (in instanceof Inline.Break) {
+                    breaks++;
+                }
+            }
+            float line = p.lineHeight > 0 ? p.lineHeight
+                    : look.linePoints > 0 ? look.linePoints
+                    : size * (look.lineMultiple > 0 ? look.lineMultiple : 1.2f);
+            float perLine = Math.max(1, width / (0.5f * size));
+            int lines = breaks + (chars > 0 ? (int) Math.ceil(chars / perLine) : 0);
+            if (lines == 0 && !p.inlines.isEmpty()) {
+                lines = 1;
+            }
+            height += lines * line + Math.max(0, p.spaceBefore) + Math.max(0, p.spaceAfter);
+            if (height * 1.5f > ctx.pageRoom()) {
+                return false;
+            }
+        }
+        return height * 1.5f <= ctx.pageRoom();
+    }
+
     private void row(Layout.Plan plan, Look look, Frame frame, int depth) throws IOException {
         flush();
         Table t = new Table();
@@ -1735,6 +1774,9 @@ final class Flow {
                     Table.Cell cell = cell(item, look, frame, widths[0] * a[1], plan.gap(), depth);
                     cell.gridSpan = a[1];
                     cell.vMerge = a[2];
+                    if (itemAvoids(item, cell, widths[0] * a[1], look)) {
+                        row.splits = false;
+                    }
                     row.cells.add(cell);
                 }
                 t.rows.add(row);
@@ -1749,6 +1791,9 @@ final class Flow {
                 Table.Cell cell = cell(item, look, frame, widths[c], plan.gap(), depth);
                 if (item != null) {
                     placed.put(cell, item);
+                }
+                if (itemAvoids(item, cell, widths[c], look)) {
+                    row.splits = false;
                 }
                 row.cells.add(cell);
             }
