@@ -7,8 +7,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -39,6 +41,10 @@ public final class Salvage {
     private static final Pattern CATALOG = Pattern.compile("/Type\\s*/Catalog(?![A-Za-z0-9])");
 
     private static final Pattern PAGES_REF = Pattern.compile("/Pages\\s+(\\d+)\\s+(\\d+)\\s+R");
+
+    private static final Pattern PAGES_NODE = Pattern.compile("/Type\\s*/Pages(?![A-Za-z0-9])");
+
+    private static final Pattern KID_REF = Pattern.compile("(\\d+)\\s+\\d+\\s+R");
 
     private static final Pattern OBJECT_STREAM = Pattern.compile("/Type\\s*/ObjStm(?![A-Za-z0-9])");
 
@@ -105,7 +111,19 @@ public final class Salvage {
         if (pages.isEmpty()) {
             return null;
         }
-        pages.sort((a, b) -> Long.compare(order.get(a), order.get(b)));
+        // The latest page tree is authoritative: a page removed from /Kids (or
+        // superseded by a new page object) in a later incremental revision must
+        // not be resurrected just because its old body is still in the file.
+        // Fall back to every page body found only when no tree resolves.
+        List<Integer> declared = declaredPages(bodies, order, catalog, pages);
+        if (declared != null) {
+            if (declared.isEmpty()) {
+                return null;
+            }
+            pages = declared;
+        } else {
+            pages.sort((a, b) -> Long.compare(order.get(a), order.get(b)));
+        }
         int highest = Math.max(offsets.lastKey(), packed.isEmpty() ? 0 : packed.lastKey());
         int next = highest + 1;
         int pagesNumber = next++;
@@ -189,8 +207,20 @@ public final class Salvage {
             int start = byOffset.get(k).getValue();
             int end = k + 1 < byOffset.size() ? byOffset.get(k + 1).getValue() : data.length;
             String body = text.substring(start, Math.min(end, start + (1 << 16)));
+            // Bound the head at this object's own end: in an incremental file the
+            // span to the next object's last occurrence can contain earlier
+            // revisions of other objects, whose dictionaries must not leak into
+            // this object's page/catalog detection.
+            int limit = body.length();
+            int endobj = body.indexOf("endobj");
+            if (endobj >= 0) {
+                limit = Math.min(limit, endobj);
+            }
             int stream = body.indexOf("stream");
-            String head = stream >= 0 ? body.substring(0, stream) : body;
+            if (stream >= 0) {
+                limit = Math.min(limit, stream);
+            }
+            String head = body.substring(0, limit);
             bodies.put(number, head);
             order.put(number, (long) start << 20);
             if (stream >= 0 && left[0] > 0 && OBJECT_STREAM.matcher(head).find()) {
@@ -211,6 +241,100 @@ public final class Salvage {
             }
         }
         return catalog;
+    }
+
+    /**
+     * Pages in document order from the latest catalog's page tree, or {@code null}
+     * when no tree resolves completely (missing catalog/Pages/Kids, a kid with no
+     * page body, or a cycle), the caller then falls back to every page body found.
+     * An empty list means the tree resolves and declares no pages.
+     */
+    private static List<Integer> declaredPages(Map<Integer, String> bodies, Map<Integer, Long> order,
+            int catalog, List<Integer> candidates) {
+        Integer root = null;
+        if (catalog >= 0) {
+            Matcher m = PAGES_REF.matcher(bodies.getOrDefault(catalog, ""));
+            if (m.find()) {
+                try {
+                    int number = Integer.parseInt(m.group(1));
+                    if (bodies.containsKey(number)) {
+                        root = number;
+                    }
+                } catch (NumberFormatException ignored) {
+                    root = null;
+                }
+            }
+        }
+        if (root == null) {
+            long best = -1;
+            for (Map.Entry<Integer, String> e : bodies.entrySet()) {
+                if (PAGES_NODE.matcher(e.getValue()).find() && e.getValue().contains("/Kids")
+                        && order.getOrDefault(e.getKey(), 0L) > best) {
+                    best = order.getOrDefault(e.getKey(), 0L);
+                    root = e.getKey();
+                }
+            }
+        }
+        if (root == null) {
+            return null;
+        }
+        List<Integer> out = new ArrayList<>();
+        return collect(bodies, root, new HashSet<>(candidates), new HashSet<>(), out) ? out : null;
+    }
+
+    private static boolean collect(Map<Integer, String> bodies, int node, Set<Integer> candidates,
+            Set<Integer> seen, List<Integer> out) {
+        if (!seen.add(node)) {
+            return false;
+        }
+        String head = bodies.get(node);
+        if (head == null) {
+            return false;
+        }
+        if (PAGE.matcher(head).find() && !head.contains("/Kids")) {
+            if (!candidates.contains(node)) {
+                return false;
+            }
+            if (!out.contains(node)) {
+                out.add(node);
+            }
+            return true;
+        }
+        List<Integer> kids = kidRefs(head);
+        if (kids == null) {
+            return false;
+        }
+        for (int kid : kids) {
+            if (!collect(bodies, kid, candidates, seen, out)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static List<Integer> kidRefs(String head) {
+        int at = head.indexOf("/Kids");
+        if (at < 0) {
+            return null;
+        }
+        int open = head.indexOf('[', at);
+        if (open < 0) {
+            return null;
+        }
+        int close = head.indexOf(']', open);
+        if (close < 0) {
+            return null;
+        }
+        List<Integer> refs = new ArrayList<>();
+        Matcher m = KID_REF.matcher(head.substring(open + 1, close));
+        while (m.find()) {
+            try {
+                refs.add(Integer.parseInt(m.group(1)));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return refs;
     }
 
     private static long appendPacked(TreeMap<Integer, String> packed, int pagesNumber, StringBuilder added,
