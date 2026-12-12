@@ -45,7 +45,7 @@ final class PngStream {
         boolean palette = type == 3;
         boolean depthOk = palette ? depth == 1 || depth == 2 || depth == 4 || depth == 8 : depth == 8;
         if (channels == 0 || !depthOk || png[26] != 0 || png[27] != 0 || png[28] != 0 || width < 1 || height < 1
-                || width > MAX_WIDTH || width * height > PictureDecoder.DECODE_PIXELS) {
+                || width > MAX_WIDTH || width * height > PictureDecoder.MAX_PIXELS) {
             return null;
         }
         byte[][] tables = tables(png);

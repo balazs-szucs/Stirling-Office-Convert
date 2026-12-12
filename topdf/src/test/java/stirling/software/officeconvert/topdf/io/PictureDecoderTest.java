@@ -32,6 +32,47 @@ class PictureDecoderTest {
         }
     }
 
+    // Past DECODE_PIXELS the row-streaming PNG path still runs, so a large PNG keeps every pixel
+    // instead of being subsampled by the raster decode fallback (a large JPEG is passed through)
+    @Test
+    void streamsPngPastTheDecodeCapWithoutSubsampling() throws Exception {
+        int w = 8000, h = 4100; // 32.8 MP, just past the 32 MP decode cap
+        byte[] png = solidPng(w, h);
+        try (PDDocument doc = new PDDocument()) {
+            DecodedPicture p = PictureDecoder.decode(doc, png);
+            assertEquals(PictureDecoder.Kind.PNG, p.kind());
+            assertEquals(w, p.image().getWidth());
+            assertEquals(h, p.image().getHeight());
+        }
+    }
+
+    private static byte[] solidPng(int w, int h) throws IOException {
+        byte[] row = new byte[1 + w * 3];
+        for (int x = 0; x < w; x++) {
+            row[1 + x * 3] = 10;
+            row[1 + x * 3 + 1] = 20;
+            row[1 + x * 3 + 2] = 30;
+        }
+        java.util.zip.Deflater deflater = new java.util.zip.Deflater();
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        try (java.util.zip.DeflaterOutputStream out = new java.util.zip.DeflaterOutputStream(compressed, deflater)) {
+            for (int y = 0; y < h; y++) {
+                out.write(row);
+            }
+        }
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        png.write(new byte[] {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10});
+        ByteBuffer ihdr = ByteBuffer.allocate(13).putInt(w).putInt(h).put((byte) 8).put((byte) 2)
+                .put((byte) 0).put((byte) 0).put((byte) 0);
+        chunk(png, "IHDR", ihdr.array());
+        byte[] idat = compressed.toByteArray();
+        for (int at = 0; at < idat.length; at += 65536) {
+            chunk(png, "IDAT", java.util.Arrays.copyOfRange(idat, at, Math.min(idat.length, at + 65536)));
+        }
+        chunk(png, "IEND", new byte[0]);
+        return png.toByteArray();
+    }
+
     @Test
     void refusesHugePicturesFromTheirHeader() throws Exception {
         byte[] png = pngHeader(20_000, 20_000);

@@ -253,8 +253,10 @@ public final class PictureDecoder {
             image = dct(doc, data, frame);
         } else if (kind == Kind.JPEG) {
             image = quietly(() -> JPEGFactory.createFromByteArray(doc, data));
-        } else if (kind == Kind.PNG && pixels <= DECODE_PIXELS) {
-            if (passesThrough(data)) {
+        } else if (kind == Kind.PNG) {
+            // PDFBox decodes the whole picture, so it stays under the decode cap; the row-streaming
+            // PngStream runs at any size up to MAX_PIXELS and keeps every pixel instead of subsampling
+            if (pixels <= DECODE_PIXELS && passesThrough(data)) {
                 image = quietly(() -> PDImageXObject.createFromByteArray(doc, data, "picture.png"));
             }
             if (image == null) {
