@@ -938,6 +938,92 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         }
         sb.append("/>");
         emit(sb);
+        if (stroke) {
+            capDots(shape, sp, gs, element, ctm);
+        }
+    }
+
+    private void capDots(
+            Shape shape, Paint sp, PDGraphicsState gs, AffineTransform element, AffineTransform ctm) {
+        int cap = gs.getLineCap();
+        if ((cap != 1 && cap != 2) || sp.value() == null || sp.opacity() <= 0) {
+            return;
+        }
+        double device = Math.sqrt(Math.abs(ctm.getDeterminant()));
+        double scale = element == null ? device : 1;
+        double w = gs.getLineWidth() * scale;
+        if (!(gs.getLineWidth() > 0)) {
+            w = 0.35 * scale / Math.max(1e-9, device);
+        }
+        if (!(w > 0) || !Double.isFinite(w)) {
+            return;
+        }
+        double[] c = new double[6];
+        double startX = 0;
+        double startY = 0;
+        boolean degenerate = false;
+        boolean lined = false;
+        for (PathIterator it = shape.getPathIterator(null); !it.isDone(); it.next()) {
+            int type = it.currentSegment(c);
+            switch (type) {
+                case PathIterator.SEG_MOVETO -> {
+                    if (degenerate && lined) {
+                        capDot(startX, startY, w, cap, sp, element);
+                    }
+                    startX = c[0];
+                    startY = c[1];
+                    degenerate = true;
+                    lined = false;
+                }
+                case PathIterator.SEG_LINETO -> {
+                    lined |= degenerate && c[0] == startX && c[1] == startY;
+                    degenerate &= c[0] == startX && c[1] == startY;
+                }
+                case PathIterator.SEG_CLOSE -> {
+                }
+                default -> degenerate = false;
+            }
+        }
+        if (degenerate && lined) {
+            capDot(startX, startY, w, cap, sp, element);
+        }
+    }
+
+    private void capDot(double x, double y, double w, int cap, Paint sp, AffineTransform element) {
+        StringBuilder sb = new StringBuilder(160);
+        sb.append(cap == 1 ? "<circle" : "<rect");
+        if (cap == 1) {
+            sb.append(" cx=\"");
+            Num.append(sb, x, 3);
+            sb.append("\" cy=\"");
+            Num.append(sb, y, 3);
+            sb.append("\" r=\"");
+            Num.append(sb, w / 2, 3);
+            sb.append('"');
+        } else {
+            sb.append(" x=\"");
+            Num.append(sb, x - w / 2, 3);
+            sb.append("\" y=\"");
+            Num.append(sb, y - w / 2, 3);
+            sb.append("\" width=\"");
+            Num.append(sb, w, 3);
+            sb.append("\" height=\"");
+            Num.append(sb, w, 3);
+            sb.append('"');
+        }
+        if (element != null) {
+            sb.append(" transform=\"");
+            Num.matrix(sb, element);
+            sb.append('"');
+        }
+        sb.append(" fill=\"").append(sp.value()).append('"');
+        if (sp.opacity() < 1) {
+            sb.append(" fill-opacity=\"");
+            Num.append(sb, sp.opacity(), 3);
+            sb.append('"');
+        }
+        sb.append("/>");
+        emit(sb);
     }
 
     private void strokeAttributes(StringBuilder sb, Paint sp, PDGraphicsState gs, double scale, double device) {
