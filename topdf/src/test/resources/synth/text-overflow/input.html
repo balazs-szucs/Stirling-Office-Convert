@@ -1,0 +1,20 @@
+<!doctype html>
+<html><head><style>
+@page { margin: 0; }
+body { margin: 0; font-family: sans-serif; font-size: 16px; }
+.label { margin: 8px 0 2px; }
+.ellipsis { width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #eeeeee; }
+.clip { width: 200px; white-space: nowrap; overflow: hidden; background: #eeeeee; }
+.wrap { width: 200px; overflow: hidden; text-overflow: ellipsis; background: #eeeeee; }
+.inlineblock { display: inline-block; max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #eeeeee; }
+.spaced { width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 5px; background: #eeeeee; }
+</style></head><body>
+<p class="label">block, ellipsis (truncates with … at 200px)</p>
+<div class="ellipsis">Hello wonderful world this is a very long line</div>
+<p class="label">inline-block, max-width 200px, ellipsis</p>
+<span class="inlineblock">Hello wonderful world this is a very long line</span>
+<p class="label">letter-spacing 5px, ellipsis (truncates earlier)</p>
+<div class="spaced">Hello wonderful world this is a very long line</div>
+<p class="label">wrapping (no ellipsis, wraps to two lines)</p>
+<div class="wrap">Hello wonderful world this is a very long line</div>
+</body></html>

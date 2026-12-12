@@ -1451,6 +1451,89 @@ class HtmlLayoutTest {
         }
     }
 
+    private static final String OVERFLOW_TEXT = "Hello wonderful world this is a very long line that goes on";
+
+    private static float lastRight(Laid l) {
+        return (float) l.words().stream().mapToDouble(Word::right).max().orElse(0);
+    }
+
+    private static long lineCount(Laid l) {
+        return l.words().stream().map(Word::top).distinct().count();
+    }
+
+    @Test
+    void textOverflowEllipsisTruncatesASingleLineBlock() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="width:200px;white-space:nowrap;overflow:hidden;
+                text-overflow:ellipsis">""" + OVERFLOW_TEXT + "</div></body></html>");
+        assertTrue(l.text().contains("\u2026"), l.text());
+        assertFalse(l.text().contains("very long"), l.text());
+        assertEquals(1, lineCount(l), l.words().toString());
+        float left = l.word("Hello").left();
+        assertTrue(lastRight(l) <= left + 152, l.words().toString());
+        assertTrue(lastRight(l) > left + 120, l.words().toString());
+    }
+
+    @Test
+    void textOverflowEllipsisTruncatesAPaintedBox() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="width:200px;white-space:nowrap;overflow:hidden;
+                text-overflow:ellipsis;background:#eeeeee">""" + OVERFLOW_TEXT + "</div></body></html>");
+        assertTrue(l.text().contains("\u2026"), l.text());
+        assertFalse(l.text().contains("very long"), l.text());
+        assertEquals(1, lineCount(l), l.words().toString());
+    }
+
+    @Test
+    void textOverflowEllipsisTruncatesAnInlineBlock() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><span style="display:inline-block;max-width:200px;white-space:nowrap;
+                overflow:hidden;text-overflow:ellipsis">""" + OVERFLOW_TEXT + "</span></body></html>");
+        assertTrue(l.text().contains("\u2026"), l.text());
+        assertFalse(l.text().contains("very long"), l.text());
+        assertEquals(1, lineCount(l), l.words().toString());
+        float left = l.word("Hello").left();
+        assertTrue(lastRight(l) <= left + 152, l.words().toString());
+    }
+
+    @Test
+    void textOverflowEllipsisLeavesShortAndWrappingTextAlone() throws IOException {
+        Laid shortText = lay("""
+                <html><body style="margin:0"><div style="width:200px;white-space:nowrap;overflow:hidden;
+                text-overflow:ellipsis">Short</div></body></html>""");
+        assertTrue(shortText.text().contains("Short"), shortText.text());
+        assertFalse(shortText.text().contains("\u2026"), shortText.text());
+        Laid wrapping = lay("""
+                <html><body style="margin:0"><div style="width:200px;overflow:hidden;text-overflow:ellipsis">"""
+                + OVERFLOW_TEXT + "</div></body></html>");
+        assertFalse(wrapping.text().contains("\u2026"), wrapping.text());
+        assertTrue(lineCount(wrapping) >= 2, wrapping.words().toString());
+        assertTrue(wrapping.text().contains("very"), wrapping.text());
+    }
+
+    @Test
+    void textOverflowEllipsisNeedsClippedOverflow() throws IOException {
+        Laid l = lay("""
+                <html><body style="margin:0"><div style="width:200px;white-space:nowrap;
+                text-overflow:ellipsis">""" + OVERFLOW_TEXT + "</div></body></html>");
+        assertFalse(l.text().contains("\u2026"), l.text());
+        assertTrue(l.text().contains("very long"), l.text());
+    }
+
+    @Test
+    void textOverflowEllipsisCountsLetterSpacing() throws IOException {
+        String page = "<html><body style=\"margin:0\"><div style=\"width:200px;white-space:nowrap;overflow:hidden;"
+                + "text-overflow:ellipsis%s\">" + OVERFLOW_TEXT + "</div></body></html>";
+        Laid plain = lay(page.formatted(""));
+        Laid spaced = lay(page.formatted(";letter-spacing:5px"));
+        assertTrue(spaced.text().contains("\u2026"), spaced.text());
+        // extraction spaces spaced-out letters apart, so compare the letters themselves
+        assertTrue(spaced.text().replace(" ", "").strip().length() < plain.text().replace(" ", "").strip().length(),
+                plain.text() + " vs " + spaced.text());
+        float left = (float) spaced.words().stream().mapToDouble(Word::left).min().orElse(0);
+        assertTrue(lastRight(spaced) <= left + 154, spaced.words().toString());
+    }
+
     @Test
     void fontSizesBetweenHalfPointsKeepTheirSize() throws IOException {
         Laid l = lay("<p style=\"font-family:TestSans;font-size:9.35pt\">exactsizeexactsize</p>"
