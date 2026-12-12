@@ -21,7 +21,11 @@ import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.io.RandomAccessRead;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdfparser.PDFStreamParser;
+import org.apache.pdfbox.cos.COSObject;
+import org.apache.pdfbox.cos.COSStream;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.util.Matrix;
 
@@ -49,7 +53,15 @@ public final class ContentTokens {
         this.parser = new PDFStreamParser(new Source(source));
     }
 
+    private static final List<String> IMAGE_ONLY_FILTERS =
+            List.of("JBIG2Decode", "JPXDecode", "DCTDecode", "DCT", "CCITTFaxDecode", "CCF");
+
     static StreamRunner.Tokens open(PDContentStream stream) throws IOException {
+        byte[] guarded = imageFilteredBytes(stream);
+        if (guarded != null) {
+            ContentTokens tokens = new ContentTokens(guarded, guarded.length);
+            return tokens::next;
+        }
         byte[] bytes;
         int count = 0;
         try (RandomAccessRead in = stream.getContentsForStreamParsing()) {
@@ -84,6 +96,80 @@ public final class ContentTokens {
     private static StreamRunner.Tokens streamed(PDContentStream stream) throws IOException {
         PDFStreamParser exact = new PDFStreamParser(stream);
         return exact::parseNextToken;
+    }
+
+    private static byte[] imageFilteredBytes(PDContentStream stream) throws IOException {
+        List<COSStream> streams = contentStreams(stream);
+        if (streams.isEmpty() || streams.stream().noneMatch(ContentTokens::isImageOnlyFilter)) {
+            return null;
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] chunk = new byte[1 << 16];
+        for (COSStream content : streams) {
+            if (isImageOnlyFilter(content)) {
+                continue;
+            }
+            try (InputStream in = content.createInputStream()) {
+                int n;
+                while (out.size() < MAX_BUFFERED && (n = in.read(chunk)) > 0) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw new InterruptedIOException();
+                    }
+                    out.write(chunk, 0, Math.min(n, MAX_BUFFERED - out.size()));
+                }
+            } catch (InterruptedIOException e) {
+                throw e;
+            } catch (IOException | RuntimeException e) {
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private static List<COSStream> contentStreams(PDContentStream stream) {
+        List<COSStream> streams = new ArrayList<>();
+        if (stream instanceof PDPage page) {
+            collect(unwrap(page.getCOSObject().getDictionaryObject(COSName.CONTENTS)), streams);
+        } else if (stream instanceof PDStream pdStream) {
+            streams.add((COSStream) unwrap(pdStream.getCOSObject()));
+        } else if (stream instanceof COSStream cosStream) {
+            streams.add(cosStream);
+        }
+        return streams;
+    }
+
+    private static void collect(COSBase contents, List<COSStream> streams) {
+        contents = unwrap(contents);
+        if (contents instanceof COSStream cosStream) {
+            streams.add(cosStream);
+        } else if (contents instanceof COSArray array) {
+            for (COSBase element : array) {
+                if (unwrap(element) instanceof COSStream cosStream) {
+                    streams.add(cosStream);
+                }
+            }
+        }
+    }
+
+    private static boolean isImageOnlyFilter(COSStream stream) {
+        COSBase filter = unwrap(stream.getDictionaryObject(COSName.FILTER));
+        if (filter instanceof COSName name) {
+            return IMAGE_ONLY_FILTERS.contains(name.getName());
+        }
+        if (filter instanceof COSArray array) {
+            for (COSBase element : array) {
+                if (unwrap(element) instanceof COSName name && IMAGE_ONLY_FILTERS.contains(name.getName())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static COSBase unwrap(COSBase base) {
+        while (base instanceof COSObject object) {
+            base = object.getObject();
+        }
+        return base;
     }
 
     private static int initialCapacity(RandomAccessRead in) {
