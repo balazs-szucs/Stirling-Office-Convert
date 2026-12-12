@@ -88,6 +88,10 @@ public final class FontResolver {
         if (lowerFamily.contains("black") || lowerFamily.contains("bold")) {
             bold = true;
         }
+        Boolean embeddedBold = embeddedBold(font);
+        if (embeddedBold != null) {
+            bold = embeddedBold;
+        }
         boolean ocrFont = lowerPs.startsWith("glyphless");
         boolean mono = !ocrFont && (FontNames.looksMono(family) || fd != null && fd.isFixedPitch());
         boolean symbolic = FontNames.isSymbolFamily(family);
@@ -146,20 +150,51 @@ public final class FontResolver {
         return letters >= 2;
     }
 
-    private static String embeddedFamily(PDFont font) {
-        if (!font.isEmbedded()) {
+    /**
+     * Bold-ness of the embedded font program itself, or {@code null} when no
+     * TrueType program with an OS/2 table is embedded (or the program is a
+     * variable font, whose OS/2 weight describes only the default instance).
+     * Renderers paint the embedded outlines, so when this is known it wins
+     * over the font dictionary's name, {@code /FontWeight} and
+     * {@code /ForceBold}: a regular program under a "Bold" dictionary entry
+     * must not be re-drawn bold (and vice versa).
+     */
+    public static Boolean embeddedBold(PDFont font) {
+        try {
+            TrueTypeFont ttf = embeddedTtf(font);
+            if (ttf == null || ttf.getTableMap().containsKey("fvar")) {
+                return null;
+            }
+            var os2 = ttf.getOS2Windows();
+            if (os2 != null && os2.getWeightClass() > 0) {
+                return os2.getWeightClass() >= 600;
+            }
+            var head = ttf.getHeader();
+            return head == null ? null : (head.getMacStyle() & 1) != 0;
+        } catch (Exception e) {
             return null;
         }
-        try {
-            TrueTypeFont ttf = null;
-            if (font instanceof PDTrueTypeFont tt) {
-                ttf = tt.getTrueTypeFont();
-            } else if (font instanceof PDType0Font t0) {
-                PDCIDFont cid = t0.getDescendantFont();
-                if (cid instanceof PDCIDFontType2 cid2) {
-                    ttf = cid2.getTrueTypeFont();
-                }
+    }
+
+    private static TrueTypeFont embeddedTtf(PDFont font) throws java.io.IOException {
+        if (font == null || !font.isEmbedded()) {
+            return null;
+        }
+        if (font instanceof PDTrueTypeFont tt) {
+            return tt.getTrueTypeFont();
+        }
+        if (font instanceof PDType0Font t0) {
+            PDCIDFont cid = t0.getDescendantFont();
+            if (cid instanceof PDCIDFontType2 cid2) {
+                return cid2.getTrueTypeFont();
             }
+        }
+        return null;
+    }
+
+    private static String embeddedFamily(PDFont font) {
+        try {
+            TrueTypeFont ttf = embeddedTtf(font);
             if (ttf == null) {
                 return null;
             }

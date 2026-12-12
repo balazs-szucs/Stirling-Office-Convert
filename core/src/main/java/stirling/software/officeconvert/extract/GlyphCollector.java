@@ -28,6 +28,7 @@ import org.apache.pdfbox.contentstream.operator.state.Concatenate;
 import org.apache.pdfbox.contentstream.operator.state.Restore;
 import org.apache.pdfbox.contentstream.operator.state.Save;
 import org.apache.pdfbox.contentstream.operator.state.SetGraphicsStateParameters;
+import org.apache.pdfbox.contentstream.operator.state.SetLineWidth;
 import org.apache.pdfbox.contentstream.operator.state.SetMatrix;
 import org.apache.pdfbox.contentstream.operator.text.BeginText;
 import org.apache.pdfbox.contentstream.operator.text.EndText;
@@ -200,6 +201,7 @@ final class GlyphCollector extends PDFStreamEngine {
         addOperator(new DrawObject(this));
         addOperator(new EndText(this));
         addOperator(new SetGraphicsStateParameters(this));
+        addOperator(new SetLineWidth(this));
         addOperator(new Save(this));
         addOperator(new Restore(this));
         addOperator(new NextLine(this));
@@ -840,7 +842,8 @@ final class GlyphCollector extends PDFStreamEngine {
 
         int drawnStyle = positions.unmapped.style(pdFont);
         boolean bold = font.bold() || (drawnStyle & GlyphRef.BOLD) != 0
-                || mode == RenderingMode.FILL_STROKE && strokeIsVisible(gs, size);
+                || (mode == RenderingMode.FILL_STROKE || mode == RenderingMode.FILL_STROKE_CLIP)
+                        && strokeIsVisible(gs, size);
         boolean italic = font.italic() || (drawnStyle & GlyphRef.ITALIC) != 0 || isSheared(tp);
         float width = tp.getWidthDirAdj();
         if (!(width > 0)) {
@@ -1080,7 +1083,11 @@ final class GlyphCollector extends PDFStreamEngine {
         Matrix ctm = gs.getCurrentTransformationMatrix();
         float lw = gs.getLineWidth() * (float) Math.sqrt(Math.abs(
                 ctm.getScaleX() * ctm.getScaleY() - ctm.getShearX() * ctm.getShearY()));
-        return lw > size * 0.005f;
+        // A stroke adds its width to every stem; a bold face adds roughly
+        // 0.03-0.04 em. Below ~1% of the size the stroke is a hairline that
+        // no renderer would call bold, so half that difference is the
+        // crossover for emulating the stroke with a bold substitution.
+        return lw > size * 0.01f;
     }
 
     private static boolean isSheared(TextPosition tp) {

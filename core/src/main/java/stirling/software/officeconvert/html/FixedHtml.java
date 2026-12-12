@@ -49,6 +49,7 @@ import org.apache.pdfbox.util.Matrix;
 import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.build.RgbPixels;
+import stirling.software.officeconvert.extract.FontResolver;
 import stirling.software.officeconvert.extract.GuardedRenderer;
 import stirling.software.officeconvert.extract.PdfColours;
 import stirling.software.officeconvert.memory.Admission;
@@ -426,6 +427,10 @@ public final class FixedHtml {
                 boolean bold = lower.contains("bold") || lower.contains("black") || lower.contains("heavy")
                         || first.getFont() != null && first.getFont().getFontDescriptor() != null
                                 && first.getFont().getFontDescriptor().isForceBold();
+                Boolean embeddedBold = FontResolver.embeddedBold(first.getFont());
+                if (embeddedBold != null) {
+                    bold = embeddedBold;
+                }
                 boolean italic = lower.contains("italic") || lower.contains("oblique")
                         || first.getFont() != null && first.getFont().getFontDescriptor() != null
                                 && first.getFont().getFontDescriptor().isItalic();
@@ -495,7 +500,12 @@ public final class FixedHtml {
         sb.append("<text x=\"").append(num(s.x())).append("\" y=\"").append(num(s.y())).append("\" font-size=\"")
                 .append(num(s.size())).append('"');
         if (s.width() > 0.5f) {
-            sb.append(" textLength=\"").append(num(s.width())).append("\" lengthAdjust=\"spacingAndGlyphs\"");
+            // With the embedded program the glyph shapes are authoritative:
+            // meet the PDF run width (from /W or /DW) with spacing only, never
+            // by stretching glyphs. Substituted fonts keep stretching so the
+            // layout still matches the PDF widths.
+            sb.append(" textLength=\"").append(num(s.width())).append("\" lengthAdjust=\"")
+                    .append(embedded != null ? "spacing" : "spacingAndGlyphs").append('"');
         }
         if (s.angle() != 0) {
             sb.append(" transform=\"rotate(").append(num(s.angle())).append(' ').append(num(s.x())).append(' ')

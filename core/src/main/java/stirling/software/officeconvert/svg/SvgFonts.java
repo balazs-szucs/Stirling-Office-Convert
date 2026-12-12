@@ -24,6 +24,7 @@ import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.font.PDVectorFont;
 
+import stirling.software.officeconvert.extract.FontResolver;
 import stirling.software.officeconvert.html.FixedHtml;
 
 final class SvgFonts {
@@ -73,7 +74,9 @@ final class SvgFonts {
             this.fallback = FixedHtml.family(name(font)).replace("\"", "");
             String raw = name(font).toLowerCase(Locale.ROOT);
             PDFontDescriptor fd = font.getFontDescriptor();
-            this.bold = raw.contains("bold") || raw.contains("black") || raw.contains("heavy");
+            boolean bold = raw.contains("bold") || raw.contains("black") || raw.contains("heavy");
+            Boolean embeddedBold = FontResolver.embeddedBold(font);
+            this.bold = embeddedBold != null ? embeddedBold : bold;
             this.italic = raw.contains("italic") || raw.contains("oblique")
                     || fd != null && (fd.isItalic() || fd.getItalicAngle() < -1);
         }
