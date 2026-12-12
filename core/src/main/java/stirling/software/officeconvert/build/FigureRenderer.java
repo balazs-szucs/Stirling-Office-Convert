@@ -25,6 +25,7 @@ import org.apache.pdfbox.util.Matrix;
 import stirling.software.officeconvert.extract.SkewedText;
 import org.apache.pdfbox.util.Vector;
 
+import stirling.software.officeconvert.extract.FormTokens;
 import stirling.software.officeconvert.extract.GuardedRenderer;
 import stirling.software.officeconvert.extract.PageTokens;
 import stirling.software.officeconvert.extract.RgbGroup;
@@ -40,6 +41,7 @@ final class FigureRenderer extends PDFRenderer {
     private final boolean text;
     private final boolean paper;
     private final PageTokens tokens = new PageTokens();
+    private final FormTokens forms = new FormTokens();
     private Rectangle2D span;
 
     FigureRenderer(PDDocument document, boolean text) {
@@ -67,7 +69,7 @@ final class FigureRenderer extends PDFRenderer {
     @Override
     protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
         Rectangle2D target = span;
-        return new GuardedRenderer.Drawer(parameters, "rendering a figure", tokens) {
+        return new GuardedRenderer.Drawer(parameters, "rendering a figure", tokens, forms) {
             private boolean painting;
             private int masks;
 

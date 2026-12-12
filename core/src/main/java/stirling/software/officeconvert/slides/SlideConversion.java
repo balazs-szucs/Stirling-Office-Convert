@@ -20,6 +20,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDDocumentInformation;
 
 import stirling.software.officeconvert.PdfToPptx;
+import stirling.software.officeconvert.extract.FormTokens;
 import stirling.software.officeconvert.extract.Glyph;
 import stirling.software.officeconvert.extract.HiddenContent;
 import stirling.software.officeconvert.extract.PageData;
@@ -134,11 +135,12 @@ public final class SlideConversion {
             SlideBuilder builder = new SlideBuilder(doc, stats, sink, options.figureDpi(), options.pictures(), hyphenated,
                     slide[0], slide[1]);
             PageAnalyzer analyzer = new PageAnalyzer(stats, options.tables(), true, false, true);
+            FormTokens forms = new FormTokens();
             PageReader.PageConsumer consume = page -> {
                 stopIfInterrupted();
-                sink.slide(slide(page, doc, analyzer, builder, slide, fallback));
+                sink.slide(slide(page, doc, analyzer, builder, slide, fallback, forms));
             };
-            PageReader.PageConsumer unreadable = fallback ? page -> sink.slide(pictureSlide(page, doc, builder, slide)) : null;
+            PageReader.PageConsumer unreadable = fallback ? page -> sink.slide(pictureSlide(page, doc, builder, slide, forms)) : null;
             if (cacheAll) {
                 for (int i = first; i <= last; i++) {
                     PageData cached = cache.remove(i);
@@ -157,13 +159,13 @@ public final class SlideConversion {
     }
 
     private static Slide slide(PageData read, PDDocument doc, PageAnalyzer analyzer, SlideBuilder builder, float[] size,
-            boolean fallback) throws IOException {
+            boolean fallback, FormTokens forms) throws IOException {
         PageFit fit = PageFit.of(read, size[0], size[1]);
         PageData page = fit.apply(read, size[0], size[1]);
         AffineTransform toDisplay = fit.toSlide(PageReader.displayTransform(
                 doc.getPage(page.index()).getCropBox(), page.direction()));
         PaintOrder paint = PaintOrder.read(doc.getPage(page.index()), toDisplay, page.width(), page.height(),
-                HiddenContent.of(doc));
+                HiddenContent.of(doc), forms);
         SlantedText.Split slanted = SlantedText.split(unmasked(page, paint), paint);
         PageLayout layout;
         try {
@@ -195,12 +197,13 @@ public final class SlideConversion {
                 page.rotated(), page.graphics(), page.links(), page.widgets());
     }
 
-    private static Slide pictureSlide(PageData read, PDDocument doc, SlideBuilder builder, float[] size) throws IOException {
+    private static Slide pictureSlide(PageData read, PDDocument doc, SlideBuilder builder, float[] size,
+            FormTokens forms) throws IOException {
         PageFit fit = PageFit.of(read, size[0], size[1]);
         PageData page = fit.apply(read, size[0], size[1]);
         AffineTransform toDisplay = fit.toSlide(PageReader.displayTransform(doc.getPage(page.index()).getCropBox(), 0));
         PaintOrder paint = PaintOrder.read(doc.getPage(page.index()), toDisplay, page.width(), page.height(),
-                HiddenContent.of(doc));
+                HiddenContent.of(doc), forms);
         return builder.build(FallbackPage.of(page), toDisplay, paint, List.of());
     }
 
