@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="612pt" height="792pt" viewBox="0 0 612 792" xml:space="preserve">
+<defs>
+<radialGradient id="g1" gradientUnits="userSpaceOnUse" cx="158.8325" cy="300" r="317.6651" fx="0" fy="300" gradientTransform="matrix(1 0 0 -1 0 792)"><stop offset="0" stop-color="#ff0000"/><stop offset="0.3148" stop-color="#0000ff"/><stop offset="0.3149" stop-color="#0000ff" stop-opacity="0"/><stop offset="1" stop-color="#0000ff" stop-opacity="0"/></radialGradient>
+<clipPath id="c2" clipPathUnits="userSpaceOnUse"><rect x="0" y="292" width="400" height="200"/></clipPath>
+</defs>
+<rect width="612" height="792" fill="#fff"/>
+<g clip-path="url(#c2)">
+<rect x="0" y="292" width="400" height="200" fill="url(#g1)"/>
+</g>
+<text xml:space="preserve" transform="matrix(1 0 0 1 0 252)" font-size="14" x="0 10.11 17.89 25.68 29.57 36.57 44.35 52.14 56.03 60.69 68.47 72.37 76.26 84.04 91.83 94.93 102.72 110.5 114.39 118.29 126.07 129.96 137.75 140.85 148.64 156.42 160.31 164.21 171.99 175.88 179.77 183.67 190.67 198.45 206.23 210.13 214.79 222.57" font-family="'Helvetica',sans-serif" fill="#000000">Red centre fading to blue, off centre.</text>
+</svg>
