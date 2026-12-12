@@ -3,10 +3,13 @@ package stirling.software.officeconvert.extract;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -103,6 +106,7 @@ public final class PdfFootprint {
         if (scanned.size() < pages) {
             scan.unknown();
         }
+        Map<Integer, PDPage> byIndex = collected(doc, scanned);
         for (int index : scanned) {
             if (scan.budget <= 0 || scan.contentLeft <= 0) {
                 if (sampled.contains(index)) {
@@ -111,7 +115,7 @@ public final class PdfFootprint {
                 scan.unknown();
                 break;
             }
-            PDPage page = doc.getPage(index);
+            PDPage page = byIndex.get(index);
             long contentBefore = scan.read;
             try {
                 PDRectangle box = page.getCropBox();
@@ -139,6 +143,106 @@ public final class PdfFootprint {
         long content = add(Math.min(MAX_CONTENT_CHARGE, multiply(scan.busiest, CONTENT_BYTE_COST)),
                 scan.dense);
         return add(add(add(model, scan.picture), Math.max(0, render)), content);
+    }
+
+    // doc.getPage(index) re-resolves every kid of each node it searches, so sampling a wide
+    // tree costs a full kids-array resolution per sampled page (pages x sampled) before any
+    // admission decision can be made. Walk the COS tree once instead: an explicit stack, so a
+    // deep tree cannot overflow it, and a subtree whose /Count range holds no wanted page is
+    // skipped without descending into it.
+    private static Map<Integer, PDPage> collected(PDDocument doc, List<Integer> wanted) {
+        Map<Integer, PDPage> found = new HashMap<>();
+        if (wanted.isEmpty()) {
+            return found;
+        }
+        Set<Integer> need = new HashSet<>(wanted);
+        int min = Collections.min(need);
+        int max = Collections.max(need);
+        COSDictionary root = doc.getDocumentCatalog().getPages().getCOSObject();
+        if (root == null) {
+            throw new IllegalStateException("The document has no page tree");
+        }
+        long[] leaf = {0};
+        Set<COSDictionary> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<Frame> stack = new ArrayDeque<>();
+        if (intermediate(root)) {
+            enter(root, kidsOf(root), stack, visited);
+        } else {
+            leaf(root, leaf, need, found);
+        }
+        while (!stack.isEmpty() && found.size() < need.size() && leaf[0] <= max) {
+            Frame frame = stack.peek();
+            if (frame.at >= frame.kids.size()) {
+                stack.pop();
+                continue;
+            }
+            COSDictionary kid = dict(frame.kids.getObject(frame.at++));
+            if (kid == null) {
+                continue;
+            }
+            if (intermediate(kid)) {
+                long count = kid.getInt(COSName.COUNT, -1);
+                if (count >= 0 && (leaf[0] + count <= min || leaf[0] > max)) {
+                    leaf[0] += count;
+                    continue;
+                }
+                enter(kid, kidsOf(kid), stack, visited);
+            } else {
+                leaf(kid, leaf, need, found);
+            }
+        }
+        if (found.size() != need.size()) {
+            throw new IllegalStateException("A sampled page was not found in the page tree");
+        }
+        return found;
+    }
+
+    private static void enter(COSDictionary node, COSArray kids, Deque<Frame> stack, Set<COSDictionary> visited) {
+        if (!visited.add(node)) {
+            throw new IllegalStateException("The page tree repeats a node");
+        }
+        stack.push(new Frame(kids));
+    }
+
+    private static void leaf(COSDictionary page, long[] leaf, Set<Integer> need,
+            Map<Integer, PDPage> found) {
+        if (need.contains((int) leaf[0])) {
+            found.put((int) leaf[0], new PDPage(page));
+        }
+        leaf[0]++;
+    }
+
+    private static boolean intermediate(COSDictionary node) {
+        return COSName.PAGES.equals(node.getCOSName(COSName.TYPE)) || node.containsKey(COSName.KIDS);
+    }
+
+    private static COSArray kidsOf(COSDictionary node) {
+        return dictArray(node.getDictionaryObject(COSName.KIDS));
+    }
+
+    private static COSArray dictArray(COSBase base) {
+        if (base instanceof COSObject o) {
+            base = o.getObject();
+        }
+        return base instanceof COSArray a ? a : new COSArray();
+    }
+
+    private static COSDictionary dict(COSBase base) {
+        if (base instanceof COSObject o) {
+            base = o.getObject();
+        }
+        return base instanceof COSDictionary d ? d : null;
+    }
+
+    private static final class Frame {
+
+        final COSArray kids;
+
+        int at;
+
+        Frame(COSArray kids) {
+            this.kids = kids;
+        }
     }
 
     private static List<COSStream> contents(PDPage page) {
@@ -498,6 +602,9 @@ public final class PdfFootprint {
                 return;
             }
             for (int i = 0; i < annots.size(); i++) {
+                if (budget <= 0) {
+                    break;
+                }
                 if (!(annots.getObject(i) instanceof COSDictionary annot) || !visit(annot)
                         || !(annot.getDictionaryObject(COSName.AP) instanceof COSDictionary ap)) {
                     continue;
