@@ -44,6 +44,14 @@ final class StructureCheck {
             throw new LevelANotMet("The PDF has no tagged structure, which PDF/A level a needs; use level b or u");
         }
         StructTree tree = StructTree.read(root);
+        if (tree.unlinkDuplicateMcids() > 0) {
+            report.warn("Removed duplicate marked-content references from the structure tree");
+        }
+        int repaired = tree.repairParents();
+        if (repaired > 0) {
+            report.warn("Repaired the parent of " + count(repaired, "structure element")
+                    + " that pointed elsewhere or was missing");
+        }
         StructureCheck c = new StructureCheck();
         Map<COSDictionary, Integer> pageNumbers = new IdentityHashMap<>();
         Map<COSDictionary, Set<Integer>> referenced = tree.mcidsByOwner();
