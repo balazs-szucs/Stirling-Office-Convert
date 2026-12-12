@@ -365,6 +365,29 @@ class PositionedTest {
     }
 
     @Test
+    void theBodyColourStopsAtTheFirstPageWhenTheRootHasItsOwn() throws IOException {
+        Pdf p = html("body-pages.html", "<html style=\"background:#0000ff\">"
+                + "<body style=\"background:#ff0000;margin:0\"><p>" + "filler words here ".repeat(500)
+                + "</p></body></html>");
+        assertTrue(p.pages().size() > 1, "content spans pages");
+        Word second = p.words().stream().filter(w -> w.page() == 2).findFirst()
+                .orElseThrow(() -> new AssertionError(p.words().toString()));
+        boolean redFirst = false;
+        boolean redSecond = false;
+        boolean blueSecond = false;
+        for (int x = 100; x < p.pages().get(1).getWidth() - 30; x++) {
+            Color first = at(p.pages().get(0), x, second.y() - 6);
+            Color next = at(p.pages().get(1), x, second.y() - 6);
+            redFirst |= near(first, new Color(255, 0, 0));
+            redSecond |= near(next, new Color(255, 0, 0));
+            blueSecond |= near(next, new Color(0, 0, 255));
+        }
+        assertTrue(redFirst, "the body colour covers the first page");
+        assertFalse(redSecond, "the body colour does not continue over the second page");
+        assertTrue(blueSecond, "the root colour is the canvas of the second page");
+    }
+
+    @Test
     void aRelativeShiftMovesItsBlockButNotTheNext() throws IOException {
         Pdf moved = html("rel.html", "<html><body><p>Above</p><p style=\"position:relative;left:60pt\">Shifted</p>"
                 + "<p>Below</p></body></html>");

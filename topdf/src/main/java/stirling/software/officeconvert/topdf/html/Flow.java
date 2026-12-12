@@ -133,6 +133,9 @@ final class Flow {
     private RunStyle rightStyle;
     // the height left in a box that clips its overflow, as a browser shows only what fits
     private float clipLeft = Float.MAX_VALUE;
+    private int bodyShade = Integer.MIN_VALUE;
+    private float bodyRoom;
+    private float bodyEmitted;
 
     Flow(HtmlContext ctx, Out out, boolean inCell) {
         this(ctx, out, inCell, false);
@@ -151,6 +154,8 @@ final class Flow {
         edgeTop = true;
         blockLook = look;
         blockFrame = frame;
+        bodyShade = frame.shading();
+        bodyRoom = ctx.pageRoom();
         if (ctx.positions()) {
             List<Positioned.Item> items = Positioned.absolutes(ctx, body, look, frame.width());
             for (Positioned.Item item : items) {
@@ -1210,6 +1215,10 @@ final class Flow {
         edgeTop = false;
         quirkyMargin = 0;
         emitted++;
+        if (bodyShade >= 0) {
+            stripBodyShade(b);
+            bodyEmitted += Measure.height(List.of(b), Math.max(24, blockFrame.width()));
+        }
         if (pendingBookmark != null) {
             Paragraph first = switch (b) {
                 case Paragraph p -> p;
@@ -1234,6 +1243,114 @@ final class Flow {
             held.clear();
             outrun = true;
         }
+    }
+
+    // Once the first page is full, the body colour stops: later pages show the root (canvas) colour
+    private void stripBodyShade(Block b) {
+        if (bodyEmitted < bodyRoom) {
+            return;
+        }
+        switch (b) {
+            case Paragraph p -> {
+                if (p.shading == bodyShade) {
+                    p.shading = -1;
+                }
+            }
+            case Table t -> stripBodyShade(t);
+        }
+    }
+
+    private void stripBodyShade(Table t) {
+        for (Table.Row row : t.rows) {
+            for (Table.Cell cell : row.cells) {
+                if (cell.shading == bodyShade) {
+                    cell.shading = -1;
+                }
+                for (Paragraph p : cell.paragraphs) {
+                    if (p.shading == bodyShade) {
+                        p.shading = -1;
+                    }
+                }
+                for (Table.Nested nested : cell.tables) {
+                    stripBodyShade(nested.table());
+                }
+            }
+        }
+    }
+
+    private Paragraph splitBodyShade(Paragraph p) {
+        float width = Math.max(24, blockFrame.width() - p.indentLeft - p.indentRight);
+        float est = Measure.height(List.of(p), width);
+        float remaining = bodyRoom - bodyEmitted;
+        if (est <= remaining) {
+            return null;
+        }
+        if (p.inlines.stream().anyMatch(in -> !(in instanceof Inline.Text))) {
+            if (remaining < 1) {
+                p.shading = -1;
+            }
+            return null;
+        }
+        float size = blockLook.size;
+        float line = p.lineHeight > 0 ? p.lineHeight : size * 1.2f;
+        int lines = Math.max(1, Math.round(est / Math.max(1, line)));
+        int keepLines = (int) Math.floor(remaining / line);
+        if (keepLines < 1) {
+            p.shading = -1;
+            return null;
+        }
+        int total = p.inlines.stream().mapToInt(in -> ((Inline.Text) in).text().length()).sum();
+        int keepChars = Math.round(total * (float) keepLines / lines);
+        if (keepChars < 1 || keepChars >= total) {
+            return null;
+        }
+        List<Inline> head = new ArrayList<>();
+        List<Inline> tail = new ArrayList<>();
+        int left = keepChars;
+        boolean cut = false;
+        for (Inline in : p.inlines) {
+            Inline.Text t = (Inline.Text) in;
+            if (cut) {
+                tail.add(in);
+            } else if (t.text().length() <= left) {
+                head.add(in);
+                left -= t.text().length();
+            } else {
+                int at = t.text().lastIndexOf(' ', left);
+                int split = at > 0 ? at : left;
+                head.add(new Inline.Text(t.text().substring(0, split), t.style(), t.link(), t.anchorPage()));
+                tail.add(new Inline.Text(t.text().substring(split).stripLeading(), t.style(), t.link(),
+                        t.anchorPage()));
+                cut = true;
+            }
+        }
+        if (!cut || head.isEmpty() || tail.isEmpty()) {
+            return null;
+        }
+        Paragraph rest = new Paragraph();
+        rest.align = p.align;
+        rest.indentLeft = p.indentLeft;
+        rest.indentRight = p.indentRight;
+        rest.spaceAfter = p.spaceAfter;
+        rest.lineHeight = p.lineHeight;
+        rest.lineRule = p.lineRule;
+        rest.halfLeading = p.halfLeading;
+        rest.list = p.list;
+        rest.bidi = p.bidi;
+        rest.noHangingPunctuation = p.noHangingPunctuation;
+        rest.autoSpaceLetters = p.autoSpaceLetters;
+        rest.autoSpaceDigits = p.autoSpaceDigits;
+        rest.hyphenate = p.hyphenate;
+        rest.widows = p.widows;
+        rest.orphans = 1;
+        rest.shading = -1;
+        rest.markStyle = p.markStyle;
+        rest.style = p.style;
+        rest.inlines.addAll(tail);
+        p.inlines.clear();
+        p.inlines.addAll(head);
+        p.spaceAfter = 0;
+        return rest;
     }
 
     private void keepTogether() throws IOException {
@@ -2014,7 +2131,11 @@ final class Flow {
         if (!inCell && p.list == null && p.orphans > 1 && TextFit.boldLabel(p)) {
             p.keepNext = true;
         }
+        Paragraph rest = bodyShade >= 0 && p.shading == bodyShade ? splitBodyShade(p) : null;
         emit(p);
+        if (rest != null) {
+            emit(rest);
+        }
     }
 
     // Spends the clip on a paragraph by its estimated height: whole lines that fit stay, the rest is cut
