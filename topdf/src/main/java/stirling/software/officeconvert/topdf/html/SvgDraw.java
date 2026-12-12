@@ -233,7 +233,7 @@ final class SvgDraw {
             return;
         }
         String background = style.own("background-color", "");
-        Integer bg = background.isEmpty() ? null : Css.color(background);
+        Integer bg = background.isEmpty() ? null : Css.opaque(background);
         if (bg != null && bg >= 0) {
             Path2D.Float all = new Path2D.Float();
             all.moveTo(0, 0);
@@ -1620,7 +1620,8 @@ final class SvgDraw {
             return paint(fallback, s);
         }
         String colour = percentAlpha(l);
-        Integer c = Css.color(colour);
+        // opaque, not color: the alpha is applied again below, so flattening it onto white here would apply it twice
+        Integer c = Css.opaque(colour);
         if (c == null) {
             return Paint.NONE;
         }
@@ -2079,7 +2080,7 @@ final class SvgDraw {
                     rgb = st.color;
                     alpha = 1;
                 } else {
-                    Integer parsed = Css.color(colour);
+                    Integer parsed = Css.opaque(colour);
                     rgb = parsed == null || parsed < 0 ? 0 : parsed;
                     alpha = parsed != null && parsed < 0 ? 0 : Css.alpha(colour);
                 }

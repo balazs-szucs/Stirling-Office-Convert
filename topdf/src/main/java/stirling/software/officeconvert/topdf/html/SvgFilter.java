@@ -1447,7 +1447,7 @@ final class SvgFilter {
             rgb = current;
             a = 1;
         } else {
-            Integer c = Css.color(colour);
+            Integer c = Css.opaque(colour);
             rgb = c == null || c < 0 ? 0 : c;
             a = c != null && c < 0 ? 0 : Css.alpha(colour);
         }

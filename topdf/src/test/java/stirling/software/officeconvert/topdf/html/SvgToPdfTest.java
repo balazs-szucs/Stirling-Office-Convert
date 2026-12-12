@@ -218,6 +218,37 @@ class SvgToPdfTest {
     }
 
     @Test
+    void alphaColoursAreAppliedOnceNotTwice() throws IOException {
+        Drawn d = draw("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"100\">"
+                + "<rect width=\"100\" height=\"100\" fill=\"rgba(0,127,0,0.5)\"/>"
+                + "<rect x=\"100\" width=\"100\" height=\"100\" fill=\"hsla(240,100%,50%,0.5)\"/>"
+                + "<rect x=\"200\" width=\"100\" height=\"100\" fill=\"#ff000080\"/></svg>");
+        assertTrue(near(rgb(d, 50, 50), 0x7FBF7F), Integer.toHexString(rgb(d, 50, 50)));
+        assertTrue(near(rgb(d, 150, 50), 0x7F7FFF), Integer.toHexString(rgb(d, 150, 50)));
+        assertTrue(near(rgb(d, 250, 50), 0xFF7F7F), Integer.toHexString(rgb(d, 250, 50)));
+    }
+
+    @Test
+    void alphaGradientStopsBackgroundAndFloodAreAppliedOnceNotTwice() throws IOException {
+        Drawn grad = draw("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"100\">"
+                + "<linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"rgba(255,0,0,0.5)\"/>"
+                + "<stop offset=\"1\" stop-color=\"rgba(255,0,0,0.5)\"/></linearGradient>"
+                + "<rect width=\"200\" height=\"100\" fill=\"url(#g)\"/></svg>");
+        assertTrue(near(rgb(grad, 100, 50), 0xFF7F7F), Integer.toHexString(rgb(grad, 100, 50)));
+        Drawn bg = draw("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"100\""
+                + " style=\"background-color:rgba(0,0,255,0.5)\">"
+                + "<rect x=\"150\" width=\"50\" height=\"100\" fill=\"#ffffff\"/></svg>");
+        assertTrue(near(rgb(bg, 75, 50), 0x7F7FFF), Integer.toHexString(rgb(bg, 75, 50)));
+        assertTrue(near(rgb(bg, 175, 50), 0xFFFFFF), Integer.toHexString(rgb(bg, 175, 50)));
+        Drawn flood = draw("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"100\">"
+                + "<filter id=\"f\" filterUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"200\" height=\"100\">"
+                + "<feFlood flood-color=\"rgba(255,0,0,0.5)\" result=\"fl\"/>"
+                + "<feComposite in=\"fl\" in2=\"SourceGraphic\" operator=\"in\"/></filter>"
+                + "<rect width=\"200\" height=\"100\" fill=\"#000000\" filter=\"url(#f)\"/></svg>");
+        assertTrue(near(rgb(flood, 100, 50), 0xFF7F7F), Integer.toHexString(rgb(flood, 100, 50)));
+    }
+
+    @Test
     void markersUseAndSymbolsAreDrawn() throws IOException {
         Drawn d = draw("<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\""
                 + " viewBox=\"0 0 200 100\" width=\"200\" height=\"100\">"
