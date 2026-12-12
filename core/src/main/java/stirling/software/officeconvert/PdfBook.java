@@ -4,6 +4,8 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -18,6 +20,9 @@ import org.apache.commons.logging.LogFactory;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode;
 import org.apache.pdfbox.rendering.ImageType;
 
 import stirling.software.officeconvert.build.RgbPixels;
@@ -32,6 +37,10 @@ final class PdfBook {
 
     static final int COVER_SIDE = 800;
 
+    private static final int MAX_OUTLINE_ENTRIES = 2000;
+
+    private static final int MAX_OUTLINE_VISITS = 20000;
+
     private PdfBook() {}
 
     static EpubWriter.Book of(PDDocument doc, PdfToDocx.Options options, EbookOptions book, boolean paletteCover)
@@ -42,7 +51,45 @@ final class PdfBook {
         } catch (RuntimeException e) {
             LOG.debug("No language for the book", e);
         }
-        return new EpubWriter.Book(cover(doc, options, paletteCover), language, book);
+        return new EpubWriter.Book(cover(doc, options, paletteCover), language, book, outline(doc));
+    }
+
+    // The document outline is the book's own table of contents: without it.
+    private static List<EpubWriter.Book.Outline> outline(PDDocument doc) {
+        List<EpubWriter.Book.Outline> out = new ArrayList<>();
+        try {
+            PDDocumentOutline outline = doc.getDocumentCatalog().getDocumentOutline();
+            if (outline != null) {
+                collectOutline(doc, outline, 1, out, new int[] {MAX_OUTLINE_VISITS});
+            }
+        } catch (RuntimeException e) {
+            LOG.debug("No outline for the book", e);
+            return List.of();
+        }
+        return out;
+    }
+
+    private static void collectOutline(PDDocument doc, PDOutlineNode node, int level,
+            List<EpubWriter.Book.Outline> out, int[] budget) {
+        if (level > 6 || out.size() >= MAX_OUTLINE_ENTRIES) {
+            return;
+        }
+        for (PDOutlineItem item : node.children()) {
+            if (out.size() >= MAX_OUTLINE_ENTRIES || --budget[0] < 0) {
+                return;
+            }
+            try {
+                PDPage page = item.findDestinationPage(doc);
+                int index = page == null ? -1 : doc.getPages().indexOf(page);
+                String title = item.getTitle() == null ? "" : item.getTitle().strip();
+                if (index >= 0 && !title.isEmpty()) {
+                    out.add(new EpubWriter.Book.Outline(index, level, title));
+                }
+            } catch (IOException | RuntimeException e) {
+                LOG.debug("Skipping one outline entry", e);
+            }
+            collectOutline(doc, item, level + 1, out, budget);
+        }
     }
 
     static byte[] cover(PDDocument doc, PdfToDocx.Options options, boolean palette) throws IOException {

@@ -67,6 +67,8 @@ public final class EpubWriter implements DocSink, Closeable {
 
     private static final Pattern LOCAL_LINK = Pattern.compile("href=\"#([^\"\\x00]+)\"");
 
+    private static final Pattern PAGE_BOOKMARK = Pattern.compile("\\sid=\"_Pg(\\d+)\"");
+
     private static final Pattern MARKUP = Pattern.compile("<[^>]*>|\\x00[^\\x00]*\\x00");
 
     private static final Pattern NOT_XML = Pattern.compile("[\\x01-\\x08\\x0B\\x0C\\x0E-\\x1F\\uFFFE\\uFFFF]");
@@ -88,6 +90,7 @@ public final class EpubWriter implements DocSink, Closeable {
     private final List<Chapter> chapters = new ArrayList<>();
     private final List<Entry> toc = new ArrayList<>();
     private final Map<String, String> idFile = new HashMap<>();
+    private final Map<Integer, List<Book.Outline>> outlineByPage = new HashMap<>();
     private int chapterChars;
     private int headings;
     private final byte[] cover;
@@ -100,15 +103,23 @@ public final class EpubWriter implements DocSink, Closeable {
     private StyleSheet styles;
     private boolean started;
 
-    public record Book(byte[] cover, String language, EbookOptions options) {
+    public record Book(byte[] cover, String language, EbookOptions options, List<Outline> outline) {
 
-        public static final Book NONE = new Book(null, null, EbookOptions.defaults());
+        /** A source outline entry: zero-based page index, 1-based level, title. */
+        public record Outline(int page, int level, String title) {}
+
+        public static final Book NONE = new Book(null, null, EbookOptions.defaults(), List.of());
 
         private static final Pattern TAG = Pattern.compile("[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,7}");
+
+        public Book(byte[] cover, String language, EbookOptions options) {
+            this(cover, language, options, List.of());
+        }
 
         public Book {
             language = language == null || !TAG.matcher(language.strip()).matches() ? "und" : language.strip();
             Objects.requireNonNull(options, "options");
+            outline = outline == null ? List.of() : List.copyOf(outline);
         }
     }
 
@@ -123,6 +134,9 @@ public final class EpubWriter implements DocSink, Closeable {
         this.cover = book.cover();
         this.language = book.language();
         this.options = book.options();
+        for (Book.Outline o : book.outline()) {
+            outlineByPage.computeIfAbsent(o.page(), k -> new ArrayList<>()).add(o);
+        }
         blocks.relativeSizes(options.device() == EbookOptions.Device.KINDLE);
         blocks.pictureFiles(this::pictureFile);
     }
@@ -172,9 +186,22 @@ public final class EpubWriter implements DocSink, Closeable {
         String html = xhtml(sb.toString());
         Matcher h = HEADING.matcher(html);
         int level = h.find() ? Integer.parseInt(h.group(1)) : 0;
+        // Source outline entries anchored at this page's bookmark.
+        String pageAnchor = null;
+        List<Book.Outline> outlined = List.of();
+        Matcher pb = PAGE_BOOKMARK.matcher(html);
+        if (pb.find()) {
+            pageAnchor = "_Pg" + pb.group(1);
+            List<Book.Outline> found = outlineByPage.remove(Integer.parseInt(pb.group(1)) - 1);
+            if (found != null) {
+                outlined = found;
+            }
+        }
+        boolean outlineChapter = outlined.stream().anyMatch(o -> o.level() == 1);
         if (chapters.isEmpty()) {
             chapters.add(new Chapter(chapterFile(1), null));
-        } else if (options.chapters() && level == 1 && chapterChars > 0 || chapterChars > CHAPTER_CHARS) {
+        } else if (chapterChars > CHAPTER_CHARS
+                || options.chapters() && chapterChars > 0 && (level == 1 || outlineChapter)) {
             body.placeholder("C");
             chapters.add(new Chapter(chapterFile(chapters.size() + 1), null));
             chapterChars = 0;
@@ -195,6 +222,20 @@ public final class EpubWriter implements DocSink, Closeable {
                 if (chapterChars == 0 && chapters.get(chapters.size() - 1).title() == null) {
                     chapters.set(chapters.size() - 1, new Chapter(file, title));
                 }
+            }
+        }
+        for (Book.Outline o : outlined) {
+            String anchor = pageAnchor;
+            if (toc.stream().anyMatch(e -> e.file().equals(file) && anchor.equals(e.id()))) {
+                continue;
+            }
+            String outlineTitle = outlineTitle(o.title());
+            if (outlineTitle.isBlank()) {
+                continue;
+            }
+            toc.add(new Entry(Math.min(Math.max(o.level(), 1), 6), outlineTitle, file, pageAnchor, false));
+            if (o.level() == 1 && chapterChars == 0 && chapters.get(chapters.size() - 1).title() == null) {
+                chapters.set(chapters.size() - 1, new Chapter(file, outlineTitle));
             }
         }
         Matcher ids = ID.matcher(html);
@@ -429,6 +470,14 @@ public final class EpubWriter implements DocSink, Closeable {
 
     private static String chapterFile(int n) {
         return "text/ch" + n + ".xhtml";
+    }
+
+    private static String outlineTitle(String raw) {
+        String t = raw == null ? "" : raw.strip();
+        if (t.codePointCount(0, t.length()) > 200) {
+            t = t.substring(0, t.offsetByCodePoints(0, 200)).strip();
+        }
+        return escaped(t);
     }
 
     private static String text(String html) {

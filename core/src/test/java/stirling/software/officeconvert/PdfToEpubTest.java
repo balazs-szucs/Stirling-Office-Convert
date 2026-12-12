@@ -31,6 +31,8 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -213,6 +215,150 @@ class PdfToEpubTest {
     @Test
     void landmarksStartAtTheFirstChapter() {
         assertTrue(part("OEBPS/nav.xhtml").contains("<a epub:type=\"bodymatter\" href=\"text/ch1.xhtml\">"));
+    }
+
+    @Test
+    void numberedChapterHeadingsSurviveAsChapters() throws IOException {
+        // Numbers that track the pages: every heading doubles as a plausible folio.
+        assertNumberedChapters("chapters",
+                new String[] {"Chapter 1", "Chapter 2", "Chapter 3", "Chapter 4"}, 24);
+        // Numbers that do not track the pages: the headings still share one digit-folded running-head signature.
+        assertNumberedChapters("sections",
+                new String[] {"Section 10", "Section 20", "Section 30", "Section 40"}, 20);
+    }
+
+    private void assertNumberedChapters(String slug, String[] headings, int points) throws IOException {
+        Path pdf = dir.resolve(slug + ".pdf");
+        try (PDDocument doc = new PDDocument()) {
+            for (int c = 0; c < headings.length; c++) {
+                PDPage page = new PDPage(PDRectangle.LETTER);
+                doc.addPage(page);
+                try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                    text(cs, BOLD, points, 72, 700, headings[c]);
+                    float y = 660;
+                    for (int line = 0; line < 4; line++, y -= 16) {
+                        text(cs, REGULAR, 12, 72, y, slug + " body " + c + " line " + line + " words.");
+                    }
+                }
+            }
+            doc.getDocumentInformation().setTitle("Numbered " + slug);
+            doc.save(pdf.toFile());
+        }
+        Path epub = dir.resolve(slug + ".epub");
+        OfficeConvert.convert(pdf, epub);
+        Map<String, String> book = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                book.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        List<String> spine = new ArrayList<>();
+        Matcher m = Pattern.compile("<itemref idref=\"([^\"]+)\"").matcher(book.get("OEBPS/content.opf"));
+        while (m.find()) {
+            spine.add(m.group(1));
+        }
+        assertEquals(List.of("ch1", "ch2", "ch3", "ch4"), spine, book.get("OEBPS/content.opf"));
+        for (int c = 0; c < headings.length; c++) {
+            assertTrue(book.get("OEBPS/nav.xhtml").contains(headings[c]), book.get("OEBPS/nav.xhtml"));
+            String chapter = book.get("OEBPS/text/ch" + (c + 1) + ".xhtml");
+            assertTrue(chapter.contains(headings[c]), chapter);
+            assertTrue(chapter.contains(slug + " body " + c + " line 3"), chapter);
+        }
+    }
+
+    @Test
+    void outlineHeadingsSurviveWhenLayoutMissesThem() throws IOException {
+        String[] chapters = {"Alpha Chapter", "Beta Chapter", "Gamma Chapter", "Delta Chapter"};
+        Path pdf = dir.resolve("outlined.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            for (int c = 0; c < chapters.length; c++) {
+                for (int p = 0; p < 2; p++) {
+                    PDPage page = new PDPage(PDRectangle.LETTER);
+                    doc.addPage(page);
+                    try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                        // Body-sized opening line: layout inference sees plain text.
+                        text(cs, REGULAR, 12, 72, 700, "opening words " + c + " " + p);
+                        text(cs, REGULAR, 12, 72, 660, "outlined body " + c + " " + p + " words.");
+                    }
+                }
+            }
+            PDDocumentOutline outline = new PDDocumentOutline();
+            doc.getDocumentCatalog().setDocumentOutline(outline);
+            for (int c = 0; c < chapters.length; c++) {
+                PDOutlineItem item = new PDOutlineItem();
+                item.setTitle(chapters[c]);
+                item.setDestination(doc.getPage(c * 2));
+                outline.addLast(item);
+                PDOutlineItem sub = new PDOutlineItem();
+                sub.setTitle(chapters[c] + " Section");
+                sub.setDestination(doc.getPage(c * 2 + 1));
+                item.addLast(sub);
+            }
+            doc.getDocumentInformation().setTitle("Outlined Book");
+            doc.save(pdf.toFile());
+        }
+        Path epub = dir.resolve("outlined.epub");
+        OfficeConvert.convert(pdf, epub);
+        Map<String, String> book = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                book.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        List<String> spine = new ArrayList<>();
+        Matcher m = Pattern.compile("<itemref idref=\"([^\"]+)\"").matcher(book.get("OEBPS/content.opf"));
+        while (m.find()) {
+            spine.add(m.group(1));
+        }
+        assertEquals(List.of("ch1", "ch2", "ch3", "ch4"), spine, book.get("OEBPS/content.opf"));
+        for (int c = 0; c < chapters.length; c++) {
+            assertTrue(book.get("OEBPS/nav.xhtml").contains(chapters[c]), book.get("OEBPS/nav.xhtml"));
+            assertTrue(book.get("OEBPS/nav.xhtml").contains(chapters[c] + " Section"), book.get("OEBPS/nav.xhtml"));
+            assertTrue(book.get("OEBPS/toc.ncx").contains(chapters[c]), book.get("OEBPS/toc.ncx"));
+            String chapter = book.get("OEBPS/text/ch" + (c + 1) + ".xhtml");
+            assertTrue(chapter.contains("outlined body " + c + " 1"), chapter);
+        }
+    }
+
+    @Test
+    void outlineDoesNotDuplicateDetectedHeadings() throws IOException {
+        Path pdf = dir.resolve("manual-with-outline.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            for (int c = 0; c < CHAPTERS.length; c++) {
+                PDPage page = new PDPage(PDRectangle.LETTER);
+                doc.addPage(page);
+                try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                    text(cs, BOLD, 24, 72, 700, CHAPTERS[c]);
+                    text(cs, REGULAR, 12, 72, 660, "body of " + CHAPTERS[c] + " here.");
+                }
+            }
+            PDDocumentOutline outline = new PDDocumentOutline();
+            doc.getDocumentCatalog().setDocumentOutline(outline);
+            for (int c = 0; c < CHAPTERS.length; c++) {
+                PDOutlineItem item = new PDOutlineItem();
+                item.setTitle(CHAPTERS[c]);
+                item.setDestination(doc.getPage(c));
+                outline.addLast(item);
+            }
+            doc.getDocumentInformation().setTitle("Field Manual");
+            doc.save(pdf.toFile());
+        }
+        Path epub = dir.resolve("manual-with-outline.epub");
+        OfficeConvert.convert(pdf, epub);
+        String nav;
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            String found = null;
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                byte[] bytes = zip.readAllBytes();
+                if (e.getName().equals("OEBPS/nav.xhtml")) {
+                    found = new String(bytes, StandardCharsets.UTF_8);
+                }
+            }
+            nav = found;
+        }
+        for (String chapter : CHAPTERS) {
+            assertEquals(1, nav.split(Pattern.quote(chapter), -1).length - 1, nav);
+        }
     }
 
     private static Map<String, String> convertWith(EbookOptions book) throws IOException {

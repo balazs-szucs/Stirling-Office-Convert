@@ -37,8 +37,8 @@ public final class HeaderFooter {
     private final Map<Integer, int[]> numberZones = new HashMap<>();
     private Boolean numbersOnTop;
     private Integer pageNumberOffset;
+    private float bodyMedian;
     private int pageCount;
-    private int landscapePages;
 
     void addPage(PageData page, List<Line> segments) {
         float h = page.height();
@@ -50,7 +50,6 @@ public final class HeaderFooter {
             return;
         }
         sampledPages.add(page.index());
-        landscapePages += page.width() > page.height() ? 1 : 0;
         List<Seen> onPage = seen.computeIfAbsent(page.index(), k -> new ArrayList<>());
         for (int i = 0; i < segments.size(); i++) {
             Polls.check(i);
@@ -110,6 +109,7 @@ public final class HeaderFooter {
 
     private void decide(int pageCount) {
         this.pageCount = pageCount;
+        bodyMedian = medianSize();
         int sampled = sampledPages.size();
         if (sampled == 1 && pageCount == 1) {
             acceptLonePageNumbers();
@@ -125,9 +125,9 @@ public final class HeaderFooter {
         for (RunningLine r : candidates.values()) {
             sightings.computeIfAbsent(unplaced(r.signature), k -> new HashSet<>()).addAll(r.pages());
         }
-        float body = medianSize();
+        float body = bodyMedian;
         for (RunningLine r : candidates.values()) {
-            if (titleSized(r, body, landscapePages * 2 > sampled)) {
+            if (titleSized(r, body)) {
                 continue;
             }
             long even = r.occurrences.keySet().stream().filter(p -> p % 2 == 0).count();
@@ -161,9 +161,9 @@ public final class HeaderFooter {
         }
     }
 
-    // On slides a repeated line at the top above body size is the slide title, not a running head.
-    private static boolean titleSized(RunningLine r, float body, boolean slides) {
-        return slides && r.top && body > 0 && r.occurrences.values().stream().allMatch(l -> l.size > SLIDE_TITLE_SIZE * body);
+    // A repeated line at the top well above body size is a display heading.
+    private static boolean titleSized(RunningLine r, float body) {
+        return r.top && body > 0 && r.occurrences.values().stream().allMatch(l -> l.size > SLIDE_TITLE_SIZE * body);
     }
 
     private float medianSize() {
@@ -247,6 +247,10 @@ public final class HeaderFooter {
             if (!top && seg.top <= h * (1 - ZONE) || marksText(seg, segments)) {
                 continue;
             }
+            // A display-sized line is never a folio, even when its digits happen to track the page numbers.
+            if (top && titleSized(seg)) {
+                continue;
+            }
             if (carriesPageNumber(seg, page.index()) && (numbersOnTop == null || numbersOnTop == top)) {
                 numberRows.add(seg.baseline);
                 out.add(seg);
@@ -255,11 +259,16 @@ public final class HeaderFooter {
             }
         }
         for (Line seg : segments) {
-            if (!out.contains(seg) && numberRows.stream().anyMatch(b -> Math.abs(b - seg.baseline) < 2f)) {
+            if (!out.contains(seg) && !titleSized(seg)
+                    && numberRows.stream().anyMatch(b -> Math.abs(b - seg.baseline) < 2f)) {
                 out.add(seg);
             }
         }
         return out;
+    }
+
+    private boolean titleSized(Line seg) {
+        return bodyMedian > 0 && seg.size > SLIDE_TITLE_SIZE * bodyMedian;
     }
 
     private boolean carriesPageNumber(Line seg, int pageIndex) {
