@@ -176,7 +176,13 @@ final class Positioned {
             ctx.place(n.element());
         }
         List<Paragraph> paragraphs = new ArrayList<>();
-        Flow inner = new Flow(ctx, b -> paragraphs.add((Paragraph) b), true, true);
+        Flow inner = new Flow(ctx, b -> {
+            if (b instanceof Paragraph p) {
+                paragraphs.add(p);
+            } else {
+                ctx.warn("A table inside a positioned box was left out");
+            }
+        }, true, true);
         inner.children(e, look, new Flow.Frame(0, 0, room, -1), depth);
         float contentW = cssW != null || inFlow || left != null && right != null ? room
                 : Math.max(Math.min(room, Measure.unwrapped(paragraphs) * 1.05f + 2),

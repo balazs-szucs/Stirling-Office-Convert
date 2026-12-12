@@ -946,7 +946,9 @@ final class Flow {
             plan = null;
         }
         boolean tall = !absolutes.isEmpty() && BoxCss.height(d, look) > 0 && e.selectFirst("table") == null;
-        if (plan == null && (tall || boxed(e, tag, d, fill, paddedCell)) && !ctx.holdsRow(e, look, inner.width())) {
+        // a paragraphs-only flow (a positioned box) cannot hold the table a boxed element emits
+        if (plan == null && !paragraphsOnly && (tall || boxed(e, tag, d, fill, paddedCell))
+                && !ctx.holdsRow(e, look, inner.width())) {
             box(e, d, look, frame, depth, fill, top, bottom, absolutes);
             return;
         }

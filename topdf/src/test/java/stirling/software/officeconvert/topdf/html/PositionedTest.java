@@ -587,6 +587,18 @@ class PositionedTest {
     }
 
     @Test
+    void aFixedHeightRelativeBoxInsideAnAbsoluteBoxConverts() throws IOException {
+        Pdf pdf = html("abs-rel.html", "<style>@page{size:300pt 400pt;margin:30pt}p{margin:0}</style>"
+                + "<div style='position:absolute;top:40pt;left:40pt;width:200pt'>"
+                + "<div style='position:relative;height:100pt'>"
+                + "<div style='position:absolute;top:5pt;left:5pt'>AbsChildText</div><p>RelBodyText</p></div></div>"
+                + "<p>BodyText</p>");
+        assertNotNull(pdf.first("BodyText"), pdf.words().toString());
+        assertTrue(pdf.words().stream().anyMatch(w -> w.text().contains("RelBodyText")), pdf.words().toString());
+        assertTrue(pdf.words().stream().anyMatch(w -> w.text().contains("AbsChildText")), pdf.words().toString());
+    }
+
+    @Test
     void anAbsoluteBoxInANarrowBlockKeepsItsWordsWhole() throws IOException {
         Pdf p = html("narrow.html", "<html><body><div style=\"position:relative;width:40px\">"
                 + "<div style=\"position:absolute;top:0;left:0\">Overflowing caption</div></div></body></html>");
