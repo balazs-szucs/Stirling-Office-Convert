@@ -48,6 +48,7 @@ public final class OdtWriter implements DocSink, Closeable {
     private final OdtLists lists = new OdtLists();
     private final OdtPages pages = new OdtPages();
     private final SpillBuffer body = new SpillBuffer();
+    private final StringBuilder blockBuf = new StringBuilder(512);
     private final Map<String, String> resolved = new HashMap<>();
     private final PdfWebFonts sourceFonts;
     private OdtBody writer;
@@ -179,7 +180,8 @@ public final class OdtWriter implements DocSink, Closeable {
     }
 
     private void write(Block b) throws IOException {
-        StringBuilder sb = new StringBuilder(512);
+        StringBuilder sb = blockBuf;
+        sb.setLength(0);
         boolean first = !sectionOpen;
         if (first) {
             sectionIndex++;

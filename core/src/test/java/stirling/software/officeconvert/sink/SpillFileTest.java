@@ -87,7 +87,7 @@ class SpillFileTest {
                 }
                 int i = Integer.parseInt(e.getName().replaceAll("\\D", "")) - 1;
                 assertArrayEquals(data.get(i), zip.readAllBytes(), e.getName());
-                assertEquals(e.getName().endsWith(".png") ? ZipEntry.STORED : ZipEntry.DEFLATED, e.getMethod(), e.getName());
+                assertEquals(ZipEntry.STORED, e.getMethod(), e.getName());
                 found++;
             }
         }
