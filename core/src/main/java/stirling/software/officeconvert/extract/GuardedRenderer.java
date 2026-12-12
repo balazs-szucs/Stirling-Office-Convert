@@ -84,6 +84,7 @@ public class GuardedRenderer extends PDFRenderer {
         private final Map<COSDictionary, String[]> builtIn = new HashMap<>();
         private final PageTokens pageTokens;
         private Object[] replay;
+        private boolean cmykMask;
 
         public Drawer(PageDrawerParameters parameters, String pass) throws IOException {
             this(parameters, pass, OperatorBudget.MAX_FORMS, null);
@@ -156,7 +157,26 @@ public class GuardedRenderer extends PDFRenderer {
         }
 
         @Override
+        protected void processSoftMask(PDTransparencyGroup form) throws IOException {
+            boolean previous = cmykMask;
+            if (DeviceCmykMask.deviceCmyk(form)) {
+                cmykMask = true;
+            }
+            try {
+                super.processSoftMask(form);
+            } finally {
+                cmykMask = previous;
+            }
+        }
+
+        @Override
         protected Paint getPaint(PDColor color) throws IOException {
+            if (cmykMask) {
+                Paint grey = DeviceCmykMask.luminosityGrey(color);
+                if (grey != null) {
+                    return grey;
+                }
+            }
             if (!(color.getColorSpace() instanceof PDPattern)) {
                 return super.getPaint(color);
             }

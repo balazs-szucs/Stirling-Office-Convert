@@ -145,7 +145,8 @@ final class Transparency {
         COSDictionary res = page.getResources() == null ? null : page.getResources().getCOSObject();
         List<COSStream> streams = ContentGraph.contents(p);
         List<Object> tokens = streams.isEmpty() ? new ArrayList<>() : ContentTokens.parse(streams);
-        List<TransparencyScan.Op> ops = scan.scan(tokens, res, new Matrix(), 0);
+        TransparencyScan.Scan scanned = scan.scanAll(tokens, res, new Matrix(), 0);
+        List<TransparencyScan.Op> ops = scanned.ops();
         List<COSDictionary> annots = transparentAnnotations(page, res);
         if (ops.isEmpty() && annots.isEmpty()) {
             return;
@@ -179,6 +180,30 @@ final class Transparency {
                 image = render(page, index, region, cropBox, annots);
             } finally {
                 p.setItem(COSName.CONTENTS, original);
+            }
+        }
+        if (image != null) {
+            // The baked picture comes from the prefix renderer, which cannot simulate
+            // overprint or DeviceCMYK group blending (PDFBox limits); say so instead
+            // of silently shifting print colours. Live overprint outside the baked
+            // prefix is untouched and needs no warning.
+            boolean overprint = scanned.overprintOps().stream().anyMatch(o -> o.end() < insert)
+                    || ops.stream().anyMatch(o -> o.overprint() && o.end() < insert);
+            if (overprint) {
+                report.warn("Overprint on page " + (index + 1) + " was drawn as a picture without"
+                        + " overprint simulation, so printed colours may differ from the original");
+            }
+            if (ops.stream().anyMatch(o -> o.cmykGroup() && o.end() < insert)) {
+                report.warn("A DeviceCMYK transparency group on page " + (index + 1) + " was blended"
+                        + " in RGB while drawing transparent parts as pictures, so printed colours"
+                        + " may differ from the original");
+            }
+            boolean cmykBaked = scanned.cmykOps().stream().anyMatch(c -> c.end() < insert
+                    && ops.stream().anyMatch(o -> o.end() < insert && intersects(c.box(), o.box())));
+            if (cmykBaked) {
+                report.warn("DeviceCMYK colours on page " + (index + 1) + " were composited in RGB"
+                        + " while drawing transparent parts as pictures, so printed colours may"
+                        + " differ from the original");
             }
         }
         List<Object> out = rewrite(tokens, ops, insert, image, region, res, page);
@@ -265,6 +290,10 @@ final class Transparency {
             }
         }
         return false;
+    }
+
+    private static boolean intersects(Rectangle2D a, Rectangle2D b) {
+        return a == null || b == null || a.intersects(b);
     }
 
     private static int clamp(int v, int max) {

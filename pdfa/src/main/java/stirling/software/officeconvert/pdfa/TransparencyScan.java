@@ -13,6 +13,7 @@ import java.util.Set;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSBoolean;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSNumber;
@@ -21,7 +22,8 @@ import org.apache.pdfbox.util.Matrix;
 
 final class TransparencyScan {
 
-    record Op(int start, int end, Rectangle2D box, boolean text, boolean path) {}
+    record Op(int start, int end, Rectangle2D box, boolean text, boolean path,
+            boolean overprint, boolean cmykGroup) {}
 
     private static final Set<String> PAINT = Set.of("f", "F", "f*", "B", "B*", "b", "b*", "S", "s");
 
@@ -37,6 +39,10 @@ final class TransparencyScan {
         boolean fillPattern;
         boolean strokePattern;
         boolean type3;
+        boolean overprint;
+        boolean strokeOverprint;
+        boolean fillCmyk;
+        boolean strokeCmyk;
 
         State(Matrix ctm) {
             this.ctm = ctm;
@@ -48,12 +54,24 @@ final class TransparencyScan {
             s.fillPattern = fillPattern;
             s.strokePattern = strokePattern;
             s.type3 = type3;
+            s.overprint = overprint;
+            s.strokeOverprint = strokeOverprint;
+            s.fillCmyk = fillCmyk;
+            s.strokeCmyk = strokeCmyk;
             return s;
         }
     }
 
+    record Scan(List<Op> ops, List<Op> overprintOps, List<Op> cmykOps) {}
+
     List<Op> scan(List<Object> tokens, COSDictionary resources, Matrix start, int depth) {
+        return scanAll(tokens, resources, start, depth).ops();
+    }
+
+    Scan scanAll(List<Object> tokens, COSDictionary resources, Matrix start, int depth) {
         List<Op> out = new ArrayList<>();
+        List<Op> overprintOps = new ArrayList<>();
+        List<Op> cmykOps = new ArrayList<>();
         Deque<State> stack = new ArrayDeque<>();
         State st = new State(start);
         double minX = Double.MAX_VALUE;
@@ -94,11 +112,27 @@ final class TransparencyScan {
                         COSDictionary gs = lookup(resources, COSName.EXT_G_STATE, n);
                         if (gs != null) {
                             st.alpha = alpha(gs, st.alpha);
+                            st.overprint = flag(gs, COSName.getPDFName("op"), st.overprint);
+                            st.strokeOverprint = flag(gs, COSName.getPDFName("OP"), st.strokeOverprint);
                         }
                     }
                 }
-                case "cs" -> st.fillPattern = false;
-                case "CS" -> st.strokePattern = false;
+                case "cs" -> {
+                    st.fillPattern = false;
+                    if (!args.isEmpty() && args.get(0) instanceof COSName cn) {
+                        st.fillCmyk = COSName.DEVICECMYK.equals(cn);
+                    }
+                }
+                case "CS" -> {
+                    st.strokePattern = false;
+                    if (!args.isEmpty() && args.get(0) instanceof COSName cn) {
+                        st.strokeCmyk = COSName.DEVICECMYK.equals(cn);
+                    }
+                }
+                case "k" -> st.fillCmyk = true;
+                case "K" -> st.strokeCmyk = true;
+                case "rg", "g" -> st.fillCmyk = false;
+                case "RG", "G" -> st.strokeCmyk = false;
                 case "Tf" -> {
                     if (!args.isEmpty() && args.get(0) instanceof COSName fn) {
                         COSDictionary font = lookup(resources, COSName.FONT, fn);
@@ -146,20 +180,29 @@ final class TransparencyScan {
                 case "n" -> pathStart = -1;
                 case "sh" -> {
                     if (st.alpha) {
-                        out.add(new Op(begin, i, null, false, false));
+                        out.add(new Op(begin, i, null, false, false, st.overprint, false));
+                    } else if (depth == 0 && st.overprint) {
+                        overprintOps.add(new Op(begin, i, null, false, false, true, false));
                     }
                 }
                 case "Do" -> {
                     if (args.size() == 1 && args.get(0) instanceof COSName n) {
                         COSDictionary x = lookup(resources, COSName.XOBJECT, n);
                         if (x instanceof COSStream xs && (st.alpha || xobjectTransparent(xs, resources, depth))) {
-                            out.add(new Op(begin, i, xobjectBox(xs, st.ctm), false, false));
+                            out.add(new Op(begin, i, xobjectBox(xs, st.ctm), false, false,
+                                    st.overprint || st.strokeOverprint, cmykGroup(xs)));
+                        } else if (x instanceof COSStream && depth == 0
+                                && (st.overprint || st.strokeOverprint)) {
+                            overprintOps.add(new Op(begin, i, xobjectBox((COSStream) x, st.ctm), false, false,
+                                    true, cmykGroup((COSStream) x)));
                         }
                     }
                 }
                 case "BI" -> {
                     if (st.alpha) {
-                        out.add(new Op(begin, i, unit(st.ctm), false, false));
+                        out.add(new Op(begin, i, unit(st.ctm), false, false, st.overprint, false));
+                    } else if (depth == 0 && st.overprint) {
+                        overprintOps.add(new Op(begin, i, unit(st.ctm), false, false, true, false));
                     }
                 }
                 default -> {
@@ -167,21 +210,35 @@ final class TransparencyScan {
                         boolean fills = !name.equals("S") && !name.equals("s");
                         boolean strokes = !name.startsWith("f") && !name.equals("F");
                         boolean t = st.alpha || fills && st.fillPattern || strokes && st.strokePattern;
+                        boolean overprinting = fills && strokes ? st.overprint || st.strokeOverprint
+                                : fills ? st.overprint : st.strokeOverprint;
                         if (t && pathStart >= 0 && minX <= maxX) {
                             double pad = strokes ? 4 : 1;
                             out.add(new Op(begin, i, new Rectangle2D.Double(minX - pad, minY - pad,
-                                    maxX - minX + 2 * pad, maxY - minY + 2 * pad), false, true));
+                                    maxX - minX + 2 * pad, maxY - minY + 2 * pad), false, true, overprinting, false));
                         } else if (t) {
-                            out.add(new Op(begin, i, null, false, true));
+                            out.add(new Op(begin, i, null, false, true, overprinting, false));
+                        } else if (depth == 0 && overprinting) {
+                            overprintOps.add(new Op(begin, i, null, false, true, true, false));
+                        }
+                        if (depth == 0 && (fills && st.fillCmyk || strokes && st.strokeCmyk)) {
+                            Rectangle2D box = pathStart >= 0 && minX <= maxX
+                                    ? new Rectangle2D.Double(minX, minY, maxX - minX, maxY - minY) : null;
+                            cmykOps.add(new Op(begin, i, box, false, fills, false, false));
                         }
                         pathStart = -1;
                     } else if (TEXT.contains(name) && (st.alpha || st.fillPattern || st.type3)) {
-                        out.add(new Op(begin, i, null, true, false));
+                        out.add(new Op(begin, i, null, true, false, st.overprint, false));
+                    } else if (depth == 0 && TEXT.contains(name) && st.overprint) {
+                        overprintOps.add(new Op(begin, i, null, true, false, true, false));
+                    }
+                    if (depth == 0 && TEXT.contains(name) && st.fillCmyk) {
+                        cmykOps.add(new Op(begin, i, null, true, false, false, false));
                     }
                 }
             }
         }
-        return out;
+        return new Scan(out, overprintOps, cmykOps);
     }
 
     private boolean type3Transparent(COSDictionary font, COSDictionary resources, int depth) {
@@ -280,6 +337,23 @@ final class TransparencyScan {
 
     static boolean opaque(COSDictionary gs) {
         return !alpha(gs, false);
+    }
+
+    private static boolean flag(COSDictionary gs, COSName key, boolean current) {
+        return gs.getDictionaryObject(key) instanceof COSBoolean b ? b.getValue() : current;
+    }
+
+    private static boolean cmykGroup(COSStream x) {
+        COSDictionary group = ContentGraph.dict(x.getDictionaryObject(COSName.GROUP));
+        if (group == null) {
+            return false;
+        }
+        COSBase cs = group.getDictionaryObject(COSName.CS);
+        if (cs instanceof COSName n) {
+            return COSName.DEVICECMYK.equals(n);
+        }
+        return cs instanceof COSArray a && a.size() > 0
+                && a.getObject(0) instanceof COSName n && COSName.DEVICECMYK.equals(n);
     }
 
     private static Rectangle2D xobjectBox(COSStream x, Matrix ctm) {
