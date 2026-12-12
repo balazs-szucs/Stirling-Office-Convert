@@ -26,6 +26,7 @@ import org.jsoup.parser.Parser;
 import stirling.software.officeconvert.topdf.html.HtmlDocument;
 import stirling.software.officeconvert.topdf.html.HtmlRefs;
 import stirling.software.officeconvert.topdf.io.InterruptibleChars;
+import stirling.software.officeconvert.topdf.io.SecureXml;
 
 final class EpubBook {
 
@@ -43,6 +44,10 @@ final class EpubBook {
     private static final Pattern XML_DECLARATION = Pattern.compile("^\\s*<\\?xml[^>]*>");
 
     private EpubBook() {}
+
+    static Parser xmlParser() {
+        return Parser.xmlParser().setMaxDepth(SecureXml.MAX_ELEMENT_DEPTH + 2);
+    }
 
     record Book(String html, String title, String author, Map<String, String> fonts) {
 
@@ -93,7 +98,7 @@ final class EpubBook {
         if (opfBytes == null) {
             throw new IOException("The EPUB's package document " + opfPath + " is missing");
         }
-        Document opf = Jsoup.parse(markup(opfBytes), "", Parser.xmlParser());
+        Document opf = Jsoup.parse(markup(opfBytes), "", xmlParser());
         Map<String, Element> manifest = new HashMap<>();
         for (Element item : opf.select("manifest > item, opf|manifest > opf|item")) {
             manifest.putIfAbsent(item.attr("id"), item);
@@ -333,7 +338,7 @@ final class EpubBook {
                 content.add(folded(path));
             }
         }
-        Document enc = Jsoup.parse(markup(encryption), "", Parser.xmlParser());
+        Document enc = Jsoup.parse(markup(encryption), "", xmlParser());
         for (Element data : local(enc, "encrypteddata")) {
             List<Element> methods = local(data, "encryptionmethod");
             String algorithm = methods.isEmpty() ? "" : methods.get(0).attr("Algorithm").strip();
@@ -360,7 +365,7 @@ final class EpubBook {
         if (encryption == null || opfBytes == null) {
             return pkg;
         }
-        Document opf = Jsoup.parse(markup(opfBytes), "", Parser.xmlParser());
+        Document opf = Jsoup.parse(markup(opfBytes), "", xmlParser());
         Element pack = opf.selectFirst("package, opf|package");
         String uidId = pack == null ? "" : pack.attr("unique-identifier");
         String uid = null;
@@ -375,7 +380,7 @@ final class EpubBook {
             }
         }
         Map<String, byte[]> keys = new HashMap<>();
-        Document enc = Jsoup.parse(markup(encryption), "", Parser.xmlParser());
+        Document enc = Jsoup.parse(markup(encryption), "", xmlParser());
         for (Element data : local(enc, "encrypteddata")) {
             List<Element> methods = local(data, "encryptionmethod");
             List<Element> refs = local(data, "cipherreference");
@@ -451,7 +456,7 @@ final class EpubBook {
     private static String rootFile(HtmlPackage pkg) throws IOException {
         byte[] container = pkg.read("META-INF/container.xml");
         if (container != null) {
-            Document c = Jsoup.parse(new String(container, StandardCharsets.UTF_8), "", Parser.xmlParser());
+            Document c = Jsoup.parse(new String(container, StandardCharsets.UTF_8), "", xmlParser());
             for (Element root : c.select("rootfile[full-path]")) {
                 String type = root.attr("media-type");
                 if (type.isEmpty() || type.equalsIgnoreCase("application/oebps-package+xml")) {

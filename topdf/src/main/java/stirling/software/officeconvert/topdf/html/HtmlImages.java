@@ -19,10 +19,15 @@ import stirling.software.officeconvert.build.DocSink;
 import stirling.software.officeconvert.json.MediaBytes;
 import stirling.software.officeconvert.model.Picture;
 import stirling.software.officeconvert.topdf.io.PictureDecoder;
+import stirling.software.officeconvert.topdf.io.SecureXml;
 
 /** Pictures given inline: data: URIs and SVG drawn in the page. Nothing else is loaded: a picture on the web or on
  * disk is left out. */
 final class HtmlImages {
+
+    private static Parser xmlParser() {
+        return Parser.xmlParser().setMaxDepth(SecureXml.MAX_ELEMENT_DEPTH + 2);
+    }
 
     static final String NOT_FETCHED = "Pictures linked from the web or from disk were left out: only pictures inside"
             + " the HTML file (data: URIs) are drawn";
@@ -334,7 +339,7 @@ final class HtmlImages {
             return null;
         }
         linkedSvgChars += bytes.length;
-        Element svg = Jsoup.parse(new String(bytes, StandardCharsets.UTF_8), "", Parser.xmlParser()).selectFirst("svg");
+        Element svg = Jsoup.parse(new String(bytes, StandardCharsets.UTF_8), "", xmlParser()).selectFirst("svg");
         LinkedSvg parsed = null;
         if (svg != null) {
             Map<String, Element> ids = new HashMap<>();
@@ -380,7 +385,7 @@ final class HtmlImages {
             return null;
         }
         // The XML parser reads no DTD and resolves no external entity
-        Document doc = Jsoup.parse(text, "", Parser.xmlParser());
+        Document doc = Jsoup.parse(text, "", xmlParser());
         return doc.selectFirst("svg");
     }
 
