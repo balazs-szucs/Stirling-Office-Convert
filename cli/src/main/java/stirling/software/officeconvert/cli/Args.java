@@ -200,7 +200,7 @@ record Args(
                 }
                 default -> {
                     if (a.startsWith("-") && a.length() > 1) {
-                        throw new Usage("unknown option " + a);
+                        throw new Usage("unknown option " + Usage.shown(a));
                     }
                     if (a.regionMatches(true, 0, "http://", 0, 7) || a.regionMatches(true, 0, "https://", 0, 8)) {
                         urls.add(a);
@@ -271,7 +271,7 @@ record Args(
             }
             return v;
         } catch (NumberFormatException e) {
-            throw new Usage(option + " needs a whole number of 0 or more, not '" + s + "'");
+            throw new Usage(option + " needs a whole number of 0 or more, not '" + Usage.shown(s.strip()) + "'");
         }
     }
 

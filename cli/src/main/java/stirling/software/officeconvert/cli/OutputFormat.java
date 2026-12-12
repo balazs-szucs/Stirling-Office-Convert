@@ -90,7 +90,8 @@ enum OutputFormat {
             throw new Usage("Word 97-2003 .doc output is not supported: use docx, or rtf for a file Word 97 opens");
         }
         if (!PDF.equals(format) && of(format) == null) {
-            throw new Usage("unknown output format '" + format + "': use " + choices() + " (pdf for Office input)");
+            throw new Usage("unknown output format '" + Usage.shown(format) + "': use " + choices()
+                    + " (pdf for Office input)");
         }
         return format;
     }
