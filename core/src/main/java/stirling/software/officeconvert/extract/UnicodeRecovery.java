@@ -14,7 +14,10 @@ import org.apache.fontbox.ttf.GlyphData;
 import org.apache.fontbox.ttf.PostScriptTable;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.fontbox.ttf.WGL4Names;
+import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.pdmodel.font.PDCIDFont;
 import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDTrueTypeFont;
@@ -54,7 +57,7 @@ final class UnicodeRecovery {
     }
 
     String text(TextPosition tp, String unicode) {
-        if (unicode == null || tp.getCharacterCodes().length != 1) {
+        if (tp.getCharacterCodes() == null || tp.getCharacterCodes().length != 1) {
             return unicode;
         }
         if (tp.getFont() instanceof PDType0Font t0) {
@@ -69,8 +72,9 @@ final class UnicodeRecovery {
             }
         }
         boolean pua = privateUse(unicode);
-        boolean mark = !pua && unicode.codePointCount(0, unicode.length()) == 1;
-        if (!pua && !mark) {
+        boolean mark = !pua && unicode != null && unicode.codePointCount(0, unicode.length()) == 1;
+        boolean unmapped = unicode == null || mark && unicode.codePointAt(0) == 0xFFFD;
+        if (!pua && !mark && !unmapped) {
             return unicode;
         }
         PDFont font = tp.getFont();
@@ -87,7 +91,7 @@ final class UnicodeRecovery {
             lookups.put(font.getCOSObject(), lookup);
         }
         int code = tp.getCharacterCodes()[0];
-        if (mark) {
+        if (mark && !unmapped) {
             String drawn = lookup.encoded(code, unicode);
             if (!drawn.isEmpty()) {
                 return drawn;
@@ -96,6 +100,14 @@ final class UnicodeRecovery {
         }
         String found = lookup.text(code);
         return found == null ? unicode : found;
+    }
+
+    private static boolean printable(int code) {
+        return code >= 0x20
+                && code != 0x7F
+                && !Character.isISOControl(code)
+                && !(code >= 0xE000 && code <= 0xF8FF)
+                && Character.isValidCodePoint(code);
     }
 
     static boolean privateUse(String s) {
@@ -132,18 +144,37 @@ final class UnicodeRecovery {
     }
 
     private record Lookup(PDFont font, TrueTypeFont ttf, CmapSubtable cmap, PostScriptTable post,
-            boolean standardOrder, Map<Integer, Boolean> blanks, Map<Integer, String> drawn) {
+            boolean standardOrder, Map<Integer, Boolean> blanks, Map<Integer, String> drawn,
+            boolean identityCid) {
 
         static Lookup of(PDFont font) {
             try {
                 TrueTypeFont ttf = trueType(font);
-                if (ttf == null) {
+                boolean identity = identityCid(font);
+                if (ttf == null && !identity) {
                     return null;
                 }
-                return new Lookup(font, ttf, unicodeCmap(ttf), ttf.getPostScript(), standardOrder(ttf), new HashMap<>(), new HashMap<>());
+                return new Lookup(
+                        font,
+                        ttf,
+                        ttf == null ? null : unicodeCmap(ttf),
+                        ttf == null ? null : ttf.getPostScript(),
+                        ttf != null && standardOrder(ttf),
+                        new HashMap<>(),
+                        new HashMap<>(),
+                        identity);
             } catch (IOException | RuntimeException e) {
                 return null;
             }
+        }
+
+        private static boolean identityCid(PDFont font) {
+            if (!(font instanceof PDType0Font t0) || !(t0.getDescendantFont() instanceof PDCIDFont cid)) {
+                return false;
+            }
+            COSBase sysInfo = cid.getCOSObject().getDictionaryObject(COSName.getPDFName("CIDSystemInfo"));
+            return sysInfo instanceof COSDictionary sys
+                    && "Identity".equals(sys.getNameAsString(COSName.getPDFName("Ordering")));
         }
 
         String encoded(int code, String unicode) {
@@ -251,7 +282,10 @@ final class UnicodeRecovery {
                     name = WGL4Names.getGlyphName(gid);
                 }
                 String text = name == null ? null : GlyphList.getAdobeGlyphList().toUnicode(name);
-                return text == null || privateUse(text) ? null : text;
+                if (text != null && !privateUse(text)) {
+                    return text;
+                }
+                return identityCid && printable(code) ? Character.toString(code) : null;
             } catch (IOException | RuntimeException e) {
                 return null;
             }

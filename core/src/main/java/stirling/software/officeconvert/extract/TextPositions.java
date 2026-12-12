@@ -12,6 +12,7 @@ import org.apache.commons.logging.LogFactory;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.fontbox.util.BoundingBox;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDCIDFont;
@@ -146,11 +147,11 @@ final class TextPositions {
                 nextY += dy;
             }
         }
-        if (unicode == null) {
-            if (!(font instanceof PDSimpleFont)) {
-                return null;
-            }
+        if (unicode == null && font instanceof PDSimpleFont) {
             unicode = new String(new char[] {(char) code});
+        }
+        if (unicode == null && font.getCOSObject().containsKey(COSName.TO_UNICODE)) {
+            return null;
         }
         Matrix translated = trm;
         if (translateMatrix != null) {
