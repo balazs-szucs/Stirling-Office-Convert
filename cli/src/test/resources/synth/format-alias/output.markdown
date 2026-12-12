@@ -1,0 +1,1 @@
+Format alias fixture text

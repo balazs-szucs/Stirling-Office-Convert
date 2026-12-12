@@ -181,7 +181,15 @@ public final class Main {
             }
             return;
         }
-        String ext = OutputFormat.known(extension(a.output()));
+        String named = extension(a.output());
+        if (named.isEmpty()) {
+            throw new Usage("name the output with an extension that says its format (.docx, .txt, .pdf), not " + a.output());
+        }
+        String ext = OutputFormat.known(named);
+        if (a.formatGiven() && !ext.equals(OutputFormat.canonical(a.format()))) {
+            throw new Usage("--format " + a.format() + " does not match the output extension ." + ext + " of "
+                    + a.output() + "; rename the output or drop --format");
+        }
         boolean officeInput = officeOrPage(a.inputs().get(0));
         if (officeInput != PDF.equals(ext)) {
             throw new Usage(officeInput ? "an Office document converts to PDF; name the output .pdf"
@@ -482,8 +490,8 @@ public final class Main {
 
     private static boolean page(Path file) {
         String name = file.getFileName() == null ? "" : file.getFileName().toString().toLowerCase(Locale.ROOT);
-        return name.endsWith(".html") || name.endsWith(".htm") || name.endsWith(".xhtml") || name.endsWith(".md")
-                || name.endsWith(".markdown");
+        return name.endsWith(".html") || name.endsWith(".htm") || name.endsWith(".xhtml") || name.endsWith(".xht")
+                || name.endsWith(".md") || name.endsWith(".markdown");
     }
 
     static boolean officeOrPage(Path file) {
@@ -560,7 +568,7 @@ public final class Main {
                         + " .key .pub .vsd .vss .vst .vsw), XPS and OpenXPS documents (.xps .oxps), OFD documents (.ofd), UOF 1.0 files (.uof .uot .uos .uop),"
                         + " WPS Office files (.wps .wpt .et .ett .dps .dpt), Photoshop images (.psd .psb), SVG drawings"
                         + " (.svg .svgz), plain text (.txt .text .log .asc) and comma or"
-                        + " tab separated tables (.csv .tsv .tab), HTML (.html .htm .xhtml), Markdown (.md .markdown), e-mail (.eml .msg), web archives (.mht .mhtml) and the JSON this tool writes (.json) convert to PDF; --password opens a protected one. A folder converts its PDFs, Office files and eBooks,"
+                        + " tab separated tables (.csv .tsv .tab), HTML (.html .htm .xhtml .xht), Markdown (.md .markdown), e-mail (.eml .msg), web archives (.mht .mhtml) and the JSON this tool writes (.json) convert to PDF; --password opens a protected one. A folder converts its PDFs, Office files and eBooks,"
                         + " and its .zip files with --allow-packages; --format pdf takes all but its PDFs, and its text, HTML, Markdown and JSON files too. Nothing a document"
                         + " links to is fetched and no macro, field or formula is run. A .zip of an HTML page converts only"
                         + " with --allow-packages; --allow-local-files lets an HTML or Markdown page draw the pictures and style sheets"
@@ -578,7 +586,7 @@ public final class Main {
                         + " cookies kept only with --allow-cookies. Fetching stops after 60 s, 64 MB or 300 requests."
                         + System.lineSeparator()
                         + "The output's extension picks the format: .docx, .odt, .fodt, .xml (flat ODT), .rtf,"
-                        + " .txt, .html (one file, pictures inline), .json (the document model), .md, .epub, .azw3, .pptx, .odp, .ppt, .xlsx, .ods, .csv (cell values only) or .svg (one file per page, name-N.svg past one page, text as text in the PDF's own fonts); --format names it for a directory of outputs."
+                        + " .txt, .html/.htm (one file, pictures inline), .json (the document model), .md/.markdown, .epub, .azw3, .pptx, .odp, .ppt, .xlsx, .ods, .csv (cell values only) or .svg (one file per page, name-N.svg past one page, text as text in the PDF's own fonts); --format (markdown and htm accepted too) names it for a directory of outputs."
                         + System.lineSeparator()
                         + "--pdfa makes an archival PDF/A copy of each PDF (in.pdfa.pdf unless -o names it): fonts are embedded,"
                         + " scripts and actions removed, colours given an sRGB output intent; 1a and 1b draw transparency as pictures;"
@@ -619,6 +627,6 @@ public final class Main {
                         + " extension instead (b.docx.pdf), and nothing written in a run is converted again by it."
                         + System.lineSeparator()
                         + "Exit status: 0 all converted, 1 some failed or were skipped or a folder held nothing to convert,"
-                        + " 2 a mistake in the arguments.");
+                        + " 2 a mistake in the arguments. -o is also spelled --output and -q --quiet.");
     }
 }

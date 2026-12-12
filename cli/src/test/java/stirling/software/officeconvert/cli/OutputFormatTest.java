@@ -28,6 +28,17 @@ class OutputFormatTest {
     }
 
     @Test
+    void markdownAndHtmAreAliases() throws Usage {
+        assertEquals("md", OutputFormat.known("markdown"));
+        assertEquals("html", OutputFormat.known("htm"));
+        assertSame(OutputFormat.MD, OutputFormat.of("markdown"));
+        assertSame(OutputFormat.HTML, OutputFormat.of("htm"));
+        assertEquals("md", OutputFormat.canonical("markdown"));
+        assertEquals("html", OutputFormat.canonical("htm"));
+        assertEquals("docx", OutputFormat.canonical("docx"));
+    }
+
+    @Test
     void wordDocOutputIsRefused() {
         assertNull(OutputFormat.of("doc"));
         assertEquals("Word 97-2003 .doc output is not supported: use docx, or rtf for a file Word 97 opens",
