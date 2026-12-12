@@ -46,6 +46,10 @@ public final class Salvage {
 
     private static final Pattern FIRST = Pattern.compile("/First\\s+(\\d+)");
 
+    private static final Pattern CONTENTS = Pattern.compile("/Contents\\s+(\\[[^\\]]*\\]|\\d+\\s+\\d+\\s+R)");
+
+    private static final Pattern CONTENTS_REF = Pattern.compile("(\\d+)\\s+\\d+\\s+R");
+
     private static final int MAX_UNPACKED = 64 << 20;
 
     public record Rebuilt(int pages, int unpacked) {}
@@ -103,6 +107,9 @@ public final class Salvage {
         List<Integer> pages = new ArrayList<>();
         int catalog = leaves(bodies, order, pages);
         if (pages.isEmpty()) {
+            return null;
+        }
+        if (allDeclaredContentsMissing(bodies, pages)) {
             return null;
         }
         pages.sort((a, b) -> Long.compare(order.get(a), order.get(b)));
@@ -211,6 +218,33 @@ public final class Salvage {
             }
         }
         return catalog;
+    }
+
+    // True only when every salvaged page declares /Contents and none of those objects
+    // survived (e.g. a truncated file cut before the content streams): rebuilding
+    // would silently show blank pages, so the caller keeps the typed open failure.
+    // Pages that declare no /Contents (legitimately blank) and mixed documents proceed.
+    private static boolean allDeclaredContentsMissing(Map<Integer, String> bodies, List<Integer> pages) {
+        boolean declared = false;
+        for (int page : pages) {
+            Matcher m = CONTENTS.matcher(bodies.getOrDefault(page, ""));
+            if (!m.find()) {
+                continue;
+            }
+            declared = true;
+            Matcher refs = CONTENTS_REF.matcher(m.group(1));
+            while (refs.find()) {
+                try {
+                    long n = Long.parseLong(refs.group(1));
+                    if (n > 0 && n < 8_000_000 && bodies.containsKey((int) n)) {
+                        return false;
+                    }
+                } catch (NumberFormatException ignored) {
+                    // an unparseable reference cannot resolve; keep scanning
+                }
+            }
+        }
+        return declared;
     }
 
     private static long appendPacked(TreeMap<Integer, String> packed, int pagesNumber, StringBuilder added,

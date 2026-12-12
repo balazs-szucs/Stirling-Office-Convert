@@ -259,4 +259,24 @@ class DamagedPdfLoadingTest {
         IOException e = assertThrows(IOException.class, () -> PdfFiles.open(in, null));
         assertTrue(e.getMessage().startsWith("The PDF could not be opened"), e.getMessage());
     }
+
+    @Test
+    void aSalvageWithNoSurvivingPageContentFailsInsteadOfShowingABlankPage() throws IOException {
+        // Truncated-file shape (ExifTool forum topic 2788): the page dictionary
+        // survived but its declared /Contents object and the catalog did not.
+        Path in = write(DamagedPdf.hello().without(4).without(5));
+        IOException e = assertThrows(IOException.class, () -> PdfFiles.open(in, null));
+        assertTrue(e.getMessage().startsWith("The PDF could not be opened"), e.getMessage());
+    }
+
+    @Test
+    void aSalvagedPageThatDeclaresNoContentsStaysBlank() throws IOException {
+        DamagedPdf pdf = DamagedPdf.hello().without(5)
+                .object(2, PAGE.replace("/Contents [4 0 R] ", ""));
+        try (PDDocument doc = PdfFiles.open(write(pdf), null)) {
+            assertEquals(1, doc.getNumberOfPages());
+            assertFalse(doc.getPage(0).hasContents());
+            assertNotNull(PdfFiles.repairs(doc).salvaged());
+        }
+    }
 }
