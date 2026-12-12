@@ -21,6 +21,10 @@ final class Glyphs {
         FACTORS.get().clear();
     }
 
+    static FontLibrary fonts() {
+        return FONTS.get();
+    }
+
     static void clearFonts() {
         FONTS.remove();
         FACTORS.remove();

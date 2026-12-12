@@ -26,6 +26,8 @@ final class WebFonts {
 
     private static final int MAX_FAMILY_CHARS = 63;
 
+    private static final int MAX_LOCAL_NAME = 256;
+
     record Face(Map<String, String> declarations, String base) {}
 
     record Loaded(List<byte[]> fonts, Set<String> families) {
@@ -55,7 +57,7 @@ final class WebFonts {
             byte[] renamed = null;
             for (String part : Css.splitTopLevel(src, ',')) {
                 PdfFiles.stopIfInterrupted();
-                byte[] font = source(part.strip(), face.base(), linked);
+                byte[] font = source(part.strip(), face.base(), linked, bold, italic);
                 renamed = font == null ? null : renamed(font, family, bold, italic);
                 if (renamed != null && usable(renamed, family, bold, italic)) {
                     break;
@@ -73,7 +75,8 @@ final class WebFonts {
         PdfFiles.stopIfInterrupted();
         if (missed) {
             warnings.add("Some web fonts (@font-face) could not be used: only TrueType, and WOFF holding TrueType,"
-                    + " from data: URIs or files the page may read are drawn; other text uses an installed font");
+                    + " from data: URIs, installed fonts named by local(), or files the page may read are drawn;"
+                    + " other text uses an installed font");
         }
         return fonts.isEmpty() ? Loaded.NONE : new Loaded(List.copyOf(fonts), Set.copyOf(families));
     }
@@ -130,8 +133,17 @@ final class WebFonts {
         }
     }
 
-    private static byte[] source(String part, String base, Linked linked) {
+    private static byte[] source(String part, String base, Linked linked, boolean bold, boolean italic) {
         String lower = part.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("local(")) {
+            String name = localName(part);
+            if (name == null) {
+                return null;
+            }
+            FontLibrary installed = Glyphs.fonts();
+            byte[] data = (installed == null ? FontLibrary.system() : installed).localFace(name, bold, italic);
+            return data == null ? null : sfnt(data);
+        }
         if (!lower.startsWith("url(")) {
             return null;
         }
@@ -158,6 +170,42 @@ final class WebFonts {
             data = linked.read(linked.resolve(base, url));
         }
         return data == null ? null : sfnt(data);
+    }
+
+    private static String localName(String part) {
+        String p = part.strip();
+        if (p.length() < 8 || !p.regionMatches(true, 0, "local(", 0, 6) || p.charAt(p.length() - 1) != ')') {
+            return null;
+        }
+        String inner = p.substring(6, p.length() - 1).strip();
+        if (inner.isEmpty() || inner.length() > MAX_LOCAL_NAME) {
+            return null;
+        }
+        if (inner.charAt(0) == '"' || inner.charAt(0) == '\'') {
+            char quote = inner.charAt(0);
+            if (inner.length() < 2 || inner.charAt(inner.length() - 1) != quote) {
+                return null;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (int i = 1; i < inner.length() - 1; i++) {
+                char c = inner.charAt(i);
+                if (c == '\\' && i + 1 < inner.length() - 1) {
+                    sb.append(inner.charAt(++i));
+                } else if (c == quote || c == '\n') {
+                    return null;
+                } else {
+                    sb.append(c);
+                }
+            }
+            String name = sb.toString().strip();
+            return name.isEmpty() || name.length() > MAX_LOCAL_NAME ? null : name;
+        }
+        if (inner.indexOf('"') >= 0 || inner.indexOf('\'') >= 0 || inner.indexOf('(') >= 0
+                || inner.indexOf(')') >= 0) {
+            return null;
+        }
+        String name = inner.replaceAll("\\s+", " ").strip();
+        return name.isEmpty() ? null : name;
     }
 
     static byte[] sfnt(byte[] data) {
