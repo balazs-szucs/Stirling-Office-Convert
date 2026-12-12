@@ -1,6 +1,8 @@
 package stirling.software.officeconvert.extract;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -67,6 +69,9 @@ final class KeyedPdfParser extends PDFParser {
     @Override
     public PDDocument parse() throws IOException {
         PDDocument doc = super.parse();
+        if (!clear && document.getEncryptionDictionary() == null) {
+            refuseOrphanedEncrypt();
+        }
         if (clear) {
             document.setEncryptionDictionary(null);
             document.getTrailer().removeItem(COSName.ENCRYPT);
@@ -76,6 +81,63 @@ final class KeyedPdfParser extends PDFParser {
             }
         }
         return doc;
+    }
+
+    /**
+     * A trailer truncated after the {@code /Encrypt} key loses the reference, so the lenient
+     * parse above reconstructs the document as never encrypted and its ciphertext streams read
+     * as empty content. Refuse that as a password failure for every password state instead of
+     * silently succeeding. The tell is an {@code /Encrypt} name in the file tail with no
+     * {@code %%EOF} after it: an intact (or plain, or decrypted-by-incremental-save) file ends
+     * its last trailer before a final {@code %%EOF}, and a merely mentioned {@code /Encrypt}
+     * inside a stream is followed by one too. Only the tail is scanned, and only here, where
+     * the parse already produced an unencrypted document.
+     */
+    private void refuseOrphanedEncrypt() throws IOException {
+        long length = source.length();
+        int tail = (int) Math.min(length, 65536);
+        byte[] buf = new byte[tail];
+        long at = source.getPosition();
+        int read = 0;
+        try {
+            source.seek(length - tail);
+            while (read < tail) {
+                int n = source.read(buf, read, tail - read);
+                if (n < 0) {
+                    break;
+                }
+                read += n;
+            }
+        } finally {
+            source.seek(at);
+        }
+        String text = new String(read == tail ? buf : Arrays.copyOf(buf, read), StandardCharsets.ISO_8859_1);
+        int token = lastEncryptToken(text);
+        if (token >= 0 && text.indexOf("%%EOF", token) < 0) {
+            // Not InvalidPasswordException: PDFBox keeps that constructor package-private, and
+            // this failure is not a wrong password anyway, no password can recover a lost
+            // /Encrypt reference. As a plain IOException it flows through PdfFiles' unopened
+            // path (salvage refuses /Encrypt inputs) and surfaces with its message intact.
+            throw new IOException("The PDF is password protected, but its encryption dictionary"
+                    + " is missing from the truncated trailer;"
+                    + " refusing to open it as an unencrypted document");
+        }
+    }
+
+    private static int lastEncryptToken(String text) {
+        int at = text.lastIndexOf("/Encrypt");
+        while (at >= 0) {
+            int after = at + "/Encrypt".length();
+            if (after >= text.length() || isDelimiter(text.charAt(after))) {
+                return at;
+            }
+            at = text.lastIndexOf("/Encrypt", at - 1);
+        }
+        return -1;
+    }
+
+    private static boolean isDelimiter(char c) {
+        return Character.isWhitespace(c) || "()<>[]{}/%".indexOf(c) >= 0;
     }
 
     static boolean contentInTheClear(COSDictionary encryption) {
