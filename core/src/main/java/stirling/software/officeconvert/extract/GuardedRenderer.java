@@ -76,6 +76,12 @@ public class GuardedRenderer extends PDFRenderer {
 
         private static final Set<String> PAINTS = Set.of("sh", "f", "F", "f*", "B", "B*", "b", "b*", "S", "s");
 
+        // Operators whose PDFBox processors ignore isShouldProcessColorOperators():
+        // in a d1 (uncoloured) Type3 glyph or an uncoloured tiling pattern these
+        // colour-setting operators shall be ignored (ISO 32000-2, 8.6.8), so the
+        // inherited colour stands. cs/rg/g/k are already suppressed by PDFBox.
+        private static final Set<String> IGNORED_COLOUR_OPS = Set.of("sc", "SC", "scn", "SCN", "sh");
+
         private final OperatorBudget budget;
         private int annotations;
         private int type3;
@@ -176,6 +182,9 @@ public class GuardedRenderer extends PDFRenderer {
             }
             if (!budget.run(operator)) {
                 left = true;
+                return;
+            }
+            if (!isShouldProcessColorOperators() && IGNORED_COLOUR_OPS.contains(operator.getName())) {
                 return;
             }
             if (!PAINTS.contains(operator.getName())) {

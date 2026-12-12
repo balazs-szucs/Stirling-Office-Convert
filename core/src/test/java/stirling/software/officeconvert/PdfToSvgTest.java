@@ -26,7 +26,9 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSFloat;
+import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -231,6 +233,102 @@ class PdfToSvgTest {
             a.add(new COSFloat(f));
         }
         return a;
+    }
+
+    private static PDDocument type3Doc(String glyph) throws IOException {
+        return type3Doc(glyph, null);
+    }
+
+    private static PDDocument type3Doc(String glyph, COSDictionary fontResources) throws IOException {
+        PDDocument doc = new PDDocument();
+        COSStream proc = doc.getDocument().createCOSStream();
+        try (OutputStream o = proc.createOutputStream()) {
+            o.write(glyph.getBytes(StandardCharsets.ISO_8859_1));
+        }
+        COSDictionary font = new COSDictionary();
+        font.setItem(COSName.TYPE, COSName.FONT);
+        font.setItem(COSName.SUBTYPE, COSName.TYPE3);
+        COSArray bbox = new COSArray();
+        for (float f : new float[] {0, 0, 1000, 1000}) {
+            bbox.add(new COSFloat(f));
+        }
+        font.setItem(COSName.FONT_BBOX, bbox);
+        COSArray matrix = new COSArray();
+        for (float f : new float[] {0.001f, 0, 0, 0.001f, 0, 0}) {
+            matrix.add(new COSFloat(f));
+        }
+        font.setItem(COSName.FONT_MATRIX, matrix);
+        COSDictionary procs = new COSDictionary();
+        procs.setItem(COSName.getPDFName("a"), proc);
+        font.setItem(COSName.CHAR_PROCS, procs);
+        COSDictionary encoding = new COSDictionary();
+        COSArray differences = new COSArray();
+        differences.add(COSInteger.get(97));
+        differences.add(COSName.getPDFName("a"));
+        encoding.setItem(COSName.DIFFERENCES, differences);
+        font.setItem(COSName.ENCODING, encoding);
+        font.setInt(COSName.FIRST_CHAR, 97);
+        font.setInt(COSName.LAST_CHAR, 97);
+        COSArray widths = new COSArray();
+        widths.add(new COSFloat(1000));
+        font.setItem(COSName.WIDTHS, widths);
+        if (fontResources != null) {
+            font.setItem(COSName.RESOURCES, fontResources);
+        }
+        PDPage page = new PDPage(new PDRectangle(200, 200));
+        page.setResources(new org.apache.pdfbox.pdmodel.PDResources());
+        COSDictionary fonts = new COSDictionary();
+        fonts.setItem(COSName.getPDFName("T"), font);
+        page.getResources().getCOSObject().setItem(COSName.FONT, fonts);
+        org.apache.pdfbox.pdmodel.common.PDStream stream = new org.apache.pdfbox.pdmodel.common.PDStream(doc);
+        try (OutputStream o = stream.getCOSObject().createOutputStream()) {
+            o.write("0 0 1 rg BT /T 100 Tf 50 50 Td (a) Tj ET".getBytes(StandardCharsets.ISO_8859_1));
+        }
+        page.setContents(stream);
+        doc.addPage(page);
+        return doc;
+    }
+
+    @Test
+    void anUncolouredD1GlyphIgnoresScnColourInSvg() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PDDocument doc = type3Doc("1000 0 0 0 1000 1000 d1 1 0 0 scn 0 0 1000 1000 re f")) {
+            PdfToSvg.writePage(doc, 0, out, PdfToSvg.Options.defaults());
+        }
+        Document d = xml(out.toByteArray());
+        assertTrue(all(d, "path").stream().anyMatch(p -> "#0000ff".equals(p.getAttribute("fill"))),
+                "d1 glyph paints in the inherited blue");
+        assertFalse(all(d, "path").stream().anyMatch(p -> "#ff0000".equals(p.getAttribute("fill"))),
+                "d1 glyph must not take the scn red");
+    }
+
+    @Test
+    void anUncolouredD1GlyphIgnoresShadingFillInSvg() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        COSDictionary function = new COSDictionary();
+        function.setInt(COSName.FUNCTION_TYPE, 2);
+        function.setItem(COSName.DOMAIN, array(0, 1));
+        function.setItem(COSName.C0, array(1, 0, 0));
+        function.setItem(COSName.C1, array(0, 1, 0));
+        function.setInt(COSName.N, 1);
+        COSDictionary shading = new COSDictionary();
+        shading.setInt(COSName.SHADING_TYPE, 2);
+        shading.setItem(COSName.COLORSPACE, COSName.DEVICERGB);
+        shading.setItem(COSName.COORDS, array(0, 0, 1000, 0));
+        shading.setItem(COSName.FUNCTION, function);
+        COSArray extend = new COSArray();
+        extend.add(org.apache.pdfbox.cos.COSBoolean.TRUE);
+        extend.add(org.apache.pdfbox.cos.COSBoolean.TRUE);
+        shading.setItem(COSName.EXTEND, extend);
+        COSDictionary shadings = new COSDictionary();
+        shadings.setItem(COSName.getPDFName("S"), shading);
+        COSDictionary resources = new COSDictionary();
+        resources.setItem(COSName.SHADING, shadings);
+        try (PDDocument doc = type3Doc("1000 0 0 0 1000 1000 d1 0 0 1000 1000 re W n /S sh", resources)) {
+            PdfToSvg.writePage(doc, 0, out, PdfToSvg.Options.defaults());
+        }
+        String svg = out.toString(StandardCharsets.UTF_8);
+        assertFalse(svg.contains("linearGradient"), svg);
     }
 
     @Test
