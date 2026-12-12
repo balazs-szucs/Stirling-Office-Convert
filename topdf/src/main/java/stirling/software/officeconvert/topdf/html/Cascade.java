@@ -211,11 +211,37 @@ final class Cascade {
         for (Map.Entry<String, String> e : d.entrySet()) {
             String k = e.getKey().startsWith(Css.IMPORTANT_MARK) ? e.getKey().substring(1) : e.getKey();
             if (k.equals("position") || k.equals("transform") || k.startsWith("--")
-                    && e.getValue().toLowerCase(Locale.ROOT).matches(".*\\b(absolute|fixed)\\b.*")) {
+                    && containsPositionWord(e.getValue().toLowerCase(Locale.ROOT))) {
                 return true;
             }
         }
         return false;
+    }
+
+    // The old .*\b(absolute|fixed)\b.* backtracked a step per character of a long custom-property
+    // value, and '.' matched no line terminator, so a value holding one never counted
+    private static boolean containsPositionWord(String lower) {
+        for (int i = 0; i < lower.length(); i++) {
+            char c = lower.charAt(i);
+            if (c == '\n' || c == '\r' || c == '\u0085' || c == '\u2028' || c == '\u2029') {
+                return false;
+            }
+        }
+        return wordAt(lower, "absolute") || wordAt(lower, "fixed");
+    }
+
+    private static boolean wordAt(String s, String word) {
+        for (int at = s.indexOf(word); at >= 0; at = s.indexOf(word, at + 1)) {
+            int end = at + word.length();
+            if ((at == 0 || !wordChar(s.charAt(at - 1))) && (end >= s.length() || !wordChar(s.charAt(end)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean wordChar(char c) {
+        return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_';
     }
 
     boolean positions() {

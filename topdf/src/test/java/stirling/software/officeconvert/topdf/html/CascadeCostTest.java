@@ -203,6 +203,32 @@ class CascadeCostTest {
     }
 
     @Test
+    void aCustomPropertyHoldingAWholePositionWordSetsPositions() {
+        String[][] cases = {
+            {"--x:absolute", "true"},
+            {"--x: absolute ", "true"},
+            {"--x:myabsolute", "false"},
+            {"--x:absolute1", "false"},
+            {"--x:_absolute", "false"},
+            {"--x:absolute_", "false"},
+            {"--x:fixed", "true"},
+            {"--x:fixed !important", "true"},
+            {"--x:affixed", "false"},
+            {"--x:a fixed b", "true"},
+            {"--x:foo\nabsolute", "false"},
+            {"--x:absolutefixed", "false"},
+            {"--x:ABSOLUTE", "true"},
+            {"--x:a-fixed", "true"},
+            {"--x:absolute)", "true"},
+            {"--x:0", "false"},
+        };
+        for (String[] c : cases) {
+            Document d = Jsoup.parse("<style>.c{" + c[0] + "}</style><p class=c>x</p>");
+            assertEquals(Boolean.parseBoolean(c[1]), new Cascade(d, 800).positions(), c[0]);
+        }
+    }
+
+    @Test
     void selectorsWithoutPseudoClassesOrAttributesAreKeptAsWritten() {
         Document d = Jsoup.parse("<style>div > p.x { color: red } p[title~=w] { color: green }"
                 + " p:hover { color: blue } .y::before { color: gray }</style>"
