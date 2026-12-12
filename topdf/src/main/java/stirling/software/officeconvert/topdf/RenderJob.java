@@ -24,6 +24,9 @@ import stirling.software.officeconvert.topdf.pdf.PdfOutput;
 
 public final class RenderJob {
 
+    /** Memo key marking a job that renders a package this converter rewrote from another format. */
+    public static final Object REWRITTEN = new Object();
+
     public static final class PageLimitReached extends RuntimeException {
         PageLimitReached(int limit) {
             super("The page limit of " + limit + " was reached", null, false, false);

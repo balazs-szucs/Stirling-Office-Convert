@@ -26,6 +26,7 @@ final class Rewritten {
             OfficeToPdf.Renderer renderer, Consumer<RenderJob> before, Consumer<RenderJob> rendered)
             throws IOException {
         Result r = OfficeToPdf.render(pkg, Format.DOCX, sink, options, (s, job) -> {
+            job.memo(RenderJob.REWRITTEN, Boolean.TRUE);
             before.accept(job);
             renderer.render(source, job);
             rendered.accept(job);

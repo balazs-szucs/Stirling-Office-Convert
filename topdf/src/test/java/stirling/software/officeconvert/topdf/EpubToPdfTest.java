@@ -826,4 +826,25 @@ class EpubToPdfTest {
             assertTrue(pageText(doc, 4).contains("Chapter Two"));
         }
     }
+
+    @Test
+    void aVeryLongBookKeepsItsFinalParagraph() throws IOException {
+        int paragraphs = 200_000;
+        StringBuilder body = new StringBuilder("<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>");
+        for (int i = 0; i < paragraphs; i++) {
+            body.append("<p>Paragraph number ").append(i)
+                    .append(" with some ordinary book text in it.</p>");
+        }
+        body.append("<p>FINALMARKER TailParagraphShouldAppear EndOfBook</p></body></html>");
+        Path out = dir.resolve("bigbook.pdf");
+        OfficeToPdf.Result r = OfficeToPdf.convert(
+                epub("bigbook.epub", single(utf8(body.toString()), "x", Map.of(), "")), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(4)));
+        assertFalse(r.truncated(), r.toString());
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Paragraph number " + (paragraphs - 1)), text.substring(text.length() - 200));
+            assertTrue(text.contains("FINALMARKER TailParagraphShouldAppear"), text.substring(text.length() - 200));
+        }
+    }
 }

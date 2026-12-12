@@ -169,7 +169,9 @@ final class DocxPackage {
         ContentReader reader = new ContentReader(this, main);
         List<Block> pending = new ArrayList<>();
         int[] breaks = new int[1];
-        long most = XTree.bodyElements();
+        // A rewritten package was produced from a bounded source we already laid out in memory;
+        // the per-slot body budget would cut its tail, so it gets the whole-part budget instead.
+        long most = job.memo(RenderJob.REWRITTEN) != null ? XmlElements.documentElements() : XTree.bodyElements();
         long[] left = {most};
         try (InputStream in = zip.open(main)) {
             XEl outside = XTree.streamBody(in, left, e -> {
