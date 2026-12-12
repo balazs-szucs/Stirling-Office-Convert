@@ -496,7 +496,8 @@ public final class Salvage {
             while (p >= 0 && d[p] >= '0' && d[p] <= '9') {
                 p--;
             }
-            if (p == numEnd || numEnd - p > 9 || p >= 0 && regular(d[p] & 0xFF)) {
+            if (p == numEnd || numEnd - p > 9
+                    || p >= 0 && regular(d[p] & 0xFF) && !afterEndobj(d, p)) {
                 continue;
             }
             int number = Integer.parseInt(new String(d, p + 1, numEnd - p, StandardCharsets.ISO_8859_1));
@@ -569,6 +570,19 @@ public final class Salvage {
             COSNull.NULL.writePDF(out);
         }
         out.write(' ');
+    }
+
+    private static boolean afterEndobj(byte[] d, int p) {
+        byte[] endobj = {'e', 'n', 'd', 'o', 'b', 'j'};
+        if (p < endobj.length - 1) {
+            return false;
+        }
+        for (int k = 0; k < endobj.length; k++) {
+            if (d[p - endobj.length + 1 + k] != endobj[k]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean whitespace(int c) {
