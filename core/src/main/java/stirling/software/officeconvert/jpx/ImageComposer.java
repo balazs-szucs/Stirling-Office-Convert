@@ -45,6 +45,8 @@ final class ImageComposer {
 
     private boolean brokenProfile;
 
+    private boolean premultiplied;
+
     ImageComposer(JpxRaster raster, Jp2Boxes boxes) {
         this.raster = raster;
         this.boxes = boxes;
@@ -173,6 +175,7 @@ final class ImageComposer {
                     byAssociation[d[2] - 1] = channels.get(d[0]);
                 } else if ((d[1] == 1 || d[1] == 2) && alpha == null) {
                     alpha = channels.get(d[0]);
+                    premultiplied = d[1] == 2;
                 }
             }
             for (Channel c : byAssociation) {
@@ -182,6 +185,7 @@ final class ImageComposer {
                 colour.addAll(List.of(byAssociation));
                 return alpha;
             }
+            premultiplied = false;
         }
         for (int i = 0; i < Math.min(n, channels.size()); i++) {
             colour.add(channels.get(i));
@@ -240,6 +244,9 @@ final class ImageComposer {
             if (alpha != null) {
                 alpha.row(y, rows[bands - 1]);
             }
+            if (premultiplied && alpha != null) {
+                unpremultiply(rows, depths, colours);
+            }
             int[] outDepths = convert(rows, depths);
             for (int b = 0; b < bands; b++) {
                 int d = outDepths[b];
@@ -272,6 +279,22 @@ final class ImageComposer {
         DataBuffer db = type == DataBuffer.TYPE_BYTE ? new DataBufferByte(size, 2) : new DataBufferUShort(size, 2);
         ComponentSampleModel sm = new ComponentSampleModel(type, width, height, colours, width * colours, banks, offsets);
         return Raster.createWritableRaster(sm, db, null);
+    }
+
+    private void unpremultiply(int[][] rows, int[] depths, int colours) {
+        int[] alphaRow = rows[rows.length - 1];
+        long alphaMax = (1L << depths[depths.length - 1]) - 1;
+        for (int b = 0; b < colours; b++) {
+            long max = (1L << depths[b]) - 1;
+            if (max == 0) {
+                continue;
+            }
+            int[] row = rows[b];
+            for (int x = 0; x < width; x++) {
+                long a = alphaRow[x];
+                row[x] = a <= 0 ? 0 : (int) Math.min(max, (row[x] * alphaMax * 2 + a) / (2 * a));
+            }
+        }
     }
 
     private int[] convert(int[][] rows, int[] depths) {
