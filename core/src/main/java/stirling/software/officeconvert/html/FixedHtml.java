@@ -49,6 +49,9 @@ import org.apache.pdfbox.util.Matrix;
 import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.build.RgbPixels;
+import stirling.software.officeconvert.extract.FontInfo;
+import stirling.software.officeconvert.extract.FontNames;
+import stirling.software.officeconvert.extract.FontResolver;
 import stirling.software.officeconvert.extract.GuardedRenderer;
 import stirling.software.officeconvert.extract.PdfColours;
 import stirling.software.officeconvert.memory.Admission;
@@ -94,6 +97,8 @@ public final class FixedHtml {
             return new Options(firstPage, lastPage, dpi, title, text, source);
         }
     }
+
+    private static final ThreadLocal<FontResolver> RESOLVER = ThreadLocal.withInitial(FontResolver::new);
 
     static final long MAX_PAGE_PIXELS = 40_000_000L;
 
@@ -422,13 +427,9 @@ public final class FixedHtml {
                 float width = end.getXDirAdj() + end.getWidthDirAdj() - first.getXDirAdj();
                 Look look = looks.getOrDefault(first, new Look(0, false));
                 String font = first.getFont() == null ? "" : fontName(first.getFont());
-                String lower = font.toLowerCase(Locale.ROOT);
-                boolean bold = lower.contains("bold") || lower.contains("black") || lower.contains("heavy")
-                        || first.getFont() != null && first.getFont().getFontDescriptor() != null
-                                && first.getFont().getFontDescriptor().isForceBold();
-                boolean italic = lower.contains("italic") || lower.contains("oblique")
-                        || first.getFont() != null && first.getFont().getFontDescriptor() != null
-                                && first.getFont().getFontDescriptor().isItalic();
+                FontInfo info = first.getFont() == null ? null : RESOLVER.get().resolve(first.getFont());
+                boolean bold = info != null && info.bold();
+                boolean italic = info != null && info.italic();
                 spans.add(new Span(text, first.getX(), first.getY(), size, width, angle(first, rotation),
                         look.invisible() ? -1 : look.rgb(), font, bold, italic, first.getFont()));
             }
@@ -475,15 +476,31 @@ public final class FixedHtml {
     }
 
     public static String family(String font) {
-        String base = font.replaceAll("[,-].*$", "").replaceAll("(?i)(MT|PS|PSMT)$", "")
-                .replaceAll("([a-z])([A-Z])", "$1 $2").replaceAll("[^A-Za-z0-9 ]", "").strip();
+        String base = familyBase(font);
         String lower = font.toLowerCase(Locale.ROOT);
         String generic = lower.contains("courier") || lower.contains("mono") || lower.contains("consol")
+                || FontNames.looksMono(font)
                 ? "monospace"
                 : lower.contains("times") || lower.contains("serif") && !lower.contains("sans")
                         || lower.contains("georgia") || lower.contains("garamond") || lower.contains("cambria")
-                        || lower.contains("minion") || lower.contains("roman") ? "serif" : "sans-serif";
+                        || lower.contains("minion") || lower.contains("roman") || FontNames.looksSerif(font)
+                        ? "serif" : "sans-serif";
         return base.isEmpty() ? generic : "'" + base + "'," + generic;
+    }
+
+    public static String family(PDFont font) {
+        if (font == null) {
+            return family("");
+        }
+        FontInfo info = RESOLVER.get().resolve(font);
+        String generic = info.mono() ? "monospace" : info.serif() ? "serif" : "sans-serif";
+        String base = familyBase(fontName(font));
+        return base.isEmpty() ? generic : "'" + base + "'," + generic;
+    }
+
+    private static String familyBase(String font) {
+        return font.replaceAll("[,-].*$", "").replaceAll("(?i)(MT|PS|PSMT)$", "")
+                .replaceAll("([a-z])([A-Z])", "$1 $2").replaceAll("[^A-Za-z0-9 ]", "").strip();
     }
 
     private static void span(StringBuilder sb, Span s, boolean live, String embedded) {
@@ -506,7 +523,7 @@ public final class FixedHtml {
             sb.append("fill:transparent;font-family:'Courier New',monospace");
         } else {
             sb.append("font-family:").append(embedded != null ? "'" + embedded + "'," : "")
-                    .append(family(s.font()).replace("\"", ""));
+                    .append((s.pdFont() != null ? family(s.pdFont()) : family(s.font())).replace("\"", ""));
             if ((s.rgb() & 0xFFFFFF) != 0) {
                 sb.append(";fill:").append(HtmlText.hex(s.rgb() & 0xFFFFFF));
             }

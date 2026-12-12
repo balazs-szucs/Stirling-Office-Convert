@@ -732,7 +732,10 @@ public final class Scripts {
         return k.contains("times") || k.contains("roman") || k.contains("serif") && !k.contains("sans") || k.contains("georgia")
                 || k.contains("cambria") || k.contains("garamond") || k.contains("book") || k.contains("palatino")
                 || k.contains("century") || k.contains("mincho") || k.contains("song") || k.contains("ming")
-                || k.contains("batang") || k.contains("constantia") || k.equals("sylfaen");
+                || k.contains("batang") || k.contains("constantia") || k.equals("sylfaen")
+                || k.contains("playfair") || k.contains("merriweather") || k.contains("lora")
+                || k.contains("crimson") || k.contains("alegreya") || k.contains("spectral")
+                || k.contains("bitter") || k.contains("vollkorn") || k.contains("simsun");
     }
 
     private static boolean western(String text) {

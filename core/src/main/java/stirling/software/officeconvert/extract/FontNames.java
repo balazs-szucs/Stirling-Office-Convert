@@ -175,7 +175,8 @@ public final class FontNames {
 
     private static String stripStyleWords(String base) {
         String[] words = {
-            "BoldItalic", "BoldOblique", "Bold", "Italic", "Oblique", "Regular", "Roman", "Book"
+            "BoldItalic", "BoldOblique", "HeavyItalic", "HeavyOblique", "Bold", "Heavy", "Italic", "Oblique",
+            "Regular", "Roman", "Book"
         };
         for (String w : words) {
             if (base.length() > w.length() + 2 && base.endsWith(w)) {
@@ -310,12 +311,16 @@ public final class FontNames {
                 || k.contains("georgia") || k.contains("cambria") || k.contains("garamond")
                 || k.contains("book") || k.contains("palatino") || k.contains("century")
                 || k.contains("minion") || k.contains("baskerville") || k.contains("caslon")
-                || k.contains("mincho") || k.contains("song") || k.contains("constantia");
+                || k.contains("mincho") || k.contains("song") || k.contains("constantia")
+                || k.contains("playfair") || k.contains("merriweather") || k.contains("lora")
+                || k.contains("crimson") || k.contains("alegreya") || k.contains("spectral")
+                || k.contains("bitter") || k.contains("vollkorn") || k.contains("simsun");
     }
 
     public static boolean looksMono(String family) {
         String k = key(family);
         return k.contains("mono") || k.contains("courier") || k.contains("consol")
-                || k.contains("code") || k.contains("typewriter") || k.contains("lucidaconsole");
+                || k.contains("code") || k.contains("typewriter") || k.contains("lucidaconsole")
+                || k.contains("menlo") || k.contains("monaco") || k.startsWith("hack");
     }
 }
