@@ -320,7 +320,6 @@ public final class EpubWriter implements DocSink, Closeable {
     }
 
     private void writeNotes(Writer w, String file, ListLabels labels) throws IOException {
-        zip.putNextEntry(new ZipEntry("OEBPS/" + file));
         StringBuilder sb = new StringBuilder(xhtmlHead("Notes", "../styles/book.css"));
         sb.append("<section class=\"footnotes\" epub:type=\"footnotes\">\n");
         for (Map.Entry<Integer, List<Paragraph>> n : notes.entrySet()) {
@@ -330,7 +329,17 @@ public final class EpubWriter implements DocSink, Closeable {
                 blocks.paragraph(inner, p);
             }
             sb.append(LOCAL_LINK.matcher(xhtml(inner.toString())).replaceAll(m -> Matcher.quoteReplacement(
-                    "href=\"\0A" + m.group(1) + "\0\""))).append("</aside>\n");
+                    "href=\"\0A" + m.group(1) + "\0\"")));
+            String ref = "fnref-" + n.getKey();
+            String target = idFile.get(ref);
+            if (target != null) {
+                String rel = target.equals(file) ? "" : target.substring(target.indexOf('/') + 1);
+                sb.append("<p class=\"footnote-backlink\"><a epub:type=\"backlink\" href=\"")
+                        .append(rel).append('#');
+                HtmlText.escape(sb, ref);
+                sb.append("\">\u21A9</a></p>\n");
+            }
+            sb.append("</aside>\n");
         }
         sb.append("</section>\n</body>\n</html>\n");
         String text = sb.toString();
@@ -349,6 +358,7 @@ public final class EpubWriter implements DocSink, Closeable {
             m.appendReplacement(out, Matcher.quoteReplacement(value));
         }
         m.appendTail(out);
+        zip.putNextEntry(new ZipEntry("OEBPS/" + file));
         w.write(out.toString());
         w.flush();
         zip.closeEntry();
@@ -369,7 +379,9 @@ public final class EpubWriter implements DocSink, Closeable {
             m.appendReplacement(out, Matcher.quoteReplacement(file == null ? "src=\"\"" : "src=\"../" + file + "\""));
         }
         m.appendTail(out);
-        return VOID.matcher(out).replaceAll(v -> Matcher.quoteReplacement(
+        String noted = out.toString().replace("class=\"footnote-ref\"",
+                "class=\"footnote-ref\" epub:type=\"noteref\"");
+        return VOID.matcher(noted).replaceAll(v -> Matcher.quoteReplacement(
                 "<" + v.group(1) + (v.group(2) == null ? "" : v.group(2)) + "/>"));
     }
 
