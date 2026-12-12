@@ -27,6 +27,11 @@ final class Controls {
 
     private static final int PLACEHOLDER_GREY = 0x757575;
 
+    // Chrome default accent blue; accent-color overrides.
+    private static final int ACCENT_BLUE = 0x0074FF;
+
+    private static final int WHITE = 0xFFFFFF;
+
     private static final int SELECTED_GREY = 0xCECECE;
 
     private static final int MAX_VALUE_CHARS = 100_000;
@@ -173,6 +178,16 @@ final class Controls {
         float outerW = Math.min(MAX_SIDE, contentW + outsideX);
         float outerH = Math.min(MAX_SIDE, contentH + outsideY);
         Integer fill = Css.color(d.get("background-color"));
+        // Checked native control: accent fill, white glyph.
+        boolean accent = check && field != null && field.checked() && fill == null
+                && !"none".equalsIgnoreCase(d.getOrDefault("appearance", "").strip());
+        Integer accentColor = accent ? Css.color(d.get("accent-color")) : null;
+        int shownFill = fill != null ? fill : accent ? (accentColor == null ? ACCENT_BLUE : accentColor) : -1;
+        if (accent) {
+            shown.markStyle = withColor(shown.markStyle, WHITE);
+            shown.inlines.replaceAll(i -> i instanceof Inline.Text t
+                    ? new Inline.Text(t.text(), withColor(t.style(), WHITE), t.link(), t.anchorPage()) : i);
+        }
         boolean round = kind.equals("radio");
         Float radius = cssLength(d.get("border-radius"), em, outerW);
         float corner = round || radius == null || radius < 0.5f ? 0 : Math.min(radius, Math.min(outerW, outerH) / 2);
@@ -186,8 +201,8 @@ final class Controls {
             lower = Math.max(0, contentH / 2 - 0.355f * em + padBottom + edge);
         }
         return new Inline.FormControl(field, shown, outerW, outerH, padLeft + edge, padTop + edge, padRight + edge,
-                padBottom + edge + (bottomOnly ? shown.borderBottom : 0), fill == null ? -1 : fill,
-                line.visible() ? line.rgb() : -1, edge, corner, round, lower, own != null,
+                padBottom + edge + (bottomOnly ? shown.borderBottom : 0), shownFill,
+                accent ? shownFill : line.visible() ? line.rgb() : -1, edge, corner, round, lower, own != null,
                 own != null && height != null);
     }
 

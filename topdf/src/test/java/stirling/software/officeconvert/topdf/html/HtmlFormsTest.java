@@ -154,6 +154,25 @@ class HtmlFormsTest {
     }
 
     @Test
+    void aCheckedCheckboxPaintsTheAccentColourWithAWhiteGlyph() throws IOException {
+        Path pdf = convert(page("""
+                <input type=checkbox name=on checked> <input type=checkbox name=off>
+                <input type=checkbox name=custom checked style="accent-color:#ff0000">
+                <input type=checkbox name=styled checked style="background-color:#eeeeee">
+                <input type=radio name=r value=a checked><input type=radio name=r value=b>
+                """));
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            PDAcroForm form = doc.getDocumentCatalog().getAcroForm();
+            String on = appearanceText(form.getField("on"));
+            assertTrue(on.contains("1 1 1 RG"), "the check glyph is white on the accent fill: " + on);
+            assertFalse(appearanceText(form.getField("off")).contains("1 1 1 RG"),
+                    "an unchecked box has no glyph to paint white");
+            assertFalse(appearanceText(form.getField("styled")).contains("1 1 1 RG"),
+                    "an author-styled box leaves the native theme, so its glyph is not inverted");
+        }
+    }
+
+    @Test
     void dottedNamesNestAndRepeatedNamesStayApart() throws IOException {
         Path pdf = convert(page("""
                 <input name=user.first value=Ann> <input name=user.last value=Lee>
