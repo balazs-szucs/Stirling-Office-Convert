@@ -109,7 +109,10 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
     private final Deque<List<Path2D>> formClips = new ArrayDeque<>();
     private List<Path2D> clipPaths;
     private int clipPathCount = -1;
+    private List<Path2D> cachedOwnClips;
+    private int cachedOwnClipCount = -1;
     private Rectangle2D cachedClipBounds;
+    private int pendingClipRule = -1;
 
     private PaintOrder(PDPage page, AffineTransform toDisplay, float width, float height) {
         super(page);
@@ -763,8 +766,10 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
 
     private Rectangle2D clipBounds() {
         List<Path2D> paths = getGraphicsState().getCurrentClippingPaths();
+        List<Path2D> own = clips();
         // PDFBox appends immutable paths and copies the list when a saved graphics state needs its own clip.
-        if (paths == clipPaths && paths.size() == clipPathCount) {
+        if (paths == clipPaths && paths.size() == clipPathCount && own == cachedOwnClips
+                && own.size() == cachedOwnClipCount) {
             return cachedClipBounds;
         }
         Rectangle2D b = null;
@@ -772,8 +777,14 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
             Rectangle2D pb = p.getBounds2D();
             b = b == null ? pb : b.createIntersection(pb);
         }
+        for (Path2D p : own) {
+            Rectangle2D pb = p.getBounds2D();
+            b = b == null ? pb : b.createIntersection(pb);
+        }
         clipPaths = paths;
         clipPathCount = paths.size();
+        cachedOwnClips = own;
+        cachedOwnClipCount = own.size();
         cachedClipBounds = b;
         return b;
     }
@@ -828,6 +839,7 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
 
     @Override
     public void endPath() {
+        applyPendingClip();
         path.reset();
     }
 
@@ -838,6 +850,7 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
         double scale = Math.sqrt(Math.abs(ctm.getScaleX() * ctm.getScaleY() - ctm.getShearX() * ctm.getShearY()));
         double w = Math.max(getGraphicsState().getLineWidth() * scale, 1.0) / 2.0;
         mark(Kind.STROKE, new Rectangle2D.Double(b.getX() - w, b.getY() - w, b.getWidth() + 2 * w, b.getHeight() + 2 * w));
+        applyPendingClip();
         path.reset();
     }
 
@@ -845,11 +858,13 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
     public void fillPath(int windingRule) {
         if (solidThroughText()) {
             order++;
+            applyPendingClip();
             path.reset();
             return;
         }
         Path2D shape = flat(windingRule);
         mark(Kind.FILL, path.getBounds2D(), shape, shape == null ? null : patterned(shape));
+        applyPendingClip();
         path.reset();
     }
 
@@ -884,18 +899,32 @@ final class PaintOrder extends PDFGraphicsStreamEngine {
     public void fillAndStrokePath(int windingRule) {
         if (solidThroughText()) {
             order++;
+            applyPendingClip();
             path.reset();
             return;
         }
         mark(Kind.FILL, path.getBounds2D());
+        applyPendingClip();
         path.reset();
     }
 
     @Override
     public void clip(int windingRule) {
+        pendingClipRule = windingRule;
+    }
+
+    private void applyPendingClip() {
+        if (pendingClipRule < 0) {
+            return;
+        }
+        int rule = pendingClipRule;
+        pendingClipRule = -1;
+        if (path.getCurrentPoint() == null) {
+            return;
+        }
         List<Path2D> c = new ArrayList<>(clips());
         Path2D.Double p = new Path2D.Double(path);
-        p.setWindingRule(windingRule);
+        p.setWindingRule(rule);
         c.add(p);
         clipped.put(getGraphicsState(), List.copyOf(c));
     }
