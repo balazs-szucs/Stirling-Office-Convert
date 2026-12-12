@@ -252,6 +252,12 @@ final class GlyphCollector extends PDFStreamEngine {
         collector.nextIndex = first;
         collector.currentPageNo = 1;
         for (PDPage page : doc.getPages()) {
+            int index = collector.currentPageNo - 1;
+            if (index >= first && index <= last && PdfFiles.contentsBroken(page.getCOSObject())
+                    && !PdfFiles.recoverContents(doc, page.getCOSObject())) {
+                throw new IOException("Page " + (index + 1)
+                        + " could not be read: its contents do not resolve to a stream");
+            }
             if (page.hasContents() || Annotations.any(page)) {
                 collector.processPage(page);
             }

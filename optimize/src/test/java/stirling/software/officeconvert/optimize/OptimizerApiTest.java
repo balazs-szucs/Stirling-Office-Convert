@@ -364,6 +364,22 @@ class OptimizerApiTest {
     }
 
     @Test
+    void aBadContentsOffsetSurvivesOptimization() throws Exception {
+        // RD10-E shape: page 2's Contents xref entry points at the font object.
+        Path input = dir.resolve("bad-contents-offset.pdf");
+        try (var in = getClass().getResourceAsStream("/synth/xref-completeness/input-bad-contents-offset.pdf")) {
+            Files.write(input, in.readAllBytes());
+        }
+        Path output = dir.resolve("bad-contents-offset-optimized.pdf");
+        PdfOptimizer.optimize(input, output, PdfOptimizer.Options.defaults().alwaysRewrite(true));
+        try (PDDocument document = Loader.loadPDF(output.toFile())) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(document);
+            assertTrue(text.contains("PAGEONETEXTALPHA11"), text);
+            assertTrue(text.contains("PAGE2TEXTDELTA4444"), text);
+        }
+    }
+
+    @Test
     void failedSalvageLeavesNoTemporaryFiles() throws Exception {
         Path input = Files.createDirectory(dir.resolve("not-a-pdf"));
         assertThrows(IOException.class, () -> PdfOptimizer.optimize(input, dir.resolve("out.pdf")));
