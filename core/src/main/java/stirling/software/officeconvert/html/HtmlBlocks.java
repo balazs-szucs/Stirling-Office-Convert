@@ -36,6 +36,7 @@ final class HtmlBlocks {
     private StyleSheet styles;
     private int section = -1;
     private boolean relative;
+    private boolean shapesAsBlocks;
     private PictureFiles files;
     private PdfWebFonts fonts;
     private float cellRoom = Float.NaN;
@@ -64,6 +65,11 @@ final class HtmlBlocks {
         this.relative = on;
     }
 
+    /** Reflowing sinks have no page section to position drawings on: page-level shapes become flow blocks instead of vanishing. */
+    void shapesAsBlocks(boolean on) {
+        this.shapesAsBlocks = on;
+    }
+
     static String styleClass(String id) {
         return "s-" + id.replaceAll("[^A-Za-z0-9_-]", "");
     }
@@ -89,9 +95,14 @@ final class HtmlBlocks {
         boolean atPageTop = before.stream().noneMatch(HtmlBlocks::takesRoom);
         List<Inline.Shape> shapes = section < 0 ? List.of()
                 : shapes(p).stream().filter(sh -> atPageTop || !fromPageTop(p, sh)).toList();
+        List<Inline.Shape> flowShapes = section < 0 && shapesAsBlocks
+                ? shapes(p).stream().filter(sh -> !sh.fromParagraph()).toList() : List.of();
         int drawingSection = section;
         section = -1;
         floats(sb, before);
+        if (!flowShapes.isEmpty()) {
+            drawingBlock(sb, flowShapes);
+        }
         String tag = tag(p.style);
         sb.append('<').append(tag);
         if (p.bookmark != null) {
@@ -338,6 +349,33 @@ final class HtmlBlocks {
         }
         sb.append(";width:")
                 .append(HtmlText.pt(w)).append(";height:").append(HtmlText.pt(h)).append("\">");
+        marks(sb, p, shapes, left, top, paged);
+        sb.append("</svg>");
+    }
+
+    private static void drawingBlock(StringBuilder sb, List<Inline.Shape> shapes) {
+        float left = Float.MAX_VALUE;
+        float top = Float.MAX_VALUE;
+        float right = -Float.MAX_VALUE;
+        float bottom = -Float.MAX_VALUE;
+        for (Inline.Shape s : shapes) {
+            float pad = s.lineRgb() >= 0 ? s.lineWidth() / 2 : 0;
+            left = Math.min(left, s.x() - pad);
+            top = Math.min(top, s.y() - pad);
+            right = Math.max(right, s.x() + s.width() + pad);
+            bottom = Math.max(bottom, s.y() + s.height() + pad);
+        }
+        float w = right - left;
+        float h = bottom - top;
+        sb.append("<p class=\"figure\"><svg class=\"drawing\" aria-hidden=\"true\" viewBox=\"0 0 ").append(num(w))
+                .append(' ').append(num(h)).append("\" style=\"width:").append(HtmlText.pt(w)).append(";height:")
+                .append(HtmlText.pt(h)).append("\">");
+        marks(sb, null, shapes, left, top, true);
+        sb.append("</svg></p>\n");
+    }
+
+    private static void marks(StringBuilder sb, Paragraph p, List<Inline.Shape> shapes, float left, float top,
+            boolean paged) {
         for (Inline.Shape s : shapes) {
             float x = s.x() - left;
             float y = (paged ? s.y() : top(p, s)) - top;
@@ -358,7 +396,6 @@ final class HtmlBlocks {
             }
             sb.append("/>");
         }
-        sb.append("</svg>");
     }
 
     private static float top(Paragraph p, Inline.Shape s) {

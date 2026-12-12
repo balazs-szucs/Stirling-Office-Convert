@@ -124,6 +124,7 @@ public final class EpubWriter implements DocSink, Closeable {
         this.language = book.language();
         this.options = book.options();
         blocks.relativeSizes(options.device() == EbookOptions.Device.KINDLE);
+        blocks.shapesAsBlocks(true);
         blocks.pictureFiles(this::pictureFile);
     }
 
@@ -463,6 +464,7 @@ public final class EpubWriter implements DocSink, Closeable {
                 .append("table{border-collapse:collapse;max-width:100%}\n")
                 .append("td,th{font-weight:inherit;text-align:inherit;vertical-align:top}\n")
                 .append("img{max-width:100%;height:auto}\n")
+                .append("svg.drawing{max-width:100%}\n")
                 .append(".marker{display:inline-block;min-width:1.5em;text-indent:0}\n")
                 .append(".float-left{float:left;margin:2pt 9pt 6pt 0}.float-right{float:right;margin:2pt 0 6pt 9pt}\n")
                 .append(".box{margin:6pt 0;padding:4pt}\n")

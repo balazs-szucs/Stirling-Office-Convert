@@ -80,8 +80,13 @@ final class HtmlText {
         if (n.contains("sans") || n.contains("arial") || n.contains("helvet") || n.contains("calibri")) {
             return "sans-serif";
         }
+        if (n.contains("gothic")) {
+            return "sans-serif";
+        }
         boolean serif = n.contains("times") || n.contains("serif") || n.contains("georgia") || n.contains("garamond")
-                || n.contains("cambria") || n.contains("roman") || n.contains("book");
+                || n.contains("cambria") || n.contains("roman") || n.contains("book") || n.contains("palatino")
+                || n.contains("century") || n.contains("minion") || n.contains("baskerville")
+                || n.contains("caslon") || n.contains("constantia") || n.contains("mincho") || n.contains("song");
         return serif ? "serif" : "sans-serif";
     }
 
