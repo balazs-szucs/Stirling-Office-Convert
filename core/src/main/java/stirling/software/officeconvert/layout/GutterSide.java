@@ -12,6 +12,9 @@ final class GutterSide {
 
     static final int MIN_ROWS = 3;
 
+    // Ink characters in a full line; spaces are not counted, so a narrow newspaper column holds about a dozen.
+    private static final int PROSE_CHARS = 12;
+
     private final List<Item> rows;
     private final Set<Float> baselines;
     private final float edge;
@@ -154,7 +157,7 @@ final class GutterSide {
             if (it.right() - it.x() >= 0.6f * width) {
                 full++;
             }
-            if (it.chars() >= 20) {
+            if (it.chars() >= PROSE_CHARS) {
                 prose++;
             }
         }
