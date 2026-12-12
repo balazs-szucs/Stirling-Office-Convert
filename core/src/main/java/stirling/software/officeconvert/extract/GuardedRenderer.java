@@ -3,6 +3,7 @@ package stirling.software.officeconvert.extract;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.Shape;
+import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -75,6 +76,9 @@ public class GuardedRenderer extends PDFRenderer {
         private static final int MAX_FONTS = 256;
 
         private static final Set<String> PAINTS = Set.of("sh", "f", "F", "f*", "B", "B*", "b", "b*", "S", "s");
+
+        // Path coordinates past this cannot be visible artwork; curve subdivision (Marlin) over spans like 1e20 does not finish
+        private static final double MAX_PATH_COORD = 1_000_000.0;
 
         private final OperatorBudget budget;
         private int annotations;
@@ -178,8 +182,18 @@ public class GuardedRenderer extends PDFRenderer {
                 left = true;
                 return;
             }
-            if (!PAINTS.contains(operator.getName())) {
+            String name = operator.getName();
+            boolean paint = PAINTS.contains(name);
+            boolean clip = name.equals("W") || name.equals("W*");
+            if (!paint && !clip) {
                 super.processOperator(operator, operands);
+                return;
+            }
+            if (!name.equals("sh") && wildPath()) {
+                left = true;
+                if (paint) {
+                    getLinePath().reset();
+                }
                 return;
             }
             try {
@@ -188,6 +202,14 @@ public class GuardedRenderer extends PDFRenderer {
                 getLinePath().reset();
                 left = true;
             }
+        }
+
+        private boolean wildPath() {
+            Rectangle2D bounds = getLinePath().getBounds2D();
+            return !Double.isFinite(bounds.getMinX()) || !Double.isFinite(bounds.getMaxX())
+                    || !Double.isFinite(bounds.getMinY()) || !Double.isFinite(bounds.getMaxY())
+                    || Math.abs(bounds.getMinX()) > MAX_PATH_COORD || Math.abs(bounds.getMaxX()) > MAX_PATH_COORD
+                    || Math.abs(bounds.getMinY()) > MAX_PATH_COORD || Math.abs(bounds.getMaxY()) > MAX_PATH_COORD;
         }
 
         @Override

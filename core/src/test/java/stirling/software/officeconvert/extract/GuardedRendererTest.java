@@ -137,6 +137,23 @@ public class GuardedRendererTest {
         }
     }
 
+    // Synthesized from a Jazzer timeout input: a path of curves with control points at 3.6e8 and beyond makes the Java2D
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aPathWithAbsurdCoordinatesIsLeftOut() throws IOException {
+        try (PDDocument doc = new PDDocument()) {
+            StringBuilder wild = new StringBuilder("0 0 m ");
+            for (int i = 0; i < 100; i++) {
+                wild.append("359331388.0 359331388.0 200 200 300 300 c ");
+            }
+            page(doc, wild + "f 1 0 0 rg 300 300 100 100 re f");
+            Watched r = new Watched(doc);
+            BufferedImage image = r.draw(0, 1f, ImageType.RGB);
+            assertEquals(0xFF0000, image.getRGB(350, 792 - 350) & 0xFFFFFF);
+            assertTrue(r.drawer.leftOut());
+        }
+    }
+
     public static PDDocument fanOut() throws IOException {
         PDDocument doc = new PDDocument();
         PDFormXObject a = form(doc);
