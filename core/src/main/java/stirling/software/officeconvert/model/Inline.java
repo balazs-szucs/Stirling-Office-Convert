@@ -14,7 +14,46 @@ public sealed interface Inline {
 
     record PageBreak() implements Inline {}
 
-    record PageNumber(RunStyle style, boolean total) implements Inline {}
+    record PageNumber(RunStyle style, boolean total, String format) implements Inline {
+
+        public PageNumber(RunStyle style, boolean total) {
+            this(style, total, null);
+        }
+
+        public String fieldSwitch() {
+            if (format == null) {
+                return null;
+            }
+            return switch (format) {
+                case "upperRoman" -> "\\* ROMAN";
+                case "lowerRoman" -> "\\* roman";
+                case "upperLetter" -> "\\* ALPHABETIC";
+                case "lowerLetter" -> "\\* alphabetic";
+                case "decimalZero" -> "\\# 00";
+                case "numberInDash" -> "\\* ArabicDash";
+                case "ordinal" -> "\\* Ordinal";
+                case "cardinalText" -> "\\* CardText";
+                case "ordinalText" -> "\\* OrdText";
+                case "hex" -> "\\* Hex";
+                case "none" -> "\\* none";
+                default -> null;
+            };
+        }
+
+        public String fieldGlyphs() {
+            if (format == null) {
+                return "";
+            }
+            return switch (format) {
+                case "upperRoman" -> "IVXLCDM";
+                case "lowerRoman" -> "ivxlcdm";
+                case "upperLetter", "ordinal", "cardinalText", "ordinalText" -> "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+                case "lowerLetter" -> "abcdefghijklmnopqrstuvwxyz";
+                case "hex" -> "0123456789ABCDEFabcdef";
+                default -> "";
+            };
+        }
+    }
 
     record RunningText(String name, String fallback, RunStyle style) implements Inline {}
 

@@ -303,7 +303,7 @@ public final class JsonModel {
             case "break" -> new Inline.Break();
             case "columnBreak" -> new Inline.ColumnBreak();
             case "pageBreak" -> new Inline.PageBreak();
-            case "pageNumber" -> new Inline.PageNumber(style(in, base), in.flag("total"));
+            case "pageNumber" -> new Inline.PageNumber(style(in, base), in.flag("total"), in.str("format", null));
             case "image" -> image(in);
             case "footnoteRef" -> new Inline.FootnoteRef(in.integer("id", 1, 1, 1_000_000), in.str("marker", ""),
                     in.flag("custom"), style(in, base));
