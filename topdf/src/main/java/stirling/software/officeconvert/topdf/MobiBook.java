@@ -262,6 +262,10 @@ final class MobiBook {
                 scanned = at;
                 inTag = false;
             }
+            at = (int) pastEntity(raw, at);
+            if (at > scanned) {
+                scanned = at;
+            }
             anchored.append(raw, from, at).append("<a id=\"filepos").append(target).append("\"></a>");
             from = at;
         }
@@ -275,6 +279,36 @@ final class MobiBook {
         s = OTHER_RECINDEX.matcher(s).replaceAll("");
         s = RECINDEX.matcher(s).replaceAll("src=\"images/$1\"");
         return BASE_STYLE + paragraphSizes(fontSizes(s));
+    }
+
+    // An anchor inserted inside an entity (&amp;, &#x2014;) would split it, so a
+    // target inside one lands just after its ';' instead (Calibre add_anchors).
+    // Entity names are short alphanumerics/# only, so a bare '&' never matches.
+    private static long pastEntity(String raw, int target) {
+        int amp = -1;
+        for (int i = target - 1; i >= Math.max(0, target - 33); i--) {
+            char c = raw.charAt(i);
+            if (c == '&') {
+                amp = i;
+                break;
+            }
+            if (!isEntityChar(c)) {
+                break;
+            }
+        }
+        if (amp < 0) {
+            return target;
+        }
+        int end = amp + 1;
+        while (end < raw.length() && isEntityChar(raw.charAt(end))) {
+            end++;
+        }
+        return end < raw.length() && raw.charAt(end) == ';' && end - amp - 1 <= 32 && end >= target
+                ? end + 1L : target;
+    }
+
+    private static boolean isEntityChar(char c) {
+        return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '#';
     }
 
     private static String fontSizes(String s) {

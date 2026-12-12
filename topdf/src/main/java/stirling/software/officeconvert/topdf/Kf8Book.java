@@ -69,6 +69,7 @@ final class Kf8Book {
             starts.add(0L);
         }
         int resources = resources(pdb, base, k, first);
+        Map<Integer, byte[]> hdImages = hdImages(pdb, resources);
         Map<String, byte[]> pages = new HashMap<>();
         Map<Integer, PartAnchors> anchors = new HashMap<>();
         List<String> chapters = new ArrayList<>();
@@ -97,7 +98,15 @@ final class Kf8Book {
             if (record >= 0 && pdb.startsWith(record, "FONT")) {
                 return font(pdb.record(record));
             }
-            return record >= 0 && pdb.picture(record) ? pdb.record(record) : null;
+            if (record < 0) {
+                return null;
+            }
+            byte[] plain = pdb.picture(record) ? pdb.record(record) : cresImage(pdb.record(record));
+            if (plain == null) {
+                return null;
+            }
+            byte[] hd = hdImages.get(record - resources + 1);
+            return hd != null ? hd : plain;
         });
         int coverOffset = k.number(MobiHeader.EXTH_COVER) >= 0 ? k.number(MobiHeader.EXTH_COVER)
                 : first.number(MobiHeader.EXTH_COVER);
@@ -165,6 +174,85 @@ final class Kf8Book {
             return own;
         }
         return base > 0 && first.firstImage() >= 0 ? first.firstImage() : own;
+    }
+
+    // High-resolution copies in a trailing CONT container (kindlegen): slot n
+    // (CRES and placeholder records each take one) replaces embed slot n, as
+    // Calibre's filename overwrite does. Only application/image containers do.
+    private static Map<Integer, byte[]> hdImages(PalmDatabase pdb, int from) throws IOException {
+        Map<Integer, byte[]> hd = new HashMap<>();
+        if (from < 0) {
+            return hd;
+        }
+        boolean container = false;
+        boolean image = false;
+        int slot = 0;
+        for (int i = from; i < pdb.count(); i++) {
+            OfficeToPdf.stopIfInterrupted();
+            if (pdb.startsWith(i, "CONTBOUNDARY") && pdb.record(i).length == 12) {
+                container = false;
+                image = false;
+            } else if (pdb.startsWith(i, "CONT")) {
+                container = true;
+                slot = 0;
+                image = isImageContainer(pdb.record(i));
+            } else if (container && pdb.startsWith(i, "CRES")) {
+                slot++;
+                if (image) {
+                    byte[] img = cresImage(pdb.record(i));
+                    if (img != null) {
+                        hd.put(slot, img);
+                    }
+                }
+            } else if (container && pdb.startsWith(i, "\u00a0\u00a0\u00a0\u00a0")
+                    && pdb.record(i).length == 4) {
+                slot++;
+            }
+        }
+        return hd;
+    }
+
+    private static boolean isImageContainer(byte[] record) {
+        if (record.length <= 60 || record[48] != 'E' || record[49] != 'X' || record[50] != 'T'
+                || record[51] != 'H') {
+            return false;
+        }
+        long length = PalmDatabase.u32(record, 52);
+        int end = (int) Math.min(record.length, 48L + length);
+        for (int pos = 60; pos + 8 <= end;) {
+            long size = PalmDatabase.u32(record, pos + 4);
+            if (size < 8 || pos + size > end) {
+                return false;
+            }
+            if (PalmDatabase.u32(record, pos) == 539) {
+                return size - 8 == 17
+                        && new String(record, pos + 8, (int) size - 8, StandardCharsets.US_ASCII)
+                                .equals("application/image");
+            }
+            pos += (int) size;
+        }
+        return false;
+    }
+
+    // Payload of a CRES record, or null when it does not wrap a known image.
+    private static byte[] cresImage(byte[] record) {
+        if (record.length < 14 || record[0] != 'C' || record[1] != 'R' || record[2] != 'E'
+                || record[3] != 'S' || !magic(record, 12)) {
+            return null;
+        }
+        return Arrays.copyOfRange(record, 12, record.length);
+    }
+
+    private static boolean magic(byte[] b, int at) {
+        if (b.length < at + 2) {
+            return false;
+        }
+        if (b[at] == 'B' && b[at + 1] == 'M') {
+            return true;
+        }
+        return b.length >= at + 4 && (b[at] == (byte) 0xFF && b[at + 1] == (byte) 0xD8
+                || b[at] == (byte) 0x89 && b[at + 1] == 'P' && b[at + 2] == 'N' && b[at + 3] == 'G'
+                || b[at] == 'G' && b[at + 1] == 'I' && b[at + 2] == 'F' && b[at + 3] == '8');
     }
 
     private static List<byte[]> flows(PalmDatabase pdb, int base, MobiHeader k, byte[] text) throws IOException {

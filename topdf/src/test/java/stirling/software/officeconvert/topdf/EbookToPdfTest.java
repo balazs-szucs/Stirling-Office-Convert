@@ -508,7 +508,13 @@ class EbookToPdfTest {
         return kf8(joint, overlapping, padding, "id=\"one\" aid=\"1\"");
     }
 
-    private static byte[] kf8(boolean joint, boolean overlapping, String padding, String heading) throws IOException {
+    private static byte[] kf8(boolean joint, boolean overlapping, String padding, String heading)
+            throws IOException {
+        return kf8(joint, overlapping, padding, heading, List.of());
+    }
+
+    private static byte[] kf8(boolean joint, boolean overlapping, String padding, String heading,
+            List<byte[]> trailing) throws IOException {
         String skel0 = "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
                 + "<link rel=\"stylesheet\" type=\"text/css\" href=\"kindle:flow:0001?mime=text/css\"/></head>"
                 + "<body aid=\"0\"></body></html>";
@@ -563,6 +569,9 @@ class EbookToPdfTest {
         w.add(MobiWriter.indx(FRAG_TAGS, List.of(
                 MobiWriter.entry(Integer.toString(skel0Insert), 0x0F, 0, 0, 0, 0, frag0.length()),
                 MobiWriter.entry(Integer.toString(skel1Insert), 0x0F, 0, 1, 1, 0, frag1.length())), false, 0));
+        for (byte[] t : trailing) {
+            w.add(t);
+        }
         byte[] exth = MobiWriter.exth(MobiHeader.EXTH_TITLE, "The KF8 Book", MobiHeader.EXTH_AUTHOR, "K. Writer");
         w.records.set(base, MobiWriter.header(MobiHeader.PALMDOC, text.length, chunks.size(), 0, 8, firstImage - base,
                 -1, 0, 0, fdstAt - base, 2, fragAt - base, skelAt - base, exth));
@@ -626,6 +635,59 @@ class EbookToPdfTest {
         assertTrue(c.text().contains("Opening line of KF8 text."), c.text());
         assertFalse(c.text().contains("Old format text"), c.text());
         assertEquals(List.of(1, 0), c.images());
+    }
+
+    private static byte[] cont(String mime) {
+        byte[] header = new byte[48];
+        System.arraycopy("CONT".getBytes(StandardCharsets.US_ASCII), 0, header, 0, 4);
+        byte[] exth = MobiWriter.exth(539, mime);
+        byte[] record = new byte[48 + exth.length];
+        System.arraycopy(header, 0, record, 0, 48);
+        System.arraycopy(exth, 0, record, 48, exth.length);
+        return record;
+    }
+
+    private static byte[] cres(byte[] payload) {
+        byte[] record = new byte[12 + payload.length];
+        System.arraycopy("CRES".getBytes(StandardCharsets.US_ASCII), 0, record, 0, 4);
+        MobiWriter.put32(record, 4, 0);
+        MobiWriter.put32(record, 8, 12);
+        System.arraycopy(payload, 0, record, 12, payload.length);
+        return record;
+    }
+
+    private static final byte[] NO_HD = {(byte) 0xA0, (byte) 0xA0, (byte) 0xA0, (byte) 0xA0};
+
+    @Test
+    void contHdImageOverwritesItsEmbedSlotAndPlaceholderKeepsTheNext() throws IOException {
+        Path in = write("cont.azw3", kf8(false, false, "", "id=\"one\" aid=\"1\"", List.of(utf8("BOUNDARY"),
+                cont("application/image"), cres(png(Color.RED)), NO_HD, utf8("CONTBOUNDARY"))));
+        Ebook book = MobiBook.read(in);
+        assertArrayEquals(png(Color.RED), book.assets().read("images/1"));
+        assertArrayEquals(png(Color.BLUE), book.assets().read("images/2"));
+    }
+
+    @Test
+    void contPlaceholderFirstKeepsTheLowDefinitionSlot() throws IOException {
+        Path in = write("cont-placeholder.azw3", kf8(false, false, "", "id=\"one\" aid=\"1\"",
+                List.of(cont("application/image"), NO_HD, cres(png(Color.RED)), utf8("CONTBOUNDARY"))));
+        Ebook book = MobiBook.read(in);
+        assertArrayEquals(png(Color.GREEN), book.assets().read("images/1"));
+        assertArrayEquals(png(Color.RED), book.assets().read("images/2"));
+    }
+
+    @Test
+    void contNonImageContainerNeverOverwrites() throws IOException {
+        Path in = write("cont-plain.azw3", kf8(false, false, "", "id=\"one\" aid=\"1\"",
+                List.of(cont("text/plain"), cres(png(Color.RED)), utf8("CONTBOUNDARY"))));
+        assertArrayEquals(png(Color.GREEN), MobiBook.read(in).assets().read("images/1"));
+    }
+
+    @Test
+    void contJunkCresPayloadNeverOverwrites() throws IOException {
+        Path in = write("cont-junk.azw3", kf8(false, false, "", "id=\"one\" aid=\"1\"",
+                List.of(cont("application/image"), cres(utf8("NOTIMAGEPAYLOAD")), utf8("CONTBOUNDARY"))));
+        assertArrayEquals(png(Color.GREEN), MobiBook.read(in).assets().read("images/1"));
     }
 
     @Test
@@ -885,6 +947,27 @@ class EbookToPdfTest {
             }.getText(doc);
             assertEquals(20, size[0], 0.6f);
         }
+    }
+
+    @Test
+    void mobi6AnchorInsideNamedEntityLandsAfterIt() {
+        String html = MobiBook.html("<p>x&amp;y <a filepos=5>go</a></p>".getBytes(StandardCharsets.ISO_8859_1),
+                StandardCharsets.ISO_8859_1);
+        assertTrue(html.contains("&amp;<a id=\"filepos5\"></a>y"), html);
+    }
+
+    @Test
+    void mobi6AnchorInsideNumericEntityLandsAfterIt() {
+        String html = MobiBook.html("<p>x&#x2014;y <a filepos=6>go</a></p>".getBytes(StandardCharsets.ISO_8859_1),
+                StandardCharsets.ISO_8859_1);
+        assertTrue(html.contains("&#x2014;<a id=\"filepos6\"></a>y"), html);
+    }
+
+    @Test
+    void mobi6BareAmpersandKeepsTheAnchorWhereItPoints() {
+        String html = MobiBook.html("<p>A & B; <a filepos=7>go</a></p>".getBytes(StandardCharsets.ISO_8859_1),
+                StandardCharsets.ISO_8859_1);
+        assertTrue(html.contains("& <a id=\"filepos7\"></a>B;"), html);
     }
 
     @Test
