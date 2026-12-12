@@ -90,8 +90,16 @@ final class RunXml {
         field(sb, instr, "1", style, base);
     }
 
+    void field(StringBuilder sb, String instr, RunStyle style, RunStyle base, String glyphs) {
+        field(sb, instr, "1", style, base, glyphs);
+    }
+
     void field(StringBuilder sb, String instr, String shown, RunStyle style, RunStyle base) {
-        ctx.wantFont(style, base, DIGITS + shown);
+        field(sb, instr, shown, style, base, "");
+    }
+
+    void field(StringBuilder sb, String instr, String shown, RunStyle style, RunStyle base, String glyphs) {
+        ctx.wantFont(style, base, DIGITS + shown + glyphs);
         sb.append("<w:r>");
         rPr(sb, style, base);
         sb.append("<w:fldChar w:fldCharType=\"begin\"/></w:r><w:r>");

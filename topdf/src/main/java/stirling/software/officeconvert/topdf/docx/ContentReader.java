@@ -533,6 +533,9 @@ final class ContentReader {
     static String fieldFormat(String instr) {
         List<String> tokens = tokens(instr);
         for (int i = 0; i + 1 < tokens.size(); i++) {
+            if (tokens.get(i).equals("\\#") && tokens.get(i + 1).matches("0+")) {
+                return "decimalZero";
+            }
             if (!tokens.get(i).equals("\\*")) {
                 continue;
             }

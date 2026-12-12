@@ -70,6 +70,40 @@ class MarginBoxesTest {
     }
 
     @Test
+    void pageCounterStylesAreHonouredInMarginBoxes() throws IOException {
+        String html = "<html><head><style>@page { size: 300pt 400pt; margin: 36pt; "
+                + "@top-center { content: 'Z ' counter(page, decimal-leading-zero) ' A ' counter(pages, lower-alpha) } "
+                + "@bottom-center { content: 'R ' counter(page, lower-roman) ' of ' counter(pages, upper-roman) } }"
+                + "</style></head><body>" + body(80) + "</body></html>";
+        try (PDDocument doc = convert(html)) {
+            int pages = doc.getNumberOfPages();
+            assertTrue(pages >= 3 && pages < 26, "pages " + pages);
+            for (int i = 1; i <= pages; i++) {
+                String text = page(doc, i).replace("\n", " ");
+                assertTrue(text.contains("R " + roman(i) + " of " + roman(pages).toUpperCase()), text);
+                assertTrue(text.contains("Z " + (i < 10 ? "0" + i : i) + " A " + alpha(pages)), text);
+            }
+        }
+    }
+
+    private static String roman(int n) {
+        int[] values = {10, 9, 5, 4, 1};
+        String[] marks = {"x", "ix", "v", "iv", "i"};
+        StringBuilder sb = new StringBuilder();
+        for (int k = 0; k < values.length; k++) {
+            while (n >= values[k]) {
+                sb.append(marks[k]);
+                n -= values[k];
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String alpha(int n) {
+        return String.valueOf((char) ('a' + n - 1));
+    }
+
+    @Test
     void absoluteBoxContinuationKeepsRunningHeadersAndCorrectPageTotals() throws IOException {
         String html = "<style>@page { size:300pt 400pt; margin:30pt; "
                 + "@top-center { content:'Running'; font-size:8pt } "
@@ -227,6 +261,16 @@ class MarginBoxesTest {
         assertTrue(MarginBoxes.content("none", null).isEmpty());
         assertEquals("Report \u2014 Draft", ((Inline.Text) MarginBoxes.content("\"Report \\2014  Draft\"", null).get(0)).text());
         assertEquals("a b\u00a0c", ((Inline.Text) MarginBoxes.content("'a\\A b\\a0 c'", null).get(0)).text());
+        List<Inline> styled = MarginBoxes.content(
+                "counter(page, lower-roman) counter(pages, upper-alpha) counters(page, '.', decimal-leading-zero)"
+                        + " counter(pagefoo) counter(page, decimal)",
+                null);
+        assertEquals(4, styled.size());
+        assertTrue(styled.get(0).toString().contains("lowerRoman"), styled.get(0).toString());
+        assertTrue(assertInstanceOf(Inline.PageNumber.class, styled.get(1)).total());
+        assertTrue(styled.get(1).toString().contains("upperLetter"), styled.get(1).toString());
+        assertTrue(styled.get(2).toString().contains("decimalZero"), styled.get(2).toString());
+        assertFalse(styled.get(3).toString().contains("Roman"), styled.get(3).toString());
     }
 
     private static float[] position(PDDocument doc, String needle) throws IOException {

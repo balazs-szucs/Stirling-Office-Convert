@@ -131,22 +131,50 @@ final class MarginBoxes {
                     }
                     j++;
                 }
-                String token = v.substring(i, j).toLowerCase(Locale.ROOT).replace(" ", "");
-                String raw = v.substring(i, j).replace(" ", "");
+                String token = v.substring(i, j).toLowerCase(Locale.ROOT).replaceAll("\\s", "");
+                String raw = v.substring(i, j).replaceAll("\\s", "");
                 if (token.startsWith("string(") && raw.endsWith(")")) {
                     String[] args = raw.substring(7, raw.length() - 1).split(",");
                     String policy = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "first";
                     if (!args[0].isEmpty() && args[0].length() <= 64) {
                         out.add(new Inline.RunningText(args[0] + "/" + policy, "", style));
                     }
-                } else if (token.startsWith("counter(page") && !token.startsWith("counter(pages")) {
-                    out.add(new Inline.PageNumber(style, false));
-                } else if (token.startsWith("counter(pages")) {
-                    out.add(new Inline.PageNumber(style, true));
+                } else if (raw.endsWith(")") && (token.startsWith("counter(") || token.startsWith("counters("))) {
+                    boolean nested = token.startsWith("counters(");
+                    int open = raw.indexOf('(');
+                    List<String> args = Css.splitTopLevel(raw.substring(open + 1, raw.length() - 1), ',');
+                    if (!args.isEmpty()) {
+                        String name = args.get(0).strip().toLowerCase(Locale.ROOT);
+                        if (name.equals("page") || name.equals("pages")) {
+                            String named = nested ? args.size() > 2 ? args.get(2) : null
+                                    : args.size() > 1 ? args.get(1) : null;
+                            out.add(new Inline.PageNumber(style, name.equals("pages"), counterFormat(named)));
+                        }
+                    }
                 }
                 i = j;
             }
         }
         return out;
+    }
+
+    static String counterFormat(String style) {
+        if (style == null) {
+            return null;
+        }
+        String s = style.strip().toLowerCase(Locale.ROOT);
+        if (s.length() >= 2 && (s.charAt(0) == '"' || s.charAt(0) == '\'')
+                && s.charAt(s.length() - 1) == s.charAt(0)) {
+            s = s.substring(1, s.length() - 1);
+        }
+        return switch (s) {
+            case "decimal-leading-zero" -> "decimalZero";
+            case "lower-roman" -> "lowerRoman";
+            case "upper-roman" -> "upperRoman";
+            case "lower-alpha", "lower-latin" -> "lowerLetter";
+            case "upper-alpha", "upper-latin" -> "upperLetter";
+            case "none" -> "none";
+            default -> null;
+        };
     }
 }
