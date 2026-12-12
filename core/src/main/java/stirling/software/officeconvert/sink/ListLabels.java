@@ -46,6 +46,14 @@ public final class ListLabels {
         return sb.toString();
     }
 
+    public String format(int numId, int level) {
+        if (numId < 1 || numId > numbering.instances.size() || level < 0 || level > 8) {
+            return null;
+        }
+        Numbering.Level def = numbering.instances.get(numId - 1).definition.levels[level];
+        return def == null ? null : def.format();
+    }
+
     public int value(int numId, int level) {
         int[] count = counters.get(numId);
         return count == null || level < 0 || level > 8 || count[level] == UNSTARTED ? 0 : count[level];
