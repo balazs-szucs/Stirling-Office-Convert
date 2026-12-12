@@ -543,6 +543,17 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void fixedGridTracksKeepTheirLengths() throws IOException {
+        Laid l = lay("""
+                <html><head><style>body{margin:0}.g{display:grid;grid-template-columns:80pt 120pt 80pt;gap:0}
+                .g div{background:#99cc66}</style></head>
+                <body><div class=g><div>One</div><div>Two</div><div>Three</div></div></body></html>""");
+        float first = l.word("One").left();
+        assertEquals(80, l.word("Two").left() - first, 3, "second column after the 80pt track: " + l.words());
+        assertEquals(200, l.word("Three").left() - first, 3, "third column after 80pt+120pt: " + l.words());
+    }
+
+    @Test
     void tablesNestedPastTheLimitStillShowAllTheirText() throws IOException {
         StringBuilder html = new StringBuilder("<html><body>");
         int levels = 14;

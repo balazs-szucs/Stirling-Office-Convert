@@ -448,16 +448,22 @@ final class Layout {
             Map<String, String> grid) {
         float[] w = new float[columns];
         float[] weight = new float[columns];
+        boolean fixedTracks = false;
         if (grid != null && grid.get("grid-template-columns") != null) {
             List<String> list = tracks(grid.get("grid-template-columns").strip().toLowerCase(Locale.ROOT));
             if (list.size() == columns) {
+                fixedTracks = true;
                 for (int c = 0; c < columns; c++) {
                     String tr = list.get(c);
                     if (tr.endsWith("fr")) {
                         weight[c] = number(tr.substring(0, tr.length() - 2));
+                        fixedTracks = false;
                     } else {
                         Float pt = Css.length(tr, look.size, room);
                         w[c] = pt == null ? 0 : pt;
+                        if (pt == null) {
+                            fixedTracks = false;
+                        }
                     }
                 }
             }
@@ -487,6 +493,12 @@ final class Layout {
             if (w[c] <= 0) {
                 w[c] = rest * (weight[c] > 0 ? weight[c] : 1) / Math.max(0.01f, weights);
             }
+        }
+        if (fixedTracks) {
+            for (int c = 0; c < columns; c++) {
+                w[c] = Math.max(24, w[c]);
+            }
+            return w;
         }
         float sum = 0;
         for (float v : w) {
