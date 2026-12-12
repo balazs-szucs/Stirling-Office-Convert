@@ -1934,6 +1934,7 @@ final class Flow {
         sectionStarted = false;
         p.bidi = l.rightToLeft;
         p.hyphenate = l.hyphenates();
+        p.overflowWrap = l.overflowWrap;
         p.autoSpaceLetters = l.autoSpaceLetters;
         p.autoSpaceDigits = l.autoSpaceDigits;
         p.widows = l.widows;

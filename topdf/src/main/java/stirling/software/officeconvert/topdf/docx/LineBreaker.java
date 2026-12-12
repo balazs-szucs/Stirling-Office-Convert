@@ -51,6 +51,8 @@ final class LineBreaker {
 
     private Settings hyphenation;
 
+    private boolean overflowNormal;
+
     private int hyphenRun;
 
     private static final class Group {
@@ -90,6 +92,10 @@ final class LineBreaker {
 
     void hyphenate(Settings settings) {
         hyphenation = settings;
+    }
+
+    void overflowNormal(boolean on) {
+        overflowNormal = on;
     }
 
     boolean done() {
@@ -316,7 +322,9 @@ final class LineBreaker {
                 return line;
             }
             if (!fits) {
-                List<Line.Slice> part = splitPrefix(word, Math.max(1f, right - x));
+                // overflow-wrap:normal keeps measured word whole past the margin.
+                List<Line.Slice> part = overflowNormal && pos >= wordEnd ? word
+                        : splitPrefix(word, Math.max(1f, right - x));
                 float pw = 0;
                 for (Line.Slice s : part) {
                     pw += s.w;

@@ -468,6 +468,7 @@ final class ParaFlow {
         if (ctx.settings.autoHyphenation && !Boolean.TRUE.equals(pp.suppressAutoHyphens)) {
             lb.hyphenate(ctx.settings);
         }
+        lb.overflowNormal("normal".equals(pp.overflowWrap));
         return lb;
     }
 
