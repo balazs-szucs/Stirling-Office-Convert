@@ -160,4 +160,19 @@ class ExcelFormatTest {
     void fractionsAreLeftToTheFallback() {
         assertNull(ExcelFormat.format(1.5, "# ?/?", true, false));
     }
+
+    @Test
+    void fractionsWithAZeroNumeratorAreImproperFractionsOfTheWholeValue() {
+        assertEquals("1/2", fmt(0.5, "0/??"));
+        assertEquals("2/3", fmt(2.0 / 3, "0/??"));
+        assertEquals("1/10", fmt(0.1, "0/??"));
+        assertEquals("3/2", fmt(1.5, "0/??"));
+        assertEquals("2/1", fmt(2, "0/??"));
+        assertEquals("0/1", fmt(0, "0/??"));
+        assertEquals("1/1", fmt(0.999, "0/??"));
+        assertEquals("-1/2", fmt(-0.5, "0/??"));
+        assertEquals("4/8", fmt(0.5, "0/8"));
+        assertEquals("1/2 kg", fmt(0.5, "0/??\" kg\""));
+        assertNull(ExcelFormat.format(0.5, "0/?/8", true, false));
+    }
 }

@@ -163,6 +163,46 @@ class XlsxRendererTest {
     }
 
     @Test
+    void fractionsWithAZeroNumeratorDoNotStrandTheirPlaceholders() throws Exception {
+        byte[] xlsx = XlsxTesting.workbook(wb -> {
+            XSSFSheet s = wb.createSheet("Fractions");
+            double[] values = {0.5, 2.0 / 3, 1.5};
+            for (int i = 0; i < values.length; i++) {
+                Row r = s.createRow(i);
+                r.createCell(0).setCellValue(values[i]);
+                r.getCell(0).setCellStyle(format(wb, "0/??"));
+            }
+        });
+        String text = XlsxTesting.convert(dir, "zerofractions.xlsx", xlsx).all();
+        for (String want : new String[] {"1/2", "2/3", "3/2"}) {
+            assertTrue(text.contains(want), want + " in " + text);
+        }
+        assertFalse(text.contains("/??"), text);
+    }
+
+    @Test
+    void explicitCustomPaperKeepsItsOwnOrientation() throws Exception {
+        byte[] xlsx = XlsxTesting.workbook(wb -> {
+            XSSFSheet custom = wb.createSheet("Custom");
+            custom.createRow(0).createCell(0).setCellValue("customwide");
+            custom.getCTWorksheet().addNewPageSetup().setPaperWidth("15cm");
+            custom.getCTWorksheet().getPageSetup().setPaperHeight("10cm");
+            XSSFSheet turned = wb.createSheet("Turned");
+            turned.createRow(0).createCell(0).setCellValue("turnedwide");
+            turned.getCTWorksheet().addNewPageSetup().setPaperWidth("10cm");
+            turned.getCTWorksheet().getPageSetup().setPaperHeight("15cm");
+            turned.getCTWorksheet().getPageSetup()
+                    .setOrientation(org.openxmlformats.schemas.spreadsheetml.x2006.main.STOrientation.LANDSCAPE);
+        });
+        XlsxTesting.Converted out = XlsxTesting.convert(dir, "custompaper.xlsx", xlsx);
+        assertEquals(2, out.sizes().size());
+        assertEquals(425.2f, out.sizes().get(0)[0], 1f);
+        assertEquals(283.5f, out.sizes().get(0)[1], 1f);
+        assertEquals(425.2f, out.sizes().get(1)[0], 1f);
+        assertEquals(283.5f, out.sizes().get(1)[1], 1f);
+    }
+
+    @Test
     void headerAndFooterCodesAreExpandedPerPage() throws Exception {
         byte[] xlsx = XlsxTesting.workbook(wb -> {
             XSSFSheet s = rows(wb, 6);
