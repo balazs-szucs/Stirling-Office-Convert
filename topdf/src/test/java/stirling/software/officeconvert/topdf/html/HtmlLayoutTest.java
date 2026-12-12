@@ -1120,6 +1120,39 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void firstLineStylesOnlyTheFirstFormattedLine() throws IOException {
+        Laid l = lay("""
+                <html><head><style>body{margin:0}
+                .fl{width:240px;font-size:16px;line-height:22px}
+                .fl::first-line{color:#ff0000;font-weight:bold;font-size:24px}
+                </style></head><body>
+                <p class=fl>FirstLineWordsHere SecondLineWords ThirdLineWords FourthLineWords FifthLineWords SixthLineWords SeventhLineWords</p></body></html>""");
+        Word first = l.word("FirstLineWordsHere");
+        java.util.SortedSet<Float> tops = new java.util.TreeSet<>();
+        for (Word w : l.words()) {
+            tops.add(w.top());
+        }
+        assertTrue(tops.size() >= 2, l.words().toString());
+        float secondLine = tops.stream().filter(t -> t > first.top() + 4).findFirst().orElse(-1f);
+        int red = 0;
+        int redBelowFirstLine = 0;
+        for (int y = 0; y < l.first().getHeight(); y++) {
+            for (int x = 0; x < l.first().getWidth(); x++) {
+                int rgb = l.first().getRGB(x, y);
+                if ((rgb >> 16 & 0xFF) > 180 && (rgb >> 8 & 0xFF) < 90 && (rgb & 0xFF) < 90) {
+                    red++;
+                    if (y > secondLine + 2) {
+                        redBelowFirstLine++;
+                    }
+                }
+            }
+        }
+        assertTrue(red > 40, "first line is not red: " + red + " red pixels in " + l.words());
+        assertEquals(0, redBelowFirstLine, "red below the first line");
+        assertTrue(first.right() - first.left() > 100, "first word not enlarged: " + first);
+    }
+
+    @Test
     void tallLinesCentreTheirText() throws IOException {
         Laid l = lay("""
                 <html><body style="font-size:12pt"><div style="line-height:60pt">Mid</div><div>Next</div></body></html>""");
