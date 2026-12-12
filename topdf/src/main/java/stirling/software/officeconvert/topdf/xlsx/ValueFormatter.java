@@ -123,7 +123,7 @@ final class ValueFormatter {
         int index = FormatCode.numberSectionIndex(fmt, value);
         String section = FormatCode.sections(fmt).get(index);
         Color color = FormatCode.color(section);
-        boolean generalSection = FormatCode.isGeneral(withoutTags(section, false));
+        boolean generalSection = !section.isBlank() && FormatCode.isGeneral(withoutTags(section, false));
         String text;
         try {
             if (ExcelFormat.isDate(section)) {
