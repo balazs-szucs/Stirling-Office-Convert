@@ -27,6 +27,7 @@ import org.apache.pdfbox.io.MemoryUsageSetting;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDDocumentCatalog;
 import org.apache.pdfbox.pdmodel.PDDocumentInformation;
+import org.apache.pdfbox.pdmodel.interactive.viewerpreferences.PDViewerPreferences;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PageMode;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
@@ -401,6 +402,15 @@ public final class PdfOutput implements Closeable {
         }
         if (info.language() != null) {
             document.getDocumentCatalog().setLanguage(info.language());
+        }
+        if (info.title() != null) {
+            // PDF/UA 7.1: a titled document shows its title in the viewer chrome, not the file name
+            PDViewerPreferences prefs = document.getDocumentCatalog().getViewerPreferences();
+            if (prefs == null) {
+                prefs = new PDViewerPreferences();
+                document.getDocumentCatalog().setViewerPreferences(prefs);
+            }
+            prefs.setDisplayDocTitle(true);
         }
     }
 }
