@@ -21,6 +21,8 @@ import java.util.Objects;
 import java.util.Optional;
 
 import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.io.MemoryUsageSetting;
@@ -60,6 +62,11 @@ public final class PdfOutput implements Closeable {
 
     private record Entry(String title, int level, Target target, String destination) {}
 
+    /** One {@code /PageLabels} range: from {@code startPage} (0-based) pages take {@code style}
+     * ({@code D}, {@code r}, {@code R}, {@code a}, {@code A}, or null for no numbering) numbered from
+     * {@code start}, with {@code prefix} prepended. */
+    public record PageLabelRange(int startPage, String style, int start, String prefix) {}
+
     private final PDDocument document;
 
     private final PdfFonts fonts;
@@ -71,6 +78,10 @@ public final class PdfOutput implements Closeable {
     private final List<Link> links = new ArrayList<>();
 
     private final List<Entry> outline = new ArrayList<>();
+
+    private List<PageLabelRange> pageLabels = List.of();
+
+    private boolean rightToLeft;
 
     private final Map<Long, PDExtendedGraphicsState> alphas = new HashMap<>();
 
@@ -211,6 +222,18 @@ public final class PdfOutput implements Closeable {
         info = Objects.requireNonNull(value, "info");
     }
 
+    /** The printed pagination of the document's pages, as {@code /PageLabels} ranges (see PageLabelRange). */
+    public void pageLabels(List<PageLabelRange> ranges) {
+        checkWritable();
+        pageLabels = List.copyOf(Objects.requireNonNull(ranges, "ranges"));
+    }
+
+    /** Pages progress right to left, as {@code /ViewerPreferences /Direction /R2L}. */
+    public void rightToLeftPages(boolean rtl) {
+        checkWritable();
+        rightToLeft = rtl;
+    }
+
     /** The creation time to stamp, instead of the host clock; a non-null {@code idSeed}, a digest of the source,
      * also derives the /ID from it, the time and the document info, so the same input and time give the same bytes
      * and different inputs different IDs. */
@@ -246,6 +269,7 @@ public final class PdfOutput implements Closeable {
         }
         forms.write(document);
         writeOutline();
+        writePageLabels();
         writeInfo();
         finished = true;
     }
@@ -390,6 +414,44 @@ public final class PdfOutput implements Closeable {
         pair.add(id);
         pair.add(id);
         document.getDocument().getTrailer().setItem(COSName.ID, pair);
+    }
+
+    private void writePageLabels() {
+        COSDictionary catalog = document.getDocumentCatalog().getCOSObject();
+        if (rightToLeft) {
+            COSDictionary prefs = catalog.getCOSDictionary(COSName.VIEWER_PREFERENCES);
+            if (prefs == null) {
+                prefs = new COSDictionary();
+                catalog.setItem(COSName.VIEWER_PREFERENCES, prefs);
+            }
+            prefs.setName(COSName.getPDFName("Direction"), "R2L");
+        }
+        if (pageLabels.isEmpty()) {
+            return;
+        }
+        COSArray nums = new COSArray();
+        int pages = document.getNumberOfPages();
+        for (PageLabelRange range : pageLabels) {
+            if (range.startPage() < 0 || range.startPage() >= pages) {
+                continue;
+            }
+            COSDictionary dict = new COSDictionary();
+            if (range.style() != null) {
+                dict.setName(COSName.getPDFName("S"), range.style());
+                dict.setInt(COSName.getPDFName("St"), Math.max(1, range.start()));
+            }
+            if (range.style() == null || range.prefix() != null && !range.prefix().isEmpty()) {
+                dict.setString(COSName.getPDFName("P"), range.prefix() == null ? "" : range.prefix());
+            }
+            nums.add(COSInteger.get(range.startPage()));
+            nums.add(dict);
+        }
+        if (nums.size() == 0) {
+            return;
+        }
+        COSDictionary labels = new COSDictionary();
+        labels.setItem(COSName.getPDFName("Nums"), nums);
+        catalog.setItem(COSName.PAGE_LABELS, labels);
     }
 
     private void writeInfo() {

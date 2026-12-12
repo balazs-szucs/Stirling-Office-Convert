@@ -22,10 +22,12 @@ Expected outline of `expected.pdf` (page numbers are the reflowed PDF's, 1-based
 | 1 | Part Two (Nav, chapter only) | 7 |
 | 2 | Beta Section (Nav) | 7 |
 
-The page list sets no `/PageLabels`: reflowed pages have no one-to-one counterpart in the printed
-`pc` numbering (here printed page 2 falls on PDF page 6, with an unnumbered filler page before
-it), so a range-based label needs a policy this fixture does not pretend to settle. The PDF
-therefore carries no `/PageLabels` entry at all.
+The page list originally set no `/PageLabels` (eb08 left the policy unsettled: reflowed pages
+have no one-to-one counterpart in the printed numbering, e.g. printed page 2 falls on PDF page 6
+after filler). eb16 settles it — each label becomes a `/PageLabels` range from the PDF page its
+target reflowed to, pages before the first label unnumbered — so this fixture's `expected.pdf`
+(eb08-era) now differs in that entry only; `EpubToPdfTest.navigationDocumentBecomesThePdfOutline`
+asserts the labels. See `synth/eb16-collections/`.
 
 The same behaviour is covered in code by
 `EpubToPdfTest.navigationDocumentBecomesThePdfOutline`, which builds an equivalent book in code and

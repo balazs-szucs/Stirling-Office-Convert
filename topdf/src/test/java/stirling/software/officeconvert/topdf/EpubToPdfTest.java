@@ -26,7 +26,11 @@ import java.util.zip.ZipOutputStream;
 import javax.imageio.ImageIO;
 
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.font.PDFont;
@@ -164,7 +168,7 @@ class EpubToPdfTest {
 
     // The EPUB 3 navigation document is the book's primary hierarchy: when it is present its labels,
     // nesting and targets become the PDF outline, and headings the navigation does not name (front
-    // matter, an index) or names at another level do not. The page list still sets no page labels.
+    // matter, an index) or names at another level do not. Its page list becomes the PDF page labels.
     @Test
     void navigationDocumentBecomesThePdfOutline() throws IOException {
         Path in = epub("nav.epub", navBook());
@@ -197,9 +201,191 @@ class EpubToPdfTest {
             assertTrue(text.contains("Visible Chapter Heading One"), text);
             assertTrue(text.contains("Front Matter Heading"), text);
             assertTrue(text.contains("Index Heading"), text);
-            assertTrue(doc.getDocumentCatalog().getCOSObject().getDictionaryObject(COSName.PAGE_LABELS) == null,
-                    "page list must not invent page labels yet");
+            assertEquals("D1", effectiveLabel(doc, pages.get(2)));
+            assertEquals("D2", effectiveLabel(doc, pages.get(3)));
+            assertEquals("D3", effectiveLabel(doc, pages.get(4)));
+            assertTrue(effectiveLabel(doc, pages.get(2) - 1).matches("r[0-9]+"),
+                    effectiveLabel(doc, pages.get(2) - 1));
+            assertTrue(pageLabelRanges(doc).stream().anyMatch(r -> r.contains("|r|1|")),
+                    pageLabelRanges(doc).toString());
         }
+    }
+
+    // belongs-to-collection refinements name the book's series: the first collection groups the
+    // outline under "Series — Book N" and every collection lands in the document info, while the
+    // page list's roman front matter and arabic body become page-label ranges.
+    @Test
+    void collectionsGroupTheOutlineAndThePageListLabelsThePages() throws IOException {
+        Path in = epub("collections.epub", collectionsBook());
+        Path out = dir.resolve("collections.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals("Chronicles of the Ninth Tide — Book 2; Mariner Shortlist 2027",
+                    doc.getDocumentInformation().getSubject());
+            assertEquals("Chronicles of the Ninth Tide, Mariner Shortlist 2027",
+                    doc.getDocumentInformation().getKeywords());
+            List<String> flat = new ArrayList<>();
+            flatten(doc, doc.getDocumentCatalog().getDocumentOutline(), 1, flat);
+            List<String> shape = new ArrayList<>();
+            for (String line : flat) {
+                shape.add(line.substring(0, line.lastIndexOf('|')));
+            }
+            assertEquals(List.of(
+                    "Chronicles of the Ninth Tide — Book 2|1",
+                    "Part One (Nav Title)|2",
+                    "Alpha Section (Nav)|3",
+                    "Part Two (Nav, chapter only)|2"), shape, flat.toString());
+            List<Integer> pages = flat.stream()
+                    .map(line -> Integer.parseInt(line.substring(line.lastIndexOf('|') + 1))).toList();
+            assertEquals("D1", effectiveLabel(doc, pages.get(2)));
+            assertEquals("D3", effectiveLabel(doc, pages.get(3)));
+            assertTrue(effectiveLabel(doc, pages.get(2) - 1).matches("r[0-9]+"),
+                    effectiveLabel(doc, pages.get(2) - 1));
+        }
+    }
+
+    // An rtl spine progresses right to left: the viewer preference says so, the (Hebrew) series still
+    // groups the outline and fills the document info, and page-list labels that are no PDF numbering
+    // style (Arabic-Indic digits here) stand as literal prefixes on their pages.
+    @Test
+    void rtlSpineSetsRightToLeftProgressionAndPrefixLabels() throws IOException {
+        Path in = epub("rtl.epub", rtlBook());
+        Path out = dir.resolve("rtl.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            COSDictionary prefs = doc.getDocumentCatalog().getCOSObject()
+                    .getCOSDictionary(COSName.VIEWER_PREFERENCES);
+            assertTrue(prefs != null, "no viewer preferences");
+            assertEquals("R2L", prefs.getCOSName(COSName.getPDFName("Direction")).getName());
+            assertEquals("מסעות היבשה — Book 3", doc.getDocumentInformation().getSubject());
+            assertEquals("מסעות היבשה", doc.getDocumentInformation().getKeywords());
+            List<String> flat = new ArrayList<>();
+            flatten(doc, doc.getDocumentCatalog().getDocumentOutline(), 1, flat);
+            List<String> shape = new ArrayList<>();
+            for (String line : flat) {
+                shape.add(line.substring(0, line.lastIndexOf('|')));
+            }
+            assertEquals(List.of("מסעות היבשה — Book 3|1", "חלק ראשון|2", "חלק שני|2"), shape, flat.toString());
+            int first = Integer.parseInt(flat.get(1).substring(flat.get(1).lastIndexOf('|') + 1));
+            int second = Integer.parseInt(flat.get(2).substring(flat.get(2).lastIndexOf('|') + 1));
+            assertEquals("١", effectiveLabel(doc, first));
+            assertEquals("٣", effectiveLabel(doc, second));
+        }
+    }
+
+    private static List<String> pageLabelRanges(PDDocument doc) {
+        var labelsBase = doc.getDocumentCatalog().getCOSObject().getDictionaryObject(COSName.PAGE_LABELS);
+        if (labelsBase == null) {
+            return List.of();
+        }
+        COSDictionary labels = labelsBase instanceof COSObject object
+                ? (COSDictionary) object.getObject() : (COSDictionary) labelsBase;
+        var numsBase = labels.getDictionaryObject(COSName.getPDFName("Nums"));
+        COSArray nums = numsBase instanceof COSObject object
+                ? (COSArray) object.getObject() : (COSArray) numsBase;
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i + 1 < nums.size(); i += 2) {
+            int start = ((COSInteger) nums.get(i)).intValue();
+            var dictBase = nums.get(i + 1);
+            COSDictionary dict = dictBase instanceof COSObject object
+                    ? (COSDictionary) object.getObject() : (COSDictionary) dictBase;
+            var style = dict.getCOSName(COSName.getPDFName("S"));
+            out.add(start + "|" + (style == null ? null : style.getName()) + "|"
+                    + dict.getInt(COSName.getPDFName("St"), 1) + "|" + dict.getString(COSName.getPDFName("P")));
+        }
+        return out;
+    }
+
+    // The label a viewer shows for a page: the last range from its page, numbered on from there.
+    private static String effectiveLabel(PDDocument doc, int page) {
+        String found = null;
+        for (String range : pageLabelRanges(doc)) {
+            String[] parts = range.split("\\|", -1);
+            int start = Integer.parseInt(parts[0]);
+            if (start > page) {
+                break;
+            }
+            if ("null".equals(parts[1])) {
+                found = parts[3];
+            } else {
+                int number = Integer.parseInt(parts[2]) + (page - start);
+                found = parts[1] + number;
+            }
+        }
+        return found;
+    }
+
+    private Map<String, byte[]> collectionsBook() throws IOException {
+        Map<String, byte[]> e = navBook();
+        e.put("OEBPS/content.opf", utf8("<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" "
+                + "unique-identifier=\"bookid\" version=\"3.0\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">"
+                + "<dc:identifier id=\"bookid\">urn:uuid:550e8400-e29b-41d4-a716-446655440000</dc:identifier>"
+                + "<dc:title>The Nav Book</dc:title><dc:creator>A. Writer</dc:creator><dc:language>en</dc:language>"
+                + "<meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta>"
+                + "<meta property=\"belongs-to-collection\" id=\"col-series\">Chronicles of the Ninth Tide</meta>"
+                + "<meta refines=\"#col-series\" property=\"group-position\">2</meta>"
+                + "<meta property=\"belongs-to-collection\" id=\"col-shortlist\">Mariner Shortlist 2027</meta>"
+                + "</metadata><manifest>"
+                + "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>"
+                + "<item id=\"cover\" href=\"text/cover.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"front\" href=\"text/front.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"c1\" href=\"text/ch1.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"c2\" href=\"text/ch2.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"back\" href=\"text/back.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "</manifest><spine><itemref idref=\"cover\"/><itemref idref=\"front\"/><itemref idref=\"c1\"/>"
+                + "<itemref idref=\"c2\"/><itemref idref=\"back\"/></spine></package>"));
+        e.put("OEBPS/nav.xhtml", utf8(chapter("",
+                "<nav epub:type=\"toc\" id=\"toc\"><h1>Table of Contents</h1><ol>"
+                        + "<li><a href=\"text/ch1.xhtml#c1start\">Part One (Nav Title)</a><ol>"
+                        + "<li><a href=\"text/ch1.xhtml#alpha\">Alpha Section (Nav)</a></li></ol></li>"
+                        + "<li><a href=\"text/ch2.xhtml\">Part Two (Nav, chapter only)</a></li></ol></nav>"
+                        + "<nav epub:type=\"page-list\" hidden=\"hidden\"><h2>Page List</h2><ol>"
+                        + "<li><a href=\"text/front.xhtml#pg-i\">i</a></li>"
+                        + "<li><a href=\"text/front.xhtml#pg-ii\">ii</a></li>"
+                        + "<li><a href=\"text/ch1.xhtml#pg1\">1</a></li>"
+                        + "<li><a href=\"text/ch1.xhtml#pg2\">2</a></li>"
+                        + "<li><a href=\"text/ch2.xhtml#pg3\">3</a></li></ol></nav>")));
+        return e;
+    }
+
+    private Map<String, byte[]> rtlBook() throws IOException {
+        Map<String, byte[]> e = new LinkedHashMap<>();
+        e.put("META-INF/container.xml", utf8("<?xml version=\"1.0\"?><container version=\"1.0\" "
+                + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
+                + "<rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>"
+                + "</rootfiles></container>"));
+        e.put("OEBPS/content.opf", utf8("<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" "
+                + "unique-identifier=\"bookid\" version=\"3.0\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">"
+                + "<dc:identifier id=\"bookid\">urn:uuid:550e8400-e29b-41d4-a716-446655440001</dc:identifier>"
+                + "<dc:title>חציית היבשה</dc:title><dc:creator>מחברת בדויה</dc:creator><dc:language>he</dc:language>"
+                + "<meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta>"
+                + "<meta property=\"belongs-to-collection\" id=\"col-he\">מסעות היבשה</meta>"
+                + "<meta refines=\"#col-he\" property=\"group-position\">3</meta>"
+                + "</metadata><manifest>"
+                + "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>"
+                + "<item id=\"c1\" href=\"text/ch1.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"c2\" href=\"text/ch2.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "</manifest><spine page-progression-direction=\"rtl\"><itemref idref=\"c1\"/>"
+                + "<itemref idref=\"c2\"/></spine></package>"));
+        String hebrew = "הים נסוג והפעמונים בנמל צלצלו מעל המים. ";
+        String filler = "<p>" + hebrew.repeat(30) + "</p>";
+        e.put("OEBPS/nav.xhtml", utf8(chapter("",
+                "<nav epub:type=\"toc\" id=\"toc\"><h1>תוכן העניינים</h1><ol>"
+                        + "<li><a href=\"text/ch1.xhtml#c1start\">חלק ראשון</a></li>"
+                        + "<li><a href=\"text/ch2.xhtml#c2start\">חלק שני</a></li></ol></nav>"
+                        + "<nav epub:type=\"page-list\" hidden=\"hidden\"><h2>רשימת עמודים</h2><ol>"
+                        + "<li><a href=\"text/ch1.xhtml#pg1\">١</a></li>"
+                        + "<li><a href=\"text/ch1.xhtml#pg2\">٢</a></li>"
+                        + "<li><a href=\"text/ch2.xhtml#pg3\">٣</a></li></ol></nav>")));
+        e.put("OEBPS/text/ch1.xhtml", utf8(chapter("",
+                "<h1 id=\"c1start\">פרק ראשון</h1>"
+                        + "<p><span epub:type=\"pagebreak\" id=\"pg1\">١</span> " + hebrew + "</p>" + filler
+                        + "<p style=\"page-break-before:always\">"
+                        + "<span epub:type=\"pagebreak\" id=\"pg2\">٢</span> " + hebrew + "</p>" + filler)));
+        e.put("OEBPS/text/ch2.xhtml", utf8(chapter("",
+                "<h1 id=\"c2start\">פרק שני</h1>"
+                        + "<p><span epub:type=\"pagebreak\" id=\"pg3\">٣</span> " + hebrew + "</p>" + filler)));
+        return e;
     }
 
     private static void flatten(PDDocument doc, PDOutlineNode node, int level, List<String> out) throws IOException {

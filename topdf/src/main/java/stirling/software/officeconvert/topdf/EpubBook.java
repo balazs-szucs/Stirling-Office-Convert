@@ -48,14 +48,26 @@ final class EpubBook {
      * at in the assembled book, or null when it has no link (an unlinked grouping heading). */
     record NavEntry(String title, int level, String destination) {}
 
-    record Book(String html, String title, String author, Map<String, String> fonts, List<NavEntry> outline) {
+    /** One {@code belongs-to-collection} refinement: the collection (series) name and its
+     * {@code group-position} within it, or null when the publication carries no position. */
+    record Collection(String name, String position) {}
+
+    /** One navigation {@code page-list} entry: its printed pagination label and destination. */
+    record PageListEntry(String label, String destination) {}
+
+    record Book(String html, String title, String author, Map<String, String> fonts, List<NavEntry> outline,
+            List<Collection> collections, List<PageListEntry> pageList, boolean rtl) {
 
         Book(String html, String title, String author) {
-            this(html, title, author, Map.of(), List.of());
+            this(html, title, author, Map.of(), List.of(), List.of(), List.of(), false);
         }
 
         Book(String html, String title, String author, Map<String, String> fonts) {
-            this(html, title, author, fonts, List.of());
+            this(html, title, author, fonts, List.of(), List.of(), List.of(), false);
+        }
+
+        Book(String html, String title, String author, Map<String, String> fonts, List<NavEntry> outline) {
+            this(html, title, author, fonts, outline, List.of(), List.of(), false);
         }
     }
 
@@ -132,7 +144,8 @@ final class EpubBook {
         String title = text(opf, "dc|title, title");
         String author = text(opf, "dc|creator, creator");
         String cover = cover(opf, manifest, opfPath);
-        return assemble(pkg, chapters, title, author, cover, navOutline(pkg, opfPath, manifest, chapters));
+        NavData nav = navData(pkg, opfPath, manifest, chapters);
+        return assemble(pkg, chapters, title, author, cover, nav.outline(), collections(opf), nav.pageList(), rtl(opf));
     }
 
     static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover)
@@ -142,6 +155,12 @@ final class EpubBook {
 
     static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover,
             List<NavEntry> outline) throws IOException {
+        return assemble(files, chapters, title, author, cover, outline, List.of(), List.of(), false);
+    }
+
+    static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover,
+            List<NavEntry> outline, List<Collection> collections, List<PageListEntry> pageList, boolean rtl)
+            throws IOException {
         if (chapters.size() > MAX_CHAPTERS) {
             throw new IOException("The eBook has more than " + MAX_CHAPTERS + " chapters");
         }
@@ -263,7 +282,8 @@ final class EpubBook {
         if (html.length() > MAX_BOOK_CHARS) {
             throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
         }
-        return new Book(html.toString(), title, author, fonts, outline);
+        return new Book(html.toString(), title, author, fonts, outline, collections == null ? List.of() : collections,
+                pageList == null ? List.of() : pageList, rtl);
     }
 
     private static final int BRIEF_TEXT = 600;
@@ -485,7 +505,8 @@ final class EpubBook {
 
     // The EPUB 3 navigation document's table of contents is the publication's primary hierarchy: its
     // labels, nesting and link targets, not the headings the chapters happen to carry, say what the
-    // printed book is about. Landmarks and the page list are left to their own entries.
+    // printed book is about. Its page list gives the printed pagination of the same targets.
+    // Landmarks are left alone.
     private static final int MAX_NAV_ENTRIES = 5_000;
 
     private static final int MAX_NAV_DEPTH = 16;
@@ -494,7 +515,61 @@ final class EpubBook {
 
     private static final Pattern NOT_ANCHOR = Pattern.compile("[^A-Za-z0-9_.:-]");
 
-    private static List<NavEntry> navOutline(HtmlPackage pkg, String opfPath, Map<String, Element> manifest,
+    private record NavData(List<NavEntry> outline, List<PageListEntry> pageList) {}
+
+    // belongs-to-collection refinements: each unrefined belongs-to-collection meta names one collection
+    // (usually a series), and a group-position meta refining it gives this book's place in that collection.
+    private static final int MAX_COLLECTIONS = 16;
+
+    private static final Pattern GROUP_POSITION = Pattern.compile("[0-9]+(\\.[0-9]+)?");
+
+    private static List<Collection> collections(Document opf) {
+        Map<String, String> positions = new HashMap<>();
+        List<Element> found = new ArrayList<>();
+        for (Element meta : opf.select("meta[property]")) {
+            String property = meta.attr("property").strip().toLowerCase(Locale.ROOT);
+            if (property.equals("belongs-to-collection")) {
+                found.add(meta);
+            } else if (property.equals("group-position")) {
+                String refines = meta.attr("refines").strip();
+                if (refines.startsWith("#")) {
+                    positions.put(refines.substring(1), meta.text().strip());
+                }
+            }
+        }
+        List<Collection> out = new ArrayList<>();
+        for (Element meta : found) {
+            if (out.size() >= MAX_COLLECTIONS) {
+                break;
+            }
+            String name = meta.text().strip();
+            if (name.length() > MAX_NAV_LABEL) {
+                name = name.substring(0, MAX_NAV_LABEL);
+            }
+            if (name.isEmpty()) {
+                continue;
+            }
+            String position = positions.get(meta.id());
+            if (position != null && GROUP_POSITION.matcher(position).matches()) {
+                try {
+                    position = new java.math.BigDecimal(position).stripTrailingZeros().toPlainString();
+                } catch (NumberFormatException e) {
+                    position = null;
+                }
+            } else {
+                position = null;
+            }
+            out.add(new Collection(name, position));
+        }
+        return List.copyOf(out);
+    }
+
+    private static boolean rtl(Document opf) {
+        Element spine = opf.selectFirst("spine");
+        return spine != null && spine.attr("page-progression-direction").strip().equalsIgnoreCase("rtl");
+    }
+
+    private static NavData navData(HtmlPackage pkg, String opfPath, Map<String, Element> manifest,
             List<String> chapters) throws IOException {
         String navPath = null;
         for (Element item : manifest.values()) {
@@ -508,36 +583,49 @@ final class EpubBook {
             }
             navPath = null;
         }
+        NavData empty = new NavData(List.of(), List.of());
         if (navPath == null) {
-            return List.of();
+            return empty;
         }
         byte[] bytes = pkg.read(navPath);
         if (bytes == null) {
-            return List.of();
+            return empty;
         }
         Document navDoc = Jsoup.parse(xhtmlAsHtml(markup(bytes)), "");
         Element toc = null;
+        Element pageListElement = null;
         for (Element nav : navDoc.select("nav")) {
             for (String token : nav.attr("epub:type").strip().toLowerCase(Locale.ROOT).split("\\s+")) {
-                if (token.equals("toc")) {
+                if (toc == null && token.equals("toc")) {
                     toc = nav;
+                } else if (pageListElement == null && token.equals("page-list")) {
+                    pageListElement = nav;
                 }
             }
-            if (toc != null) {
-                break;
-            }
-        }
-        if (toc == null) {
-            return List.of();
         }
         Map<String, Integer> chapterOf = new HashMap<>();
         for (int i = 0; i < chapters.size(); i++) {
             chapterOf.put(chapters.get(i), i);
         }
         List<NavEntry> out = new ArrayList<>();
-        Element list = toc.selectFirst("> ol");
-        if (list != null) {
-            walkNav(list, 1, navPath, chapterOf, out);
+        if (toc != null) {
+            Element list = toc.selectFirst("> ol");
+            if (list != null) {
+                walkNav(list, 1, navPath, chapterOf, out);
+            }
+        }
+        List<PageListEntry> pageList = new ArrayList<>();
+        if (pageListElement != null) {
+            List<NavEntry> listed = new ArrayList<>();
+            Element list = pageListElement.selectFirst("> ol");
+            if (list != null) {
+                walkNav(list, 1, navPath, chapterOf, listed);
+            }
+            for (NavEntry entry : listed) {
+                if (entry.destination() != null) {
+                    pageList.add(new PageListEntry(entry.title(), entry.destination()));
+                }
+            }
         }
         // An unlinked grouping heading points where its first linked descendant points
         for (int i = 0; i < out.size(); i++) {
@@ -552,7 +640,7 @@ final class EpubBook {
                 }
             }
         }
-        return List.copyOf(out);
+        return new NavData(List.copyOf(out), List.copyOf(pageList));
     }
 
     private static void walkNav(Element ol, int level, String navPath, Map<String, Integer> chapterOf,

@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -20,6 +21,8 @@ import stirling.software.officeconvert.topdf.OfficeToPdf.Options;
 import stirling.software.officeconvert.topdf.OfficeToPdf.Result;
 import stirling.software.officeconvert.topdf.font.FontSet;
 import stirling.software.officeconvert.topdf.html.HtmlDocument;
+import stirling.software.officeconvert.topdf.pdf.DocumentInfo;
+import stirling.software.officeconvert.topdf.pdf.PdfOutput;
 import stirling.software.officeconvert.topdf.markdown.MarkdownPage;
 import stirling.software.officeconvert.topdf.text.Converted;
 
@@ -234,7 +237,7 @@ final class HtmlInput {
         try {
             Files.writeString(page, ebook.book().html(), StandardCharsets.UTF_8);
             return render(page, sink, BookFonts.with(options, ebook.book().fonts(), ebook.assets()), renderer,
-                    ebook.assets(), 1f, ebook.book().outline());
+                    ebook.assets(), 1f, ebook.book());
         } finally {
             OfficeToPdf.deleteQuietly(page);
         }
@@ -296,11 +299,11 @@ final class HtmlInput {
 
     private static Result render(Path source, OutputStream sink, Options options, OfficeToPdf.Renderer renderer,
             HtmlAssets assets, float scale) throws IOException {
-        return render(source, sink, options, renderer, assets, scale, List.of());
+        return render(source, sink, options, renderer, assets, scale, null);
     }
 
     private static Result render(Path source, OutputStream sink, Options options, OfficeToPdf.Renderer renderer,
-            HtmlAssets assets, float scale, List<EpubBook.NavEntry> bookOutline) throws IOException {
+            HtmlAssets assets, float scale, EpubBook.Book book) throws IOException {
         long bytes = Files.size(source);
         if (bytes > MAX_BYTES) {
             throw new IOException("The HTML file is larger than " + (MAX_BYTES >> 20) + " MB");
@@ -338,14 +341,14 @@ final class HtmlInput {
             float printed = laid.fit() * laid.scale();
             if (laid.fit() >= 0.99f && laid.scale() == 1f) {
                 return Rewritten.render(pkg, source, laid.converted(), sink, options, renderer, strings(laid),
-                        job -> navOutline(job, bookOutline));
+                        job -> bookFrontMatter(job, book));
             }
             Path wide = Files.createTempFile("office-to-pdf-", ".pdf");
             try {
                 Result r;
                 try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(wide), 1 << 16)) {
                     r = Rewritten.render(pkg, source, laid.converted(), os, options, renderer, strings(laid),
-                            job -> navOutline(job, bookOutline));
+                            job -> bookFrontMatter(job, book));
                 }
                 PageScale.shrink(wide, laid.fit() >= 0.99f ? laid.scale() : printed, sink);
                 return r;
@@ -357,18 +360,184 @@ final class HtmlInput {
         }
     }
 
+    // Everything an EPUB book itself says about its own arrangement, applied once the pages exist:
+    // its collections (series) into the document info and as the outline's grouping root, its page
+    // list as the printed pagination, and an rtl spine as right-to-left page progression.
+    private static void bookFrontMatter(RenderJob job, EpubBook.Book book) {
+        if (book == null) {
+            return;
+        }
+        seriesMetadata(job, book);
+        if (book.rtl()) {
+            job.output().rightToLeftPages(true);
+        }
+        pageLabels(job, book);
+        navOutline(job, book);
+    }
+
+    // belongs-to-collection refinements have no info-dict field of their own: the subject carries each
+    // collection with its group-position ("Series — Book 2"), the keywords every collection name.
+    private static void seriesMetadata(RenderJob job, EpubBook.Book book) {
+        if (book.collections().isEmpty()) {
+            return;
+        }
+        StringBuilder subject = new StringBuilder();
+        StringBuilder keywords = new StringBuilder();
+        for (EpubBook.Collection collection : book.collections()) {
+            if (subject.length() > 0) {
+                subject.append("; ");
+            }
+            subject.append(collection.name());
+            if (collection.position() != null) {
+                subject.append(" — Book ").append(collection.position());
+            }
+            if (keywords.length() > 0) {
+                keywords.append(", ");
+            }
+            keywords.append(collection.name());
+        }
+        DocumentInfo info = job.output().info();
+        String nextSubject = info.subject() == null ? subject.toString() : info.subject() + "; " + subject;
+        String nextKeywords = info.keywords() == null ? keywords.toString() : info.keywords() + ", " + keywords;
+        job.output().info(new DocumentInfo(info.title(), info.author(), nextSubject, nextKeywords, info.language()));
+    }
+
+    // The navigation page list is the printed pagination: each label lands on the PDF page its target
+    // reflowed to. Consecutive labels in one numbering style whose numbers advance one per PDF page
+    // share a /PageLabels range; a style change, a jump, or an unclassifiable label starts a new one.
+    // Pages before the first label are unnumbered, and two labels reflowed onto one page cannot both
+    // be shown, so the later one stands.
+    private static void pageLabels(RenderJob job, EpubBook.Book book) {
+        if (book.pageList().isEmpty()) {
+            return;
+        }
+        List<PdfOutput.PageLabelRange> ranges = new ArrayList<>();
+        for (EpubBook.PageListEntry entry : book.pageList()) {
+            int page = job.output().destinationPage(entry.destination());
+            if (page < 0) {
+                continue;
+            }
+            PrintedLabel label = classify(entry.label());
+            if (ranges.isEmpty()) {
+                if (page > 0) {
+                    ranges.add(new PdfOutput.PageLabelRange(0, null, 1, ""));
+                }
+            } else {
+                PdfOutput.PageLabelRange last = ranges.get(ranges.size() - 1);
+                if (page < last.startPage()) {
+                    continue;
+                }
+                if (page == last.startPage()) {
+                    ranges.set(ranges.size() - 1,
+                            new PdfOutput.PageLabelRange(page, label.style(), label.number(), label.prefix()));
+                    continue;
+                }
+                if (label.style() != null && label.style().equals(last.style())
+                        && label.number() == last.start() + (page - last.startPage())) {
+                    continue;
+                }
+            }
+            ranges.add(new PdfOutput.PageLabelRange(page, label.style(), label.number(), label.prefix()));
+        }
+        if (!ranges.isEmpty()) {
+            job.output().pageLabels(ranges);
+        }
+    }
+
+    private record PrintedLabel(String style, int number, String prefix) {}
+
+    // A printed label becomes a PDF numbering style when it is one: arabic digits, a canonical roman
+    // numeral (lower case in front matter, upper in back matter), or a single letter. Anything else
+    // (A-1, cover, Arabic-Indic digits) stays a literal prefix at its own page.
+    private static PrintedLabel classify(String raw) {
+        String label = raw.strip();
+        if (label.matches("[0-9]+")) {
+            try {
+                long value = Long.parseLong(label);
+                if (value >= 1 && value <= 999_999_999) {
+                    return new PrintedLabel("D", (int) value, null);
+                }
+            } catch (NumberFormatException e) {
+                // falls through to a literal prefix
+            }
+        }
+        String upper = label.toUpperCase(Locale.ROOT);
+        if (upper.matches("[IVXLCDM]+")) {
+            int value = romanValue(upper);
+            if (value > 0 && value <= 3999 && roman(value).equals(upper)) {
+                if (label.equals(upper.toLowerCase(Locale.ROOT))) {
+                    return new PrintedLabel("r", value, null);
+                }
+                if (label.equals(upper)) {
+                    return new PrintedLabel("R", value, null);
+                }
+            }
+        }
+        if (label.matches("[A-Za-z]")) {
+            boolean capital = Character.isUpperCase(label.charAt(0));
+            return new PrintedLabel(capital ? "A" : "a", Character.toUpperCase(label.charAt(0)) - 'A' + 1, null);
+        }
+        return new PrintedLabel(null, 1, label.length() > 200 ? label.substring(0, 200) : label);
+    }
+
+    private static int romanValue(String roman) {
+        int total = 0;
+        int previous = 0;
+        for (int i = roman.length() - 1; i >= 0; i--) {
+            int value = switch (roman.charAt(i)) {
+                case 'I' -> 1;
+                case 'V' -> 5;
+                case 'X' -> 10;
+                case 'L' -> 50;
+                case 'C' -> 100;
+                case 'D' -> 500;
+                default -> 1000;
+            };
+            total += value < previous ? -value : value;
+            previous = Math.max(previous, value);
+        }
+        return total;
+    }
+
+    private static String roman(int value) {
+        StringBuilder out = new StringBuilder();
+        int[] amounts = {1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1};
+        String[] symbols = {"M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"};
+        for (int i = 0; i < amounts.length; i++) {
+            while (value >= amounts[i]) {
+                out.append(symbols[i]);
+                value -= amounts[i];
+            }
+        }
+        return out.toString();
+    }
+
     // An EPUB book's navigation document outranks its headings: the entries it names replace the outline
     // the headings produced, keeping only those whose targets were drawn; when none resolves, the
-    // headings stand.
-    private static void navOutline(RenderJob job, List<EpubBook.NavEntry> entries) {
-        boolean any = entries.stream().anyMatch(entry -> entry.destination() != null);
-        if (!any) {
+    // headings stand. The first collection, when the book belongs to one, groups them all under it.
+    private static void navOutline(RenderJob job, EpubBook.Book book) {
+        List<EpubBook.NavEntry> entries = book.outline();
+        String first = null;
+        for (EpubBook.NavEntry entry : entries) {
+            if (entry.destination() != null) {
+                first = entry.destination();
+                break;
+            }
+        }
+        if (first == null) {
             return;
         }
         job.output().clearOutline();
+        int shift = 0;
+        if (!book.collections().isEmpty()) {
+            EpubBook.Collection series = book.collections().get(0);
+            String title = series.position() != null ? series.name() + " — Book " + series.position() : series.name();
+            job.output().outline(title, 1, first);
+            shift = 1;
+        }
         for (EpubBook.NavEntry entry : entries) {
             if (entry.destination() != null) {
-                job.output().outline(entry.title(), entry.level(), entry.destination());
+                job.output().outline(entry.title(), entry.level() + shift, entry.destination());
             }
         }
     }
