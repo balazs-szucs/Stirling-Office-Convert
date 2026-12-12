@@ -9,7 +9,15 @@ final class Jbig2Size {
 
     private static final int PAGE_INFORMATION = 48;
     private static final int END_OF_STRIPE = 50;
+    private static final int END_OF_FILE = 51;
     private static final int MAX_SEGMENTS = 100_000;
+
+    // PDFBox composes a page by rescanning every segment for each region, so decode cost is
+    // quadratic in the region count and retained decode state grows linearly with it (measured:
+    // 2,000 tiny regions on an 8192x8192 page peaks near 430 MB footprint, 20,000 near the heap
+    // ceiling, 60,000 past 90 s). Legitimate pages use a handful of regions, or one per stripe
+    // of at least 256 rows, so 2,048 regions already implies a page over 500,000 rows tall.
+    private static final int MAX_REGIONS = 2_048;
 
     private Jbig2Size() {}
 
@@ -18,6 +26,8 @@ final class Jbig2Size {
         long largest = 0;
         long pageWidth = 0;
         long pageBottom = 0;
+        int regions = 0;
+        boolean exhausted = false;
         try {
             for (int s = 0; s < MAX_SEGMENTS; s++) {
                 long number = in.readInt() & 0xFFFFFFFFL;
@@ -45,20 +55,28 @@ final class Jbig2Size {
                     pageBottom = Math.max(pageBottom, (in.readInt() & 0xFFFFFFFFL) + 1);
                     read = 4;
                 } else if (region(type)) {
+                    if (++regions > MAX_REGIONS) {
+                        return Long.MAX_VALUE;
+                    }
                     long width = in.readInt() & 0xFFFFFFFFL;
                     long height = in.readInt() & 0xFFFFFFFFL;
                     largest = Math.max(largest, bytes(width, height));
                     read = 8;
                 }
                 largest = Math.max(largest, bytes(pageWidth, pageBottom));
-                if (length == 0xFFFFFFFFL) {
+                if (type == END_OF_FILE || length == 0xFFFFFFFFL) {
+                    exhausted = true;
                     break;
                 }
                 in.skipNBytes(length - read);
             }
         } catch (EOFException end) {
+            exhausted = true;
         }
-        return largest;
+        // Reaching the segment cap without the end of the stream means later segments were
+        // never inspected, so the largest bitmap seen so far may understate the decode. Refuse
+        // instead of admitting the image on a partial scan.
+        return exhausted ? largest : Long.MAX_VALUE;
     }
 
     private static boolean region(int type) {
