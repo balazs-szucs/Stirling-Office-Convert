@@ -1950,8 +1950,11 @@ final class Flow {
             p.lineHeight = l.lineMultiple * l.size;
             p.halfLeading = true;
         }
-        if (headingStyle != null && !inCell) {
-            p.style = ctx.heading(headingStyle, l.run());
+        if (headingStyle != null) {
+            if (!inCell) {
+                p.style = ctx.heading(headingStyle, l.run());
+            }
+            // A heading keeps with the next paragraph in a table cell too: the row may only break where keeps allow
             p.keepNext = true;
         }
         if (pendingMarker != null) {

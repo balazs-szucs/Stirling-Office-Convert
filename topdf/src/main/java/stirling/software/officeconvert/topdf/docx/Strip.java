@@ -32,6 +32,10 @@ final class Strip {
 
     boolean widow;
 
+    int widows = 2;
+
+    int orphans = 2;
+
     float baseline = Float.NaN;
 
     boolean numbered;
