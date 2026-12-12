@@ -480,6 +480,25 @@ class EpubToPdfTest {
     }
 
     @Test
+    void auxiliarySpineDocumentsStayOutOfTheReadingOrder() throws IOException {
+        Map<String, byte[]> e = book();
+        e.put("OEBPS/content.opf", utf8(new String(e.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("<item id=\"c2\"", "<item id=\"aux\" href=\"text/aux.xhtml\" media-type=\"application/xhtml+xml\"/><item id=\"c2\"")
+                .replace("<itemref idref=\"c2\"/>", "<itemref idref=\"aux\" linear=\" no \"/><itemref idref=\"c2\"/>")));
+        e.put("OEBPS/text/aux.xhtml", utf8(chapter("", "<h1>Auxiliary Glossary Page</h1>"
+                + "<p>AUXILIARYSECRET glossary text that is not linear.</p>")));
+        Path out = dir.resolve("auxiliary.pdf");
+        OfficeToPdf.convert(epub("auxiliary.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertFalse(text.contains("AUXILIARYSECRET"), text);
+            assertTrue(text.contains("Chapter One") && text.contains("Chapter Two"), text);
+            assertEquals(3, doc.getNumberOfPages());
+        }
+    }
+
+    @Test
     void contentsPagesCountAgainstThePageLimit() throws IOException {
         Path in = epub("limited.epub", book());
         Path out = dir.resolve("limited.pdf");
