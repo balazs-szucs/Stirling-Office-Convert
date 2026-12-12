@@ -8,8 +8,10 @@ import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBoolean;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.pdfparser.PDFStreamParser;
 import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.pdmodel.common.function.PDFunction;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
@@ -120,9 +122,15 @@ final class PatternTone {
                 || !ends.getObject(0).equals(COSBoolean.TRUE) || !ends.getObject(1).equals(COSBoolean.TRUE)) {
             return -1;
         }
+        float[] domain = pair(axial.getDomain(), new float[] {0, 1});
+        float[] fnDomain = functionDomain(shading);
         int tone = -1;
         for (int i = 0; i <= 4; i++) {
-            float[] rgb = shading.getColorSpace().toRGB(shading.evalFunction(i / 4f));
+            float t = domain[0] + (domain[1] - domain[0]) * i / 4f;
+            if (fnDomain != null) {
+                t = clamp(t, fnDomain);
+            }
+            float[] rgb = shading.getColorSpace().toRGB(shading.evalFunction(t));
             int c = Math.round(rgb[0] * 255) << 16 | Math.round(rgb[1] * 255) << 8 | Math.round(rgb[2] * 255);
             if (tone >= 0 && !alike(tone, c)) {
                 return -1;
@@ -130,6 +138,29 @@ final class PatternTone {
             tone = tone < 0 ? c : tone;
         }
         return tone;
+    }
+
+    private static float[] pair(COSArray a, float[] fallback) {
+        if (a != null && a.size() >= 2 && a.getObject(0) instanceof COSNumber x
+                && a.getObject(1) instanceof COSNumber y) {
+            return new float[] {x.floatValue(), y.floatValue()};
+        }
+        return fallback;
+    }
+
+    private static float[] functionDomain(PDShading shading) {
+        try {
+            PDFunction function = shading.getFunction();
+            return function == null ? null : pair(function.getCOSObject().getCOSArray(COSName.DOMAIN), null);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static float clamp(float t, float[] domain) {
+        float lo = Math.min(domain[0], domain[1]);
+        float hi = Math.max(domain[0], domain[1]);
+        return Math.max(lo, Math.min(hi, t));
     }
 
     private static boolean alike(int a, int b) {
