@@ -193,7 +193,8 @@ final class Decoded {
             int type = flags & 0x3F;
             int count = (data[(int) at + 5] & 0xFF) >>> 5;
             at += 5;
-            if (count == 7) {
+            if (count >= 5) {
+                // The decoder reads every code past 4 as the 29-bit long form, retention bytes included.
                 if (at + 4 > data.length) {
                     return;
                 }
@@ -219,11 +220,44 @@ final class Decoded {
                     throw new TooLarge(bitmap);
                 }
             }
+            if ((type == 20 || type == 22 || type == 23) && length >= 26 && at + 26 <= data.length) {
+                // Grid dimensions follow the 17-byte region info and flags byte; the decoder allocates
+                // a packed bitmap per gray plane plus an int per grid sample.
+                if (gridBytes(u32(data, at + 18), u32(data, at + 22)) > bitmap) {
+                    throw new TooLarge(bitmap);
+                }
+            }
+            if (type == 16 && length >= 7 && at + 7 <= data.length) {
+                long grayMax = u32(data, at + 3);
+                if (patternBytes(data[(int) at + 1] & 0xFFL, data[(int) at + 2] & 0xFFL, grayMax) > bitmap) {
+                    throw new TooLarge(bitmap);
+                }
+            }
             if (length == 0xFFFFFFFFL || type == 51) {
                 return;
             }
             at += length;
         }
+    }
+
+    // At most 32 gray planes plus the skip bitmap, packed; one int per grid sample.
+    private static long gridBytes(long width, long height) {
+        if (width == 0 || height == 0) {
+            return 0;
+        }
+        long packed = (width + 7) / 8 * height;
+        if (packed > Long.MAX_VALUE / 33 || height > Long.MAX_VALUE / (width * 4)) {
+            return Long.MAX_VALUE;
+        }
+        long planes = packed * 33;
+        long samples = width * height * 4;
+        return planes > Long.MAX_VALUE - samples ? Long.MAX_VALUE : planes + samples;
+    }
+
+    // The collective pattern bitmap and the decoder's per-pattern list capacity.
+    private static long patternBytes(long width, long height, long grayMax) {
+        long patterns = grayMax + 1;
+        return Math.max((patterns * width + 7) / 8 * height, patterns * 8);
     }
 
     private static long u32(byte[] data, long at) {

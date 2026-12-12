@@ -7,6 +7,7 @@ import java.io.InputStream;
 
 final class Jbig2Size {
 
+    private static final int PATTERN_DICTIONARY = 16;
     private static final int PAGE_INFORMATION = 48;
     private static final int END_OF_STRIPE = 50;
     private static final int MAX_SEGMENTS = 100_000;
@@ -49,6 +50,23 @@ final class Jbig2Size {
                     long height = in.readInt() & 0xFFFFFFFFL;
                     largest = Math.max(largest, bytes(width, height));
                     read = 8;
+                    if (halftone(type) && length >= 26) {
+                        // Grid width/height follow the 17-byte region info and flags byte; the decoder
+                        // allocates a packed bitmap per gray plane plus an int per grid sample, so a
+                        // grid lying far past the region size allocates far past the region bitmap.
+                        in.skipNBytes(10);
+                        long gridWidth = in.readInt() & 0xFFFFFFFFL;
+                        long gridHeight = in.readInt() & 0xFFFFFFFFL;
+                        read += 18;
+                        largest = Math.max(largest, gridBytes(gridWidth, gridHeight));
+                    }
+                } else if (type == PATTERN_DICTIONARY && length >= 7) {
+                    in.skipNBytes(1);
+                    long width = in.readUnsignedByte();
+                    long height = in.readUnsignedByte();
+                    long grayMax = in.readInt() & 0xFFFFFFFFL;
+                    read = 7;
+                    largest = Math.max(largest, patternBytes(width, height, grayMax));
                 }
                 largest = Math.max(largest, bytes(pageWidth, pageBottom));
                 if (length == 0xFFFFFFFFL) {
@@ -66,6 +84,30 @@ final class Jbig2Size {
             case 4, 6, 7, 20, 22, 23, 36, 38, 39, 40, 42, 43 -> true;
             default -> false;
         };
+    }
+
+    private static boolean halftone(int type) {
+        return type == 20 || type == 22 || type == 23;
+    }
+
+    // At most 32 gray planes plus the skip bitmap, packed; one int per grid sample.
+    private static long gridBytes(long width, long height) {
+        if (width == 0 || height == 0) {
+            return 0;
+        }
+        long packed = bytes(width, height);
+        if (packed > Long.MAX_VALUE / 33 || height > Long.MAX_VALUE / (width * 4)) {
+            return Long.MAX_VALUE;
+        }
+        long planes = packed * 33;
+        long samples = width * height * 4;
+        return planes > Long.MAX_VALUE - samples ? Long.MAX_VALUE : planes + samples;
+    }
+
+    // The collective pattern bitmap and the decoder's per-pattern list capacity.
+    private static long patternBytes(long width, long height, long grayMax) {
+        long patterns = grayMax + 1;
+        return Math.max(bytes(patterns * width, height), patterns * 8);
     }
 
     private static long bytes(long width, long height) {
