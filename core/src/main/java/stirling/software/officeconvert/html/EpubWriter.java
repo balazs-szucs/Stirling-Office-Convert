@@ -274,7 +274,7 @@ public final class EpubWriter implements DocSink, Closeable {
         if (cover != null) {
             ZipParts.picture(zip, "OEBPS/" + COVER + coverExtension(), cover);
         }
-        String css = css();
+        String css = css(last);
         entry("OEBPS/styles/book.css", css.getBytes(StandardCharsets.UTF_8));
         entry("OEBPS/nav.xhtml", nav(bookTitle, notesFile).getBytes(StandardCharsets.UTF_8));
         String uid = "urn:uuid:" + UUID.nameUUIDFromBytes((bookTitle + "\n" + author + "\n" + toc).getBytes(
@@ -454,8 +454,19 @@ public final class EpubWriter implements DocSink, Closeable {
         return sb.toString();
     }
 
-    private String css() {
+    private String css(Section page) {
         StringBuilder sb = new StringBuilder(2048);
+        // The source paper as @page, as the HTML output carries it: screen reading systems paginate
+        // themselves and ignore @page, but print contexts and an EPUB-to-PDF round trip keep the
+        // book's own size and margins instead of falling back to a default page. Only the last
+        // section's geometry reaches this writer, so a mixed-size source names its final shape.
+        if (page != null && page.pageWidth > 0 && page.pageHeight > 0) {
+            sb.append("@page{size:").append(HtmlText.pt(page.pageWidth)).append(' ')
+                    .append(HtmlText.pt(page.pageHeight)).append(";margin:")
+                    .append(HtmlText.pt(page.marginTop)).append(' ').append(HtmlText.pt(page.marginRight)).append(' ')
+                    .append(HtmlText.pt(page.marginBottom)).append(' ').append(HtmlText.pt(page.marginLeft))
+                    .append("}\n");
+        }
         float base = options.device() == EbookOptions.Device.KINDLE ? styles.normal.size() : 0;
         sb.append("body{").append(HtmlText.css(styles.normal, base)).append(";line-height:1.2}\n")
                 .append("p,h1,h2,h3,h4,h5,h6{margin:0;white-space:pre-wrap;tab-size:4;overflow-wrap:break-word}\n")

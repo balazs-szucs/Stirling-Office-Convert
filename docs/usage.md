@@ -771,7 +771,8 @@ PdfToSvg.convert(pdf, Path.of("out.svg"), PdfToSvg.Options.defaults().fonts(WebF
 - EPUB is an EPUB 3 book (with an EPUB 2 table of contents for older readers): a new chapter at each top-level
   heading or every 150,000 characters, pictures as files, footnotes in a notes chapter, links kept across chapters,
   and a table of contents from the headings. Running headers and footers are left out, as a reflowing book has no
-  pages; the title comes from the PDF's metadata, else its first heading.
+  pages; the title comes from the PDF's metadata, else its first heading. The source page size and margins are
+  carried as `@page` for print contexts (a reading system paginates a reflowing book itself and ignores it).
 - AZW3 is the EPUB's book as a Kindle KF8 file: the same chapters, pictures, style sheet, footnotes and links
   (`kindle:pos`), PalmDOC-compressed text, the table of contents as an NCX index, and the title, author and
   language (`und`) in its metadata. It has no cover picture and no DRM.

@@ -240,6 +240,15 @@ class PdfToEpubTest {
     }
 
     @Test
+    void theBooksStyleSheetCarriesTheSourcePageAsAPageRule() {
+        // The manual fixture is Letter: the sheet opens with the source paper as @page, as the
+        // HTML output already does. Screen reading systems ignore @page (pagination is theirs);
+        // print contexts and an EPUB-to-PDF round trip keep the book's own paper size.
+        String css = part("OEBPS/styles/book.css");
+        assertTrue(css.startsWith("@page{size:612pt 792pt;margin:"), css);
+    }
+
+    @Test
     void kindleBooksSizeTextRelativeToTheReadersFont() throws IOException {
         Map<String, String> kindle = convertWith(EbookOptions.defaults().device(EbookOptions.Device.KINDLE));
         String css = kindle.get("OEBPS/styles/book.css");
