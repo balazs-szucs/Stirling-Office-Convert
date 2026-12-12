@@ -45,8 +45,6 @@ import stirling.software.officeconvert.topdf.font.ColorEmoji;
 import stirling.software.officeconvert.topdf.font.FontFace;
 import stirling.software.officeconvert.topdf.font.FontLibrary;
 import stirling.software.officeconvert.topdf.font.FontRun;
-import stirling.software.officeconvert.topdf.io.ActiveContent;
-import stirling.software.officeconvert.topdf.io.Relationship;
 import stirling.software.officeconvert.topdf.pdf.Stroke;
 import stirling.software.officeconvert.topdf.pdf.TextStyle;
 
@@ -255,9 +253,12 @@ final class TextStyles {
         }
         Stroke outline = outline(r, style);
         String link = null;
+        int linkPage = -1;
         CTHyperlink h = own == null ? null : own.getHlinkClick();
         if (h != null) {
-            link = link(h, scope);
+            Deck.Target target = deck.target(h, scope.relsPart());
+            link = target == null ? null : target.uri();
+            linkPage = target == null ? -1 : target.page();
             if (!hyperlinkUsesTextColor(h)) {
                 Color hc = themeColor(r.getParagraph().getParentShape().getSheet(), STSchemeColorVal.HLINK);
                 if (hc != null) {
@@ -335,16 +336,16 @@ final class TextStyles {
                     Advances metrics = primary ? emulation.metrics() : null;
                     if (cap == TextCap.SMALL) {
                         smallCaps(out, fr, drawSize, color, spc, kern, stretch, vertical, metrics, underline, strike,
-                                rise, highlight, link, shadow);
+                                rise, highlight, link, shadow, linkPage);
                     } else {
                         TextStyle ts = style(fr.face(), drawSize, color, spc, kern, stretch);
                         out.add(new Piece(fr.text(), ts, drawSize, underline, strike, rise, highlight, link, vertical,
-                                metrics, shadow));
+                                metrics, shadow, linkPage));
                     }
                 }
                 if (end > k) {
                     out.add(new Piece(chunk.substring(k, end), style(face, drawSize, color, spc, 0, 100), drawSize,
-                            underline, strike, rise, highlight, link, null, null, shadow)
+                            underline, strike, rise, highlight, link, null, null, shadow, linkPage)
                             .asEmoji(ColorEmoji.officeLine()));
                 }
                 from = end;
@@ -504,7 +505,7 @@ final class TextStyles {
 
     private void smallCaps(List<Piece> out, FontRun fr, float size, Color color, float spc, int kern, float scale,
             float[] win, Advances metrics, boolean underline, boolean strike, float rise, Color highlight,
-            String link, Shadows.Shadow shadow) {
+            String link, Shadows.Shadow shadow, int linkPage) {
         String t = fr.text();
         int i = 0;
         while (i < t.length()) {
@@ -517,7 +518,7 @@ final class TextStyles {
             float sz = lower ? size * 0.8f : size;
             TextStyle ts = style(fr.face(), sz, color, spc, kern, scale);
             out.add(new Piece(lower ? part.toUpperCase(Locale.ROOT) : part, ts, sz, underline, strike, rise, highlight,
-                    link, win, metrics, shadow));
+                    link, win, metrics, shadow, linkPage));
         }
     }
 
@@ -563,15 +564,6 @@ final class TextStyles {
     private static boolean hyperlinkUsesTextColor(CTHyperlink h) {
         String xml = h.xmlText();
         return xml.contains("hlinkClr") && xml.contains("val=\"tx\"");
-    }
-
-    private String link(CTHyperlink h, Scope scope) throws IOException {
-        String id = h.getId();
-        if (id == null || id.isEmpty()) {
-            return null;
-        }
-        Relationship rel = deck.pictures().relationship(scope.relsPart(), id);
-        return rel == null ? null : ActiveContent.hyperlink(rel);
     }
 
     static Color themeColor(XSLFSheet sheet, STSchemeColorVal.Enum value) {
