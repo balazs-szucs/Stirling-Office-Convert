@@ -1,0 +1,32 @@
+%PDF-1.3
+%¿÷¢þ
+1 0 obj
+<< /Pages 2 0 R /Type /Catalog >>
+endobj
+2 0 obj
+<< /Count 1 /Kids [ 3 0 R ] /Type /Pages >>
+endobj
+3 0 obj
+<< /Contents 4 0 R /MediaBox [ 0 0 200 200 ] /Parent 2 0 R /Resources << /ColorSpace << /CS1 [ /CalRGB << /Gamma [ 2.2 2.2 2.2 ] /WhitePoint [ 0.9505 1 1 ] >> ] /CSUnused /DeviceGray >> /Shading << /Sh1 << /ColorSpace /CS1 /Coords [ 0 0 100 100 ] /Function 5 0 R /ShadingType 2 >> >> >> /Type /Page >>
+endobj
+4 0 obj
+<< /Length 7 >>
+stream
+/Sh1 sh
+endstream
+endobj
+5 0 obj
+<< /C0 [ 1 0 0 ] /C1 [ 0 0 1 ] /Domain [ 0 1 ] /FunctionType 2 /N 1 >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000123 00000 n 
+0000000440 00000 n 
+0000000496 00000 n 
+trailer << /Root 1 0 R /Size 6 /ID [<a704f7ee93e4139ca79a96ab623c313f><a704f7ee93e4139ca79a96ab623c313f>] >>
+startxref
+582
+%%EOF
