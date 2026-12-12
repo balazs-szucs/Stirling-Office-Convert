@@ -165,10 +165,9 @@ class OptimizerApiTest {
         raw.add("<</Type/Sig/Filter/Adobe.PPKLite/ByteRange[0 10 20 10]/Contents<00>>>");
         try (PDDocument signed = Loader.loadPDF(raw.write(dir, "signed").toFile())) {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
-            PdfOptimizer.Result r = PdfOptimizer.optimize(signed, output, PdfOptimizer.Options.defaults());
-            assertFalse(r.rewritten());
-            assertEquals(output.size(), r.inputBytes());
-            assertEquals(output.size(), r.outputBytes());
+            assertThrows(java.io.IOException.class,
+                    () -> PdfOptimizer.optimize(signed, output, PdfOptimizer.Options.defaults()));
+            assertEquals(0, output.size());
         }
     }
 

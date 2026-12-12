@@ -624,17 +624,14 @@ class PdfOptimizerTest {
     }
 
     @Test
-    void theDocumentApiDoesNotRewriteSignedDocuments() throws Exception {
+    void theDocumentApiRefusesSignedDocuments() throws Exception {
         Path in = signed();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (PDDocument d = Loader.loadPDF(in.toFile())) {
-            PdfOptimizer.Result result = PdfOptimizer.optimize(d, out, REWRITE);
-            assertFalse(result.rewritten());
-            assertTrue(result.warnings().stream().anyMatch(w -> w.contains("signed")), result.warnings().toString());
-            assertEquals(out.size(), result.outputBytes());
+            IOException thrown = assertThrows(IOException.class, () -> PdfOptimizer.optimize(d, out, REWRITE));
+            assertTrue(thrown.getMessage().contains("signed"), thrown.getMessage());
+            assertEquals(0, out.size());
         }
-        String text = new String(out.toByteArray(), StandardCharsets.ISO_8859_1);
-        assertTrue(text.contains("0    0 1 rg"), "the content stream is not recoded");
     }
 
     @Test

@@ -60,6 +60,11 @@ final class Roles {
 
     private static final COSName BYTE_RANGE = COSName.getPDFName("ByteRange");
 
+    private static final COSName DOC_TIME_STAMP = COSName.getPDFName("DocTimeStamp");
+
+    private static final Set<String> SIGNATURE_FILTERS = Set.of("Adobe.PPKLite", "Adobe.PPKMS",
+            "ETSI.CAdES.detached", "ETSI.RFC3161");
+
     private static final COSName PG = COSName.getPDFName("Pg");
 
     private static final COSName FT = COSName.getPDFName("FT");
@@ -228,8 +233,7 @@ final class Roles {
         if (res != null) {
             resourceDicts.add(res);
         }
-        if (COSName.SIG.equals(d.getCOSName(COSName.TYPE)) || d.containsKey(BYTE_RANGE)
-                && d.containsKey(COSName.CONTENTS)) {
+        if (isSignature(d)) {
             signed = true;
         }
         if (TYPE3.equals(d.getCOSName(COSName.SUBTYPE)) && d.containsKey(CHAR_PROCS)) {
@@ -242,6 +246,21 @@ final class Roles {
             }
             appearances.add(ap);
         }
+    }
+
+    static boolean isSignature(COSDictionary d) {
+        COSName type = d.getCOSName(COSName.TYPE);
+        if (COSName.SIG.equals(type) || DOC_TIME_STAMP.equals(type)) {
+            return true;
+        }
+        if (!d.containsKey(COSName.CONTENTS)) {
+            return false;
+        }
+        if (d.containsKey(BYTE_RANGE)) {
+            return true;
+        }
+        COSName filter = d.getCOSName(COSName.FILTER);
+        return filter != null && SIGNATURE_FILTERS.contains(filter.getName());
     }
 
     void resolve(Resolver r, int root) throws IOException {

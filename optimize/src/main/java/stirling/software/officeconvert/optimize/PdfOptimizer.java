@@ -9,12 +9,20 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSObject;
+import org.apache.pdfbox.cos.COSObjectKey;
 import org.apache.pdfbox.pdmodel.PDDocument;
 
 import stirling.software.officeconvert.extract.PdfFiles;
@@ -263,7 +271,12 @@ public final class PdfOptimizer {
         Objects.requireNonNull(options, "options");
         PdfFiles.stopIfInterrupted();
         PdfFiles.checkOpen(document);
+        if (isSigned(document)) {
+            throw new IOException("The PDF is signed; it cannot be optimized through the document API without"
+                    + " invalidating its signature (the file-based optimize copies signed PDFs unchanged)");
+        }
         Path saved = Files.createTempFile("pdf-optimize-", ".pdf");
+        Path part = Files.createTempFile("pdf-optimize-", ".part");
         try {
             return DEADLINE.run(options.timeout(), () -> {
                 Admission.Ticket saving = Admission.jvm().enter(Admission.BASE_BYTES * 8);
@@ -275,23 +288,82 @@ public final class PdfOptimizer {
                 long size = Files.size(saved);
                 Admission.Ticket ticket = Admission.jvm().enter(estimate(size));
                 try {
-                    Result r;
-                    try (PDDocument doc = PdfFiles.openAsStored(saved, options.password())) {
-                        r = Rewrite.run(doc, out, options, size).result();
+                    Rewrite.Run run;
+                    try (PDDocument doc = PdfFiles.openAsStored(saved, options.password());
+                            OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
+                        run = Rewrite.run(doc, os, options, size);
                     }
-                    if (r.rewritten()) {
+                    Result r = run.result();
+                    if (!r.rewritten()) {
+                        throw new IOException("The PDF is signed; it cannot be optimized through the document"
+                                + " API without invalidating its signature (the file-based optimize copies"
+                                + " signed PDFs unchanged)");
+                    }
+                    if (options.alwaysRewrite() || run.repaired() || r.outputBytes() < size) {
+                        Files.copy(part, out);
                         return r;
                     }
                     Files.copy(saved, out);
-                    return new Result(r.inputBytes(), size, false, r.objects(), r.mergedObjects(),
-                            r.recodedStreams(), r.warnings());
+                    return new Result(size, size, false, r.objects(), r.mergedObjects(), r.recodedStreams(),
+                            r.warnings());
                 } finally {
                     ticket.close();
                 }
             });
         } finally {
             Files.deleteIfExists(saved);
+            Files.deleteIfExists(part);
         }
+    }
+
+    static boolean isSigned(PDDocument document) {
+        var cos = document.getDocument();
+        Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        ArrayDeque<COSBase> stack = new ArrayDeque<>();
+        for (COSObjectKey key : cos.getXrefTable().keySet()) {
+            COSBase b = cos.getObjectFromPool(key);
+            if (b != null) {
+                stack.push(b);
+            }
+        }
+        for (COSBase v : cos.getTrailer().getValues()) {
+            if (v != null) {
+                stack.push(v);
+            }
+        }
+        while (!stack.isEmpty()) {
+            COSBase b = stack.pop();
+            if (b instanceof COSObject o) {
+                if (!seen.add(o)) {
+                    continue;
+                }
+                b = o.getObject();
+                if (b == null) {
+                    continue;
+                }
+            }
+            if (!seen.add(b)) {
+                continue;
+            }
+            if (b instanceof COSDictionary d) {
+                if (Roles.isSignature(d)) {
+                    return true;
+                }
+                for (COSBase v : d.getValues()) {
+                    if (v != null) {
+                        stack.push(v);
+                    }
+                }
+            } else if (b instanceof COSArray a) {
+                for (int i = 0; i < a.size(); i++) {
+                    COSBase v = a.get(i);
+                    if (v != null) {
+                        stack.push(v);
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     static void save(PDDocument document, Path saved, long limit) throws IOException {
