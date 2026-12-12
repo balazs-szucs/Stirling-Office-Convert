@@ -1,0 +1,16 @@
+<!DOCTYPE html><html><head><style>
+@page{size:A4;margin:12mm}body{margin:0;font-family:sans-serif;font-size:11pt}
+.box{width:144px;height:144px;margin-bottom:6pt}
+.sectors{background-image:conic-gradient(#ff0000 0deg 90deg,#0000ff 90deg 180deg,#00ff00 180deg 270deg,#ffff00 270deg 360deg)}
+.turned{background-image:conic-gradient(from 90deg at 25% 75%,#ff0000 0deg 90deg,#0000ff 90deg 360deg)}
+.plain{background-image:conic-gradient(#ff0000,#0000ff)}
+p{margin:2pt 0 10pt}
+</style></head><body>
+<h2>conic-gradient: sectors, from/at, plain</h2>
+<div class="box sectors"></div>
+<p>Top box: hard sectors clockwise from the top - red upper right, blue lower right, green lower left, yellow upper left (double-position stops).</p>
+<div class="box turned"></div>
+<p>Middle box: centre moved to 25% x 75% and start turned 90deg, so the red sector sits south-east of that centre; blue elsewhere.</p>
+<div class="box plain"></div>
+<p>Bottom box: plain red-to-blue sweep clockwise from the top (purple at the bottom).</p>
+</body></html>
