@@ -67,15 +67,21 @@ public final class RtfPackage {
         while (i < head.length && (head[i] == ' ' || head[i] == '\t' || head[i] == '\r' || head[i] == '\n')) {
             i++;
         }
-        if (head.length - i < MAGIC.length) {
-            return false;
-        }
-        for (int k = 0; k < MAGIC.length; k++) {
-            if (head[i + k] != MAGIC[k]) {
-                return false;
+        if (head.length - i >= MAGIC.length) {
+            boolean magic = true;
+            for (int k = 0; k < MAGIC.length; k++) {
+                if (head[i + k] != MAGIC[k]) {
+                    magic = false;
+                    break;
+                }
+            }
+            if (magic) {
+                return true;
             }
         }
-        return true;
+        String probe = new String(head, i, head.length - i, StandardCharsets.ISO_8859_1);
+        return probe.contains("{\\rtf") || probe.contains("\\ansi") || probe.contains("\\mac")
+                || probe.contains("\\pc") || probe.contains("\\deff");
     }
 
     public static long estimate(long bytes) {

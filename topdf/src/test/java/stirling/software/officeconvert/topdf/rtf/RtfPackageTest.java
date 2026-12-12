@@ -73,6 +73,15 @@ class RtfPackageTest {
         assertTrue(RtfPackage.isRtf("\uFEFF  {\\rtf1".getBytes(StandardCharsets.UTF_8)));
         assertFalse(RtfPackage.isRtf("PK\u0003\u0004".getBytes(StandardCharsets.US_ASCII)));
         assertFalse(RtfPackage.isRtf("{\\rt".getBytes(StandardCharsets.US_ASCII)));
+        assertTrue(RtfPackage.isRtf("junk {\\rtf1\\ansi".getBytes(StandardCharsets.US_ASCII)));
+        assertTrue(RtfPackage.isRtf("garbage \\ansi\\ansicpg1252\\deff0".getBytes(StandardCharsets.US_ASCII)));
+        assertFalse(RtfPackage.isRtf("Dear sir, this is plain text.\n".getBytes(StandardCharsets.US_ASCII)));
+    }
+
+    @Test
+    void aLostHeaderStillConvertsTheBody() throws IOException {
+        String b = convert("garbage \\ansi\\ansicpg1252\\deff0\\pard Recovered body text\\par}").body();
+        assertTrue(b.contains("Recovered body text"), b);
     }
 
     @Test
