@@ -79,6 +79,110 @@ class DamagedPdfLoadingTest {
     }
 
     @Test
+    void aTrailerWithoutRootKeepsItsEncryption() throws IOException {
+        Path encrypted = encryptedHello();
+        try (PDDocument doc = PdfFiles.open(encrypted, null)) {
+            assertEquals(1, doc.getNumberOfPages());
+            assertEquals("Hello PDF-world!", text(doc));
+        }
+        String source = Files.readString(encrypted, StandardCharsets.ISO_8859_1);
+        int root = source.lastIndexOf("/Root");
+        assertTrue(root >= 0, "writer put no /Root in the trailer: " + source.substring(Math.max(0, source.length() - 400)));
+        byte[] damaged = Files.readAllBytes(encrypted);
+        damaged[root + 1] = 'R';
+        damaged[root + 2] = 'o';
+        damaged[root + 3] = 'o';
+        damaged[root + 4] = 'X';
+        // Break the xref offset too, as the duplicated object in the original fuzz recipe did by
+        // shifting every later offset, so readers fall back to scanning the objects.
+        int startxref = source.lastIndexOf("startxref");
+        assertTrue(startxref >= 0);
+        int at = startxref + "startxref".length();
+        while (at < damaged.length && !Character.isDigit(damaged[at])) {
+            at++;
+        }
+        while (at < damaged.length && Character.isDigit(damaged[at])) {
+            damaged[at++] = '0';
+        }
+        Path in = dir.resolve("root-renamed.pdf");
+        Files.write(in, damaged);
+        try (PDDocument doc = PdfFiles.open(in, null)) {
+            assertEquals(1, doc.getNumberOfPages());
+            assertEquals("Hello PDF-world!", text(doc));
+            assertNotNull(PdfFiles.repairs(doc).salvaged());
+        }
+        assertThrows(org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException.class,
+                () -> PdfFiles.open(in, "wrong"));
+    }
+
+    private Path encryptedHello() throws IOException {
+        Path out = dir.resolve("encrypted.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            var page = new org.apache.pdfbox.pdmodel.PDPage(org.apache.pdfbox.pdmodel.common.PDRectangle.LETTER);
+            doc.addPage(page);
+            try (var content = new org.apache.pdfbox.pdmodel.PDPageContentStream(doc, page)) {
+                content.beginText();
+                content.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                        org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12);
+                content.newLineAtOffset(72, 700);
+                content.showText("Hello PDF-world!");
+                content.endText();
+            }
+            var policy = new org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy("owner", "",
+                    new org.apache.pdfbox.pdmodel.encryption.AccessPermission());
+            policy.setEncryptionKeyLength(128);
+            doc.protect(policy);
+            doc.save(out.toFile(), org.apache.pdfbox.pdfwriter.compress.CompressParameters.NO_COMPRESSION);
+        }
+        return out;
+    }
+
+    @Test
+    void aStandardFilterLiteralInAnAttachmentDoesNotDivertAnUnencryptedFile() throws IOException {
+        String payload = "attached text mentioning /Filter /Standard and more\n";
+        Path inStream = write(DamagedPdf.hello().object(6,
+                "<< /Type /EmbeddedFile /Length " + payload.getBytes(StandardCharsets.ISO_8859_1).length
+                        + " >>\nstream\n" + payload + "endstream"));
+        assertPlainHello(inStream);
+        Path inDict = write(DamagedPdf.hello().object(6,
+                "<< /Type /EmbeddedFile /X-Note (/Filter /Standard sample) /Length 5 >>\nstream\nnote\nendstream"));
+        assertPlainHello(inDict);
+    }
+
+    private void assertPlainHello(Path in) throws IOException {
+        try (PDDocument doc = PdfFiles.open(in, null)) {
+            assertEquals(1, doc.getNumberOfPages());
+            assertEquals("Hello PDF-world!", text(doc));
+            assertNull(PdfFiles.repairs(doc).salvaged());
+        }
+    }
+
+    @Test
+    void anEncryptedFileTruncatedBeforeItsTrailerFailsClosed() throws IOException {
+        byte[] encrypted = encryptedDamagedHello("user-secret");
+        String all = new String(encrypted, StandardCharsets.ISO_8859_1);
+        int xref = all.lastIndexOf("\nxref\n");
+        assertTrue(xref > 0, "expected a classic xref table in the encrypted fixture");
+        Path in = dir.resolve("encrypted-no-trailer.pdf");
+        Files.write(in, all.substring(0, xref).getBytes(StandardCharsets.ISO_8859_1));
+        IOException failure = assertThrows(IOException.class, () -> PdfFiles.open(in, "user-secret"));
+        assertTrue(failure.getMessage().contains("encrypted and damaged"), failure.getMessage());
+    }
+
+    private static byte[] encryptedDamagedHello(String userPassword) throws IOException {
+        try (PDDocument doc = org.apache.pdfbox.Loader.loadPDF(DamagedPdf.hello().bytes())) {
+            var policy = new org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy("owner-secret",
+                    userPassword, org.apache.pdfbox.pdmodel.encryption.AccessPermission.getOwnerAccessPermission());
+            policy.setEncryptionKeyLength(128);
+            policy.setPreferAES(false);
+            doc.protect(policy);
+            var out = new java.io.ByteArrayOutputStream();
+            doc.save(out, org.apache.pdfbox.pdfwriter.compress.CompressParameters.NO_COMPRESSION);
+            return out.toByteArray();
+        }
+    }
+
+    @Test
     void aWrongPageCountIsCorrected() throws IOException {
         assertReadsOnePage(DamagedPdf.hello().object(1, "<< /Kids [2 0 R] /Type /Pages /Count 9 >>"), false);
         assertReadsOnePage(DamagedPdf.hello().object(1, "<< /Kids [2 0 R] /Type /Pages >>"), false);

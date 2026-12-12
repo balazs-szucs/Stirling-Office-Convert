@@ -20,6 +20,7 @@ import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSDocument;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSNull;
+import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.cos.COSFloat;
 import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSObject;
@@ -76,14 +77,191 @@ public final class Salvage {
         return rebuild(in, out, true);
     }
 
+    public static Rebuilt rebuildKeepingEncryption(Path in, Path out) throws IOException {
+        return rebuild(in, out, false, true);
+    }
+
+    /**
+     * The {@code /Encrypt} and {@code /ID} entries of the last classic trailer dictionary in the
+     * tail of the file, serialized for a rebuilt trailer, or {@code null} when the tail holds no
+     * trailer encryption. PDFBox drops both when it rebuilds a trailer whose {@code /Root} is
+     * missing, which leaves every encrypted string and stream unreadable.
+     */
+    public static String trailerEncryption(Path in) throws IOException {
+        long size = Files.size(in);
+        int wanted = (int) Math.min(1 << 16, size);
+        byte[] tail;
+        try (var file = Files.newByteChannel(in)) {
+            file.position(size - wanted);
+            tail = new byte[wanted];
+            int at = 0;
+            while (at < wanted) {
+                int read = file.read(java.nio.ByteBuffer.wrap(tail, at, wanted - at));
+                if (read < 0) {
+                    break;
+                }
+                at += read;
+            }
+            tail = java.util.Arrays.copyOf(tail, at);
+        }
+        return trailerEncryption(new String(tail, StandardCharsets.ISO_8859_1));
+    }
+
+    static String trailerEncryption(String text) {
+        // The entry sits in a classic trailer dictionary or in an xref stream dictionary; both
+        // are plain text. Parses the dictionary opening before each /Encrypt occurrence and
+        // keeps the last one that really holds the key, so streams mentioning the word and
+        // /EncryptMetadata (a different key) do not count.
+        String found = null;
+        int at = 0;
+        while ((at = text.indexOf("/Encrypt", at)) >= 0) {
+            int start = text.lastIndexOf("<<", at);
+            if (start >= 0) {
+                String entries = encryptionEntries(text, start);
+                if (entries != null) {
+                    found = entries;
+                }
+            }
+            at += 8;
+        }
+        return found != null ? found : synthesizedEncryption(text);
+    }
+
+    private static final Pattern OBJECT_TAIL = Pattern.compile("(\\d+)\\s+(\\d+)\\s*$");
+
+    /**
+     * A {@code /Encrypt N G R} reference synthesised from a surviving Standard encryption
+     * dictionary object, for files truncated before their trailer (so no trailer entry or
+     * {@code /ID} remains to carry over). Only a dictionary that parses as a real encryption
+     * dictionary counts: {@code /Filter /Standard} plus {@code /V}, {@code /R}, {@code /O},
+     * {@code /U} and {@code /P}. The literal text {@code /Filter /Standard} inside a stream,
+     * or a sample mentioning it in some other dictionary, does not qualify, so unencrypted
+     * files carrying such text are never diverted down the encryption path. Without the
+     * {@code /ID} the password cannot be applied, so callers fail closed rather than return
+     * ciphertext as text when the rebuilt document still will not authenticate.
+     */
+    private static String synthesizedEncryption(String text) {
+        String found = null;
+        int at = 0;
+        while ((at = text.indexOf("/Filter", at)) >= 0) {
+            int start = text.lastIndexOf("<<", at);
+            int[] header = start < 0 ? null : objectHeaderBefore(text, start);
+            if (header != null && isStandardEncryptDict(text, start)) {
+                found = "/Encrypt " + header[0] + ' ' + header[1] + " R";
+            }
+            at += 7;
+        }
+        return found;
+    }
+
+    private static int[] objectHeaderBefore(String text, int dictStart) {
+        int objEnd = text.lastIndexOf("obj", dictStart);
+        if (objEnd < 0 || !text.substring(objEnd + 3, dictStart).isBlank()) {
+            return null;
+        }
+        Matcher tail = OBJECT_TAIL.matcher(text.substring(Math.max(0, objEnd - 32), objEnd));
+        if (!tail.find()) {
+            return null;
+        }
+        try {
+            int number = Integer.parseInt(tail.group(1));
+            int generation = Integer.parseInt(tail.group(2));
+            return number > 0 && number < 8_000_000 && generation >= 0 && generation < 65535
+                    ? new int[] {number, generation}
+                    : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static boolean isStandardEncryptDict(String text, int start) {
+        int end = Math.min(text.length(), start + (1 << 16));
+        byte[] data = text.substring(start, end).getBytes(StandardCharsets.ISO_8859_1);
+        try (DictionaryParser parser = new DictionaryParser(data)) {
+            COSDictionary dict = parser.read();
+            COSBase filter = dict.getItem(COSName.FILTER);
+            if (!(filter instanceof COSName) || !"Standard".equals(((COSName) filter).getName())) {
+                return false;
+            }
+            for (COSName key : new COSName[] {COSName.V, COSName.R, COSName.P}) {
+                if (!(dict.getItem(key) instanceof COSNumber)) {
+                    return false;
+                }
+            }
+            for (COSName key : new COSName[] {COSName.O, COSName.U}) {
+                COSBase value = dict.getItem(key);
+                if (value == null || value instanceof COSNull) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (IOException | RuntimeException invalid) {
+            return false;
+        }
+    }
+
+    private static String encryptionEntries(String text, int start) {
+        int end = Math.min(text.length(), start + (1 << 16));
+        byte[] data = text.substring(start, end).getBytes(StandardCharsets.ISO_8859_1);
+        try (DictionaryParser parser = new DictionaryParser(data)) {
+            COSDictionary trailer = parser.read();
+            COSBase encryption = trailer.getItem(COSName.ENCRYPT);
+            if (encryption == null || encryption instanceof COSNull) {
+                return null;
+            }
+            StringBuilder entries = new StringBuilder("/Encrypt ");
+            write(encryption, new StringBuilderOutput(entries), 0);
+            COSBase id = trailer.getItem(COSName.ID);
+            if (id != null && !(id instanceof COSNull)) {
+                entries.append("/ID ");
+                write(id, new StringBuilderOutput(entries), 0);
+            }
+            return entries.toString().strip();
+        } catch (IOException | RuntimeException invalid) {
+            return null;
+        }
+    }
+
+    private static final class StringBuilderOutput extends java.io.OutputStream {
+
+        private final StringBuilder target;
+
+        StringBuilderOutput(StringBuilder target) {
+            this.target = target;
+        }
+
+        @Override
+        public void write(int b) {
+            target.append((char) b);
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) {
+            target.append(new String(b, off, len, StandardCharsets.ISO_8859_1));
+        }
+    }
+
     private static Rebuilt rebuild(Path in, Path out, boolean emptyOnly) throws IOException {
+        return rebuild(in, out, emptyOnly, false);
+    }
+
+    private static Rebuilt rebuild(Path in, Path out, boolean emptyOnly, boolean keepEncryption)
+            throws IOException {
         PdfFiles.stopIfInterrupted();
         if (Files.size(in) > MAX_BYTES) {
             return null;
         }
         byte[] data = Files.readAllBytes(in);
         String text = new String(data, StandardCharsets.ISO_8859_1);
-        if (text.contains("/Encrypt")) {
+        String encryption = null;
+        if (keepEncryption) {
+            // Also consult the synthesised reference: a file truncated before its trailer
+            // holds a Standard encryption dictionary but no "/Encrypt" word anywhere.
+            encryption = trailerEncryption(text);
+            if (encryption == null && text.contains("/Encrypt")) {
+                return null;
+            }
+        } else if (text.contains("/Encrypt")) {
             return null;
         }
         Map<Integer, Integer> generations = new java.util.HashMap<>();
@@ -165,7 +343,11 @@ public final class Salvage {
         long xref = position;
         StringBuilder table = xrefTable(size, all, extra, generations, pagesNumber, pagesGeneration);
         table.append("trailer\n<</Size ").append(size).append("/Root ").append(catalogNumber)
-                .append(' ').append(catalogGeneration).append(" R>>\nstartxref\n").append(xref).append("\n%%EOF\n");
+                .append(' ').append(catalogGeneration).append(" R");
+        if (encryption != null) {
+            table.append(' ').append(encryption);
+        }
+        table.append(">>\nstartxref\n").append(xref).append("\n%%EOF\n");
         try (OutputStream os = Files.newOutputStream(out)) {
             os.write(data);
             os.write('\n');
