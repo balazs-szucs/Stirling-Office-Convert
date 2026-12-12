@@ -488,7 +488,8 @@ public final class Main {
 
     static boolean officeOrPage(Path file) {
         String name = file.getFileName() == null ? "" : file.getFileName().toString().toLowerCase(Locale.ROOT);
-        return isOffice(file) || name.endsWith(".zip") || name.endsWith(".epub") || name.endsWith(".pdb");
+        return isOffice(file) || name.endsWith(".zip") || name.endsWith(".epub") || name.endsWith(".cbz")
+                || name.endsWith(".pdb");
     }
 
     private static boolean folderDocument(Path file, boolean packages) {
@@ -565,7 +566,8 @@ public final class Main {
                         + " links to is fetched and no macro, field or formula is run. A .zip of an HTML page converts only"
                         + " with --allow-packages; --allow-local-files lets an HTML or Markdown page draw the pictures and style sheets"
                         + " in its own folder (never outside it). eBooks use only what they hold; an EPUB inside another .zip, or"
-                        + " a FictionBook inside a .zip not named .fbz or .fb2.zip, needs --allow-packages. --toc adds a table of"
+                        + " a FictionBook inside a .zip not named .fbz or .fb2.zip, needs --allow-packages. A .cbz comic"
+                        + " archive becomes one PDF page per picture, in name order, titled from its ComicInfo.xml. --toc adds a table of"
                         + " contents with page numbers and links after the document and --page-numbers numbers the pages at"
                         + " their foot; --zoom (0.1 to 8) scales an HTML page as a browser's zoom does; --attach-files adds an e-mail's"
                         + " attachments to the PDF as embedded files, copied unopened, each up to 10 MB and 100 MB in all unless"

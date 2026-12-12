@@ -72,7 +72,8 @@ final class HtmlInput {
     private static boolean zipNamed(Path source) {
         Path name = source.getFileName();
         String n = name == null ? "" : name.toString().toLowerCase(Locale.ROOT);
-        return n.endsWith(".zip") || n.endsWith(".epub") || n.endsWith(".fbz") || n.endsWith(".htmlz");
+        return n.endsWith(".zip") || n.endsWith(".epub") || n.endsWith(".fbz") || n.endsWith(".htmlz")
+                || n.endsWith(".cbz");
     }
 
     static boolean named(Path source) {
@@ -191,6 +192,9 @@ final class HtmlInput {
             }
             if (book && (requested == Format.EPUB || options.allowPackages())) {
                 return renderBook(pkg, sink, options, renderer);
+            }
+            if (CbxBook.named(source) && !book || CbxBook.is(pkg) && options.allowPackages()) {
+                return renderBook(CbxBook.read(pkg), sink, options, renderer);
             }
             String fb2 = pkg.page() == null && (options.allowPackages() || compressedFictionBook(source))
                     ? fictionBook(pkg) : null;
