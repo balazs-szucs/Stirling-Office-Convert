@@ -315,6 +315,82 @@ class EpubToPdfTest {
         }
     }
 
+    @Test
+    void embeddedFontsRenderInTheirOwnFaceNotTheBundledOne() throws IOException {
+        // Family "Zebrarians Sans" sorts after the bundled "Liberation Sans": picking the
+        // library-wide first family would silently substitute the bundled face instead.
+        byte[] font = renamedFamily(liberationSans());
+        String uid = "urn:uuid:0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
+        byte[] chapter = utf8("<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><style>"
+                + "@font-face{font-family:'ZedSerif';src:url(f.ttf)} p{font-family:'ZedSerif',serif}</style></head>"
+                + "<body><p>Own face quick brown fox</p></body></html>");
+        byte[][] keys = {sha1(uid), java.util.HexFormat.of().parseHex("0f1e2d3c4b5a69788796a5b4c3d2e1f0")};
+        String[] methods = {"http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"};
+        for (int k = -1; k < 2; k++) {
+            byte[] shown = font;
+            Map<String, byte[]> extra = new LinkedHashMap<>();
+            if (k >= 0) {
+                shown = font.clone();
+                for (int i = 0; i < (k == 0 ? 1040 : 1024); i++) {
+                    shown[i] ^= keys[k][i % keys[k].length];
+                }
+                String encryption = "<?xml version=\"1.0\"?><encryption xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\" "
+                        + "xmlns:enc=\"http://www.w3.org/2001/04/xmlenc#\"><enc:EncryptedData><enc:EncryptionMethod Algorithm=\""
+                        + methods[k] + "\"/><enc:CipherData><enc:CipherReference URI=\"OEBPS/f.ttf\"/></enc:CipherData>"
+                        + "</enc:EncryptedData></encryption>";
+                extra.put("META-INF/encryption.xml", utf8(encryption));
+            }
+            extra.put("OEBPS/f.ttf", shown);
+            Map<String, byte[]> book = single(chapter, uid, extra,
+                    "<item id=\"f\" href=\"f.ttf\" media-type=\"application/vnd.ms-opentype\"/>");
+            Path out = dir.resolve("ownface" + k + ".pdf");
+            OfficeToPdf.Result result = OfficeToPdf.convert(epub("ownface" + k + ".epub", book), out,
+                    OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+            try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+                String text = new PDFTextStripper().getText(doc);
+                assertTrue(text.contains("Own face quick brown fox"), text);
+                StringBuilder fonts = new StringBuilder();
+                for (COSName n : doc.getPage(0).getResources().getFontNames()) {
+                    fonts.append(doc.getPage(0).getResources().getFont(n).getName()).append(' ');
+                }
+                assertTrue(fonts.toString().contains("Zebrarian"), fonts.toString());
+            }
+            assertTrue(result.warnings().stream().noneMatch(w -> w.contains("@font-face")),
+                    () -> String.valueOf(result.warnings()));
+        }
+    }
+
+    private static byte[] liberationSans() throws IOException {
+        try (var in = PDDocument.class.getResourceAsStream("/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {
+            return in.readAllBytes();
+        }
+    }
+
+    /** Same-length name patch: family becomes "Zebrarians Sans" (sorts after "Liberation Sans"). */
+    private static byte[] renamedFamily(byte[] font) {
+        byte[] out = font.clone();
+        patch(out, "Liberation Sans".getBytes(StandardCharsets.UTF_16BE),
+                "Zebrarians Sans".getBytes(StandardCharsets.UTF_16BE));
+        patch(out, "Liberation Sans".getBytes(StandardCharsets.US_ASCII),
+                "Zebrarians Sans".getBytes(StandardCharsets.US_ASCII));
+        patch(out, "LiberationSans".getBytes(StandardCharsets.US_ASCII),
+                "ZebrarianSansZ".getBytes(StandardCharsets.US_ASCII));
+        return out;
+    }
+
+    private static void patch(byte[] data, byte[] from, byte[] to) {
+        assertEquals(from.length, to.length);
+        for (int i = 0; i + from.length <= data.length; i++) {
+            boolean hit = true;
+            for (int j = 0; j < from.length && hit; j++) {
+                hit = data[i + j] == from[j];
+            }
+            if (hit) {
+                System.arraycopy(to, 0, data, i, to.length);
+            }
+        }
+    }
+
     private static byte[] sha1(String s) {
         try {
             return java.security.MessageDigest.getInstance("SHA-1").digest(utf8(s));

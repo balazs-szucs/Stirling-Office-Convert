@@ -168,7 +168,7 @@ final class EpubBook {
                 if (styles.length() + body.length() + style.data().length() > MAX_BOOK_CHARS) {
                     throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
                 }
-                styles.append(scoped(style.data(), i, 0)).append('\n');
+                styles.append(scoped(packageUrls(style.data(), path), i, 0)).append('\n');
             }
             Element b = doc.body();
             unwrapSvgPictures(b);

@@ -175,6 +175,21 @@ public final class FontLibrary {
         return new FontLibrary(all, substitutions, widthScales);
     }
 
+    /** Usable family names declared by one font program alone (bundled/system fonts excluded). */
+    public static List<String> familiesOf(byte[] data) {
+        Objects.requireNonNull(data, "font data");
+        if (data.length > MAX_DOCUMENT_FONT_BYTES) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        for (FontEntry e : FontScanner.scan(data.clone())) {
+            if (e.usable() && !out.contains(e.family())) {
+                out.add(e.family());
+            }
+        }
+        return List.copyOf(out);
+    }
+
     public static List<Path> systemFontDirs() {
         List<Path> dirs = new ArrayList<>();
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
