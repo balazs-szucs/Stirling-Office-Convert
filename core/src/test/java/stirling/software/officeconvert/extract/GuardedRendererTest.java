@@ -58,6 +58,15 @@ public class GuardedRendererTest {
     }
 
     @Test
+    void aDarkGreyInAnIsolatedGreyGroupKeepsItsTone() throws Exception {
+        try (PDDocument doc = GreyGroupPages.darkGreyInAnIsolatedGroup(COSName.DEVICEGRAY)) {
+            BufferedImage image = new GuardedRenderer(doc, "a test").draw(0, 1f, ImageType.RGB);
+            int rgb = image.getRGB(100, 100);
+            assertEquals(GreyGroupPages.GREY, rgb & 0xFF, 1, Integer.toHexString(rgb));
+        }
+    }
+
+    @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     void aFormFanOutStopsAtTheBudget() throws IOException {
         try (PDDocument doc = fanOut()) {

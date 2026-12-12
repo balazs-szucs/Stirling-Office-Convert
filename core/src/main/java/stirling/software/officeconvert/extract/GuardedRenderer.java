@@ -128,7 +128,6 @@ public class GuardedRenderer extends PDFRenderer {
             }
         }
 
-        // True for the stand-in operator that replays the page's recorded content in place
         public boolean replays(Operator operator) {
             return replay != null && PageTokens.REPLAY.equals(operator.getName());
         }
@@ -202,7 +201,7 @@ public class GuardedRenderer extends PDFRenderer {
         @Override
         public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
             if (budget.form()) {
-                super.showTransparencyGroup(form);
+                super.showTransparencyGroup(RgbGroup.of(form));
             } else {
                 left = true;
             }
