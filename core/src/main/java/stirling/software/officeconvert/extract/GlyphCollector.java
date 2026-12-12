@@ -120,7 +120,6 @@ final class GlyphCollector extends PDFStreamEngine {
     }
 
     private final FontResolver fonts;
-    // The TeX maths name test is a regex, so it runs once per resolved font rather than per glyph
     private FontInfo texChecked;
     private boolean texMath;
     private COSDictionary scaledFont;
@@ -294,13 +293,17 @@ final class GlyphCollector extends PDFStreamEngine {
     public void showForm(PDFormXObject form) throws IOException {
         if (hiddenContent.hidden(form)) {
             skippedHidden();
-        } else if (budget.form()) {
-            int mark = clips.mark();
-            int level = clips.level();
-            try {
-                runner.showForm(form);
-            } finally {
-                clips.leave(mark, level);
+        } else {
+            COSBase key = form.getCOSObject();
+            if (budget.enterForm(key)) {
+                int mark = clips.mark();
+                int level = clips.level();
+                try {
+                    runner.showForm(form);
+                } finally {
+                    clips.leave(mark, level);
+                    budget.exitForm(key);
+                }
             }
         }
     }
@@ -309,8 +312,15 @@ final class GlyphCollector extends PDFStreamEngine {
     public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
         if (hiddenContent.hidden(form)) {
             skippedHidden();
-        } else if (budget.form()) {
-            super.showTransparencyGroup(form);
+        } else {
+            COSBase key = form.getCOSObject();
+            if (budget.enterForm(key)) {
+                try {
+                    super.showTransparencyGroup(form);
+                } finally {
+                    budget.exitForm(key);
+                }
+            }
         }
     }
 
@@ -1100,7 +1110,6 @@ final class GlyphCollector extends PDFStreamEngine {
         return tone >= 0 ? tone : PdfColours.toRgb(colour, 0);
     }
 
-    // Glyphs run in one font, so its scale and metrics are kept for the next glyph instead of looked up again
     private float fontScale(PDFont font) {
         COSDictionary key = font == null ? null : font.getCOSObject();
         if (key == null || key != scaledFont) {

@@ -12,12 +12,15 @@ import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
+import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PageDrawer;
 import org.apache.pdfbox.rendering.PageDrawerParameters;
 
 import stirling.software.officeconvert.extract.GuardedRenderer;
+import stirling.software.officeconvert.extract.OperatorBudget;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.extract.RgbGroup;
 
@@ -30,7 +33,6 @@ final class FlattenRenderer extends GuardedRenderer {
     private boolean recursiveGroup;
 
     private Drawer drawer;
-
 
     FlattenRenderer(PDDocument doc) throws IOException {
         super(doc, "flattening transparency");
@@ -63,8 +65,9 @@ final class FlattenRenderer extends GuardedRenderer {
 
         private final Set<COSStream> groups = Collections.newSetFromMap(new IdentityHashMap<>());
 
-        // A form may be both a group and the soft mask applied to it, which is not a loop.
         private final Set<COSStream> masks = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        private int patterns;
 
         Drawer(PageDrawerParameters parameters) throws IOException {
             super(parameters, "flattening transparency");
@@ -93,6 +96,23 @@ final class FlattenRenderer extends GuardedRenderer {
                 super.processSoftMask(form);
             } finally {
                 masks.remove(form.getCOSObject());
+            }
+        }
+
+        @Override
+        protected java.awt.Paint getPaint(PDColor color) throws IOException {
+            if (!(color.getColorSpace() instanceof PDPattern)) {
+                return super.getPaint(color);
+            }
+            if (patterns >= OperatorBudget.MAX_PATTERN_DEPTH) {
+                recursiveGroup = true;
+                return java.awt.Color.BLACK;
+            }
+            patterns++;
+            try {
+                return super.getPaint(color);
+            } finally {
+                patterns--;
             }
         }
 
@@ -127,7 +147,6 @@ final class FlattenRenderer extends GuardedRenderer {
 
         @Override
         public void endPath() {
-            // A clip path is applied here, and intersecting a huge one is as slow as filling it.
             drawable();
             super.endPath();
         }

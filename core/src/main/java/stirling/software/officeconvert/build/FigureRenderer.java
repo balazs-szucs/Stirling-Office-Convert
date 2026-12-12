@@ -1,5 +1,7 @@
 package stirling.software.officeconvert.build;
 
+import java.awt.Color;
+import java.awt.Paint;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.GeneralPath;
 import java.awt.geom.Path2D;
@@ -7,11 +9,15 @@ import java.awt.geom.PathIterator;
 import java.awt.geom.Rectangle2D;
 import java.io.IOException;
 
+import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
+import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
+import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.state.PDTextState;
@@ -26,6 +32,7 @@ import stirling.software.officeconvert.extract.SkewedText;
 import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.extract.GuardedRenderer;
+import stirling.software.officeconvert.extract.OperatorBudget;
 import stirling.software.officeconvert.extract.PageTokens;
 import stirling.software.officeconvert.extract.RgbGroup;
 
@@ -54,7 +61,6 @@ final class FigureRenderer extends PDFRenderer {
 
     private boolean slanted;
 
-    // Flow documents draw slanted text as artwork, so text-free renders still paint it.
     FigureRenderer withSlantedText(boolean on) {
         slanted = on;
         return this;
@@ -70,10 +76,48 @@ final class FigureRenderer extends PDFRenderer {
         return new GuardedRenderer.Drawer(parameters, "rendering a figure", tokens) {
             private boolean painting;
             private int masks;
+            private int patterns;
+            private final OperatorBudget budget = new OperatorBudget("rendering a figure");
+
+            @Override
+            public void showForm(PDFormXObject form) throws IOException {
+                COSBase key = form.getCOSObject();
+                if (budget.enterForm(key)) {
+                    try {
+                        super.showForm(form);
+                    } finally {
+                        budget.exitForm(key);
+                    }
+                }
+            }
 
             @Override
             public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
-                super.showTransparencyGroup(RgbGroup.of(form));
+                COSBase key = form.getCOSObject();
+                if (budget.enterForm(key)) {
+                    try {
+                        super.showTransparencyGroup(RgbGroup.of(form));
+                    } finally {
+                        budget.exitForm(key);
+                    }
+                }
+            }
+
+            @Override
+            protected Paint getPaint(PDColor color) throws IOException {
+                if (!(color.getColorSpace() instanceof PDPattern)) {
+                    return super.getPaint(color);
+                }
+                if (patterns >= OperatorBudget.MAX_PATTERN_DEPTH) {
+                    budget.truncated("tiling patterns nesting past " + OperatorBudget.MAX_PATTERN_DEPTH + " levels");
+                    return Color.BLACK;
+                }
+                patterns++;
+                try {
+                    return super.getPaint(color);
+                } finally {
+                    patterns--;
+                }
             }
 
             @Override
