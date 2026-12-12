@@ -2,7 +2,9 @@ package stirling.software.officeconvert.topdf.html;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -60,6 +62,14 @@ final class Layout {
         if (items.size() < 2) {
             return null;
         }
+        if (flex) {
+            // order-modified order, stable for ties
+            Map<Element, Integer> orders = new IdentityHashMap<>();
+            for (Element item : items) {
+                orders.put(item, orderOf(item, look, ctx));
+            }
+            items.sort(Comparator.comparingInt(orders::get));
+        }
         float gap = gap(d, look);
         if (flex && allShort(items) && (inCell || !framed(items, look, ctx) || !placed(items, look, ctx))) {
             return new Plan(items, true, items.size(), null, gap);
@@ -97,6 +107,15 @@ final class Layout {
             }
         }
         return null;
+    }
+
+    private static int orderOf(Element item, Look look, HtmlContext ctx) {
+        String v = ctx.declared(item, look).getOrDefault("order", "0").strip();
+        try {
+            return Integer.parseInt(v.split("\\s+")[0]);
+        } catch (RuntimeException ex) {
+            return 0;
+        }
     }
 
     private static boolean spanAll(List<Element> items, int columns, Look look, HtmlContext ctx) {
