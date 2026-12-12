@@ -207,8 +207,9 @@ final class Positioned {
         Transform t = Transform.of(d.get("transform"), em, w, h);
         float sw = w * t.scaleX();
         float sh = h * t.scaleY();
-        x += (w - sw) / 2 + t.dx();
-        y += (h - sh) / 2 + t.dy();
+        float[] origin = t.rotation() == 0 ? origin(d.get("transform-origin"), em, w, h) : new float[] {0.5f, 0.5f};
+        x += (w - sw) * origin[0] + t.dx();
+        y += (h - sh) * origin[1] + t.dy();
         float k = (t.scaleX() + t.scaleY()) / 2;
         if (k != 1) {
             scaleText(paragraphs, k);
@@ -278,8 +279,10 @@ final class Positioned {
         Transform t = Transform.of(d.get("transform"), look.size, w, h);
         float sw = w * t.scaleX();
         float sh = h * t.scaleY();
-        x += (w - sw) / 2 + t.dx();
-        y += (h - sh) / 2 + t.dy();
+        float[] origin = t.rotation() == 0 ? origin(d.get("transform-origin"), look.size, w, h)
+                : new float[] {0.5f, 0.5f};
+        x += (w - sw) * origin[0] + t.dx();
+        y += (h - sh) * origin[1] + t.dy();
         pic.width = sw;
         pic.height = sh;
         pic.rotation = Math.round(t.rotation());
@@ -408,6 +411,43 @@ final class Positioned {
             p.indentLeft *= k;
             p.indentRight *= k;
         }
+    }
+
+    private static float[] origin(String v, float em, float w, float h) {
+        List<String> t = v == null ? List.of() : Css.tokens(v.strip().toLowerCase(Locale.ROOT));
+        if (t.isEmpty()) {
+            return new float[] {0.5f, 0.5f};
+        }
+        String a = t.get(0);
+        String b = t.size() > 1 ? t.get(1) : "center";
+        if (a.equals("top") || a.equals("bottom")) {
+            String swap = a;
+            a = b;
+            b = swap;
+        }
+        return new float[] {along(a, "left", "right", em, w), along(b, "top", "bottom", em, h)};
+    }
+
+    private static float along(String k, String start, String end, float em, float base) {
+        if (k.equals(start)) {
+            return 0;
+        }
+        if (k.equals(end)) {
+            return 1;
+        }
+        if (k.equals("center")) {
+            return 0.5f;
+        }
+        if (k.endsWith("%")) {
+            try {
+                float f = Float.parseFloat(k.substring(0, k.length() - 1)) / 100f;
+                return Float.isFinite(f) ? Math.max(-1, Math.min(2, f)) : 0.5f;
+            } catch (NumberFormatException e) {
+                return 0.5f;
+            }
+        }
+        Float pt = Css.length(k, em, 0);
+        return pt == null || base <= 0 ? 0.5f : pt / base;
     }
 
     private static Float offset(String v, float em, float base) {

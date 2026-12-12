@@ -575,6 +575,18 @@ final class Flow {
             }
             return;
         }
+        if (display.equals("inline-block") && forceInline == 0 && rowItemStart < 0 && ctx.positions()
+                && !tag.equals("table") && !Controls.TAGS.contains(tag) && !tag.equals("img")
+                && !tag.equals("svg") && !tag.equals("br")
+                && !Transform.of(d.get("transform"), look.size, frame.width(), 0).none()) {
+            if (!ctx.placed(e)) {
+                bookmark(e);
+                anchorAt(e, tag, false);
+                ctx.place(e);
+                transformedBox(e, d, look, frame, depth);
+            }
+            return;
+        }
         String bookmark = ctx.bookmarkFor(e);
         boolean opensBlock = !inline && !tag.equals("br");
         if (bookmark != null) {
@@ -2311,6 +2323,55 @@ final class Flow {
         } else {
             anchor(Positioned.moved(p.drawings(), x0, ANCHOR + pendingSpace + lift, true), frame);
         }
+    }
+
+    private void transformedBox(Element e, Map<String, String> d, Look look, Frame frame, int depth)
+            throws IOException {
+        Positioned.Placed p = Positioned.lay(ctx, new Positioned.Item(e, d, look), frame.width(), Float.NaN, false,
+                depth);
+        if (p.drawings().isEmpty()) {
+            return;
+        }
+        float x0 = originX() + frame.left();
+        float lift = p.fromBottom() ? p.height() : 0;
+        if (para == null) {
+            start();
+        }
+        para.inlines.addAll(columned(Positioned.moved(p.drawings(), x0 + inlineCursor(), lift, true)));
+        Transform t = Transform.of(d.get("transform"), look.size, frame.width(), 0);
+        float room = p.width() / Math.max(0.05f, t.scaleX())
+                + Math.max(0, BoxCss.length(d.get("margin-left"), look.size, frame.width()))
+                + Math.max(0, BoxCss.length(d.get("margin-right"), look.size, frame.width()));
+        if (room > 0.5f) {
+            RunStyle base = look.run();
+            float tall = Math.max(1, p.height() / Math.max(0.05f, t.scaleY()));
+            para.inlines.add(new Inline.Text("\u00a0", new RunStyle(base.font(), tall, false, false, false, false,
+                    base.rgb(), -1, 0, false, Math.max(0, room - tall * 0.278f), 100, false), link, -1));
+        }
+        lastSpace = false;
+    }
+
+    private float inlineCursor() {
+        if (para == null) {
+            return 0;
+        }
+        float w = 0;
+        for (int i = para.inlines.size() - 1; i >= 0; i--) {
+            Inline in = para.inlines.get(i);
+            if (in instanceof Inline.Break) {
+                break;
+            }
+            if (in instanceof Inline.Text t) {
+                w += Measure.width(t.text(), t.style());
+            } else if (in instanceof Inline.Image im && im.picture().wrap == Picture.Wrap.INLINE) {
+                w += im.picture().width;
+            } else if (in instanceof Inline.FormControl fc) {
+                w += fc.width();
+            } else if (in instanceof Inline.Tab) {
+                break;
+            }
+        }
+        return w;
     }
 
     private void lifted(Element e, Map<String, String> d, Look look, Frame frame, int depth) throws IOException {
