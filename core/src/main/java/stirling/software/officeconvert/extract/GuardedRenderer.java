@@ -16,6 +16,7 @@ import org.apache.fontbox.FontBoxFont;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.font.PDFont;
@@ -27,6 +28,7 @@ import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -180,6 +182,9 @@ public class GuardedRenderer extends PDFRenderer {
             }
             if (!PAINTS.contains(operator.getName())) {
                 super.processOperator(operator, operands);
+                if ("gs".equals(operator.getName())) {
+                    fixSoftMaskColourSpace(operands);
+                }
                 return;
             }
             try {
@@ -199,10 +204,39 @@ public class GuardedRenderer extends PDFRenderer {
             }
         }
 
+        // A soft mask whose group colour space cannot be resolved fails inside
+        // PDFBox when the masked paint is computed, taking the paint with it.
+        // Re-apply the extended state with the no-/CS mask copy (see
+        // GroupCsFallback); copyIntoGraphicsState stamps the initial
+        // transformation matrix on the replacement mask, and every other entry
+        // re-applies the values the gs operator just set.
+        private void fixSoftMaskColourSpace(List<COSBase> operands) {
+            try {
+                if (operands.isEmpty() || !(operands.get(0) instanceof COSName name) || getResources() == null) {
+                    return;
+                }
+                var state = getResources().getExtGState(name);
+                if (state == null) {
+                    return;
+                }
+                var stripped = GroupCsFallback.strippedMask(state.getSoftMask());
+                if (stripped == null) {
+                    return;
+                }
+                COSDictionary copy = new COSDictionary(state.getCOSObject());
+                copy.setItem(COSName.SMASK, stripped);
+                new PDExtendedGraphicsState(copy, getResources().getResourceCache())
+                        .copyIntoGraphicsState(getGraphicsState());
+            } catch (IOException | RuntimeException e) {
+                // Leave the original soft mask in place; PDFBox logs and skips
+                // the affected paint, as before.
+            }
+        }
+
         @Override
         public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
             if (budget.form()) {
-                super.showTransparencyGroup(form);
+                super.showTransparencyGroup(GroupCsFallback.usable(form));
             } else {
                 left = true;
             }
