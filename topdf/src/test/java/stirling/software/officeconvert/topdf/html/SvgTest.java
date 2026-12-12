@@ -44,6 +44,26 @@ class SvgTest {
     }
 
     @Test
+    void groupOpacityAppliesToTheWholeGroup() throws IOException {
+        Svg.Painted p = paint("<svg viewBox=\"0 0 300 200\">"
+                + "<rect width=\"300\" height=\"200\" fill=\"#ffff00\"/>"
+                + "<g opacity=\"0.5\"><rect x=\"20\" y=\"20\" width=\"160\" height=\"120\" fill=\"#ff0000\"/>"
+                + "<rect x=\"100\" y=\"60\" width=\"160\" height=\"120\" fill=\"#0000ff\"/></g></svg>", 90, 60);
+        assertNotNull(p);
+        int overlap = pixel(p, 0.47f, 0.5f);
+        int blueOnly = pixel(p, 0.8f, 0.65f);
+        assertEquals(blueOnly, overlap, "the overlap is opaque blue inside the group, then halved as one");
+        assertTrue(Math.abs((overlap >> 8 & 0xFF) - 127) <= 4, Integer.toHexString(overlap));
+        assertTrue(Math.abs((overlap & 0xFF) - 127) <= 4, Integer.toHexString(overlap));
+        Svg.Painted nested = paint("<svg viewBox=\"0 0 100 100\"><rect width=\"100\" height=\"100\" fill=\"#ffffff\"/>"
+                + "<g opacity=\"0.5\"><g opacity=\"0.5\"><rect x=\"20\" y=\"20\" width=\"60\" height=\"60\" fill=\"#000000\"/>"
+                + "</g></g></svg>", 30, 30);
+        assertNotNull(nested);
+        int quarter = pixel(nested, 0.5f, 0.5f);
+        assertTrue(Math.abs((quarter >> 16 & 0xFF) - 191) <= 4, Integer.toHexString(quarter));
+    }
+
+    @Test
     void pathsWithEveryCommandParse() {
         Rectangle2D b = SvgPath.parse("M10 10 h20 v20 H10 Z m40 0 l10 10 c5 5 10 5 15 0 s10-5 15 0 q5 5 10 0 t10 0"
                 + " a10 10 0 0 1 20 0 A5 5 0 1 0 100 40 z").getBounds2D();

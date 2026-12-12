@@ -62,6 +62,15 @@ final class Svg {
     private List<Label> labels;
     private float pointsPerPixel;
 
+    // Cap on open group buffers
+    private static final int MAX_GROUPS = 3;
+
+    private int canvasW;
+    private int canvasH;
+    private int groups;
+    // Product of open group opacities
+    private float groupAlpha = 1f;
+
     private Svg(Map<String, Element> ids) {
         this.ids = ids;
     }
@@ -96,6 +105,8 @@ final class Svg {
             g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
             g.setTransform(viewBox(svg, w, h));
             Svg painter = new Svg(ids);
+            painter.canvasW = w;
+            painter.canvasH = h;
             painter.budget = budget;
             painter.labels = labels;
             painter.pointsPerPixel = width / w;
@@ -218,26 +229,84 @@ final class Svg {
             if (own != null) {
                 g.transform(own);
             }
-            float groupOpacity = number(props.get("opacity"), 1f);
-            if (groupOpacity < 1f) {
-                g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.max(0f, groupOpacity)));
-            }
-            switch (tag) {
-                case "g", "a", "svg", "switch", "symbol" -> children(g, e, style, depth, useDepth);
-                case "use" -> use(g, e, style, depth, useDepth);
-                case "text" -> text(g, e, style);
-                default -> {
-                    if (tag.equals("path")) {
-                        charge(e.attr("d").length());
-                    } else if (tag.equals("polygon") || tag.equals("polyline")) {
-                        charge(e.attr("points").length());
-                    }
-                    draw(g, shape(tag, e), style);
+            float groupOpacity = Math.max(0f, Math.min(1f, number(props.get("opacity"), 1f)));
+            boolean container = switch (tag) {
+                case "g", "a", "svg", "switch", "symbol", "use" -> true;
+                default -> false;
+            };
+            if (groupOpacity > 0f && groupOpacity < 1f && container && groups < MAX_GROUPS
+                    && canvasW > 0 && canvasH > 0) {
+                group(g, e, style, tag, depth, useDepth, groupOpacity, composite);
+            } else {
+                if (groupOpacity <= 0f) {
+                    return;
                 }
+                float ancestor = composite instanceof AlphaComposite a ? a.getAlpha() : 1f;
+                float alpha = groupOpacity * ancestor;
+                if (alpha < 1f) {
+                    g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,
+                            Math.max(0f, Math.min(1f, alpha))));
+                }
+                content(g, e, style, tag, depth, useDepth);
             }
         } finally {
             g.setTransform(saved);
             g.setComposite(composite);
+        }
+    }
+
+    private void group(Graphics2D g, Element e, Style style, String tag, int depth, int useDepth,
+            float opacity, java.awt.Composite composite) {
+        charge((long) canvasW * canvasH / 16 + 1);
+        BufferedImage buffer = new BufferedImage(canvasW, canvasH, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D off = buffer.createGraphics();
+        float savedGroup = groupAlpha;
+        try {
+            off.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            off.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+            off.setTransform(g.getTransform());
+            if (g.getClip() != null) {
+                off.setClip(g.getClip());
+            }
+            groups++;
+            groupAlpha = savedGroup * opacity;
+            try {
+                content(off, e, style, tag, depth, useDepth);
+            } finally {
+                groups--;
+                groupAlpha = savedGroup;
+            }
+        } finally {
+            off.dispose();
+        }
+        float ancestor = composite instanceof AlphaComposite a ? a.getAlpha() : 1f;
+        float alpha = Math.max(0f, Math.min(1f, opacity * ancestor));
+        AffineTransform transform = g.getTransform();
+        Shape clip = g.getClip();
+        g.setTransform(new AffineTransform());
+        g.setClip(null);
+        g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha));
+        try {
+            g.drawImage(buffer, 0, 0, null);
+        } finally {
+            g.setTransform(transform);
+            g.setClip(clip);
+        }
+    }
+
+    private void content(Graphics2D g, Element e, Style style, String tag, int depth, int useDepth) {
+        switch (tag) {
+            case "g", "a", "svg", "switch", "symbol" -> children(g, e, style, depth, useDepth);
+            case "use" -> use(g, e, style, depth, useDepth);
+            case "text" -> text(g, e, style);
+            default -> {
+                if (tag.equals("path")) {
+                    charge(e.attr("d").length());
+                } else if (tag.equals("polygon") || tag.equals("polyline")) {
+                    charge(e.attr("points").length());
+                }
+                draw(g, shape(tag, e), style);
+            }
         }
     }
 
@@ -314,6 +383,7 @@ final class Svg {
         if (labels == null || labels.size() >= MAX_LABELS || Math.abs(t.getShearX()) > 1e-6
                 || Math.abs(t.getShearY()) > 1e-6 || t.getScaleX() <= 0 || t.getScaleY() <= 0
                 || Math.abs(t.getScaleX() / t.getScaleY() - 1) > 0.02 || style.fill().getAlpha() < 128
+                || groupAlpha < 0.5f
                 || g.getComposite() instanceof AlphaComposite a && a.getAlpha() < 0.5f) {
             return false;
         }
