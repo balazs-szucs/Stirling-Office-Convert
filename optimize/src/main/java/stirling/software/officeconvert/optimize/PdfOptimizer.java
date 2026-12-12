@@ -3,6 +3,7 @@ package stirling.software.officeconvert.optimize;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.FilterOutputStream;
+import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
@@ -126,6 +127,7 @@ public final class PdfOptimizer {
         Objects.requireNonNull(options, "options");
         PdfFiles.stopIfInterrupted();
         long size = PdfFiles.checkSize(in);
+        boolean headerValid = hasValidHeader(in);
         Path folder = PdfFiles.outputFolder(out);
         Path part = Files.createTempFile(folder, ".optimize-", ".part");
         Path lines = Files.createTempFile(folder, ".lines-", ".part");
@@ -170,6 +172,12 @@ public final class PdfOptimizer {
                 PdfFiles.moveIntoPlace(part, out);
                 return result;
             }
+            if (!headerValid && result.rewritten()) {
+                // The header was missing/destroyed and recovered on open; the rewritten
+                // output is the only valid form, never copy the input back verbatim.
+                PdfFiles.moveIntoPlace(part, out);
+                return result;
+            }
             if (!result.rewritten()
                     || !options.alwaysRewrite() && !options.grayscale() && result.outputBytes() >= size) {
                 Files.copy(in, part, StandardCopyOption.REPLACE_EXISTING);
@@ -183,6 +191,17 @@ public final class PdfOptimizer {
         } finally {
             Files.deleteIfExists(part);
             Files.deleteIfExists(lines);
+        }
+    }
+
+    private static boolean hasValidHeader(Path in) {
+        try (InputStream input = Files.newInputStream(in)) {
+            byte[] head = input.readNBytes(9);
+            return head.length >= 9 && head[0] == '%' && head[1] == 'P' && head[2] == 'D' && head[3] == 'F'
+                    && head[4] == '-' && Character.isDigit((char) head[5]) && head[6] == '.'
+                    && Character.isDigit((char) head[7]);
+        } catch (IOException e) {
+            return true;
         }
     }
 

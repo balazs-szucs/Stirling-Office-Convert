@@ -3,6 +3,7 @@ package stirling.software.officeconvert.extract;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
+import java.io.OutputStream;
 import java.nio.channels.ClosedChannelException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -178,6 +179,9 @@ public final class PdfFiles {
         } catch (Unopened e) {
             doc = salvage(pdf, password, allStreams, tolerant, e.getCause());
             if (doc == null) {
+                doc = headerRecovery(pdf, password, allStreams, tolerant);
+            }
+            if (doc == null) {
                 throw unopened(pdf, e.getCause());
             }
         }
@@ -225,6 +229,96 @@ public final class PdfFiles {
         } finally {
             if (!opened) {
                 Files.deleteIfExists(rebuilt);
+            }
+        }
+    }
+
+    // A missing/destroyed %PDF- line (or garbage before it) stops the strict parser even when
+    // the object structure is intact; MuPDF recovers by scanning from byte 0. Tried only after
+    // the strict parse and the salvage rebuild both failed, bounded at Salvage's 256 MiB parity;
+    // a copy that still does not parse falls through to the original typed error, so plain
+    // garbage stays "not a PDF".
+    private static final long MAX_HEADER_RECOVERY_BYTES = 256L << 20;
+
+    private static final byte[] HEADER = "%PDF-1.5\n%\u00E2\u00E3\u00CF\u00D3\n"
+            .getBytes(StandardCharsets.ISO_8859_1);
+
+    private static PDDocument headerRecovery(Path pdf, String password, boolean allStreams, boolean tolerant)
+            throws IOException {
+        long size;
+        byte[] head;
+        try {
+            size = Files.size(pdf);
+            if (size == 0 || size > MAX_HEADER_RECOVERY_BYTES) {
+                return null;
+            }
+            try (InputStream in = Files.newInputStream(pdf)) {
+                head = in.readNBytes((int) Math.min(size, HEADER_SEARCH_BYTES));
+            }
+        } catch (InterruptedIOException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        String headText = new String(head, StandardCharsets.ISO_8859_1);
+        int at = headText.indexOf("%PDF-");
+        boolean validAtStart = at == 0 && head.length >= 9 && Character.isDigit((char) head[5])
+                && head[6] == '.' && Character.isDigit((char) head[7]);
+        if (at > 0) {
+            PDDocument doc = headerCopy(pdf, password, at, null, allStreams, tolerant);
+            if (doc != null) {
+                return doc;
+            }
+        }
+        if (!validAtStart) {
+            if (at < 0 && !hasPdfStructure(headText)) {
+                return null;
+            }
+            return headerCopy(pdf, password, 0, HEADER, allStreams, tolerant);
+        }
+        return null;
+    }
+
+    private static boolean hasPdfStructure(String head) {
+        return head.contains("endobj") || head.contains(" obj") || head.contains("xref")
+                || head.contains("trailer");
+    }
+
+    private static PDDocument headerCopy(Path pdf, String password, long skip, byte[] prefix, boolean allStreams,
+            boolean tolerant) throws IOException {
+        Path copy = Files.createTempFile("pdf-header-", ".pdf");
+        boolean opened = false;
+        try {
+            try (InputStream in = Files.newInputStream(pdf); OutputStream out = Files.newOutputStream(copy)) {
+                if (prefix != null) {
+                    out.write(prefix);
+                } else {
+                    in.skipNBytes(skip);
+                }
+                byte[] buffer = new byte[1 << 16];
+                int read;
+                while ((read = in.read(buffer)) >= 0) {
+                    stopIfInterrupted();
+                    out.write(buffer, 0, read);
+                }
+            } catch (InterruptedIOException e) {
+                throw e;
+            } catch (IOException e) {
+                return null;
+            }
+            RandomAccessRead source = new InterruptibleRead(new RandomAccessReadBufferedFile(copy.toFile()), copy);
+            try {
+                PDDocument doc = parse(source, password, allStreams, tolerant);
+                opened = true;
+                return doc;
+            } catch (InvalidPasswordException | InterruptedIOException e) {
+                throw e;
+            } catch (Unopened e) {
+                return null;
+            }
+        } finally {
+            if (!opened) {
+                Files.deleteIfExists(copy);
             }
         }
     }

@@ -141,9 +141,14 @@ public final class Salvage {
         if (emptyOnly && !declaresPages(inheritedFrom)) {
             return null;
         }
+        // A headerless fragment has no %PDF- line for the parser to find; prepend a
+        // synthetic header and shift every recorded offset by its length. The scan
+        // above already required intact obj structure and <= MAX_BYTES.
+        byte[] header = text.contains("%PDF-") ? new byte[0]
+                : "%PDF-1.7\n%\u00E2\u00E3\u00CF\u00D3\n".getBytes(StandardCharsets.ISO_8859_1);
         StringBuilder added = new StringBuilder();
         TreeMap<Integer, Long> extra = new TreeMap<>();
-        long position = appendPacked(packed, pagesNumber, added, extra, data.length + 1);
+        long position = appendPacked(packed, pagesNumber, added, extra, (long) header.length + data.length + 1);
         StringBuilder kids = kids(pages, packed, generations);
         String pagesObject = pagesNumber + " " + pagesGeneration + " obj\n<</Type/Pages"
                 + inherited(inheritedFrom) + "/Kids[" + kids + "]/Count " + pages.size() + ">>\nendobj\n";
@@ -159,7 +164,7 @@ public final class Salvage {
             position += catalogObject.length();
         }
         TreeMap<Integer, Long> all = new TreeMap<>();
-        offsets.forEach((n, o) -> all.put(n, (long) o));
+        offsets.forEach((n, o) -> all.put(n, (long) o + header.length));
         all.putAll(extra);
         int size = Math.max(all.lastKey(), next - 1) + 1;
         long xref = position;
@@ -167,6 +172,7 @@ public final class Salvage {
         table.append("trailer\n<</Size ").append(size).append("/Root ").append(catalogNumber)
                 .append(' ').append(catalogGeneration).append(" R>>\nstartxref\n").append(xref).append("\n%%EOF\n");
         try (OutputStream os = Files.newOutputStream(out)) {
+            os.write(header);
             os.write(data);
             os.write('\n');
             os.write(added.toString().getBytes(StandardCharsets.ISO_8859_1));
