@@ -79,6 +79,30 @@ class HtmlToPdfTest {
     }
 
     @Test
+    void aForcedBreakOnABrStartsANewPageButOnAnInlineSpanDoesNot() throws IOException {
+        Pdf before = convert("br-break-before.html",
+                "<p>Before<br style='break-before:page'>AfterBreak</p>");
+        assertEquals(2, before.pages(), before.text());
+        assertTrue(before.text().indexOf("AfterBreak") > before.text().indexOf("Before"), before.text());
+
+        Pdf after = convert("br-break-after.html",
+                "<p>Before<br style='break-after:page'>Tail</p>");
+        assertEquals(2, after.pages(), after.text());
+        assertTrue(after.text().contains("Before") && after.text().contains("Tail"), after.text());
+
+        Pdf alias = convert("br-break-alias.html",
+                "<p>Before<br style='page-break-before:always'>AliasBreak</p>");
+        assertEquals(2, alias.pages(), alias.text());
+
+        // Chrome ignores break-before/after on an inline box, so a span must not page-break
+        Pdf span = convert("inline-break-span.html",
+                "<p>Before<span style='break-before:page'>AfterBreak</span>"
+                        + "<span style='break-after:page'>Tail</span></p>");
+        assertEquals(1, span.pages(), span.text());
+        assertTrue(span.text().contains("AfterBreak") && span.text().contains("Tail"), span.text());
+    }
+
+    @Test
     void aCellSpanningIntoARowSpanAboveStillConverts() throws IOException {
         Pdf p = convert("overlap.html", "<table><tr><td>a1</td><td rowspan=2>b1</td><td>c1</td></tr>"
                 + "<tr><td colspan=2>d2</td><td>e2</td></tr></table>");
