@@ -45,7 +45,7 @@ final class WordPages {
     }
 
     private static boolean shown(Element hf) {
-        return hf != null && !"false".equals(Dom.attr(hf, Ns.STYLE, "display"));
+        return hf != null;
     }
 
     Props layout(String master) {

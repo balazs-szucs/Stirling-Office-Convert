@@ -499,6 +499,36 @@ class OdtTest {
     }
 
     @Test
+    void theDefaultFontSizeIsTwelvePointsWithoutADefaultStyle() throws IOException {
+        String styles = OdfFixtures.rewrite(odt("", "<text:p>Plain</text:p>", null)).get("word/styles.xml");
+        assertTrue(styles.contains("<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val=\"24\"/>"), styles);
+    }
+
+    @Test
+    void variableSetsAndHiddenTextPrintTheirText() throws IOException {
+        String body = "<text:p>[<text:variable-set text:name=\"v\" office:value=\"42\">42</text:variable-set>]"
+                + "[<text:hidden-text text:condition=\"false\" text:current-value=\"false\">HIDWORD</text:hidden-text>]"
+                + "[<text:variable-set text:name=\"b\" office:value-type=\"boolean\""
+                + " office:boolean-value=\"true\">true</text:variable-set>]</text:p>";
+        String text = pdfText(odt("", body, null));
+        assertTrue(text.contains("[42]") && text.contains("[HIDWORD]") && text.contains("[1]"), text);
+    }
+
+    @Test
+    void aHeaderMarkedNotDisplayedStillPrints() throws IOException {
+        Map<String, String> parts = OdfFixtures.rewrite(odt("", "<text:p>Body</text:p>", OdfFixtures.styles("",
+                "<style:page-layout style:name=\"pm1\"><style:page-layout-properties fo:margin-top=\"1in\"/>"
+                + "<style:header-style><style:header-footer-properties fo:min-height=\"0.5in\"/>"
+                + "</style:header-style></style:page-layout>",
+                "<style:master-page style:name=\"Standard\" style:page-layout-name=\"pm1\">"
+                + "<style:header style:display=\"false\"><text:p>MAINH</text:p></style:header>"
+                + "<style:header-first style:display=\"false\"><text:p>FIRSTH</text:p></style:header-first>"
+                + "</style:master-page>")));
+        assertTrue(parts.values().stream().anyMatch(v -> v.contains("MAINH")), parts.keySet().toString());
+        assertTrue(parts.values().stream().anyMatch(v -> v.contains("FIRSTH")), parts.keySet().toString());
+    }
+
+    @Test
     void sectionColumnsSurviveAPageStyleChange() throws IOException {
         String styles = OdfFixtures.styles("", "<style:page-layout style:name=\"pm1\"><style:page-layout-properties"
                 + " fo:page-width=\"8.5in\" fo:page-height=\"11in\"/></style:page-layout>",
