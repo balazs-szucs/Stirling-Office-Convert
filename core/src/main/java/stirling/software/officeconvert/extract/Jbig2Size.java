@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.extract;
 
+import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -11,14 +12,19 @@ final class Jbig2Size {
     private static final int END_OF_STRIPE = 50;
     private static final int MAX_SEGMENTS = 100_000;
 
+    private static final byte[] FILE_HEADER_ID = {
+        (byte) 0x97, 0x4A, 0x42, 0x32, 0x0D, 0x0A, 0x1A, 0x0A
+    };
+
     private Jbig2Size() {}
 
     static long largestBitmap(InputStream stream) throws IOException {
-        DataInputStream in = new DataInputStream(stream);
+        DataInputStream in = new DataInputStream(new BufferedInputStream(stream));
         long largest = 0;
         long pageWidth = 0;
         long pageBottom = 0;
         try {
+            skipFileHeader(in);
             for (int s = 0; s < MAX_SEGMENTS; s++) {
                 long number = in.readInt() & 0xFFFFFFFFL;
                 int flags = in.readUnsignedByte();
@@ -59,6 +65,23 @@ final class Jbig2Size {
         } catch (EOFException end) {
         }
         return largest;
+    }
+
+    // A JBIG2Decode stream may carry a file header (T.88 Annex D.4); the decoder skips it,
+    // so the scan must too, or the magic bytes are read as a segment header (D.4.2 flag
+    // bit 1: a 4-byte page count follows only when it is clear).
+    private static void skipFileHeader(DataInputStream in) throws IOException {
+        in.mark(16);
+        byte[] head = in.readNBytes(FILE_HEADER_ID.length + 1);
+        boolean header = head.length == FILE_HEADER_ID.length + 1;
+        for (int i = 0; header && i < FILE_HEADER_ID.length; i++) {
+            header = head[i] == FILE_HEADER_ID[i];
+        }
+        if (!header) {
+            in.reset();
+        } else if ((head[FILE_HEADER_ID.length] & 2) == 0) {
+            in.skipNBytes(4);
+        }
     }
 
     private static boolean region(int type) {
