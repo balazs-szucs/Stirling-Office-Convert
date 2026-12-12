@@ -534,6 +534,47 @@ final class Flow {
         emit(t);
     }
 
+    /** A {@code float: footnote} element (CSS GCPM): its content leaves the flow for the footnote area of
+     * the page holding the call, and a superscript marker stays inline in its place. The body is captured
+     * apart and registered with the sink before the call is laid out, so sinks that hold a block back
+     * until its note arrives already have it. */
+    private void footnote(Element e, Look parentLook, Look look, Frame frame, int depth) throws IOException {
+        int id = ctx.nextFootnote();
+        String marker = Integer.toString(id);
+        List<Block> captured = new ArrayList<>();
+        Flow inner = new Flow(ctx, captured::add, true);
+        ctx.enterCell();
+        ctx.enterFootnoteBody();
+        try {
+            inner.single(e, parentLook, new Frame(0, 0, Math.max(24, frame.width()), -1), depth + 1);
+        } finally {
+            ctx.leaveFootnoteBody();
+            ctx.leaveCell();
+        }
+        List<Paragraph> paras = new ArrayList<>();
+        for (Block b : captured) {
+            switch (b) {
+                case Paragraph p -> paras.add(p);
+                case Table t -> paras.addAll(t.flatParagraphs());
+            }
+        }
+        if (paras.isEmpty()) {
+            paras.add(new Paragraph());
+        }
+        for (Paragraph p : paras) {
+            // a break before the note element belongs to the body flow it left, not to the note area
+            p.pageBreakBefore = false;
+        }
+        Paragraph first = paras.getFirst();
+        RunStyle mark = first.inlines.isEmpty() || !(first.inlines.getFirst() instanceof Inline.Text t)
+                ? look.run()
+                : t.style();
+        first.inlines.addFirst(new Inline.FootnoteMark(marker, false, mark.withVertAlign(1)));
+        ctx.note(id, paras);
+        inline(new Inline.FootnoteRef(id, marker, false, look.run().withVertAlign(1)), look);
+        lastSpace = false;
+    }
+
     private void element(Element e, Look parentLook, Frame frame, int depth) throws IOException {
         String tag = e.normalName();
         if (tag.equals(Generated.LEADER)) {
@@ -573,6 +614,11 @@ final class Flow {
                 ctx.place(e);
                 staticBox(e, d, look, frame, depth);
             }
+            return;
+        }
+        if (!ctx.inFootnoteBody()
+                && "footnote".equalsIgnoreCase(d.getOrDefault("float", "").strip())) {
+            footnote(e, parentLook, look, frame, depth);
             return;
         }
         String bookmark = ctx.bookmarkFor(e);
