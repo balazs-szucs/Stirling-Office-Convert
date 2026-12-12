@@ -1499,8 +1499,8 @@ final class SvgFilter {
     }
 
     private static void blurAxis(Img img, double sigma, boolean horizontal) {
-        if (sigma < 2.0) {
-            int radius = (int) Math.ceil(sigma * 3);
+        int radius = (int) Math.ceil(sigma * 3);
+        if (radius <= 48 && (2L * radius + 1) * Math.max(1L, (long) img.w * img.h) <= 80_000_000L) {
             float[] k = new float[2 * radius + 1];
             float sum = 0;
             for (int i = -radius; i <= radius; i++) {

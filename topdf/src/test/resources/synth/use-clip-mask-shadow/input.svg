@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160">
+  <rect width="240" height="160" fill="#ffffff"/>
+  <defs>
+    <g id="s"><rect width="60" height="40" fill="#ff0000"/></g>
+    <clipPath id="c"><rect x="0" y="0" width="25" height="40"/></clipPath>
+    <g id="m"><rect width="60" height="50" fill="#ff8800"/></g>
+    <mask id="mk"><rect x="0" y="0" width="30" height="50" fill="#ffffff"/></mask>
+  </defs>
+  <!-- clip-path userSpaceOnUse on <use>: clip coords are in the shadow user
+       space (transform, then x/y). Visible strip is 25 wide from x=110. -->
+  <use href="#s" transform="translate(100,10)" x="10" y="5" clip-path="url(#c)"/>
+  <!-- mask (default userSpaceOnUse content) on <use>: mask content in shadow
+       space. Visible strip is the left 30 of the shape at x=10. -->
+  <use href="#m" x="10" y="70" mask="url(#mk)"/>
+</svg>

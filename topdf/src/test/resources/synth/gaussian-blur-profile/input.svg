@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="140" viewBox="0 0 200 140">
+  <rect width="200" height="140" fill="#ffffff"/>
+  <defs><filter id="b"><feGaussianBlur stdDeviation="4"/></filter></defs>
+  <rect x="50" y="30" width="80" height="80" fill="#000000" filter="url(#b)"/>
+</svg>
