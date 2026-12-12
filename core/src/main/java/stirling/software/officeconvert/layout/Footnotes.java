@@ -33,7 +33,9 @@ final class Footnotes {
         float blockBottom = sep.pos();
         for (int i = 0; i < below.size(); i++) {
             Line l = below.get(i);
-            if (l.top - blockBottom > 1.2f * l.size + 2f) {
+            // The first note routinely starts about two line heights below the rule.
+            float gapLimit = (i == 0 ? 2.5f : 1.2f) * l.size + 2f;
+            if (l.top - blockBottom > gapLimit) {
                 above.addAll(below.subList(i, below.size()));
                 below = new ArrayList<>(below.subList(0, i));
                 break;
