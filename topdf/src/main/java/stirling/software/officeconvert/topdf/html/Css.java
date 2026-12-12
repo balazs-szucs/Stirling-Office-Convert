@@ -232,7 +232,8 @@ final class Css {
             if (lower.contains("expression(")) {
                 continue;
             }
-            if (lower.contains("url(") || lower.contains("image-set(")) {
+            if ((lower.contains("url(") || lower.contains("image-set("))
+                    && !(name.equals("content") && lower.contains("target-counter("))) {
                 // a picture is never loaded: a background only notes that one was there, anything else is dropped
                 if (!name.equals("background") && !name.equals("background-image")) {
                     continue;

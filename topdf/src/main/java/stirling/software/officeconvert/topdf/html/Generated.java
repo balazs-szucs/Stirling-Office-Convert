@@ -414,9 +414,12 @@ final class Generated {
         String ref = parts.get(0).strip();
         String href;
         if (ref.regionMatches(true, 0, "attr(", 0, 5) && ref.endsWith(")")) {
-            href = owner.attr(ref.substring(5, ref.length() - 1).strip());
+            String attr = ref.substring(5, ref.length() - 1).strip();
+            int space = attr.indexOf(' ');
+            href = owner.attr(space < 0 ? attr : attr.substring(0, space).strip());
         } else if (ref.regionMatches(true, 0, "url(", 0, 4) || ref.startsWith("\"") || ref.startsWith("'")) {
-            href = ref.startsWith("url(") ? Css.firstUrl(ref) : ref.substring(1, Math.max(1, ref.length() - 1));
+            href = ref.regionMatches(true, 0, "url(", 0, 4) ? Css.firstUrl(ref)
+                    : ref.substring(1, Math.max(1, ref.length() - 1));
         } else {
             return null;
         }

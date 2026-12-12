@@ -155,6 +155,40 @@ class GeneratedTest {
         assertEquals(second + 1, pageOf(pdf, "Chapter 3 body"));
     }
 
+    @Test
+    void targetCounterUrlAndAttrUrlFormsResolveToTheTargetPage() throws IOException {
+        String html = "<html><head><style>@page{size:A4;margin:72pt}body{margin:0;font-size:12pt}p{margin:0}"
+                + "h2{break-before:page;margin:0}"
+                + "a.u::after{content:leader('.') target-counter(url(#c2), page)}"
+                + "a.uq::after{content:leader('.') target-counter(url(\"#c2\"), page)}"
+                + "a.au::after{content:leader('.') target-counter(attr(href url), page)}"
+                + "</style></head><body><nav><ol>"
+                + "<li><a class=u href=\"#ignored\">URLFORM</a></li>"
+                + "<li><a class=uq href=\"#ignored\">URLQUOTED</a></li>"
+                + "<li><a class=au href=\"#c2\">ATTRURLFORM</a></li>"
+                + "</ol></nav><h2 id=c1>CHAPTERONE-BODY</h2><p>one</p>"
+                + "<h2 id=c2>CHAPTERTWO-BODY</h2><p>two</p></body></html>";
+        Pdf pdf = convert("targeturl", html);
+        assertEquals(3, pdf.pages());
+        String toc = pdf.pageTexts().get(0);
+        assertTrue(toc.matches("(?s).*URLFORM\\s*\\.{5,}\\s*3\\b.*"), toc);
+        assertTrue(toc.matches("(?s).*URLQUOTED\\s*\\.{5,}\\s*3\\b.*"), toc);
+        assertTrue(toc.matches("(?s).*ATTRURLFORM\\s*\\.{5,}\\s*3\\b.*"), toc);
+    }
+
+    @Test
+    void rectoAndVersoBreakToANewPageLikeRightAndLeft() throws IOException {
+        String html = "<html><head><style>@page{size:A4;margin:72pt}body{margin:0;font-size:12pt}p{margin:0}"
+                + ".r{break-before:recto}.v{break-before:verso}</style></head><body>"
+                + "<p>STARTPAGE</p><p class=r>RECTOROW</p><p class=v>VERSOROW</p><p>TAILROW</p>"
+                + "</body></html>";
+        Pdf pdf = convert("recto", html);
+        assertEquals(3, pdf.pages());
+        assertTrue(pdf.pageTexts().get(1).contains("RECTOROW"), pdf.text());
+        assertTrue(pdf.pageTexts().get(2).contains("VERSOROW"), pdf.text());
+        assertTrue(pdf.pageTexts().get(2).contains("TAILROW"), pdf.text());
+    }
+
     private static int pageOf(Pdf pdf, String text) {
         for (int i = 0; i < pdf.pages(); i++) {
             if (pdf.pageTexts().get(i).contains(text)) {

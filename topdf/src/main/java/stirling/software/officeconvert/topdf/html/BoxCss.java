@@ -119,7 +119,8 @@ final class BoxCss {
             return false;
         }
         String t = v.strip().toLowerCase(Locale.ROOT);
-        return t.equals("page") || t.equals("always") || t.equals("left") || t.equals("right");
+        return t.equals("page") || t.equals("always") || t.equals("left") || t.equals("right")
+                || t.equals("recto") || t.equals("verso");
     }
 
     static String colorOf(String border) {

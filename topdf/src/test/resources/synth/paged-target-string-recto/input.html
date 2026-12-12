@@ -1,0 +1,11 @@
+<!doctype html><html><head><style>
+@page{size:A4;margin:72pt;@top-center{content:'H[' string(chap, start) ']'}}
+body{margin:0;font-size:12pt}p{margin:0}
+h1{string-set:chap content();margin:0}
+.ch2{break-before:recto}
+a.u::after{content:leader('.') target-counter(url(#ch2), page)}
+</style></head><body>
+<p><a class=u href="#ignored">TOCH2</a></p>
+<h1>CHAPONE</h1><p>one</p>
+<h1 id=ch2 class=ch2>CHAPTWO</h1><p>two</p>
+</body></html>

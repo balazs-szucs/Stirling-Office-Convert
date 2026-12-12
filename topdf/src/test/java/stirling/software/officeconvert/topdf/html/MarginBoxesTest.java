@@ -164,6 +164,25 @@ class MarginBoxesTest {
     }
 
     @Test
+    void stringStartUsesTheFirstAssignmentOnlyWhenItsElementOpensThePage() throws IOException {
+        String html = "<html><head><style>@page { size:A4; margin:72pt; "
+                + "@top-center { content:'F[' string(chap) '] S[' string(chap, start) ']' } } "
+                + "h1,h2 { string-set: chap content(); margin:0 } .mid { string-set: chap content() } "
+                + "p { margin:0 } .pb { break-before:page }</style></head><body>"
+                + "<h1>CHAPONE</h1><p>one</p><h2 class=pb>CHAPTWO</h2><p>two</p>"
+                + "<p class=pb>filler three top</p><p><span class=mid>CHAPTHREE</span> mid setter</p>"
+                + "<p class=pb>four no setter</p></body></html>";
+        try (PDDocument doc = convert(html)) {
+            assertEquals(4, doc.getNumberOfPages());
+            assertTrue(page(doc, 1).contains("S[CHAPONE]"), page(doc, 1));
+            assertTrue(page(doc, 2).contains("S[CHAPTWO]"), page(doc, 2));
+            assertTrue(page(doc, 3).contains("S[CHAPTWO]"), page(doc, 3));
+            assertTrue(page(doc, 3).contains("F[CHAPTHREE]"), page(doc, 3));
+            assertTrue(page(doc, 4).contains("S[CHAPTHREE]"), page(doc, 4));
+        }
+    }
+
+    @Test
     @Timeout(120)
     void manyRunningStringNamesAcrossManyPagesStayBounded() throws IOException {
         StringBuilder sb = new StringBuilder("<html><head><style>@page { size: 200pt 200pt; margin: 40pt; "

@@ -4,6 +4,7 @@ import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -508,7 +509,7 @@ final class PageFlow extends Region {
         }
     }
 
-    private record RunningMark(int page, String first, String last) {}
+    private record RunningMark(int page, String first, String last, boolean atStart) {}
 
     private final Map<String, List<RunningMark>> runningMarks = new HashMap<>();
 
@@ -529,18 +530,29 @@ final class PageFlow extends Region {
             }
             Map<String, String> first = new HashMap<>();
             Map<String, String> last = new java.util.LinkedHashMap<>();
+            Set<String> top = new HashSet<>();
+            boolean seenText = false;
             for (Placed pl : p.placed) {
+                boolean atTop = !seenText;
+                boolean[] found = {false};
                 dests(pl.strip.ops, name -> {
                     String[] mark = marks.get(name);
                     for (int j = 0; mark != null && j + 1 < mark.length; j += 2) {
                         first.putIfAbsent(mark[j], mark[j + 1]);
                         last.put(mark[j], mark[j + 1]);
+                        if (atTop) {
+                            top.add(mark[j]);
+                        }
+                        found[0] = true;
                     }
                 });
+                if (!pl.fixed && (found[0] || hasText(pl.strip.ops))) {
+                    seenText = true;
+                }
             }
             int index = i;
             last.forEach((name, value) -> runningMarks.computeIfAbsent(name, k -> new ArrayList<>())
-                    .add(new RunningMark(index, first.get(name), value)));
+                    .add(new RunningMark(index, first.get(name), value, top.contains(name))));
         }
     }
 
@@ -573,11 +585,21 @@ final class PageFlow extends Region {
         }
         return switch (policy) {
             case "", "first" -> here != null ? here.first() : start;
-            case "start" -> start != null ? start : here.first();
+            case "start" -> here != null && here.atStart() ? here.first() : start;
             case "last" -> here != null ? here.last() : start;
             case "first-except" -> here != null ? "" : start;
             default -> null;
         };
+    }
+
+    private static boolean hasText(List<Op> ops) {
+        for (Op op : ops) {
+            if (op instanceof Op.Text t ? !t.text().isBlank()
+                    : op instanceof Op.Group g && hasText(g.ops())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void dests(List<Op> ops, java.util.function.Consumer<String> found) {
