@@ -127,7 +127,8 @@ final class OdtTables {
     private static void border(StringBuilder a, String side, Table.Border b) {
         a.append(" fo:border-").append(side).append("=\"");
         if (b.visible()) {
-            a.append(OdtXml.pt(Borders.width(b.width()))).append(" solid ").append(OdtXml.colour(b.rgb()));
+            a.append(OdtXml.pt(Borders.width(b.width()))).append(' ')
+                    .append(b.patterned() ? b.style() : "solid").append(' ').append(OdtXml.colour(b.rgb()));
         } else {
             a.append("none");
         }

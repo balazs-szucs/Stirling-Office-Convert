@@ -101,7 +101,10 @@ final class RtfBody {
             sb.append("\\cbpat").append(tables.colour(p.shading));
         }
         if (p.borderBottom > 0) {
-            sb.append("\\brdrb\\brdrs\\brdrw").append(borderWidth(p.borderBottom)).append("\\brsp20\\brdrcf")
+            sb.append("\\brdrb")
+                    .append("dotted".equals(p.borderBottomStyle) ? "\\brdrdot"
+                            : "dashed".equals(p.borderBottomStyle) ? "\\brdrdash" : "\\brdrs")
+                    .append("\\brdrw").append(borderWidth(p.borderBottom)).append("\\brsp20\\brdrcf")
                     .append(tables.colour(p.borderBottomRgb));
         }
         tabs(sb, p);

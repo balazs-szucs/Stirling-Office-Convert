@@ -1268,6 +1268,30 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void dottedAndDashedBordersKeepTheirPattern() throws IOException {
+        Laid l = lay("""
+                <html><body><div style="border:3px dotted #ff0000;padding:10px;width:200px">Dots</div>
+                <div style="border:3px dashed #0000ff;padding:10px;width:200px">Dashes</div>
+                <div style="border:3px solid #00a000;padding:10px;width:200px">Solid</div></body></html>""");
+        assertTrue(gaps(l.first(), 0xff0000) > 10, "dotted top border is solid");
+        assertTrue(gaps(l.first(), 0x0000ff) > 10, "dashed top border is solid");
+        assertTrue(gaps(l.first(), 0x00a000) <= 2, "solid top border gained gaps: " + gaps(l.first(), 0x00a000));
+    }
+
+    private static int gaps(BufferedImage page, int rgb) {
+        int[] b = box(page, rgb);
+        int marked = 0;
+        int span = 0;
+        for (int x = b[0]; x <= b[2]; x++) {
+            if ((page.getRGB(x, b[1]) & 0xFFFFFF) == rgb) {
+                marked++;
+                span = x - b[0] + 1;
+            }
+        }
+        return span - marked;
+    }
+
+    @Test
     void boxShadowsFadeOutBelowTheBox() throws IOException {
         Laid l = lay("""
                 <html><body><div style="background:#dde0ff;padding:12px;border-radius:8px;

@@ -5,16 +5,39 @@ import java.util.List;
 
 public final class Table implements Block {
 
-    public record Border(float width, int rgb, boolean doubled) {
+    public record Border(float width, int rgb, boolean doubled, String style) {
 
         public static final Border NONE = new Border(0, 0);
 
+        public Border {
+            if (style == null || style.isBlank()) {
+                style = doubled ? "double" : "solid";
+            } else {
+                style = style.strip().toLowerCase(java.util.Locale.ROOT);
+                if (style.equals("double")) {
+                    doubled = true;
+                } else if (style.equals("dotted") || style.equals("dashed")) {
+                    doubled = false;
+                } else {
+                    style = doubled ? "double" : "solid";
+                }
+            }
+        }
+
         public Border(float width, int rgb) {
-            this(width, rgb, false);
+            this(width, rgb, false, null);
+        }
+
+        public Border(float width, int rgb, boolean doubled) {
+            this(width, rgb, doubled, null);
         }
 
         public boolean visible() {
             return width > 0;
+        }
+
+        public boolean patterned() {
+            return "dotted".equals(style) || "dashed".equals(style);
         }
     }
 

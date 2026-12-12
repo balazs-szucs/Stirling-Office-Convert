@@ -289,7 +289,7 @@ final class HtmlTables {
         if (c == null && all != null) {
             c = BoxCss.shorthand(all).color();
         }
-        return new Table.Border(w, c == null || c < 0 ? 0 : c, BoxCss.doubled(d, side));
+        return new Table.Border(w, c == null || c < 0 ? 0 : c, BoxCss.doubled(d, side), BoxCss.patterned(d, side));
     }
 
     private static void outerBorders(Table t, Map<String, String> d) {

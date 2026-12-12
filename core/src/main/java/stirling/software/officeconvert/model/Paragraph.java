@@ -58,6 +58,7 @@ public final class Paragraph implements Block {
     public int borderBottomRgb;
     public float borderBottomSpace = 1;
     public boolean borderBottomDouble;
+    public String borderBottomStyle;
     public Section endsSection;
     public int sourceLines = 1;
     public float textWidth;
