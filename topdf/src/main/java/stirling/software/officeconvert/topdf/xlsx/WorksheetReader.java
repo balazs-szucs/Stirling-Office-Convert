@@ -138,6 +138,8 @@ final class WorksheetReader {
         String type = RunProps.attr(r, "t");
         String value = null;
         RichText inline = null;
+        String formula = null;
+        String sharedId = null;
         int depth = 1;
         while (r.hasNext() && depth > 0) {
             int ev = r.next();
@@ -145,6 +147,9 @@ final class WorksheetReader {
                 String name = r.getLocalName();
                 if (depth == 1 && name.equals("v")) {
                     value = r.getElementText();
+                } else if (depth == 1 && name.equals("f")) {
+                    sharedId = RunProps.attr(r, "si");
+                    formula = r.getElementText();
                 } else if (depth == 1 && name.equals("is")) {
                     inline = RichText.read(r);
                 } else {
@@ -154,7 +159,7 @@ final class WorksheetReader {
                 depth--;
             }
         }
-        return new RawRow.Cell(col, style, type, value, inline);
+        return new RawRow.Cell(col, style, type, value, inline, formula, sharedId);
     }
 
     static int column(String ref, int fallback) {
