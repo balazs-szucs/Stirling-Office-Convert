@@ -778,13 +778,24 @@ final class Kf8Writer {
                 .replace("&amp;", "&");
     }
 
+    private static final long MAX_ENTRY_BYTES = 512L << 20;
+
     private static byte[] read(ZipFile zip, String name) throws IOException {
         ZipEntry e = zip.getEntry(name);
         if (e == null) {
             return null;
         }
+        if (e.getSize() > MAX_ENTRY_BYTES) {
+            throw new IOException("The book entry " + name + " is over " + (MAX_ENTRY_BYTES >> 20)
+                    + " MB uncompressed");
+        }
         try (InputStream in = zip.getInputStream(e)) {
-            return in.readAllBytes();
+            byte[] bytes = in.readNBytes((int) (MAX_ENTRY_BYTES + 1));
+            if (bytes.length > MAX_ENTRY_BYTES) {
+                throw new IOException("The book entry " + name + " is over " + (MAX_ENTRY_BYTES >> 20)
+                        + " MB uncompressed");
+            }
+            return bytes;
         }
     }
 
