@@ -108,6 +108,29 @@ class DocxFlowRulesTest {
     }
 
     @Test
+    void aFloatingShapeWithoutDistancesKeepsTheDefaultWrapDistance() throws IOException {
+        String shape = "<w:p><w:r><w:drawing><wp:anchor simplePos=\"0\" relativeHeight=\"1\" behindDoc=\"0\""
+                + " locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\">"
+                + "<wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"column\"><wp:posOffset>0</wp:posOffset>"
+                + "</wp:positionH><wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset>"
+                + "</wp:positionV><wp:extent cx=\"2540000\" cy=\"1270000\"/>"
+                + "<wp:wrapSquare wrapText=\"bothSides\"/><wp:docPr id=\"2\" name=\"logo\"/><a:graphic><a:graphicData"
+                + " uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp><wps:spPr>"
+                + "<a:prstGeom prst=\"rect\"/></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>Logo</w:t></w:r>"
+                + "</w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor>"
+                + "</w:drawing></w:r></w:p>";
+        StringBuilder words = new StringBuilder();
+        for (int i = 0; i < 80; i++) {
+            words.append("w").append(i).append(' ');
+        }
+        String sect = "<w:sectPr>" + LETTER + "</w:sectPr>";
+        DocxDoc.Rendered r = DocxDoc.render(dir, "distdefault", new DocxDoc().styles(DEFAULTS)
+                .body(shape + DocxDoc.p(words.toString())).section(sect).bytes());
+        // left margin 72 pt + shape 200 pt + the default 9 pt wrap distance, less a small tolerance
+        assertTrue(r.word("w0").x() > 278, "beside text starts at " + r.word("w0").x());
+    }
+
+    @Test
     void anObjectBelowItsParagraphThatWouldPassThePageBottomMovesUpInsteadOfTakingItsParagraphOn()
             throws IOException {
         String sect = "<w:sectPr>" + LETTER + "</w:sectPr>";
