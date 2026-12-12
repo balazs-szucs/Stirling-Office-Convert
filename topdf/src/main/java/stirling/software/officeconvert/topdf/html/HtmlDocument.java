@@ -23,6 +23,7 @@ import org.jsoup.nodes.Element;
 import stirling.software.officeconvert.build.DocSink;
 import stirling.software.officeconvert.docx.DocxWriter;
 import stirling.software.officeconvert.json.JsonModel;
+import stirling.software.officeconvert.model.DocMeta;
 import stirling.software.officeconvert.model.Inline;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.Section;
@@ -209,6 +210,20 @@ public final class HtmlDocument {
         return false;
     }
 
+    // The <html lang> (or xml:lang) tag, when it is a well-formed BCP 47 tag; it becomes the
+    // intermediate package's dc:language and so the PDF catalog /Lang
+    private static String documentLanguage(Document doc) {
+        Element html = doc.selectFirst("html");
+        if (html == null) {
+            return null;
+        }
+        String lang = (html.hasAttr("lang") ? html.attr("lang") : html.attr("xml:lang")).strip();
+        return LANGUAGE_TAG.matcher(lang).matches() ? lang : null;
+    }
+
+    private static final java.util.regex.Pattern LANGUAGE_TAG =
+            java.util.regex.Pattern.compile("[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*");
+
     private static float viewportPx(Section page) {
         return (page.pageWidth - page.marginLeft - page.marginRight) / 0.75f;
     }
@@ -352,6 +367,13 @@ public final class HtmlDocument {
         if (meta != null) {
             author = meta.attr("content");
         }
+        String identifier = null;
+        Element idMeta = doc.selectFirst("meta[name=identifier]");
+        if (idMeta != null) {
+            identifier = idMeta.attr("content");
+        }
+        writer.meta(new DocMeta(doc.title(), author, null, null, null, null, Map.of(),
+                documentLanguage(doc), identifier));
         writer.finish(ctx.lastSection(), null, ctx.numbering(), styles, doc.title(), author);
         if (cascade.leftOutRules()) {
             ctx.warn(Cascade.LEFT_OUT_WARNING);

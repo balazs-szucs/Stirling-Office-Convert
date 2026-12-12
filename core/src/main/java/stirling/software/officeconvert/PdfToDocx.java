@@ -247,6 +247,7 @@ public final class PdfToDocx {
                 readPages(reader, first, last, consume, unreadable);
             }
             PDDocumentInformation info = doc.getDocumentInformation();
+            builder.metadata(PdfFiles.meta(info));
             builder.finish(info == null ? null : PdfFiles.property(info.getTitle()), info == null ? null : PdfFiles.property(info.getAuthor()));
         }
     }

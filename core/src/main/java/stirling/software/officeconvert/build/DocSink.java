@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.List;
 
 import stirling.software.officeconvert.model.Block;
+import stirling.software.officeconvert.model.DocMeta;
 import stirling.software.officeconvert.model.Numbering;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.Picture.MediaRef;
@@ -41,6 +42,8 @@ public interface DocSink {
             this(header, footer, evenHeader, evenFooter, titlePage, List.of(), List.of());
         }
     }
+
+    default void meta(DocMeta meta) {}
 
     void finish(
             Section last,

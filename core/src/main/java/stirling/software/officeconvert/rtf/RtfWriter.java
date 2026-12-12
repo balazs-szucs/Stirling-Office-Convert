@@ -30,6 +30,13 @@ import stirling.software.officeconvert.sink.SpillBuffer;
 
 public final class RtfWriter implements DocSink, Closeable {
 
+    private stirling.software.officeconvert.model.DocMeta meta;
+
+    @Override
+    public void meta(stirling.software.officeconvert.model.DocMeta meta) {
+        this.meta = meta;
+    }
+
     private final OutputStream out;
     private final MediaStore store;
     private final NoteHold notes = new NoteHold();
@@ -202,7 +209,7 @@ public final class RtfWriter implements DocSink, Closeable {
         head.append('\n').append("{\\*\\defchp \\f0\\fs").append(RtfText.halfPoints(styles.normal.size()))
                 .append("}{\\*\\defpap \\ql\\li0\\ri0\\sl240\\slmult1\\nowidctlpar}\n").append(sheet).append('\n').append(lists)
                 .append('\n');
-        RtfParts.info(head, title, author);
+        RtfParts.info(head, title, author, meta);
         head.append('\n');
         RtfParts.document(head, first != null ? first : last, facing);
         head.append('\n');

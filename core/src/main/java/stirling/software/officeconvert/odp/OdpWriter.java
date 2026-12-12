@@ -42,6 +42,13 @@ public final class OdpWriter implements SlideSink {
 
     private static final long MEMORY_LIMIT = 4L * 1024 * 1024;
 
+    private stirling.software.officeconvert.model.DocMeta meta;
+
+    @Override
+    public void meta(stirling.software.officeconvert.model.DocMeta meta) {
+        this.meta = meta;
+    }
+
     private final ZipOutputStream zip;
     private final OdpStyles styles = new OdpStyles();
     private final Map<Object, Picture.MediaRef> mediaByKey = new HashMap<>();
@@ -176,7 +183,7 @@ public final class OdpWriter implements SlideSink {
         zip.closeEntry();
         entry("styles.xml", OdpParts.styles(width, height, styles.fontDecls(), mostUsedFont(), backgrounds,
                 styles.gradients()));
-        entry("meta.xml", OdpParts.meta(title, author, Timestamps.now().toString()));
+        entry("meta.xml", OdpParts.meta(title, author, Timestamps.now().toString(), meta));
         List<String[]> manifest = new ArrayList<>();
         for (Map.Entry<String, Object> m : mediaData.entrySet()) {
             ZipParts.picture(zip, "Pictures/" + m.getKey(),

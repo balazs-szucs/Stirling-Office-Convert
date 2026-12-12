@@ -152,6 +152,7 @@ public final class SlideConversion {
                 readPages(reader, first, last, consume, unreadable);
             }
             PDDocumentInformation info = doc.getDocumentInformation();
+            sink.meta(PdfFiles.meta(info));
             sink.finish(info == null ? null : PdfFiles.property(info.getTitle()), info == null ? null : PdfFiles.property(info.getAuthor()));
         }
     }

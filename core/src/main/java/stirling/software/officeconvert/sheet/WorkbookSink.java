@@ -4,6 +4,8 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.util.List;
 
+import stirling.software.officeconvert.model.DocMeta;
+
 public interface WorkbookSink extends Closeable {
 
     record SheetSetup(String name, boolean landscape, boolean a4, String header, String footer) {}
@@ -27,6 +29,8 @@ public interface WorkbookSink extends Closeable {
     void row(Row row) throws IOException;
 
     void endSheet(SheetEnd end) throws IOException;
+
+    default void meta(DocMeta meta) {}
 
     void finish(String title, String author) throws IOException;
 }

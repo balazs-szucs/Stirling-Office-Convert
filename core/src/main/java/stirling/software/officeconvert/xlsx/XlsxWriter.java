@@ -31,6 +31,13 @@ public final class XlsxWriter implements WorkbookSink {
 
     private record SheetInfo(String name, List<WorkbookSink.NamedRange> names, int frozenRows) {}
 
+    private stirling.software.officeconvert.model.DocMeta meta;
+
+    @Override
+    public void meta(stirling.software.officeconvert.model.DocMeta meta) {
+        this.meta = meta;
+    }
+
     private final ZipOutputStream zip;
     private final SharedStrings strings = new SharedStrings();
     private final XlsxStyles styles = new XlsxStyles();
@@ -231,7 +238,7 @@ public final class XlsxWriter implements WorkbookSink {
         entry("xl/_rels/workbook.xml.rels", XlsxParts.workbookRels(sheets.size()));
         entry("[Content_Types].xml", XlsxParts.contentTypes(sheets.size()));
         entry("_rels/.rels", XlsxParts.rootRels());
-        entry("docProps/core.xml", XlsxParts.core(title, author));
+        entry("docProps/core.xml", XlsxParts.core(title, author, meta));
         entry("docProps/app.xml", XlsxParts.app());
         zip.finish();
     }

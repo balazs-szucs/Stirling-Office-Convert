@@ -44,10 +44,14 @@ final class EpubBook {
 
     private EpubBook() {}
 
-    record Book(String html, String title, String author, Map<String, String> fonts) {
+    record Book(String html, String title, String author, Map<String, String> fonts, String identifier) {
 
         Book(String html, String title, String author) {
-            this(html, title, author, Map.of());
+            this(html, title, author, Map.of(), null);
+        }
+
+        Book(String html, String title, String author, Map<String, String> fonts) {
+            this(html, title, author, fonts, null);
         }
     }
 
@@ -124,11 +128,16 @@ final class EpubBook {
         String title = text(opf, "dc|title, title");
         String author = text(opf, "dc|creator, creator");
         String cover = cover(opf, manifest, opfPath);
-        return assemble(pkg, chapters, title, author, cover);
+        return assemble(pkg, chapters, title, author, cover, identifier(opf));
     }
 
     static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover)
             throws IOException {
+        return assemble(files, chapters, title, author, cover, null);
+    }
+
+    static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover,
+            String identifier) throws IOException {
         if (chapters.size() > MAX_CHAPTERS) {
             throw new IOException("The eBook has more than " + MAX_CHAPTERS + " chapters");
         }
@@ -232,6 +241,9 @@ final class EpubBook {
         if (author != null) {
             html.append("<meta name=\"author\" content=\"").append(escape(author)).append("\">");
         }
+        if (identifier != null && !identifier.isBlank()) {
+            html.append("<meta name=\"identifier\" content=\"").append(escape(identifier.strip())).append("\">");
+        }
         html.append("<style>body{margin:0}</style>");
         for (String sheet : sheets) {
             html.append("<link rel=\"stylesheet\" href=\"/").append(escape(sheet)).append("\">");
@@ -250,7 +262,8 @@ final class EpubBook {
         if (html.length() > MAX_BOOK_CHARS) {
             throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
         }
-        return new Book(html.toString(), title, author, fonts);
+        return new Book(html.toString(), title, author, fonts,
+                identifier == null || identifier.isBlank() ? null : identifier.strip());
     }
 
     private static final int BRIEF_TEXT = 600;
@@ -484,6 +497,25 @@ final class EpubBook {
             }
         }
         return null;
+    }
+
+    private static String identifier(Document opf) {
+        Element pack = opf.selectFirst("package, opf|package");
+        String uidId = pack == null ? "" : pack.attr("unique-identifier");
+        String first = null;
+        for (Element e : opf.select("dc|identifier, identifier")) {
+            String t = e.text().strip();
+            if (t.isEmpty()) {
+                continue;
+            }
+            if (first == null) {
+                first = t;
+            }
+            if (!uidId.isEmpty() && uidId.equals(e.id())) {
+                return t;
+            }
+        }
+        return first;
     }
 
     private static String text(Document opf, String query) {

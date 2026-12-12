@@ -107,6 +107,11 @@ public final class MirroredSheets implements WorkbookSink {
     }
 
     @Override
+    public void meta(stirling.software.officeconvert.model.DocMeta meta) {
+        sink.meta(meta);
+    }
+
+    @Override
     public void finish(String title, String author) throws IOException {
         sink.finish(title, author);
     }

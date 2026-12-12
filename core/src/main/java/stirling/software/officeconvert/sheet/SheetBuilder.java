@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import stirling.software.officeconvert.extract.PageData;
+import stirling.software.officeconvert.model.DocMeta;
 import stirling.software.officeconvert.layout.DocStats;
 import stirling.software.officeconvert.layout.Line;
 import stirling.software.officeconvert.layout.PageFrame;
@@ -138,6 +139,12 @@ public final class SheetBuilder {
         }
     }
 
+    public void metadata(DocMeta meta) {
+        this.meta = meta;
+    }
+
+    private DocMeta meta;
+
     public void finish(String title, String author) throws IOException {
         closeOpen();
         if (sheets == 0) {
@@ -145,6 +152,7 @@ public final class SheetBuilder {
             sink.endSheet(new SheetEnd(List.of(), 0, List.of()));
             sheets++;
         }
+        sink.meta(meta != null ? meta : new DocMeta(title, author));
         sink.finish(title, author);
     }
 

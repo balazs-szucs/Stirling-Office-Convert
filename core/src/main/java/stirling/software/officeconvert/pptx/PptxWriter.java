@@ -21,6 +21,13 @@ import stirling.software.officeconvert.slides.TextShape;
 
 public final class PptxWriter implements SlideSink {
 
+    private stirling.software.officeconvert.model.DocMeta meta;
+
+    @Override
+    public void meta(stirling.software.officeconvert.model.DocMeta meta) {
+        this.meta = meta;
+    }
+
     private final ZipOutputStream zip;
     private final Map<Object, Picture.MediaRef> mediaByKey = new HashMap<>();
     private final Map<String, Integer> fonts = new HashMap<>();
@@ -111,7 +118,7 @@ public final class PptxWriter implements SlideSink {
         entry("ppt/presProps.xml", PptxParts.presProps());
         entry("ppt/viewProps.xml", PptxParts.viewProps());
         entry("ppt/tableStyles.xml", PptxParts.tableStyles());
-        entry("docProps/core.xml", PptxParts.core(title, author));
+        entry("docProps/core.xml", PptxParts.core(title, author, meta));
         entry("docProps/app.xml", PptxParts.app(slides));
         entry("_rels/.rels", PptxParts.packageRels());
         entry("[Content_Types].xml", PptxParts.contentTypes(slides));
