@@ -108,6 +108,11 @@ class CellTyperTest {
         date("14:30", 14.5 / 24, "hh:mm", ANY);
         date("2:30 PM", 14.5 / 24, "[$-409]h:mm AM/PM", ANY);
         date("2024-01-05 09:15", jan5 + 9.25 / 24, "yyyy-mm-dd hh:mm", ANY);
+        date("1900-01-01", 1, "yyyy-mm-dd", ANY);
+        date("1900-01-05", 5, "yyyy-mm-dd", ANY);
+        date("1900-02-28", 59, "yyyy-mm-dd", ANY);
+        date("1900-01-01 12:00", 1.5, "yyyy-mm-dd hh:mm", ANY);
+        text("1900-02-29", ANY);
         text("01/05/2024", ANY);
         text("31/02/2024", ANY);
         text("1899-12-31", ANY);
