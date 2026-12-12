@@ -1289,6 +1289,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         boolean visible;
         boolean inHidden;
         int chars;
+        double lastY = Double.NaN;
 
         Run(SvgFonts.Face face, AffineTransform linear, AffineTransform inverse, double ox, double oy, double size,
                 String fill, double fillOpacity, String stroke, double lineWidth, PDGraphicsState gs) {
@@ -1330,6 +1331,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         }
 
         void add(String chars, double x, double y, boolean show, double advance) {
+            lastY = y;
             int n = chars.codePointCount(0, chars.length());
             int k = 0;
             for (int i = 0; i < chars.length(); ) {
@@ -1590,7 +1592,15 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                 lineWidth = gs.getLineWidth();
             }
         }
-        if (run == null || !run.fits(face, linear, size, fill, fillOpacity, strokeAttrs, lineWidth, gs)) {
+        // One <text> per line: per-glyph y lists are dropped after the first line by
+        // Pango-based renderers (librsvg), so a baseline jump starts a new element.
+        boolean newLine = false;
+        if (run != null && run.chars > 0 && !Double.isNaN(run.lastY)) {
+            Point2D probe = run.inverse.transform(new Point2D.Double(m.getTranslateX() - run.ox,
+                    m.getTranslateY() - run.oy), null);
+            newLine = Math.abs(probe.getY() - run.lastY) > Math.max(0.5, 0.05 * run.size);
+        }
+        if (run == null || newLine || !run.fits(face, linear, size, fill, fillOpacity, strokeAttrs, lineWidth, gs)) {
             if (reused) {
                 Paint p = paint(false, element, area);
                 fill = p.value() == null ? "#808080" : p.value();

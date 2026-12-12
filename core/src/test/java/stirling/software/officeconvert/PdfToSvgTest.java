@@ -179,6 +179,50 @@ class PdfToSvgTest {
     }
 
     @Test
+    void eachLineIsItsOwnTextElement() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(new PDRectangle(300, 200));
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                cs.newLineAtOffset(10, 60);
+                cs.showText("first line");
+                cs.newLineAtOffset(0, -20);
+                cs.showText("second line");
+                cs.endText();
+            }
+            PdfToSvg.writePage(doc, 0, out, PdfToSvg.Options.defaults());
+        }
+        List<Element> texts = all(xml(out.toByteArray()), "text");
+        assertEquals(2, texts.size(), "Pango-based renderers drop y-list lines after the first");
+        assertEquals("first line", texts.get(0).getTextContent());
+        assertEquals("second line", texts.get(1).getTextContent());
+    }
+
+    @Test
+    void aRaisedGlyphStartsItsOwnTextElement() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(new PDRectangle(300, 200));
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                cs.beginText();
+                cs.newLineAtOffset(10, 60);
+                cs.showText("base");
+                cs.newLineAtOffset(40, 6);
+                cs.showText("sup");
+                cs.endText();
+            }
+            PdfToSvg.writePage(doc, 0, out, PdfToSvg.Options.defaults());
+        }
+        List<Element> texts = all(xml(out.toByteArray()), "text");
+        assertEquals(List.of("base", "sup"), texts.stream().map(Element::getTextContent).toList());
+    }
+
+    @Test
     void aSoftMaskTransferFunctionStaysVector() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (PDDocument doc = new PDDocument()) {
