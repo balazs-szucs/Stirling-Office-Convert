@@ -72,6 +72,16 @@ class OdtTest {
     }
 
     @Test
+    void aWrongMimetypeEntryStillFindsItsKindInContentXml() throws IOException {
+        String content = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><office:document-content " + OdfFixtures.NS
+                + " office:mimetype=\"" + OdfFixtures.TEXT + "\" office:version=\"1.3\"><office:body>"
+                + OdfFixtures.text("<text:p>Recovered kind</text:p>") + "</office:body></office:document-content>";
+        Path p = OdfFixtures.write(dir, "wrong.odt", OdfFixtures.odf("text/plain", content, null));
+        assertEquals(OdfDocument.Kind.TEXT, OdfPackage.sniff(p));
+        assertTrue(pdfText(p).contains("Recovered kind"));
+    }
+
+    @Test
     void flatOdtIsReadFromItsRootElement() throws IOException {
         String flat = "<?xml version=\"1.0\"?><office:document " + OdfFixtures.NS + " office:mimetype=\""
                 + OdfFixtures.TEXT + "\"><office:body>" + OdfFixtures.text("<text:p>Flat text</text:p>")
