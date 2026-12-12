@@ -109,6 +109,12 @@ public final class FontSet {
     }
 
     public List<String> problems() {
+        // The system-only scan below always reports no problems, so asking must not
+        // force the system font scan when no conversion ends up needing the library.
+        if (systemFonts && directories.isEmpty() && data.isEmpty()
+                && substitutions.isEmpty() && widthScales.isEmpty()) {
+            return List.of();
+        }
         return load().problems();
     }
 
