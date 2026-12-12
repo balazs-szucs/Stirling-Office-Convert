@@ -200,6 +200,11 @@ public final class PdfOutput implements Closeable {
         outline.add(new Entry(title, Math.max(1, level), null, destination));
     }
 
+    public void clearOutline() {
+        checkWritable();
+        outline.clear();
+    }
+
     public void info(DocumentInfo value) {
         info = Objects.requireNonNull(value, "info");
     }
