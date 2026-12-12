@@ -130,7 +130,7 @@ public final class PageReader {
         Set<Glyph> doubled = Collections.newSetFromMap(new IdentityHashMap<>());
         for (List<Glyph> run : byDirection.values()) {
             doubled.addAll(run);
-            dedupe(ShadowText.drop(run)).forEach(doubled::remove);
+            dedupe(ShadowText.drop(run), false).forEach(doubled::remove);
         }
         for (int i = 0; i < turned.size(); i++) {
             if (!doubled.contains(turned.get(i))) {
@@ -140,7 +140,8 @@ public final class PageReader {
         if (direction == 0) {
             VerticalText.lift(glyphs, rotated);
         }
-        glyphs = dedupe(ShadowText.drop(Clusters.join(glyphs)));
+        glyphs = dedupe(ShadowText.drop(Clusters.join(glyphs)), false);
+        hidden = hidden.isEmpty() ? hidden : dedupeHidden(Clusters.join(hidden));
         PageGraphics graphics =
                 withGraphics
                         ? GraphicsCollector.read(page, toDisplay, width, height, parsed, layers, slantAsArt)
@@ -229,7 +230,7 @@ public final class PageReader {
         return best;
     }
 
-    private static List<Glyph> dedupe(List<Glyph> glyphs) throws IOException {
+    private static List<Glyph> dedupe(List<Glyph> glyphs, boolean hiddenLayer) throws IOException {
         Cells grid = new Cells(glyphs.size());
         Set<Glyph> dropped = new HashSet<>();
         long remaining = 10_000_000;
@@ -239,8 +240,8 @@ public final class PageReader {
             }
             int gx = (int) Math.floor(g.x);
             int gy = (int) Math.floor(g.baseline);
-            float reachX = Math.max(0.6f, g.width * 0.25f);
-            float reachY = Math.max(0.6f, g.size * 0.1f);
+            float reachX = Math.max(0.6f, g.width * (hiddenLayer ? 0.45f : 0.25f));
+            float reachY = Math.max(0.6f, g.size * (hiddenLayer ? 0.3f : 0.1f));
             long x0 = (int) Math.floor(g.x - reachX);
             long x1 = (int) Math.floor(g.x + reachX);
             long y0 = (int) Math.floor(g.baseline - reachY);
@@ -287,7 +288,8 @@ public final class PageReader {
                 grid.get(key((int) Math.floor(twin.x), (int) Math.floor(twin.baseline))).remove(twin);
                 grid.add(key(gx, gy), g);
             } else if (twin != null) {
-                if (Math.abs(twin.x - g.x) > 0.05f || Math.abs(twin.baseline - g.baseline) > 0.05f) {
+                if (!hiddenLayer
+                        && (Math.abs(twin.x - g.x) > 0.05f || Math.abs(twin.baseline - g.baseline) > 0.05f)) {
                     twin.bold = true;
                 }
                 dropped.add(g);
@@ -305,6 +307,103 @@ public final class PageReader {
             }
         }
         return out;
+    }
+
+    // Hidden (OCR) layers are not deduped by the visible pass: a producer that stacked the same
+    // recognition twice (exact copy, or shifted by a few points) otherwise interleaves both
+    // copies character by character downstream. Drop glyph twins, then duplicated runs: a run
+    // of glyphs whose text and geometry repeat an earlier run at a constant small shift.
+    private static List<Glyph> dedupeHidden(List<Glyph> glyphs) throws IOException {
+        List<Glyph> out = dedupe(glyphs, true);
+        List<Glyph> all = new ArrayList<>(out.size());
+        for (Glyph g : out) {
+            if (g.vertAlign == 0) {
+                all.add(g);
+            }
+        }
+        if (all.size() < 2) {
+            return out;
+        }
+        Map<String, List<Integer>> byText = new HashMap<>();
+        Set<Glyph> dropped = new HashSet<>();
+        long budget = 10_000_000;
+        int n = all.size();
+        for (int i = 0; i < n && budget >= 0; i++) {
+            Glyph g = all.get(i);
+            if (dropped.contains(g)) {
+                continue;
+            }
+            int run = runTwin(all, i, byText, dropped);
+            if (run > 0) {
+                for (int k = i; k < i + run; k++) {
+                    dropped.add(all.get(k));
+                }
+                i += run - 1;
+                continue;
+            }
+            int row = Math.round(g.baseline / 4f);
+            byText.computeIfAbsent(g.text + '|' + row, k -> new ArrayList<>()).add(i);
+            budget -= 1;
+        }
+        if (dropped.isEmpty()) {
+            return out;
+        }
+        List<Glyph> kept = new ArrayList<>(out.size() - dropped.size());
+        for (Glyph g : out) {
+            if (!dropped.contains(g)) {
+                kept.add(g);
+            }
+        }
+        return kept;
+    }
+
+    // Length of the run starting at all[i] that repeats an earlier indexed run at a constant
+    // shift small against the run width (a shifted duplicate layer), or 0 if there is none.
+    // Legitimate repeats (same word again later in the line, doubled letters) fail the run
+    // continuation or the shift-vs-width test: for them the shift is at least the run width.
+    private static final int MAX_PRIORS = 512;
+
+    private static int runTwin(List<Glyph> all, int i, Map<String, List<Integer>> byText, Set<Glyph> dropped) {
+        Glyph g = all.get(i);
+        int row = Math.round(g.baseline / 4f);
+        int best = 0;
+        int checked = 0;
+        for (int r = row - 1; r <= row + 1 && checked <= MAX_PRIORS; r++) {
+            List<Integer> priors = byText.get(g.text + '|' + r);
+            if (priors == null) {
+                continue;
+            }
+            for (int p = priors.size() - 1; p >= 0 && checked <= MAX_PRIORS; p--, checked++) {
+                int j = priors.get(p);
+                Glyph h = all.get(j);
+                float dx = h.x - g.x;
+                float dy = h.baseline - g.baseline;
+                float size = Math.max(h.size, g.size);
+                if (Math.abs(dx) > 2f * size || Math.abs(dy) > 0.3f * size
+                        || Math.abs(h.size - g.size) >= 0.5f) {
+                    continue;
+                }
+                int run = 0;
+                while (i + run < all.size() && j + run < i) {
+                    Glyph a = all.get(j + run);
+                    Glyph b = all.get(i + run);
+                    if (dropped.contains(a) || !a.text.equals(b.text)
+                            || Math.abs(a.x - b.x - dx) > 0.75f
+                            || Math.abs(a.baseline - b.baseline - dy) > 0.75f
+                            || Math.abs(a.size - b.size) >= 0.5f) {
+                        break;
+                    }
+                    run++;
+                }
+                if (run >= 2) {
+                    float width = all.get(i + run - 1).right() - g.x;
+                    if (Math.abs(dx) < 0.75f * width && run > best) {
+                        best = run;
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     private static long key(int x, int y) {
