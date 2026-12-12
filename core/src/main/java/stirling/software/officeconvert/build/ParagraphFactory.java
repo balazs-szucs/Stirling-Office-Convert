@@ -312,7 +312,7 @@ final class ParagraphFactory {
             return true;
         }
         float gap = Marker.gapAfter(line);
-        return m.isBullet() ? gap > 0.15f * line.size : gap > 0.35f * line.size;
+        return gap > 0.15f * line.size;
     }
 
     private static boolean literalMarker(ParaDraft d) {
