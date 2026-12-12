@@ -81,4 +81,16 @@ class RtfToPdfTest {
         String text = convert("deep.rtf", "{\\rtf1\\ansi\\pard before " + math + " after\\par}");
         assertTrue(text.contains("before") && text.contains("after"), text);
     }
+
+    @Test
+    void aBarePnDoesNotSwallowTheRestOfTheDocument() throws IOException {
+        String rtf = "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Times New Roman;}}\\f0\\fs24 Before-MARKER.\\par"
+                + "{\\listtext\\pntext\\f0\\'b7\\tab}\\pn\\pard\\plain\\fi-360\\li720 Listitem1 MARKER\\par"
+                + "\\pard\\plain\\qc CENTERED-MARKER\\par\\pard\\pagebb NEWPAGE-MARKER\\par}";
+        String text = convert("oldlist.rtf", rtf);
+        assertTrue(text.startsWith("2\n"), text);
+        assertTrue(text.contains("Listitem1 MARKER"), text);
+        assertTrue(text.contains("CENTERED-MARKER"), text);
+        assertTrue(text.contains("NEWPAGE-MARKER"), text);
+    }
 }
