@@ -83,6 +83,52 @@ class XmlSalvageTest {
         byte[] utf16 = ("﻿" + xml).getBytes(StandardCharsets.UTF_16BE);
         byte[] out = XmlSalvage.salvage(utf16);
         Document doc = SecureXml.parse(new ByteArrayInputStream(out));
-        assertEquals("über", doc.getDocumentElement().getTextContent());
+        assertEquals("übercut", doc.getDocumentElement().getTextContent());
+    }
+
+    private static String textOf(byte[] data) throws Exception {
+        byte[] out = XmlSalvage.salvage(data);
+        assertTrue(out != null, "nothing salvaged");
+        return SecureXml.parse(new ByteArrayInputStream(out)).getDocumentElement().getTextContent();
+    }
+
+    @Test
+    void illegalCharactersAreDroppedAndTheRestOfThePartIsKept() throws Exception {
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><root><p>Before\u0000\u0007\u000B after</p><p>Later text</p></root>";
+        assertEquals("Before afterLater text", textOf(xml.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    void badReferencesAndBareAmpersandsAreRepaired() throws Exception {
+        String xml = "<?xml version=\"1.0\"?><root><p>A & B &nbsp; C&#0;D&#xB;E</p><p>Next paragraph</p></root>";
+        String text = textOf(xml.getBytes(StandardCharsets.UTF_8));
+        assertTrue(text.contains("A & B"), text);
+        assertTrue(text.contains("CDE"), text);
+        assertTrue(text.endsWith("Next paragraph"), text);
+    }
+
+    @Test
+    void aWronglyDeclaredEncodingIsReadAsWritten() throws Exception {
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><root><p>café token</p><p>Following text</p></root>";
+        assertEquals("café tokenFollowing text",
+                textOf(xml.getBytes(StandardCharsets.ISO_8859_1)));
+        String utf16Decl = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><root><p>café token</p></root>";
+        assertEquals("café token", textOf(utf16Decl.getBytes(StandardCharsets.UTF_8)));
+        String isoDecl = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><root><p>café token</p></root>";
+        assertEquals("café token", textOf(isoDecl.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    void textBeforeACutOrAMismatchedCloseIsKept() throws Exception {
+        String xml = "<?xml version=\"1.0\"?><root><p><t>Recovered words here</t></p><p><t>Cut off mid para";
+        assertEquals("Recovered words hereCut off mid para", textOf(xml.getBytes(StandardCharsets.UTF_8)));
+        String mismatched = "<?xml version=\"1.0\"?><root><p><t>Kept words</p><p>Later</p></root>";
+        assertEquals("Kept words", textOf(mismatched.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    void aDoctypeIsStillRefusedWhenThePartAlsoHasIllegalCharacters() {
+        String xml = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY x \"y\">]><root><p>bad\u0007 &x;</p></root>";
+        assertNull(XmlSalvage.salvage(xml.getBytes(StandardCharsets.UTF_8)));
     }
 }
