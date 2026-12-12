@@ -352,7 +352,23 @@ public final class HtmlDocument {
         if (meta != null) {
             author = meta.attr("content");
         }
-        writer.finish(ctx.lastSection(), null, ctx.numbering(), styles, doc.title(), author);
+        String identifier = null;
+        Element idMeta = doc.selectFirst("meta[name=identifier]");
+        if (idMeta != null) {
+            identifier = idMeta.attr("content");
+        }
+        String language = null;
+        Element langMeta = doc.selectFirst("meta[name=language]");
+        if (langMeta != null) {
+            language = langMeta.attr("content");
+        }
+        String subject = null;
+        Element subjectMeta = doc.selectFirst("meta[name=subject]");
+        if (subjectMeta != null) {
+            subject = subjectMeta.attr("content");
+        }
+        writer.finish(ctx.lastSection(), null, ctx.numbering(), styles, doc.title(), author, identifier,
+                language, subject);
         if (cascade.leftOutRules()) {
             ctx.warn(Cascade.LEFT_OUT_WARNING);
         }

@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import javax.imageio.ImageIO;
@@ -40,6 +41,9 @@ import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPa
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import stirling.software.officeconvert.PdfToDocx;
+import stirling.software.officeconvert.PdfToEpub;
 
 class EpubToPdfTest {
 
@@ -140,6 +144,200 @@ class EpubToPdfTest {
             assertEquals(1, images(doc.getPage(1)));
             assertEquals("The Test Book", doc.getDocumentInformation().getTitle());
         }
+    }
+
+    @Test
+    void theUniqueIdentifierReachesThePdfAsDcIdentifierXmp() throws IOException {
+        Map<String, byte[]> rich = book();
+        String opf = new String(rich.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("<package xmlns=\"http://www.idpf.org/2007/opf\" ", "<package xmlns=\"http://www.idpf.org/2007/opf\" unique-identifier=\"pub-id\" ")
+                .replace("<dc:title>The Test Book</dc:title>",
+                        "<dc:identifier id=\"isbn-id\">urn:isbn:9780123456789</dc:identifier>"
+                                + "<dc:identifier id=\"pub-id\">urn:uuid:A1B0D67E-2E81-4DF5-9E67-A64CBE366809</dc:identifier>"
+                                + "<dc:title>The Test Book</dc:title>");
+        rich.put("OEBPS/content.opf", utf8(opf));
+        Path out = dir.resolve("identified.pdf");
+        OfficeToPdf.convert(epub("identified.epub", rich), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            var metadata = doc.getDocumentCatalog().getMetadata();
+            assertTrue(metadata != null, "expected an XMP metadata stream");
+            String xmp = new String(metadata.toByteArray(), StandardCharsets.UTF_8);
+            assertTrue(xmp.contains("<dc:identifier>urn:uuid:A1B0D67E-2E81-4DF5-9E67-A64CBE366809</dc:identifier>"), xmp);
+            assertFalse(xmp.contains("9780123456789"), xmp);
+            assertEquals("The Test Book", doc.getDocumentInformation().getTitle());
+            assertEquals("A. Writer", doc.getDocumentInformation().getAuthor());
+        }
+        Path plain = dir.resolve("unidentified.pdf");
+        OfficeToPdf.convert(epub("unidentified.epub", book()), plain,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(plain.toFile())) {
+            assertEquals(null, doc.getDocumentCatalog().getMetadata());
+        }
+    }
+
+    @Test
+    void creatorsRolesLanguageAndSubjectsReachThePdf() throws IOException {
+        Map<String, byte[]> rich = book();
+        String opf = new String(rich.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("<package xmlns=\"http://www.idpf.org/2007/opf\" ",
+                        "<package xmlns=\"http://www.idpf.org/2007/opf\" unique-identifier=\"pub-id\" ")
+                .replace("<dc:title>The Test Book</dc:title><dc:creator>A. Writer</dc:creator>",
+                        "<dc:identifier id=\"pub-id\">urn:uuid:A1B0D67E-2E81-4DF5-9E67-A64CBE366809</dc:identifier>"
+                                + "<dc:title id=\"t-main\">The Test Book</dc:title>"
+                                + "<meta refines=\"#t-main\" property=\"title-type\">main</meta>"
+                                + "<dc:title id=\"t-sub\">A Subtitle</dc:title>"
+                                + "<meta refines=\"#t-sub\" property=\"title-type\">subtitle</meta>"
+                                + "<dc:language>en-GB</dc:language><dc:language>fr</dc:language>"
+                                + "<dc:creator id=\"c-ill\">Bob Illustrator</dc:creator>"
+                                + "<meta refines=\"#c-ill\" property=\"role\" scheme=\"marc:relators\">ill</meta>"
+                                + "<dc:creator id=\"c-aut1\">A. Writer</dc:creator>"
+                                + "<meta refines=\"#c-aut1\" property=\"role\" scheme=\"marc:relators\">aut</meta>"
+                                + "<dc:creator id=\"c-aut2\">Second Writer</dc:creator>"
+                                + "<meta refines=\"#c-aut2\" property=\"role\" scheme=\"marc:relators\">aut</meta>"
+                                + "<dc:creator id=\"c-unroled\">Dana Unroled</dc:creator>"
+                                + "<dc:contributor id=\"c-edt\">Carol Editor</dc:contributor>"
+                                + "<meta refines=\"#c-edt\" property=\"role\" scheme=\"marc:relators\">edt</meta>"
+                                + "<dc:subject>FICTION / Fantasy</dc:subject>"
+                                + "<dc:subject>Number Theory</dc:subject>");
+        rich.put("OEBPS/content.opf", utf8(opf));
+        Path out = dir.resolve("richmeta.pdf");
+        OfficeToPdf.convert(epub("richmeta.epub", rich), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            var info = doc.getDocumentInformation();
+            assertEquals("The Test Book: A Subtitle", info.getTitle());
+            assertEquals("A. Writer; Second Writer", info.getAuthor());
+            assertEquals("FICTION / Fantasy; Number Theory", info.getSubject());
+            assertEquals("en-GB", doc.getDocumentCatalog().getLanguage());
+            var metadata = doc.getDocumentCatalog().getMetadata();
+            assertTrue(metadata != null, "expected an XMP metadata stream");
+            String xmp = new String(metadata.toByteArray(), StandardCharsets.UTF_8);
+            assertTrue(xmp.contains("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">"
+                    + "The Test Book: A Subtitle</rdf:li></rdf:Alt></dc:title>"), xmp);
+            assertTrue(xmp.contains("<dc:creator><rdf:Seq><rdf:li>A. Writer</rdf:li>"
+                    + "<rdf:li>Second Writer</rdf:li></rdf:Seq></dc:creator>"), xmp);
+            assertTrue(xmp.contains("<dc:subject><rdf:Bag><rdf:li>FICTION / Fantasy</rdf:li>"
+                    + "<rdf:li>Number Theory</rdf:li></rdf:Bag></dc:subject>"), xmp);
+            assertTrue(xmp.contains("<dc:language><rdf:Bag><rdf:li>en-GB</rdf:li></rdf:Bag></dc:language>"), xmp);
+            assertTrue(xmp.contains("<dc:identifier>urn:uuid:A1B0D67E-2E81-4DF5-9E67-A64CBE366809</dc:identifier>"), xmp);
+            assertFalse(xmp.contains("Bob Illustrator"), xmp);
+            assertFalse(xmp.contains("Dana Unroled"), xmp);
+            assertFalse(xmp.contains("Carol Editor"), xmp);
+        }
+    }
+
+    @Test
+    void unroledCreatorsAreTheAuthorsWhenNoCreatorIsAnAuthor() throws IOException {
+        Map<String, byte[]> rich = book();
+        String opf = new String(rich.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("<dc:title>The Test Book</dc:title><dc:creator>A. Writer</dc:creator>",
+                        "<dc:title>The Test Book</dc:title><dc:language>fr</dc:language>"
+                                + "<dc:creator id=\"c-ill\">Bob Illustrator</dc:creator>"
+                                + "<meta refines=\"#c-ill\" property=\"role\" scheme=\"marc:relators\">ill</meta>"
+                                + "<dc:creator>A. Writer</dc:creator>"
+                                + "<dc:contributor id=\"c-edt\">Carol Editor</dc:contributor>"
+                                + "<meta refines=\"#c-edt\" property=\"role\" scheme=\"marc:relators\">edt</meta>");
+        rich.put("OEBPS/content.opf", utf8(opf));
+        Path out = dir.resolve("fallbackmeta.pdf");
+        OfficeToPdf.convert(epub("fallbackmeta.epub", rich), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals("A. Writer", doc.getDocumentInformation().getAuthor());
+            assertEquals("fr", doc.getDocumentCatalog().getLanguage());
+        }
+    }
+
+    @Test
+    void legacyOpfRolesSelectTheAuthors() throws IOException {
+        Map<String, byte[]> rich = book();
+        String opf = new String(rich.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">",
+                        "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
+                                + "xmlns:opf=\"http://www.idpf.org/2007/opf\">")
+                .replace("<dc:title>The Test Book</dc:title><dc:creator>A. Writer</dc:creator>",
+                        "<dc:title>The Test Book</dc:title><dc:language>de</dc:language>"
+                                + "<dc:creator opf:role=\"ill\">Bob Illustrator</dc:creator>"
+                                + "<dc:creator opf:role=\"aut\">A. Writer</dc:creator>"
+                                + "<dc:creator opf:role=\"aut\">Second Writer</dc:creator>"
+                                + "<dc:subject>Legacy Subject</dc:subject>");
+        rich.put("OEBPS/content.opf", utf8(opf));
+        Path out = dir.resolve("legacymeta.pdf");
+        OfficeToPdf.convert(epub("legacymeta.epub", rich), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals("A. Writer; Second Writer", doc.getDocumentInformation().getAuthor());
+            assertEquals("de", doc.getDocumentCatalog().getLanguage());
+            assertEquals("Legacy Subject", doc.getDocumentInformation().getSubject());
+        }
+    }
+
+    private Path fixture(String name) throws IOException {
+        Path file = dir.resolve(name);
+        try (var in = EpubToPdfTest.class.getResourceAsStream("/synth/ef11-lang/" + name)) {
+            assertTrue(in != null, name);
+            Files.copy(in, file);
+        }
+        return file;
+    }
+
+    @Test
+    void dcLanguageFixtureReachesThePdfLanguage() throws IOException {
+        Path out = dir.resolve("dc-lang.pdf");
+        OfficeToPdf.convert(fixture("A-dc-language.epub"), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals("en", doc.getDocumentCatalog().getLanguage());
+        }
+    }
+
+    @Test
+    void chapterXmlLangReachesThePdfLanguageWithoutDcLanguage() throws IOException {
+        Path out = dir.resolve("chapter-lang.pdf");
+        OfficeToPdf.convert(fixture("B-chapter-xml-lang.epub"), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals("en", doc.getDocumentCatalog().getLanguage());
+        }
+    }
+
+    @Test
+    void undPackageLanguageFallsBackToTheChapterLanguage() throws IOException {
+        Map<String, byte[]> rich = book();
+        String opf = new String(rich.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("<dc:title>The Test Book</dc:title>",
+                        "<dc:title>The Test Book</dc:title><dc:language>und</dc:language>");
+        rich.put("OEBPS/content.opf", utf8(opf));
+        String one = new String(rich.get("OEBPS/text/one.xhtml"), StandardCharsets.UTF_8)
+                .replace("<html xmlns=\"http://www.w3.org/1999/xhtml\">",
+                        "<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"fr\">");
+        rich.put("OEBPS/text/one.xhtml", utf8(one));
+        Path out = dir.resolve("und-lang.pdf");
+        OfficeToPdf.convert(epub("und-lang.epub", rich), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals("fr", doc.getDocumentCatalog().getLanguage());
+        }
+    }
+
+    @Test
+    void pdfCatalogLanguageBecomesTheEpubDcLanguage() throws IOException {
+        Path epub = dir.resolve("tagged-lang.epub");
+        PdfToEpub.convert(fixture("C-tagged-lang.pdf"), epub, PdfToDocx.Options.defaults());
+        String opf = null;
+        String chapter = null;
+        try (var zip = new ZipInputStream(Files.newInputStream(epub))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                String text = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                if (e.getName().endsWith(".opf")) {
+                    opf = text;
+                } else if (e.getName().endsWith(".xhtml")) {
+                    chapter = text;
+                }
+            }
+        }
+        assertTrue(opf != null && opf.contains("<dc:language>en</dc:language>"), String.valueOf(opf));
+        assertTrue(chapter != null && chapter.contains("xml:lang=\"en\""), String.valueOf(chapter));
     }
 
     @Test
