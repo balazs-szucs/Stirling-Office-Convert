@@ -2,7 +2,11 @@ package stirling.software.officeconvert.slides;
 
 import stirling.software.officeconvert.model.Table;
 
-public record TableShape(float x, float y, Table table) implements SlideShape {
+public record TableShape(float x, float y, Table table, String link, int anchorPage) implements SlideShape {
+
+    public TableShape(float x, float y, Table table) {
+        this(x, y, table, null, -1);
+    }
 
     public float width() {
         float w = 0;

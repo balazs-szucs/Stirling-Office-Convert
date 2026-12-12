@@ -221,10 +221,28 @@ final class SlideBuilder {
         }
     }
 
+    private static PageData.Link covering(PageLayout layout, Box area) {
+        PageData.Link best = null;
+        float bestArea = 0;
+        for (PageData.Link link : layout.page().links()) {
+            float w = Math.min(area.right(), link.right()) - Math.max(area.x(), link.x());
+            float h = Math.min(area.bottom(), link.bottom()) - Math.max(area.top(), link.top());
+            float overlap = w > 0 && h > 0 ? w * h : 0;
+            if (overlap >= 0.5f * area.area() && overlap > bestArea) {
+                best = link;
+                bestArea = overlap;
+            }
+        }
+        return best;
+    }
+
     private void table(PageLayout.TableItem ti, PageLayout layout, AffineTransform toDisplay, Stack stack)
             throws IOException {
-        TableShape t = new TableShape(ti.x(), ti.top(), content.table(ti, layout));
-        Box area = box(frameOf(t));
+        TableShape shape = new TableShape(ti.x(), ti.top(), content.table(ti, layout));
+        Box area = box(frameOf(shape));
+        PageData.Link link = covering(layout, area);
+        TableShape t = link == null ? shape
+                : new TableShape(shape.x(), shape.y(), shape.table(), link.uri(), link.targetPage());
         int order = stack.paint.lastInside(area, Kind.FILL, Kind.STROKE, Kind.TEXT);
         stack.add(t, order, false);
         List<Box> shaded = TableCells.shaded(t);
@@ -292,11 +310,14 @@ final class SlideBuilder {
                         ? stack.paint.lastInside(on, Kind.FILL, Kind.STROKE, Kind.IMAGE, Kind.SHADING)
                         : stack.paint.lastInside(on, Kind.FILL, Kind.STROKE, Kind.IMAGE, Kind.SHADING, Kind.TEXT);
         int firstText = item.behindText() || live != null ? stack.paint.firstInside(on, Kind.TEXT) : -1;
+        PageData.Link link = covering(layout, on);
+        PictureShape shape = new PictureShape(frame, pic, link == null ? null : link.uri(),
+                link == null ? -1 : link.targetPage());
         if (firstText >= 0 && firstText <= order) {
-            stack.addAt(new PictureShape(frame, pic), firstText - 0.5);
+            stack.addAt(shape, firstText - 0.5);
             stack.represented.add(order);
         } else {
-            stack.add(new PictureShape(frame, pic), order, false);
+            stack.add(shape, order, false);
         }
         if (item instanceof PageLayout.FigureItem fi) {
             stack.cover(on);

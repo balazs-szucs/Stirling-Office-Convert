@@ -342,6 +342,19 @@ final class TextXml {
         sb.append("</").append(tag).append('>');
     }
 
+    void shapeLink(StringBuilder sb, String link, int anchorPage) {
+        String target = link == null ? null : stirling.software.officeconvert.sink.Links.safeUrl(link);
+        if (target != null) {
+            sb.append("<a:hlinkClick r:id=\"").append(rels.link(target)).append("\"/>");
+        } else if (anchorPage >= 0) {
+            int slide = links.slideOf(anchorPage);
+            if (slide > 0) {
+                sb.append("<a:hlinkClick r:id=\"").append(rels.slide(slide))
+                        .append("\" action=\"ppaction://hlinksldjump\"/>");
+            }
+        }
+    }
+
     static int spacing(RunStyle s, String text) {
         float spc = s.spacing();
         if (s.scale() != 100) {

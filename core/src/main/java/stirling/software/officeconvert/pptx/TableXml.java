@@ -27,7 +27,9 @@ final class TableXml {
         Map<Table.Cell, Float> offsets = new IdentityHashMap<>();
         Table t = RowPieces.split(shape.table(), shape.y(), offsets);
         sb.append("<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"").append(id).append("\" name=\"Table ").append(id - 1)
-                .append("\"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp=\"1\"/></p:cNvGraphicFramePr><p:nvPr/>")
+                .append("\">");
+        text.shapeLink(sb, shape.link(), shape.anchorPage());
+        sb.append("</p:cNvPr><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp=\"1\"/></p:cNvGraphicFramePr><p:nvPr/>")
                 .append("</p:nvGraphicFramePr><p:xfrm><a:off x=\"").append(Ooxml.offset(shape.x())).append("\" y=\"")
                 .append(Ooxml.offset(shape.y())).append("\"/><a:ext cx=\"").append(Ooxml.emu(shape.width()))
                 .append("\" cy=\"").append(Ooxml.emu(heightOf(t))).append("\"/></p:xfrm>")
