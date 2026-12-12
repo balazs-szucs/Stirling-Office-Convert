@@ -16,6 +16,7 @@ import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSFloat;
 import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -72,6 +73,26 @@ public class GuardedRendererTest {
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     void aRecursiveType3FontDrawsWithoutOverflowing() throws IOException {
         try (PDDocument doc = recursiveType3()) {
+            Watched r = new Watched(doc);
+            r.draw(0, 0.25f, ImageType.RGB);
+            assertTrue(r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void anImageWithACyclicIccAlternateIsLeftOut() throws IOException {
+        try (PDDocument doc = cyclicIccImage()) {
+            Watched r = new Watched(doc);
+            r.draw(0, 0.25f, ImageType.RGB);
+            assertTrue(r.drawer.leftOut());
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aShadingWithACyclicIccAlternateIsLeftOut() throws IOException {
+        try (PDDocument doc = cyclicIccShading()) {
             Watched r = new Watched(doc);
             r.draw(0, 0.25f, ImageType.RGB);
             assertTrue(r.drawer.leftOut());
@@ -180,6 +201,64 @@ public class GuardedRendererTest {
         PDPage page = page(doc, "BT /T 12 Tf 72 700 Td (" + "a".repeat(200) + ") Tj ET");
         page.getResources().getCOSObject().setItem(COSName.FONT, fonts);
         return doc;
+    }
+
+    public static PDDocument cyclicIccImage() throws IOException {
+        PDDocument doc = new PDDocument();
+        COSStream data = doc.getDocument().createCOSStream();
+        try (OutputStream out = data.createOutputStream()) {
+            out.write(new byte[] {0, 64, -64, 0});
+        }
+        data.setItem(COSName.TYPE, COSName.XOBJECT);
+        data.setItem(COSName.SUBTYPE, COSName.IMAGE);
+        data.setInt(COSName.WIDTH, 2);
+        data.setInt(COSName.HEIGHT, 2);
+        data.setItem(COSName.COLORSPACE, cyclicIcc(doc));
+        data.setInt(COSName.BITS_PER_COMPONENT, 8);
+        PDImageXObject image = new PDImageXObject(new PDStream(data), null);
+        PDPage page = page(doc, "q 100 0 0 100 72 600 cm /Im Do Q");
+        page.getResources().put(COSName.getPDFName("Im"), image);
+        return doc;
+    }
+
+    public static PDDocument cyclicIccShading() throws IOException {
+        PDDocument doc = new PDDocument();
+        COSStream function = doc.getDocument().createCOSStream();
+        function.setInt(COSName.FUNCTION_TYPE, 2);
+        function.setItem(COSName.DOMAIN, numbers(0, 1));
+        function.setItem(COSName.C0, numbers(1, 0, 0));
+        function.setItem(COSName.C1, numbers(0, 1, 0));
+        function.setItem(COSName.N, new COSFloat(1));
+        COSDictionary shading = new COSDictionary();
+        shading.setInt(COSName.SHADING_TYPE, 2);
+        shading.setItem(COSName.COLORSPACE, cyclicIcc(doc));
+        shading.setItem(COSName.COORDS, numbers(0, 0, 10, 10));
+        shading.setItem(COSName.DOMAIN, numbers(0, 1));
+        shading.setItem(COSName.FUNCTION, function);
+        shading.setItem(COSName.EXTEND, new COSArray());
+        PDPage page = page(doc, "q 0 0 100 100 re W n /Sh sh Q");
+        COSDictionary shadings = new COSDictionary();
+        shadings.setItem(COSName.getPDFName("Sh"), shading);
+        page.getResources().getCOSObject().setItem(COSName.SHADING, shadings);
+        return doc;
+    }
+
+    // An ICCBased colour space whose /Alternate is itself recurses inside PDFBox when the space is created.
+    private static COSArray cyclicIcc(PDDocument doc) throws IOException {
+        PDStream icc = new PDStream(doc);
+        COSObject ref = new COSObject(icc.getCOSObject());
+        COSArray alternate = new COSArray();
+        alternate.add(COSName.getPDFName("ICCBased"));
+        alternate.add(ref);
+        icc.getCOSObject().setInt(COSName.getPDFName("N"), 3);
+        icc.getCOSObject().setItem(COSName.ALTERNATE, alternate);
+        try (OutputStream out = icc.createOutputStream()) {
+            out.write(new byte[16]);
+        }
+        COSArray space = new COSArray();
+        space.add(COSName.getPDFName("ICCBased"));
+        space.add(ref);
+        return space;
     }
 
     public static PDDocument imageBomb() throws IOException {

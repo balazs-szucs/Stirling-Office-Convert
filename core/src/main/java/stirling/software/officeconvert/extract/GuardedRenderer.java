@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.extract;
 
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.Shape;
@@ -7,21 +8,27 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import org.apache.fontbox.FontBoxFont;
 import org.apache.pdfbox.contentstream.operator.Operator;
+import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
@@ -157,15 +164,80 @@ public class GuardedRenderer extends PDFRenderer {
 
         @Override
         protected Paint getPaint(PDColor color) throws IOException {
+            if (cyclicColourSpace(color.getColorSpace())) {
+                left = true;
+                return Color.BLACK;
+            }
             if (!(color.getColorSpace() instanceof PDPattern)) {
-                return super.getPaint(color);
+                try {
+                    return super.getPaint(color);
+                } catch (StackOverflowError e) {
+                    left = true;
+                    return Color.BLACK;
+                }
             }
             patterns++;
             try {
                 return super.getPaint(color);
+            } catch (StackOverflowError e) {
+                left = true;
+                return Color.BLACK;
             } finally {
                 patterns--;
             }
+        }
+
+        // An ICCBased (or Separation/DeviceN/Indexed) colour space whose alternate/base is itself recurses inside PDFBox.
+        private static boolean cyclicColourSpace(PDColorSpace space) {
+            return space != null && cyclic(space.getCOSObject());
+        }
+
+        private static boolean cyclic(COSBase space) {
+            try {
+                return cyclic(space, Collections.newSetFromMap(new IdentityHashMap<>()));
+            } catch (RuntimeException e) {
+                return false;
+            }
+        }
+
+        private static boolean cyclic(COSBase base, Set<COSBase> path) {
+            if (base == null) {
+                return false;
+            }
+            COSBase obj = base instanceof COSObject ref ? ref.getObject() : base;
+            if (obj == null) {
+                return false;
+            }
+            if (!path.add(obj)) {
+                return true;
+            }
+            try {
+                if (obj instanceof COSArray array && array.size() >= 2) {
+                    String head = head(array.get(0));
+                    return switch (head) {
+                        case "ICCBased", "Indexed" -> cyclic(array.get(1), path);
+                        case "Separation", "DeviceN" -> array.size() > 2 && cyclic(array.get(2), path);
+                        case "Pattern" -> cyclic(array.get(1), path);
+                        default -> false;
+                    };
+                }
+                if (obj instanceof COSDictionary dict) {
+                    COSBase alternate = dict.getItem(COSName.ALTERNATE);
+                    return alternate != null && cyclic(alternate, path);
+                }
+                return false;
+            } finally {
+                path.remove(obj);
+            }
+        }
+
+        private static String head(COSBase base) {
+            COSBase obj = base instanceof COSObject ref ? ref.getObject() : base;
+            if (!(obj instanceof COSName name)) {
+                return "";
+            }
+            String n = name.getName();
+            return n.startsWith("/") ? n.substring(1) : n;
         }
 
         @Override
@@ -179,13 +251,22 @@ public class GuardedRenderer extends PDFRenderer {
                 return;
             }
             if (!PAINTS.contains(operator.getName())) {
-                super.processOperator(operator, operands);
+                try {
+                    super.processOperator(operator, operands);
+                } catch (StackOverflowError e) {
+                    BrokenOperators.skip(operator, e);
+                    left = true;
+                }
                 return;
             }
             try {
                 super.processOperator(operator, operands);
             } catch (RuntimeException e) {
                 getLinePath().reset();
+                left = true;
+            } catch (StackOverflowError e) {
+                getLinePath().reset();
+                BrokenOperators.skip(operator, e);
                 left = true;
             }
         }
@@ -210,13 +291,24 @@ public class GuardedRenderer extends PDFRenderer {
 
         @Override
         public void drawImage(PDImage pdImage) throws IOException {
-            if (pdImage instanceof PDImageXObject x && !StrictFilters.decodable(x.getCOSObject())) {
-                return;
-            }
-            PDImage fitted = ImageBudget.fitted(pdImage);
-            if (fitted != null) {
-                super.drawImage(fitted);
-            } else {
+            try {
+                if (pdImage instanceof PDImageXObject x && !StrictFilters.decodable(x.getCOSObject())) {
+                    return;
+                }
+                COSBase space = pdImage.getCOSObject() == null ? null
+                        : pdImage.getCOSObject().getDictionaryObject(COSName.COLORSPACE);
+                if (cyclic(space)) {
+                    left = true;
+                    return;
+                }
+                PDImage fitted = ImageBudget.fitted(pdImage);
+                if (fitted != null) {
+                    super.drawImage(fitted);
+                } else {
+                    left = true;
+                }
+            } catch (StackOverflowError e) {
+                // e.g. a cyclic JBIG2Globals or colour space reached while decoding the image
                 left = true;
             }
         }
