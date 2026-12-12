@@ -137,6 +137,130 @@ public class GuardedRendererTest {
         }
     }
 
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void anUncolouredD1GlyphIgnoresScnColour() throws IOException {
+        // d1 glyphs specify shape only; colour operators shall be ignored and
+        // the glyph paints with the colour current when it is shown (blue here).
+        try (PDDocument doc = type3Doc(
+                "1000 0 0 0 1000 1000 d1 1 0 0 scn 0 0 1000 1000 re f", "0 0 1 rg", null)) {
+            BufferedImage image = new Watched(doc).draw(0, 1f, ImageType.RGB);
+            assertEquals(0x0000FF, image.getRGB(100, 100) & 0xFFFFFF);
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void anUncolouredD1GlyphIgnoresPatternColour() throws IOException {
+        try (PDDocument doc = type3Doc(
+                "1000 0 0 0 1000 1000 d1 /Pattern cs /P1 scn 0 0 1000 1000 re f", "0 g", GuardedRendererTest::patternResources)) {
+            BufferedImage image = new Watched(doc).draw(0, 1f, ImageType.RGB);
+            assertEquals(0x000000, image.getRGB(100, 100) & 0xFFFFFF);
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void anUncolouredD1GlyphIgnoresShadingFill() throws IOException {
+        try (PDDocument doc = type3Doc(
+                "1000 0 0 0 1000 1000 d1 0 0 1000 1000 re W n /S sh", "0 0 1 rg", GuardedRendererTest::shadingResources)) {
+            BufferedImage image = new Watched(doc).draw(0, 1f, ImageType.RGB);
+            assertEquals(0xFFFFFF, image.getRGB(100, 100) & 0xFFFFFF);
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void aColouredD0GlyphKeepsItsScnColour() throws IOException {
+        try (PDDocument doc = type3Doc(
+                "1000 0 d0 /DeviceRGB cs 1 0 0 scn 0 0 1000 1000 re f", "0 0 1 rg", null)) {
+            BufferedImage image = new Watched(doc).draw(0, 1f, ImageType.RGB);
+            assertEquals(0xFF0000, image.getRGB(100, 100) & 0xFFFFFF);
+        }
+    }
+
+    static PDDocument type3Doc(String glyph, String pageColour,
+            java.util.function.Function<PDDocument, COSDictionary> fontResources) throws IOException {
+        PDDocument doc = new PDDocument();
+        COSStream proc = doc.getDocument().createCOSStream();
+        write(proc, glyph);
+        COSDictionary font = new COSDictionary();
+        font.setItem(COSName.TYPE, COSName.FONT);
+        font.setItem(COSName.SUBTYPE, COSName.TYPE3);
+        font.setItem(COSName.FONT_BBOX, numbers(0, 0, 1000, 1000));
+        font.setItem(COSName.FONT_MATRIX, numbers(0.001f, 0, 0, 0.001f, 0, 0));
+        COSDictionary procs = new COSDictionary();
+        procs.setItem(COSName.getPDFName("a"), proc);
+        font.setItem(COSName.CHAR_PROCS, procs);
+        COSDictionary encoding = new COSDictionary();
+        COSArray differences = new COSArray();
+        differences.add(COSInteger.get(97));
+        differences.add(COSName.getPDFName("a"));
+        encoding.setItem(COSName.DIFFERENCES, differences);
+        font.setItem(COSName.ENCODING, encoding);
+        font.setInt(COSName.FIRST_CHAR, 97);
+        font.setInt(COSName.LAST_CHAR, 97);
+        font.setItem(COSName.WIDTHS, numbers(1000));
+        if (fontResources != null) {
+            font.setItem(COSName.RESOURCES, fontResources.apply(doc));
+        }
+        PDPage page = new PDPage(new PDRectangle(200, 200));
+        page.setResources(new PDResources());
+        COSDictionary fonts = new COSDictionary();
+        fonts.setItem(COSName.getPDFName("T"), font);
+        page.getResources().getCOSObject().setItem(COSName.FONT, fonts);
+        PDStream stream = new PDStream(doc);
+        write(stream.getCOSObject(), pageColour + " BT /T 100 Tf 50 50 Td (a) Tj ET");
+        page.setContents(stream);
+        doc.addPage(page);
+        return doc;
+    }
+
+    private static COSDictionary patternResources(PDDocument doc) {
+        COSStream pattern = doc.getDocument().createCOSStream();
+        try {
+            write(pattern, "1 0 0 rg 0 0 1000 1000 re f");
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+        pattern.setInt(COSName.PATTERN_TYPE, 1);
+        pattern.setInt(COSName.PAINT_TYPE, 1);
+        pattern.setInt(COSName.TILING_TYPE, 1);
+        pattern.setItem(COSName.BBOX, numbers(0, 0, 1000, 1000));
+        pattern.setInt(COSName.getPDFName("XStep"), 1000);
+        pattern.setInt(COSName.getPDFName("YStep"), 1000);
+        pattern.setItem(COSName.MATRIX, numbers(0.001f, 0, 0, 0.001f, 0, 0));
+        pattern.setItem(COSName.RESOURCES, new COSDictionary());
+        COSDictionary patterns = new COSDictionary();
+        patterns.setItem(COSName.getPDFName("P1"), pattern);
+        COSDictionary resources = new COSDictionary();
+        resources.setItem(COSName.PATTERN, patterns);
+        return resources;
+    }
+
+    private static COSDictionary shadingResources(PDDocument doc) {
+        COSDictionary function = new COSDictionary();
+        function.setInt(COSName.FUNCTION_TYPE, 2);
+        function.setItem(COSName.DOMAIN, numbers(0, 1));
+        function.setItem(COSName.C0, numbers(1, 0, 0));
+        function.setItem(COSName.C1, numbers(0, 1, 0));
+        function.setInt(COSName.N, 1);
+        COSDictionary shading = new COSDictionary();
+        shading.setInt(COSName.SHADING_TYPE, 2);
+        shading.setItem(COSName.COLORSPACE, COSName.DEVICERGB);
+        shading.setItem(COSName.COORDS, numbers(0, 0, 1000, 0));
+        shading.setItem(COSName.FUNCTION, function);
+        COSArray extend = new COSArray();
+        extend.add(org.apache.pdfbox.cos.COSBoolean.TRUE);
+        extend.add(org.apache.pdfbox.cos.COSBoolean.TRUE);
+        shading.setItem(COSName.EXTEND, extend);
+        COSDictionary shadings = new COSDictionary();
+        shadings.setItem(COSName.getPDFName("S"), shading);
+        COSDictionary resources = new COSDictionary();
+        resources.setItem(COSName.SHADING, shadings);
+        return resources;
+    }
+
     public static PDDocument fanOut() throws IOException {
         PDDocument doc = new PDDocument();
         PDFormXObject a = form(doc);

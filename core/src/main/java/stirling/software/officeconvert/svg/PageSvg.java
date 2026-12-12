@@ -80,6 +80,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
 
     private static final Set<String> GENERATED = Set.of("Circle", "Highlight", "Ink", "Popup", "Square",
             "Squiggly", "StrikeOut", "Text", "Underline");
+    private static final Set<String> IGNORED_COLOUR_OPS = Set.of("sc", "SC", "scn", "SCN", "sh");
     private static final COSName MATTE = COSName.getPDFName("Matte");
     private static final AffineTransform FLIP = new AffineTransform(1, 0, 0, -1, 0, 0);
 
@@ -240,6 +241,12 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         }
         Operator painted = hidden.painted(operator, operands, getResources());
         if (painted == null) {
+            return;
+        }
+        // PDFBox honours isShouldProcessColorOperators() only for cs/rg/g/k;
+        // sc/scn/sh must also be ignored in d1 Type3 glyphs and uncoloured
+        // tiling patterns (ISO 32000-2, 8.6.8), leaving the inherited colour.
+        if (!isShouldProcessColorOperators() && IGNORED_COLOUR_OPS.contains(operator.getName())) {
             return;
         }
         try {
