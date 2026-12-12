@@ -27,8 +27,11 @@ final class GitHubBlocks implements PostProcessor {
 
     private static final Set<String> ALERTS = Set.of("note", "tip", "important", "warning", "caution");
 
+    // A filtered element and everything up to its end tag: the end tag is the boundary the CommonMark
+    // block already found, and escaping only the filtered tags would leave their content live markup
+    // for the next parser. The name must end where an HTML tokenizer ends a tag name.
     private static final Pattern FILTERED = Pattern.compile(
-            "<(?=/?(?i:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(?:[ \\t\\n\\r\\f>]|/>))");
+            "<(/?)(?i:(title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext))(?=[ \\t\\n\\r\\f/>]|$)");
 
     private static final Pattern DETAILS = Pattern.compile("<(?i:details)(?=[ \\t\\n\\r\\f>/])");
 
@@ -66,7 +69,10 @@ final class GitHubBlocks implements PostProcessor {
 
             @Override
             public void visit(HtmlBlock html) {
-                html.setLiteral(raw(html.getLiteral()));
+                // Comments, processing instructions, declarations and CDATA blocks render nothing.
+                // Passed through, their text would be re-read by the HTML layout parser, which ends
+                // such constructs at its own boundaries (the first '>') and leaks the rest as content.
+                html.setLiteral(inert(html.getLiteral()) ? "" : raw(html.getLiteral()));
             }
 
             @Override
@@ -180,7 +186,65 @@ final class GitHubBlocks implements PostProcessor {
     }
 
     static String filter(String html) {
-        return html == null || html.indexOf('<') < 0 ? html : FILTERED.matcher(html).replaceAll("&lt;");
+        if (html == null || html.indexOf('<') < 0) {
+            return html;
+        }
+        Matcher m = FILTERED.matcher(html);
+        StringBuilder b = null;
+        int last = 0;
+        while (m.find()) {
+            int end;
+            if (!m.group(1).isEmpty()) {
+                end = pastTag(html, m.end());
+            } else {
+                int close = closeOf(html, m.group(2), m.end());
+                end = close < 0 ? html.length() : pastTag(html, close + 2 + m.group(2).length());
+            }
+            if (b == null) {
+                b = new StringBuilder(html.length() + 16);
+            }
+            b.append(html, last, m.start()).append(html.substring(m.start(), end).replace("<", "&lt;"));
+            last = end;
+            if (end >= html.length()) {
+                break;
+            }
+            m.region(end, html.length());
+        }
+        return b == null ? html : b.append(html, last, html.length()).toString();
+    }
+
+    private static int pastTag(String html, int from) {
+        int gt = html.indexOf('>', from);
+        return gt < 0 ? html.length() : gt + 1;
+    }
+
+    private static int closeOf(String html, String tag, int from) {
+        String needle = "</" + tag;
+        for (int i = html.indexOf('<', from); i >= 0; i = html.indexOf('<', i + 1)) {
+            if (html.regionMatches(true, i, needle, 0, needle.length())) {
+                int after = i + needle.length();
+                if (after >= html.length() || isTagDelim(html.charAt(after))) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isTagDelim(char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '/' || c == '>';
+    }
+
+    private static boolean inert(String html) {
+        if (html == null) {
+            return false;
+        }
+        String s = html.stripLeading();
+        if (s.startsWith("<!--") || s.startsWith("<?") || s.startsWith("<![CDATA[")) {
+            return true;
+        }
+        return s.length() > 2 && s.charAt(0) == '<' && s.charAt(1) == '!'
+                && (s.charAt(2) >= 'A' && s.charAt(2) <= 'Z' || s.charAt(2) >= 'a' && s.charAt(2) <= 'z');
     }
 
     private static void headingId(Heading heading) {

@@ -17,6 +17,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import javax.imageio.ImageIO;
 
@@ -36,6 +38,7 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import stirling.software.officeconvert.OfficeConvert;
 import stirling.software.officeconvert.topdf.OfficeToPdf.Format;
 import stirling.software.officeconvert.topdf.testing.Fixtures;
 
@@ -140,6 +143,47 @@ class MarkdownToPdfTest {
             assertFalse(text.contains("title:"), text);
             assertTrue(text.contains("widget --serve --port 8080"), text);
             assertTrue(text.contains("verbose"), text);
+        }
+    }
+
+    @Test
+    void filteredAndInertBlocksStayInertInPdfDocxAndEpub() throws IOException {
+        String md = "# Doc\n\n<script>var x = \"<p>scriptcanary</p>\";</script>\n\n"
+                + "<?php echo \"<p>piccanary</p>\"; ?>\n\n<![CDATA[ <p>cdatacanary</p> ]]>\n\n<!-- <p>commentcanary</p> -->\n\nAfter\n";
+        Path page = write("inert.md", md);
+        try (PDDocument doc = convert(page, OPTIONS)) {
+            String text = new PDFTextStripper().getText(doc);
+            assertFalse(text.contains("piccanary"), text);
+            assertFalse(text.contains("cdatacanary"), text);
+            assertFalse(text.contains("commentcanary"), text);
+            assertTrue(text.contains("<p>scriptcanary</p>"), text);
+            assertTrue(text.contains("After"), text);
+        }
+        Path pdf = dir.resolve("inert.md.pdf");
+        Path docx = dir.resolve("inert.docx");
+        OfficeConvert.convert(pdf, docx, OfficeConvert.Format.DOCX, OfficeConvert.Settings.defaults());
+        String word = zipEntry(docx, "word/document.xml");
+        assertFalse(word.contains("piccanary"), word);
+        assertFalse(word.contains("cdatacanary"), word);
+        assertTrue(word.contains("&lt;p&gt;scriptcanary"), word);
+        assertFalse(word.contains("<script"), word);
+        Path epub = dir.resolve("inert.epub");
+        OfficeConvert.convert(pdf, epub, OfficeConvert.Format.EPUB, OfficeConvert.Settings.defaults());
+        String book = zipEntry(epub, null);
+        assertFalse(book.contains("piccanary"), book);
+        assertFalse(book.contains("cdatacanary"), book);
+        assertTrue(book.contains("&lt;p&gt;scriptcanary"), book);
+        assertFalse(book.contains("<script"), book);
+    }
+
+    private static String zipEntry(Path zip, String wanted) throws IOException {
+        try (ZipFile file = new ZipFile(zip.toFile())) {
+            ZipEntry entry = wanted != null ? file.getEntry(wanted) : file.stream()
+                    .filter(e -> e.getName().endsWith(".xhtml") || e.getName().endsWith(".html")).findFirst().orElse(null);
+            assertTrue(entry != null, zip + " has no " + wanted);
+            try (var in = file.getInputStream(entry)) {
+                return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
         }
     }
 

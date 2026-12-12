@@ -179,6 +179,61 @@ class MarkdownPageTest {
     }
 
     @Test
+    void filteredBlocksEscapeTheirWholeContent() {
+        String html = body("<script>\nvar x = \"<p>one</p>\";\n</script>\n\n<style>\np { content: \"<p>two</p>\"; }\n</style>\n\n"
+                + "<textarea>\n<b>three</b>\n</textarea>\n\n<xmp>\n<p>four</p>\n</xmp>\n\n<iframe>\n<p>five</p>\n</iframe>\n\n"
+                + "<title>\n<p>six</p>\n</title>\n\n<plaintext>\n<p>seven</p>\n\nAfter\n");
+        for (String word : new String[] {"one", "two", "four", "five", "six", "seven"}) {
+            assertFalse(html.contains("<p>" + word + "</p>"), html);
+            assertTrue(html.contains("&lt;p>" + word + "&lt;/p>"), html);
+        }
+        assertFalse(html.contains("<b>three</b>"), html);
+        assertTrue(html.contains("&lt;b>three&lt;/b>"), html);
+        assertTrue(html.contains("<p>After</p>"), html);
+    }
+
+    @Test
+    void filteredTagsEndWhereHtmlTagNamesEnd() {
+        assertEquals("&lt;script/src=\"x.js\">alert&lt;/script>",
+                GitHubBlocks.filter("<script/src=\"x.js\">alert</script>"));
+        assertEquals("&lt;script", GitHubBlocks.filter("<script"));
+        assertTrue(body("<div>\n<script/src=\"x.js\">alert(1)</script>\n</div>\n\nAfter\n")
+                .contains("&lt;script/src="));
+    }
+
+    @Test
+    void commentsPisDeclarationsAndCdataRenderNothing() {
+        String html = body("<!-- <p>hidden1</p> -->\n\n<!-- a > <p>hidden5</p> -->\n\n<?php echo \"<p>hidden2</p>\"; ?>\n\n"
+                + "<![CDATA[ <p>hidden3</p> ]]>\n\n<!ENTITY x \"hidden4\">\n\nAfter\n");
+        for (String word : new String[] {"hidden1", "hidden2", "hidden3", "hidden4", "hidden5"}) {
+            assertFalse(html.contains(word), html);
+        }
+        assertTrue(html.contains("<p>After</p>"), html);
+    }
+
+    @Test
+    void htmlBlockBoundariesFollowTheCommonMarkConditions() {
+        // Type 1 ends at the line with its end tag, even inside a string, and blank lines inside do not end it.
+        String script = body("<script>\nalert(1)\n\nmore-alert\n\n</script>\n\n# AfterHead\n");
+        assertTrue(script.contains("more-alert"), script);
+        assertTrue(script.contains("<h1 id=\"afterhead\">AfterHead</h1>"), script);
+        assertTrue(body("<script>\nvar s = \"</script>\";\nAfter close\n</script>\n\nNext\n")
+                .contains("<p>After close\n"), body("<script>\nvar s = \"</script>\";\nAfter close\n</script>\n\nNext\n"));
+        // Type 6 ends at a blank line and can interrupt a paragraph; markup inside is not parsed as Markdown.
+        String div = body("<div>\n*raw*\n\n**cooked**\n");
+        assertTrue(div.contains("*raw*"), div);
+        assertTrue(div.contains("<strong>cooked</strong>"), div);
+        assertTrue(body("Para\n<div>x</div>\n").contains("<p>Para</p>"));
+        // Type 7 cannot interrupt a paragraph.
+        String span = body("Para\n<span>\nmore *md*\n");
+        assertTrue(span.contains("<p>Para\n<span>\nmore <em>md</em></p>"), span);
+        // Type 1 pre keeps blank lines and literal asterisks.
+        String pre = body("<pre>\nline1\n\n**notbold**\n</pre>\n\nAfter **bold**\n");
+        assertTrue(pre.contains("**notbold**"), pre);
+        assertTrue(pre.contains("<strong>bold</strong>"), pre);
+    }
+
+    @Test
     void headingIdsStayUnique() {
         String html = body("# a\n# a\n# a-1\n# Intro {#intro}\n# Intro\n# Fn 1\n\nNote[^1]\n\n[^1]: x\n");
         for (String id : new String[] {"a", "a-1", "a-1-1", "intro", "intro-1", "fn-1-1"}) {
