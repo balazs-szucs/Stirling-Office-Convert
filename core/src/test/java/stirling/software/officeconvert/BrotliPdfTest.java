@@ -2,6 +2,7 @@ package stirling.software.officeconvert;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -54,6 +55,18 @@ class BrotliPdfTest {
         String expected = OfficeConvert.text(flate);
         assertTrue(expected.contains("Brotli streams read like Flate ones"), expected);
         assertEquals(expected, OfficeConvert.text(brotli));
+    }
+
+    @Test
+    void aBrotliObjectStreamHoldingAnArrayPageRootIsSalvagedAndConverts() throws IOException {
+        Path brotli = write("packed-array-root-brotli", packed(BROTLI, BrotliData::stored, 0, "[3 0 R]"));
+        Path flate = write("packed-array-root-flate", packed(FLATE, BrotliPdfTest::deflate, 0, "[3 0 R]"));
+        assertTrue(OfficeConvert.text(flate).contains("Brotli streams read like Flate ones"));
+        assertTrue(OfficeConvert.text(brotli).contains("Brotli streams read like Flate ones"));
+        try (PDDocument doc = PdfFiles.open(brotli, null)) {
+            assertEquals(1, doc.getNumberOfPages());
+            assertNotNull(PdfFiles.repairs(doc).salvaged());
+        }
     }
 
     @Test
@@ -240,7 +253,11 @@ class BrotliPdfTest {
     }
 
     private static byte[] packed(String filter, UnaryOperator<byte[]> encoding, int padding) {
-        String[] objects = {"<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        return packed(filter, encoding, padding, "<</Type/Pages/Kids[3 0 R]/Count 1>>");
+    }
+
+    private static byte[] packed(String filter, UnaryOperator<byte[]> encoding, int padding, String pages) {
+        String[] objects = {"<</Type/Catalog/Pages 2 0 R>>", pages,
             "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>", FONT};
         StringBuilder head = new StringBuilder();
         StringBuilder body = new StringBuilder();
