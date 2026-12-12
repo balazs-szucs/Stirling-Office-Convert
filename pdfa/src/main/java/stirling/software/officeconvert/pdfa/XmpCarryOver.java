@@ -212,9 +212,38 @@ final class XmpCarryOver {
     }
 
     static Document parse(byte[] xmp) {
-        if (!XmpBounds.allows(xmp)) {
-            return null;
+        if (XmpBounds.allows(xmp)) {
+            Document parsed = tryParse(xmp);
+            if (parsed != null) {
+                return parsed;
+            }
         }
+        // One character that XML 1.0 forbids must not discard the whole packet: the bounds
+        // scan and the parser both reject such bytes, so drop forbidden code points and
+        // parse again. Structural damage (unclosed tags) and oversized packets still fail.
+        byte[] salvaged = withoutInvalidXmlChars(xmp);
+        return salvaged != null && XmpBounds.allows(salvaged) ? tryParse(salvaged) : null;
+    }
+
+    private static byte[] withoutInvalidXmlChars(byte[] xmp) {
+        String text = new String(xmp, java.nio.charset.StandardCharsets.UTF_8);
+        StringBuilder cleaned = new StringBuilder(text.length());
+        boolean changed = false;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            boolean ok = cp == 0x9 || cp == 0xA || cp == 0xD || cp >= 0x20 && cp <= 0xD7FF
+                    || cp >= 0xE000 && cp <= 0xFFFD || cp >= 0x10000 && cp <= 0x10FFFF;
+            if (ok) {
+                cleaned.appendCodePoint(cp);
+            } else {
+                changed = true;
+            }
+        }
+        return changed ? cleaned.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8) : null;
+    }
+
+    private static Document tryParse(byte[] xmp) {
         try {
             DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
             f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);

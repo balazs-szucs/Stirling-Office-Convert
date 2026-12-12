@@ -95,6 +95,10 @@ final class Annotations {
                 continue;
             }
             if (flatten) {
+                if ((flags & INVISIBLE) != 0) {
+                    report.warn("Removed an invisible %s annotation, which PDF/A-1 does not allow its type", type);
+                    continue;
+                }
                 try {
                     AnnotationFlatten.run(doc, page, a);
                     report.warn("Drew a %s annotation into the page, as PDF/A-1 does not allow its type", type);
@@ -206,7 +210,7 @@ final class Annotations {
         if (!MULTIMEDIA.contains(type) && !(level.part() == 1 && "Watermark".equals(type))) {
             return false;
         }
-        if ((a.getInt(COSName.F, 0) & (HIDDEN | NO_VIEW)) != 0) {
+        if ((a.getInt(COSName.F, 0) & (HIDDEN | NO_VIEW | INVISIBLE)) != 0) {
             return false;
         }
         COSDictionary ap = ContentGraph.dict(a.getDictionaryObject(COSName.AP));
