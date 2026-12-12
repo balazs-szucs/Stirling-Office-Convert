@@ -287,6 +287,25 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void gridFitContentAndMinContentTracksSizeToContent() throws IOException {
+        String words = "hello world this is a long piece of text that keeps going and going with many words";
+        Laid fit = lay("""
+                <html><head><style>body{margin:0}</style></head><body>
+                <div style="display:grid;grid-template-columns:fit-content(200px) 1fr"><div>WORDS</div><div>side</div></div>
+                </body></html>""".replace("WORDS", words));
+        float fitTrack = fit.word("side").left() - fit.word("hello").left();
+        assertTrue(fitTrack > 120 && fitTrack < 180, "fit track " + fitTrack);
+        assertTrue(fit.word("words").top() > fit.word("hello").top() + 5, fit.words().toString());
+
+        Laid least = lay("""
+                <html><head><style>body{margin:0}</style></head><body>
+                <div style="display:grid;grid-template-columns:min-content 1fr"><div>aaaaaaaaaaaaaaaaaaaa bbbb cccc</div><div>side</div></div>
+                </body></html>""");
+        float leastTrack = least.word("side").left() - least.word("aaaaaaaaaaaaaaaaaaaa").left();
+        assertTrue(leastTrack > 90 && leastTrack < 180, "min-content track " + leastTrack);
+    }
+
+    @Test
     void blocksThatAvoidBreaksMoveWholeToTheNextPage() throws IOException {
         String words = "Clause text that is long enough to fill several lines of the box on the page. ".repeat(9);
         for (String box : new String[] {"border:1px solid #999;padding:8px", "margin:0"}) {
