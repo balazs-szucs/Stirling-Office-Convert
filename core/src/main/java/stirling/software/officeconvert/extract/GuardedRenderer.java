@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.extract;
 
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.Shape;
@@ -163,6 +164,13 @@ public class GuardedRenderer extends PDFRenderer {
             patterns++;
             try {
                 return super.getPaint(color);
+            } catch (InterruptedIOException e) {
+                throw e;
+            } catch (IOException | RuntimeException e) {
+                // An unusable pattern resource (no /BBox, an unknown /PatternType,
+                // an unknown /ShadingType): leave this paint out, keep the page.
+                left = true;
+                return new Color(0, 0, 0, 0);
             } finally {
                 patterns--;
             }
@@ -184,7 +192,10 @@ public class GuardedRenderer extends PDFRenderer {
             }
             try {
                 super.processOperator(operator, operands);
-            } catch (RuntimeException e) {
+            } catch (InterruptedIOException e) {
+                throw e;
+            } catch (IOException | RuntimeException e) {
+                // e.g. an `sh` naming a shading of unknown type: skip this paint.
                 getLinePath().reset();
                 left = true;
             }

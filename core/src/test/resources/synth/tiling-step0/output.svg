@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="200pt" height="200pt" viewBox="0 0 200 200" xml:space="preserve">
+<defs>
+<pattern id="p1" patternUnits="userSpaceOnUse" x="0" y="0" width="20" height="20" patternTransform="matrix(1 0 0 -1 0 200)"><g transform="translate(0 0)">
+<path d="M0 0L20 0L20 20L0 20Z" fill="#ff0000"/>
+</g></pattern>
+</defs>
+<rect width="200" height="200" fill="#fff"/>
+<path d="M0 200L200 200L200 0L0 0Z" fill="url(#p1)"/>
+</svg>

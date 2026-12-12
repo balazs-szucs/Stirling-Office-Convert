@@ -665,26 +665,46 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         PDColor color = stroke ? gs.getStrokingColor() : gs.getNonStrokingColor();
         double alpha = stroke ? gs.getAlphaConstant() : gs.getNonStrokeAlphaConstant();
         if (color != null && color.getColorSpace() instanceof PDPattern pattern) {
+            PDAbstractPattern p;
             try {
-                PDAbstractPattern p = pattern.getPattern(color);
-                if (p == null) {
-                    return Paint.NONE;
-                }
+                p = pattern.getPattern(color);
+            } catch (IOException | RuntimeException e) {
+                // An unknown or missing /PatternType: the fill paints nothing.
+                return Paint.NONE;
+            }
+            if (p == null) {
+                return Paint.NONE;
+            }
+            try {
                 AffineTransform t = new AffineTransform(out.toSvg);
                 t.concatenate(Matrix.concatenate(getInitialMatrix(), p.getMatrix()).createAffineTransform());
                 AffineTransform inverse = element == null ? new AffineTransform() : element.createInverse();
                 AffineTransform local = new AffineTransform(inverse);
                 local.concatenate(t);
-                if (p instanceof PDShadingPattern sp && sp.getShading() != null) {
+                if (p instanceof PDShadingPattern sp) {
+                    PDShading shading;
+                    try {
+                        shading = sp.getShading();
+                    } catch (IOException | RuntimeException e) {
+                        // An unknown /ShadingType, or no /Shading at all: paint nothing.
+                        return Paint.NONE;
+                    }
+                    if (shading == null) {
+                        return Paint.NONE;
+                    }
                     Rectangle2D localArea = area == null ? null : inverse.createTransformedShape(area).getBounds2D();
                     String body = localArea == null ? null
-                            : Shades.gradient(sp.getShading(), local, localArea, "\u0001");
+                            : Shades.gradient(shading, local, localArea, "\u0001");
                     if (body != null) {
                         return new Paint("url(#" + define("g", body) + ")", alpha, null, null);
                     }
-                    return new Paint(null, alpha, sp.getShading(), t);
+                    return new Paint(null, alpha, shading, t);
                 }
                 if (p instanceof PDTilingPattern tp) {
+                    if (tp.getBBox() == null) {
+                        // Without the required /BBox the tile cannot repeat: paint nothing.
+                        return Paint.NONE;
+                    }
                     String id = tile(tp, color, pattern.getUnderlyingColorSpace(), local);
                     if (id != null) {
                         return new Paint("url(#" + id + ")", alpha, null, null);
@@ -701,9 +721,19 @@ final class PageSvg extends PDFGraphicsStreamEngine {
     private String tile(PDTilingPattern tp, PDColor color, PDColorSpace underlying, AffineTransform t)
             throws IOException {
         PDRectangle bbox = tp.getBBox();
+        if (bbox == null || depth >= MAX_DEPTH) {
+            return null;
+        }
         float xs = Math.abs(tp.getXStep());
         float ys = Math.abs(tp.getYStep());
-        if (bbox == null || depth >= MAX_DEPTH || !(xs > 0) || !(ys > 0) || !Float.isFinite(xs) || !Float.isFinite(ys)) {
+        // A zero step defaults to the BBox size (MuPDF and PDFBox getAnchorRect).
+        if (xs == 0) {
+            xs = Math.abs(bbox.getWidth());
+        }
+        if (ys == 0) {
+            ys = Math.abs(bbox.getHeight());
+        }
+        if (!(xs > 0) || !(ys > 0) || !Float.isFinite(xs) || !Float.isFinite(ys)) {
             return null;
         }
         boolean uncoloured = tp.getPaintType() == PDTilingPattern.PAINT_UNCOLORED;
@@ -1093,7 +1123,13 @@ final class PageSvg extends PDFGraphicsStreamEngine {
 
     @Override
     public void shadingFill(COSName name) throws IOException {
-        PDShading shading = getResources().getShading(name);
+        PDShading shading;
+        try {
+            shading = getResources().getShading(name);
+        } catch (IOException | RuntimeException e) {
+            // An unknown or missing /ShadingType: paint nothing, keep the page.
+            return;
+        }
         if (shading == null) {
             return;
         }

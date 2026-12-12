@@ -119,7 +119,8 @@ final class Shades {
             extend = new boolean[] {extend[1], extend[0]};
         }
         double d = Math.hypot(x1 - x0, y1 - y0);
-        if (!(r1 > 0) || d + r0 > r1 + 1e-6 * Math.max(1, r1)) {
+        if (!(r1 > 0) || r1 <= r0 || d + r0 > r1 + 1e-6 * Math.max(1, r1)) {
+            // Equal radii are a degenerate cone: MuPDF paints nothing there.
             return null;
         }
         double hi = 1;
@@ -222,7 +223,11 @@ final class Shades {
         float t0 = 0;
         float t1 = 1;
         COSArray domain = s.getDomain();
-        if (domain != null && domain.size() >= 2 && domain.get(0) instanceof COSNumber a
+        if (domain != null && domain.size() == 1 && domain.get(0) instanceof COSNumber a) {
+            // A one-element /Domain pads its second value with the first (MuPDF).
+            t0 = a.floatValue();
+            t1 = t0;
+        } else if (domain != null && domain.size() >= 2 && domain.get(0) instanceof COSNumber a
                 && domain.get(1) instanceof COSNumber b) {
             t0 = a.floatValue();
             t1 = b.floatValue();

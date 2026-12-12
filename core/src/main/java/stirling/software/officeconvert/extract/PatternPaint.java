@@ -70,7 +70,14 @@ final class PatternPaint {
         float t0 = 0;
         float t1 = 1;
         COSArray domain = shading.getCOSObject().getCOSArray(COSName.DOMAIN);
-        if (domain != null && domain.size() >= 2) {
+        if (domain != null && domain.size() == 1) {
+            // A one-element /Domain pads its second value with the first (MuPDF).
+            float[] d = domain.toFloatArray();
+            if (d.length == 1) {
+                t0 = d[0];
+                t1 = d[0];
+            }
+        } else if (domain != null && domain.size() >= 2) {
             float[] d = domain.toFloatArray();
             t0 = d[0];
             t1 = d[1];

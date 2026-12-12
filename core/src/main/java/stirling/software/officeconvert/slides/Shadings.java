@@ -10,6 +10,7 @@ import java.util.List;
 
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBoolean;
+import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.pdmodel.common.function.PDFunctionType3;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
@@ -110,9 +111,21 @@ final class Shadings {
     private static Gradient sample(PDShadingType2 shading, boolean radial, float angle, double from, double to)
             throws IOException {
         boolean[] extend = extend(shading.getExtend());
-        float[] domain = floats(shading.getDomain(), 2);
-        float t0 = domain == null ? 0 : domain[0];
-        float t1 = domain == null ? 1 : domain[1];
+        COSArray declared = shading.getDomain();
+        float t0 = 0;
+        float t1 = 1;
+        if (declared != null && declared.size() == 1
+                && declared.getObject(0) instanceof COSNumber single) {
+            // A one-element /Domain pads its second value with the first (MuPDF).
+            t0 = single.floatValue();
+            t1 = t0;
+        } else {
+            float[] domain = floats(declared, 2);
+            if (domain != null) {
+                t0 = domain[0];
+                t1 = domain[1];
+            }
+        }
         List<Double> at = new ArrayList<>();
         for (int i = 0; i <= SAMPLES; i++) {
             at.add((double) i / SAMPLES);
