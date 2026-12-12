@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.svg;
 
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -903,41 +904,44 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                 return;
             }
         }
-        if (stroke && sp.raster() != null) {
-            sp = new Paint("#808080", sp.opacity(), null, null);
-        }
+        boolean rasterStroke = stroke && sp.raster() != null;
+        double device = stroke ? Math.sqrt(Math.abs(ctm.getDeterminant())) : 1;
         if ((!fill || fp.opacity() <= 0) && (!stroke || sp.opacity() <= 0)) {
             return;
         }
-        StringBuilder sb = new StringBuilder(256);
-        sb.append("<path d=\"");
-        int segments = Num.path(sb, shape, null, out.decimals);
-        if (segments == 0 || segments > MAX_PATH_SEGMENTS) {
-            return;
-        }
-        sb.append('"');
-        if (element != null) {
-            sb.append(" transform=\"");
-            Num.matrix(sb, element);
+        if (fill || (stroke && !rasterStroke)) {
+            StringBuilder sb = new StringBuilder(256);
+            sb.append("<path d=\"");
+            int segments = Num.path(sb, shape, null, out.decimals);
+            if (segments == 0 || segments > MAX_PATH_SEGMENTS) {
+                return;
+            }
             sb.append('"');
-        }
-        sb.append(" fill=\"").append(fill ? fp.value() : "none").append('"');
-        if (fill) {
-            if (fp.opacity() < 1) {
-                sb.append(" fill-opacity=\"");
-                Num.append(sb, fp.opacity(), 3);
+            if (element != null) {
+                sb.append(" transform=\"");
+                Num.matrix(sb, element);
                 sb.append('"');
             }
-            if (rule == Path2D.WIND_EVEN_ODD) {
-                sb.append(" fill-rule=\"evenodd\"");
+            sb.append(" fill=\"").append(fill ? fp.value() : "none").append('"');
+            if (fill) {
+                if (fp.opacity() < 1) {
+                    sb.append(" fill-opacity=\"");
+                    Num.append(sb, fp.opacity(), 3);
+                    sb.append('"');
+                }
+                if (rule == Path2D.WIND_EVEN_ODD) {
+                    sb.append(" fill-rule=\"evenodd\"");
+                }
             }
+            if (stroke && !rasterStroke) {
+                strokeAttributes(sb, sp, gs, element == null ? device : 1, device);
+            }
+            sb.append("/>");
+            emit(sb);
         }
-        if (stroke) {
-            double device = Math.sqrt(Math.abs(ctm.getDeterminant()));
-            strokeAttributes(sb, sp, gs, element == null ? device : 1, device);
+        if (rasterStroke) {
+            rasterStroke(sp, shape, element, gs, device);
         }
-        sb.append("/>");
-        emit(sb);
     }
 
     private void strokeAttributes(StringBuilder sb, Paint sp, PDGraphicsState gs, double scale, double device) {
@@ -1017,6 +1021,84 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         if (image != null) {
             emit("<g clip-path=\"url(#" + id + ")\">" + image + "</g>");
         }
+    }
+
+    private void rasterStroke(Paint sp, Shape shape, AffineTransform element, PDGraphicsState gs, double device) {
+        Shape outline;
+        try {
+            outline = strokeOutline(shape, gs, element == null ? device : 1, device);
+        } catch (RuntimeException e) {
+            return;
+        }
+        if (outline == null) {
+            return;
+        }
+        Shape inSvg = element == null ? outline : element.createTransformedShape(outline);
+        Rectangle2D area = inSvg.getBounds2D().createIntersection(clipBounds());
+        if (area.isEmpty()) {
+            return;
+        }
+        StringBuilder clip = new StringBuilder(256);
+        clip.append("<clipPath id=\"\u0001\" clipPathUnits=\"userSpaceOnUse\"><path d=\"");
+        Num.path(clip, inSvg, null, out.decimals);
+        clip.append("\"/></clipPath>");
+        String id = define("c", clip.toString());
+        String image = raster(sp.raster(), sp.rasterToSvg(), area, sp.opacity());
+        if (image != null) {
+            emit("<g clip-path=\"url(#" + id + ")\">" + image + "</g>");
+        }
+    }
+
+    private static Shape strokeOutline(Shape shape, PDGraphicsState gs, double scale, double device) {
+        double width = gs.getLineWidth() * scale;
+        if (!(gs.getLineWidth() > 0)) {
+            width = 0.35 * scale / Math.max(1e-9, device);
+        }
+        if (!(width > 0) || !Double.isFinite(width)) {
+            return null;
+        }
+        int cap = switch (gs.getLineCap()) {
+            case 1 -> BasicStroke.CAP_ROUND;
+            case 2 -> BasicStroke.CAP_SQUARE;
+            default -> BasicStroke.CAP_BUTT;
+        };
+        int join = switch (gs.getLineJoin()) {
+            case 1 -> BasicStroke.JOIN_ROUND;
+            case 2 -> BasicStroke.JOIN_BEVEL;
+            default -> BasicStroke.JOIN_MITER;
+        };
+        float[] dash = null;
+        float phase = 0;
+        var pattern = gs.getLineDashPattern();
+        if (pattern != null && pattern.getDashArray() != null && pattern.getDashArray().length > 0) {
+            float[] d = pattern.getDashArray();
+            double total = 0;
+            for (float v : d) {
+                total += Math.max(0, v);
+            }
+            if (total > 0 && d.length <= 64) {
+                int n = d.length % 2 == 0 ? d.length : d.length * 2;
+                dash = new float[n];
+                double dashTotal = 0;
+                for (int i = 0; i < n; i++) {
+                    // A zero-length PDF dash is a dot under a round or square
+                    // cap; BasicStroke needs a positive length to draw it.
+                    dash[i] = (float) Math.max(0.001 * scale, Math.max(0, d[i % d.length]) * scale);
+                    dashTotal += dash[i];
+                }
+                phase = (float) (pattern.getPhase() * scale);
+                if (dashTotal > 0 && Float.isFinite(phase)) {
+                    phase %= (float) dashTotal;
+                    if (phase < 0) {
+                        phase += (float) dashTotal;
+                    }
+                } else {
+                    phase = 0;
+                }
+            }
+        }
+        return new BasicStroke((float) width, cap, join, Math.max(1, gs.getMiterLimit()), dash, phase)
+                .createStrokedShape(shape);
     }
 
     private Rectangle2D clipBounds() {
