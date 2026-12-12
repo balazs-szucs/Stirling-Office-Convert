@@ -115,6 +115,39 @@ class MarkdownPageTest {
     }
 
     @Test
+    void blockQuotesFollowTheSpecExamples() {
+        // basic case, marker without the space, and up to three spaces before it
+        assertTrue(body("> # Foo\n> bar\n> baz\n").contains("<blockquote"), body("> # Foo\n> bar\n> baz\n"));
+        assertTrue(body("># Foo\n>bar\n> baz\n").contains("<h1 id=\"foo\">Foo</h1>"));
+        assertTrue(body("   > # Foo\n   > bar\n > baz\n").contains("<p>bar\nbaz</p>"));
+        // laziness: continuation lines need no marker, blocks inside do
+        assertTrue(body("> bar\nbaz\n> foo\n").contains("<p>bar\nbaz\nfoo</p>"));
+        assertTrue(body("> foo\n---\n").contains("</blockquote>\n<hr />"), body("> foo\n---\n"));
+        assertTrue(body("> - foo\n- bar\n").contains("<blockquote>\n<ul>\n<li>foo</li>\n</ul>\n</blockquote>\n<ul>"),
+                body("> - foo\n- bar\n"));
+        assertTrue(body("> ```\nfoo\n```\n").contains("<blockquote>\n<pre><code></code></pre>\n</blockquote>"),
+                body("> ```\nfoo\n```\n"));
+        // nesting, with and without spaces, and laziness across every level
+        assertTrue(body(">>> foo\n> bar\n>>baz\n")
+                .contains("<blockquote>\n<blockquote>\n<blockquote>\n<p>foo\nbar\nbaz</p>"));
+        assertTrue(body("> > > foo\nbar\n").contains("<p>foo\nbar</p>"));
+        // empty quotes and blank lines inside
+        assertTrue(body(">\n").contains("<blockquote>\n</blockquote>"), body(">\n"));
+        assertTrue(body(">\n>  \n> \n").contains("<blockquote>\n</blockquote>"));
+        assertTrue(body(">\n> foo\n>  \n").contains("<blockquote>\n<p>foo</p>\n</blockquote>"));
+        assertTrue(body("> foo\n>\n> bar\n").contains("<p>foo</p>\n<p>bar</p>"));
+        assertTrue(body("> foo\n\n> bar\n").contains("</blockquote>\n<blockquote>"), body("> foo\n\n> bar\n"));
+        // interrupting a paragraph, and ending at a blank line
+        assertTrue(body("foo\n> bar\n").contains("<p>foo</p>\n<blockquote>\n<p>bar</p>\n</blockquote>"));
+        assertTrue(body("> bar\n\nbaz\n").contains("</blockquote>\n<p>baz</p>"));
+        assertTrue(body("> bar\n>\nbaz\n").contains("</blockquote>\n<p>baz</p>"));
+        // blocks inside: lists, fences and indented code (five spaces after the marker)
+        assertTrue(body("> - foo\n> - bar\n").contains("<blockquote>\n<ul>\n<li>foo</li>\n<li>bar</li>"));
+        assertTrue(body(">     code\n\n>    not code\n").contains("<pre><code>code\n</code></pre>"));
+        assertTrue(body(">     code\n\n>    not code\n").contains("<p>not code</p>"));
+    }
+
+    @Test
     void mathIsTypesetAndPricesAreNot() {
         String html = body("Inline $E = mc^2$ and $\\frac{1}{2}$.\n\n$$\n\\sum_{k=1}^{n} k\n$$\n\n```math\na^2\n```\n\n"
                 + "Costs $5 and $10.\n");

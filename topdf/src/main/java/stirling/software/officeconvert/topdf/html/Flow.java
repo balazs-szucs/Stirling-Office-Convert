@@ -126,6 +126,7 @@ final class Flow {
     private Paragraph rightOf;
     private String pendingBookmark;
     private Paragraph leaderOf;
+    private boolean inQuote;
     private int leaderFrom;
     private char leaderChar;
     private RunStyle leaderStyle;
@@ -1023,6 +1024,10 @@ final class Flow {
         boolean spacer = plan == null && absolutes.isEmpty() && BoxCss.height(d, look) > 0
                 && BoxCss.height(d, look) <= MAX_SPACER
                 && "none".equalsIgnoreCase(d.getOrDefault("float", "none").strip()) && blankSpacer(e);
+        boolean outerQuote = inQuote;
+        if (tag.equals("blockquote")) {
+            inQuote = true;
+        }
         if (spacer) {
             pad(Math.max(BoxCss.height(d, look), Controls.linePitch(look)));
         } else if (plan == null) {
@@ -1032,6 +1037,7 @@ final class Flow {
         } else {
             row(plan, look, inner, depth);
         }
+        inQuote = outerQuote;
         floatOf = outerFloat;
         flush();
         if (!spacer && plan == null && emitted == emittedBefore && absolutes.isEmpty()
@@ -1302,7 +1308,8 @@ final class Flow {
 
     // A container drawn as a box (a coloured panel, a bordered card) keeps its background and edges in one piece
     private boolean boxed(Element e, String tag, Map<String, String> d, int fill, boolean paddedCell) {
-        if (inCell || forceInline > 0 || NOT_BOXES.contains(tag) && !paddedCell) {
+        boolean quote = tag.equals("blockquote");
+        if ((inCell && !(quote && inQuote)) || forceInline > 0 || NOT_BOXES.contains(tag) && !paddedCell) {
             return false;
         }
         int edges = 0;
@@ -1314,7 +1321,9 @@ final class Flow {
                 || Backgrounds.url(d) != null && Backgrounds.drawable(d, ctx.images());
         boolean bar = BoxCss.border(d, "left") > 0 || BoxCss.border(d, "right") > 0;
         boolean shadow = !BoxPaint.shadows(d.get("box-shadow"), Look.ROOT_SIZE, 0).isEmpty();
-        return (painted || edges >= 3 || bar || shadow) && Layout.text(e, BOX_TEXT).length() < BOX_TEXT;
+        // a quote's bar is one cell border, and its row splits across pages, so length alone keeps no bar off
+        return (painted || edges >= 3 || bar || shadow)
+                && (quote && bar || Layout.text(e, BOX_TEXT).length() < BOX_TEXT);
     }
 
     private float[] narrowed(Element e, Map<String, String> d, Look look, float room) {
@@ -1386,6 +1395,7 @@ final class Flow {
         cell.left = HtmlTables.border(d, "left", 0);
         cell.right = HtmlTables.border(d, "right", 0);
         Flow inner = new Flow(ctx, cell::add, true);
+        inner.inQuote = inQuote || e.normalName().equals("blockquote");
         inner.pad(Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width())));
         ctx.enterCell();
         try {

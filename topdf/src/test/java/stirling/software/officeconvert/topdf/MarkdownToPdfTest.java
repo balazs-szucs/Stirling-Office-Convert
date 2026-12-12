@@ -32,6 +32,7 @@ import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDDestination;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
+import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -311,6 +312,55 @@ class MarkdownToPdfTest {
         Files.write(file, Fixtures.docx("Word body text"));
         IOException e = assertThrows(IOException.class, () -> convert(file, OPTIONS).close());
         assertTrue(e.getMessage().contains("ZIP file"), e.getMessage());
+    }
+
+    // the markdown.css quote bar, at 144 dpi (twice the point size)
+    private static boolean barAt(PDDocument doc, int page, int fromPx, int toPx) throws IOException {
+        BufferedImage img = new PDFRenderer(doc).renderImage(page, 2f);
+        for (int x = fromPx; x <= toPx && x < img.getWidth(); x++) {
+            int bar = 0;
+            for (int y = 0; y < img.getHeight(); y++) {
+                int rgb = img.getRGB(x, y) & 0xFFFFFF;
+                if (Math.abs((rgb >> 16 & 0xFF) - 0xD1) < 8 && Math.abs((rgb >> 8 & 0xFF) - 0xD9) < 8
+                        && Math.abs((rgb & 0xFF) - 0xE0) < 8) {
+                    bar++;
+                }
+            }
+            if (bar > 20) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Test
+    void nestedQuotesDrawEachBar() throws IOException {
+        try (PDDocument doc = convert(write("nested.md", "> outer words here\n>\n> > inner words here\n"), OPTIONS)) {
+            assertTrue(barAt(doc, 0, 90, 120), "the outer quote bar");
+            assertTrue(barAt(doc, 0, 121, 160), "the inner quote bar");
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("outer words") && text.contains("inner words"), text);
+        }
+    }
+
+    @Test
+    void longQuotesKeepTheirBarOnEveryPage() throws IOException {
+        StringBuilder md = new StringBuilder();
+        for (int i = 0; i < 40; i++) {
+            md.append("> longquote paragraph number ").append(i)
+                    .append(" with several words to wrap around the page width and add lines of body copy here.\n>\n");
+        }
+        md.append("\nplain after\n");
+        try (PDDocument doc = convert(write("longquote.md", md.toString()), OPTIONS)) {
+            assertTrue(doc.getNumberOfPages() >= 2, "pages=" + doc.getNumberOfPages());
+            String text = new PDFTextStripper().getText(doc);
+            for (int i = 0; i < 40; i++) {
+                assertTrue(text.contains("paragraph number " + i + " "), "paragraph " + i);
+            }
+            assertTrue(text.contains("plain after"), text);
+            assertTrue(barAt(doc, 0, 90, 120), "the quote bar on the first page");
+            assertTrue(barAt(doc, doc.getNumberOfPages() - 1, 90, 120), "the quote bar on the last page");
+        }
     }
 
     @Test
