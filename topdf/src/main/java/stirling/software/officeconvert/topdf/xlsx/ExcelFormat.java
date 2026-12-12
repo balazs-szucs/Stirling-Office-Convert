@@ -110,12 +110,127 @@ final class ExcelFormat {
     static String format(double value, String section, boolean minus, boolean date1904) {
         Parsed p = parsed(section);
         if (!p.dated() && p.fraction()) {
-            return null;
+            return fractionZero(value, p.tokens(), minus);
         }
         if (p.dated()) {
             return date(value, p.tokens(), p.locale(), date1904);
         }
         return number(value, p.tokens(), minus);
+    }
+
+    // Excel reads an improper fraction whose numerator run carries a 0 placeholder ("0/??".
+    private static String fractionZero(double value, List<Token> tokens, boolean minus) {
+        int slash = -1;
+        for (int i = 1; i + 1 < tokens.size(); i++) {
+            if (tokens.get(i).kind == Kind.LITERAL && tokens.get(i).text.equals("/")
+                    && tokens.get(i - 1).kind == Kind.DIGIT
+                    && (tokens.get(i + 1).kind == Kind.DIGIT || Character.isDigit(tokens.get(i + 1).text.charAt(0)))) {
+                slash = i;
+                break;
+            }
+        }
+        if (slash < 0 || Math.abs(value) > 1e15) {
+            return null;
+        }
+        int start = slash - 1;
+        while (start > 0 && tokens.get(start - 1).kind == Kind.DIGIT) {
+            start--;
+        }
+        boolean zero = false;
+        for (int k = start; k < slash; k++) {
+            zero |= tokens.get(k).text.equals("0");
+        }
+        StringBuilder prefix = new StringBuilder();
+        for (int k = 0; k < start; k++) {
+            if (tokens.get(k).kind != Kind.LITERAL || tokens.get(k).text.equals("/")) {
+                return null;
+            }
+            prefix.append(tokens.get(k).text);
+        }
+        if (!zero) {
+            return null;
+        }
+        int end = slash + 1;
+        while (end < tokens.size() && (tokens.get(end).kind == Kind.DIGIT
+                || tokens.get(end).kind == Kind.LITERAL && tokens.get(end).text.length() == 1
+                        && Character.isDigit(tokens.get(end).text.charAt(0)))) {
+            end++;
+        }
+        boolean placeholder = false;
+        boolean literal = false;
+        StringBuilder fixed = new StringBuilder();
+        for (int k = slash + 1; k < end; k++) {
+            Token t = tokens.get(k);
+            if (t.kind == Kind.DIGIT && (t.text.equals("?") || t.text.equals("#"))) {
+                placeholder = true;
+            } else {
+                literal = true;
+                fixed.append(t.text);
+            }
+        }
+        if (placeholder && literal) {
+            return null;
+        }
+        StringBuilder suffix = new StringBuilder();
+        for (int k = end; k < tokens.size(); k++) {
+            if (tokens.get(k).kind != Kind.LITERAL || tokens.get(k).text.equals("/")) {
+                return null;
+            }
+            suffix.append(tokens.get(k).text);
+        }
+        double abs = Math.abs(value);
+        long p;
+        long q;
+        if (placeholder) {
+            int digits = end - slash - 1;
+            if (digits > 4) {
+                return null;
+            }
+            long max = 1;
+            for (int k = 0; k < digits; k++) {
+                max *= 10;
+            }
+            max--;
+            p = Math.round(abs);
+            q = 1;
+            double best = Math.abs(abs - p);
+            for (long d = 2; d <= max; d++) {
+                long n = Math.round(abs * d);
+                double err = Math.abs(abs - (double) n / d);
+                if (err < best) {
+                    best = err;
+                    p = n;
+                    q = d;
+                }
+            }
+            long g = gcd(p, q);
+            p /= g;
+            q /= g;
+        } else {
+            try {
+                q = Long.parseLong(fixed.toString());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+            if (q <= 0 || q > 100_000) {
+                return null;
+            }
+            p = Math.round(abs * q);
+        }
+        StringBuilder out = new StringBuilder();
+        if (value < 0 && minus) {
+            out.append('-');
+        }
+        return out.append(prefix).append(p).append('/').append(q).append(suffix).toString();
+    }
+
+    private static long gcd(long a, long b) {
+        while (b != 0) {
+            long t = a % b;
+            a = b;
+            b = t;
+        }
+        return Math.max(a, 1);
     }
 
     private static boolean fraction(List<Token> tokens) {

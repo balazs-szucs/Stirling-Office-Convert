@@ -47,8 +47,11 @@ record PageSetup(PageSize paper, PageSize output, double left, double right, dou
             paper = PageSize.LETTER;
             output = DEFAULT_PAPER;
         }
-        paper = landscape ? paper.toLandscape() : paper.toPortrait();
-        output = landscape ? output.toLandscape() : output.toPortrait();
+        // Explicit paper widths and heights already carry the page's orientation; only a stated orientation.
+        if (!customPaper(ps) || (ps != null && ps.isSetOrientation())) {
+            paper = landscape ? paper.toLandscape() : paper.toPortrait();
+            output = landscape ? output.toLandscape() : output.toPortrait();
+        }
         double left = inches(pm == null ? 0.7 : pm.getLeft());
         double right = inches(pm == null ? 0.7 : pm.getRight());
         double top = inches(pm == null ? 0.75 : pm.getTop());
@@ -127,6 +130,15 @@ record PageSetup(PageSize paper, PageSize output, double left, double right, dou
     private double longOffset() {
         return wide() ? (output.width() - paper.width() * LETTER_ON_A4_LONG) / 2
                 : (output.height() - paper.height() * LETTER_ON_A4_LONG) / 2;
+    }
+
+    private static boolean customPaper(CTPageSetup ps) {
+        if (ps == null || !ps.isSetPaperWidth() || !ps.isSetPaperHeight()) {
+            return false;
+        }
+        double w = length(ps.getPaperWidth());
+        double h = length(ps.getPaperHeight());
+        return w >= 72 && h >= 72 && w <= PageSize.MAX_SIDE && h <= PageSize.MAX_SIDE;
     }
 
     private static boolean letter(CTPageSetup ps) {
