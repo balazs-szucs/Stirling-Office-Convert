@@ -15,6 +15,7 @@ import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 
 import stirling.software.officeconvert.extract.StrictFilters;
 
@@ -29,6 +30,8 @@ final class ColourFixer {
     private static final COSName DEST_OUTPUT_PROFILE_REF = COSName.getPDFName("DestOutputProfileRef");
 
     private static final COSName GTS_PDFA1 = COSName.getPDFName("GTS_PDFA1");
+
+    private static final COSName INTERIOR_COLOUR = COSName.getPDFName("IC");
 
     private final PDDocument doc;
 
@@ -57,6 +60,9 @@ final class ColourFixer {
             alongside.visit(b);
         });
         int components = c.outputIntent();
+        if (level.part() == 1 && components != 3) {
+            c.annotationColours();
+        }
         if (level.part() == 4) {
             c.pageIntents(graph, components);
         }
@@ -115,6 +121,40 @@ final class ColourFixer {
         if (dropped) {
             report.warn("Removed page output intents that PDF/A-4 does not accept or that would change how the page's"
                     + " device colours are read");
+        }
+    }
+
+    // PDF/A-1 (ISO 19005-1, 6.5.3) forbids the C and IC entries of an annotation
+    // dictionary unless the output intent's destination profile is RGB. The
+    // intent kept above may be CMYK or grey; stripping the entries is safe
+    // because the annotation's appearance stream paints the actual colour.
+    private void annotationColours() {
+        int stripped = 0;
+        for (PDPage page : doc.getPages()) {
+            COSArray annots = ContentGraph.array(page.getCOSObject().getDictionaryObject(COSName.ANNOTS));
+            if (annots == null) {
+                continue;
+            }
+            for (int i = 0; i < annots.size(); i++) {
+                COSDictionary a = ContentGraph.dict(annots.getObject(i));
+                if (a == null) {
+                    continue;
+                }
+                boolean removed = false;
+                for (COSName key : new COSName[] {COSName.C, INTERIOR_COLOUR}) {
+                    if (a.containsKey(key)) {
+                        a.removeItem(key);
+                        removed = true;
+                    }
+                }
+                if (removed) {
+                    stripped++;
+                }
+            }
+        }
+        if (stripped > 0) {
+            report.warn("Removed the colour entries of " + stripped
+                    + " annotation(s), which PDF/A-1 does not allow with a non-RGB output intent");
         }
     }
 

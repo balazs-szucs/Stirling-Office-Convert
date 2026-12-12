@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.pdfa;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -111,6 +112,79 @@ class DeviceColourRepairsTest {
         Path output = dir.resolve("appearance-out.pdf");
         PdfToPdfA.convert(input, output, PdfToPdfA.Options.defaults());
         VeraPdf.assertCompliant(output, PdfALevel.A2B);
+    }
+
+    // ISO 19005-1, 6.5.3: an annotation dictionary shall not contain C or IC
+    // unless the output intent's destination profile is RGB. A kept CMYK
+    // intent therefore costs the entries; later parts allow them.
+    @ParameterizedTest
+    @CsvSource({"A1B,true", "A2B,false"})
+    void annotationColoursGiveWayToANonRgbOutputIntent(PdfALevel level, boolean stripped) throws Exception {
+        Path input = annotatedWithColours(dir.resolve("annot-colours.pdf"), true);
+        Path output = dir.resolve("annot-colours-out.pdf");
+        PdfToPdfA.convert(input, output, PdfToPdfA.Options.defaults().level(level));
+        VeraPdf.assertCompliant(output, level);
+        try (PDDocument doc = Loader.loadPDF(output.toFile())) {
+            COSDictionary a = firstAnnotation(doc);
+            assertEquals(stripped, !a.containsKey(COSName.C));
+            assertEquals(stripped, !a.containsKey(COSName.getPDFName("IC")));
+        }
+    }
+
+    @Test
+    void annotationColoursStayWithAnRgbOutputIntent() throws Exception {
+        Path input = annotatedWithColours(dir.resolve("annot-rgb.pdf"), false);
+        Path output = dir.resolve("annot-rgb-out.pdf");
+        PdfToPdfA.convert(input, output, PdfToPdfA.Options.defaults().level(PdfALevel.A1B));
+        VeraPdf.assertCompliant(output, PdfALevel.A1B);
+        try (PDDocument doc = Loader.loadPDF(output.toFile())) {
+            COSDictionary a = firstAnnotation(doc);
+            assertTrue(a.containsKey(COSName.C));
+            assertTrue(a.containsKey(COSName.getPDFName("IC")));
+        }
+    }
+
+    private Path annotatedWithColours(Path input, boolean cmykIntent) throws Exception {
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage();
+            doc.addPage(page);
+            if (cmykIntent) {
+                byte[] printer = IccProfiles.cmyk();
+                System.arraycopy("prtr".getBytes(StandardCharsets.US_ASCII), 0, printer, 12, 4);
+                PDOutputIntent intent = new PDOutputIntent(doc, new ByteArrayInputStream(printer));
+                intent.setOutputConditionIdentifier("CGATS TR 001");
+                doc.getDocumentCatalog().addOutputIntent(intent);
+            }
+            COSStream appearance = doc.getDocument().createCOSStream();
+            appearance.setItem(COSName.TYPE, COSName.XOBJECT);
+            appearance.setItem(COSName.SUBTYPE, COSName.FORM);
+            appearance.setItem(COSName.BBOX, ColourSamples.floats(0, 0, 100, 100));
+            try (OutputStream out = appearance.createOutputStream()) {
+                out.write("0 1 0 0 k 0 0 100 100 re f".getBytes(StandardCharsets.US_ASCII));
+            }
+            COSDictionary ap = new COSDictionary();
+            ap.setItem(COSName.N, appearance);
+            COSDictionary annotation = new COSDictionary();
+            annotation.setItem(COSName.TYPE, COSName.ANNOT);
+            annotation.setName(COSName.SUBTYPE, "Square");
+            annotation.setInt(COSName.F, 4);
+            annotation.setItem(COSName.RECT, ColourSamples.floats(100, 100, 200, 200));
+            annotation.setItem(COSName.C, ColourSamples.floats(1, 0, 0));
+            annotation.setItem(COSName.getPDFName("IC"), ColourSamples.floats(0, 1, 0));
+            annotation.setItem(COSName.AP, ap);
+            COSArray annotations = new COSArray();
+            annotations.add(annotation);
+            page.getCOSObject().setItem(COSName.ANNOTS, annotations);
+            doc.save(input.toFile());
+        }
+        return input;
+    }
+
+    private static COSDictionary firstAnnotation(PDDocument doc) {
+        COSArray annots = ContentGraph.array(doc.getPage(0).getCOSObject().getDictionaryObject(COSName.ANNOTS));
+        assertNotNull(annots);
+        assertFalse(annots.size() == 0);
+        return ContentGraph.dict(annots.getObject(0));
     }
 
     @ParameterizedTest
