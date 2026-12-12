@@ -53,6 +53,8 @@ public final class DocxWriter implements DocSink, Closeable {
     private long mediaBytes;
     private final SpillFile spill = new SpillFile("office-convert-media");
     private HeaderFooterSet running;
+    private String language;
+
     private final ColumnCarriers columnCarriers = new ColumnCarriers(this::writeBlock);
     private final StringBuilder footnotes = new StringBuilder();
 
@@ -85,6 +87,11 @@ public final class DocxWriter implements DocSink, Closeable {
 
     public DocxWriter exactSizes() {
         ctx.exactSizes = true;
+        return this;
+    }
+
+    public DocxWriter language(String language) {
+        this.language = language == null || language.isBlank() ? null : language.strip();
         return this;
     }
 
@@ -203,7 +210,7 @@ public final class DocxWriter implements DocSink, Closeable {
                         + "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/>"
                         + "<Relationship Id=\"rId3\" Type=\"" + PackageParts.REL + "extended-properties\" Target=\"docProps/app.xml\"/>"
                         + "</Relationships>");
-        entry("docProps/core.xml", PackageParts.core(title, author));
+        entry("docProps/core.xml", PackageParts.core(title, author, language));
         entry("docProps/app.xml",
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                         + "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\">"

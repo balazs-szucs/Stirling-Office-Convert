@@ -44,34 +44,82 @@ public record DocumentInfo(String title, String author, String subject, String k
     }
 
     public static DocumentInfo read(OfficeZip zip) throws IOException {
-        Relationship core = zip.packageRelationships().first("core-properties");
-        if (core == null || core.part() == null || !zip.exists(core.part())) {
-            return EMPTY;
-        }
-        Element root;
-        try {
-            root = zip.xml(core.part()).getDocumentElement();
-        } catch (InterruptedIOException e) {
-            throw e;
-        } catch (IOException e) {
-            return EMPTY;
-        }
         DocumentInfo info = EMPTY;
-        for (Node n = root == null ? null : root.getFirstChild(); n != null; n = n.getNextSibling()) {
-            if (!(n instanceof Element el) || el.getLocalName() == null) {
-                continue;
+        Relationship core = zip.packageRelationships().first("core-properties");
+        if (core != null && core.part() != null && zip.exists(core.part())) {
+            Element root;
+            try {
+                root = zip.xml(core.part()).getDocumentElement();
+            } catch (InterruptedIOException e) {
+                throw e;
+            } catch (IOException e) {
+                root = null;
             }
-            String text = el.getTextContent();
-            info = switch (el.getLocalName()) {
-                case "title" -> info.title(text);
-                case "creator" -> info.author(text);
-                case "subject" -> info.subject(text);
-                case "keywords" -> info.keywords(text);
-                case "language" -> info.language(text);
-                default -> info;
-            };
+            for (Node n = root == null ? null : root.getFirstChild(); n != null; n = n.getNextSibling()) {
+                if (!(n instanceof Element el) || el.getLocalName() == null) {
+                    continue;
+                }
+                String text = el.getTextContent();
+                info = switch (el.getLocalName()) {
+                    case "title" -> info.title(text);
+                    case "creator" -> info.author(text);
+                    case "subject" -> info.subject(text);
+                    case "keywords" -> info.keywords(text);
+                    case "language" -> info.language(text);
+                    default -> info;
+                };
+            }
+        }
+        if (info.language() == null) {
+            String lang = defaultLanguage(zip);
+            if (lang != null) {
+                info = info.language(lang);
+            }
         }
         return info;
+    }
+
+    private static String defaultLanguage(OfficeZip zip) throws IOException {
+        try {
+            if (!zip.exists("word/styles.xml")) {
+                return null;
+            }
+            Element styles = zip.xml("word/styles.xml").getDocumentElement();
+            for (Node n = styles == null ? null : styles.getFirstChild(); n != null; n = n.getNextSibling()) {
+                if (n instanceof Element defaults && "docDefaults".equals(defaults.getLocalName())) {
+                    String lang = langOf(defaults);
+                    if (lang != null) {
+                        return lang;
+                    }
+                }
+            }
+        } catch (InterruptedIOException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        return null;
+    }
+
+    private static String langOf(Element defaults) {
+        for (Node n = defaults.getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (n instanceof Element rPrDefault && "rPrDefault".equals(rPrDefault.getLocalName())) {
+                for (Node m = rPrDefault.getFirstChild(); m != null; m = m.getNextSibling()) {
+                    if (m instanceof Element rPr && "rPr".equals(rPr.getLocalName())) {
+                        for (Node k = rPr.getFirstChild(); k != null; k = k.getNextSibling()) {
+                            if (k instanceof Element el && "lang".equals(el.getLocalName())) {
+                                String v = el.getAttribute("w:val");
+                                if (v.isEmpty()) {
+                                    v = el.getAttribute("val");
+                                }
+                                return v.isBlank() ? null : v.strip();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     public static String clean(String value) {

@@ -209,6 +209,18 @@ public final class HtmlDocument {
         return false;
     }
 
+    private static String documentLanguage(Document doc) {
+        Element html = doc.selectFirst("html");
+        if (html == null) {
+            return null;
+        }
+        String lang = (html.hasAttr("lang") ? html.attr("lang") : html.attr("xml:lang")).strip();
+        return LANGUAGE_TAG.matcher(lang).matches() ? lang : null;
+    }
+
+    private static final java.util.regex.Pattern LANGUAGE_TAG =
+            java.util.regex.Pattern.compile("[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*");
+
     private static float viewportPx(Section page) {
         return (page.pageWidth - page.marginLeft - page.marginRight) / 0.75f;
     }
@@ -218,6 +230,12 @@ public final class HtmlDocument {
         // One bulk read: the parser's small reads are slow on network and container file systems
         byte[] bytes = Files.readAllBytes(source);
         Document doc = Jsoup.parse(new ByteArrayInputStream(bytes), null, "");
+        if (writer instanceof DocxWriter docx) {
+            String lang = documentLanguage(doc);
+            if (lang != null) {
+                docx.language(lang);
+            }
+        }
         for (Element image : doc.select("input[type=image]")) {
             image.tagName("img");
             image.attributes().userData(Cascade.IMAGE_INPUT, Boolean.TRUE);
