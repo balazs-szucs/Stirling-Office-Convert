@@ -640,16 +640,15 @@ final class Fonts {
         boolean seac = simple;
         return () -> {
             if (seac) {
-                List<Integer> accents = CffSubset.seacComponents(data, gids);
-                if (accents == null) {
+                TreeSet<Integer> expanded = CffSubset.withSeacComponents(data, gids, code -> {
+                    String name = StandardEncoding.INSTANCE.getName(code);
+                    return name != null ? font.nameToGID(name) : -1;
+                });
+                if (expanded == null) {
                     return null;
                 }
-                for (int code : accents) {
-                    String name = StandardEncoding.INSTANCE.getName(code);
-                    if (name != null) {
-                        gids.add(font.nameToGID(name));
-                    }
-                }
+                gids.clear();
+                gids.addAll(expanded);
             }
             byte[] out = CffSubset.hollow(data, gids);
             return out == null ? null : new Shrunk(out, false, null);

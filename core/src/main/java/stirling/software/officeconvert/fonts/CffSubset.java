@@ -5,6 +5,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.IntUnaryOperator;
 
 public final class CffSubset {
 
@@ -46,6 +48,27 @@ public final class CffSubset {
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    public static TreeSet<Integer> withSeacComponents(byte[] cff, Set<Integer> gids,
+            IntUnaryOperator codeToGid) {
+        TreeSet<Integer> kept = new TreeSet<>(gids);
+        TreeSet<Integer> frontier = new TreeSet<>(gids);
+        while (!frontier.isEmpty()) {
+            List<Integer> accents = seacComponents(cff, frontier);
+            if (accents == null) {
+                return null;
+            }
+            TreeSet<Integer> next = new TreeSet<>();
+            for (int code : accents) {
+                int gid = codeToGid.applyAsInt(code);
+                if (gid >= 0 && kept.add(gid)) {
+                    next.add(gid);
+                }
+            }
+            frontier = next;
+        }
+        return kept;
     }
 
     private byte[] run(Set<Integer> keep) {
