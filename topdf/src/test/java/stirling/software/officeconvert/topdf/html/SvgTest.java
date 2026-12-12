@@ -9,15 +9,24 @@ import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
 import javax.imageio.ImageIO;
 
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.rendering.PDFRenderer;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import stirling.software.officeconvert.topdf.OfficeToPdf;
 
 class SvgTest {
 
@@ -41,6 +50,42 @@ class SvgTest {
         assertEquals(0xFF0000, pixel(p, 0.25f, 0.5f));
         assertEquals(0x0000FF, pixel(p, 0.75f, 0.5f));
         assertEquals(0, pixel(p, 0.75f, 0.05f), "transparent where nothing is drawn");
+    }
+
+    @TempDir
+    Path dir;
+
+    @Test
+    void percentLengthsFillTheViewport() throws IOException {
+        // No viewBox: 100% is the width/height, not 1 unit.
+        Svg.Painted p = paint("<svg width=\"100\" height=\"100\"><rect width=\"100%\" height=\"100%\" "
+                + "fill=\"#ff0000\"/></svg>", 30, 30);
+        assertNotNull(p);
+        assertEquals(0xFF0000, pixel(p, 0.5f, 0.5f));
+        p = paint("<svg viewBox=\"0 0 200 100\"><rect width=\"50%\" height=\"100%\" fill=\"#ff0000\"/></svg>", 30, 15);
+        assertNotNull(p);
+        assertEquals(0xFF0000, pixel(p, 0.25f, 0.5f));
+        assertEquals(0, pixel(p, 0.75f, 0.5f), "the right half is outside a 50% width");
+        p = paint("<svg viewBox=\"0 0 100 100\"><circle cx=\"50\" cy=\"50\" r=\"50%\" fill=\"#ff0000\"/></svg>", 30, 30);
+        assertNotNull(p);
+        assertEquals(0xFF0000, pixel(p, 0.25f, 0.5f), "r is a percentage of the normalised diagonal");
+    }
+
+    @Test
+    void dataUriSvgImageWithoutViewBoxFillsItsBoxThroughPercentRect() throws IOException {
+        Path html = dir.resolve("in.html");
+        try (InputStream in = getClass().getResourceAsStream("/synth/svgraster/img-novb-rectpct.html")) {
+            assertNotNull(in, "synth fixture");
+            Files.copy(in, html);
+        }
+        Path out = dir.resolve("out.pdf");
+        OfficeToPdf.convert(html, out, OfficeToPdf.Options.defaults());
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            BufferedImage img = new PDFRenderer(doc).renderImage(0, 1f);
+            assertEquals(0xFF0000, img.getRGB(40, 40) & 0xFFFFFF);
+            assertEquals(0xFF0000, img.getRGB(140, 140) & 0xFFFFFF);
+            assertEquals(0xFFFFFF, img.getRGB(160, 40) & 0xFFFFFF, "outside the 200px box");
+        }
     }
 
     @Test

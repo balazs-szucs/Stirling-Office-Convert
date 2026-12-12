@@ -232,7 +232,7 @@ final class Svg {
                     } else if (tag.equals("polygon") || tag.equals("polyline")) {
                         charge(e.attr("points").length());
                     }
-                    draw(g, shape(tag, e), style);
+                    draw(g, shape(tag, e, style), style);
                 }
             }
         } finally {
@@ -361,33 +361,51 @@ final class Svg {
         }
     }
 
-    private static Shape shape(String tag, Element e) {
+    private Shape shape(String tag, Element e, Style style) {
+        float fontSize = style.fontSize();
+        float diagonal = (float) Math.sqrt((viewportW * viewportW + viewportH * viewportH) / 2);
         return switch (tag) {
             case "path" -> e.attr("d").length() > MAX_PATH_CHARS ? null : SvgPath.parse(e.attr("d"));
             case "rect" -> {
-                float w = number(e.attr("width"), 0);
-                float h = number(e.attr("height"), 0);
-                float rx = number(e.attr("rx"), number(e.attr("ry"), 0));
-                float ry = number(e.attr("ry"), rx);
-                float x = number(e.attr("x"), 0);
-                float y = number(e.attr("y"), 0);
+                float w = len(e.attr("width"), viewportW, 0, fontSize);
+                float h = len(e.attr("height"), viewportH, 0, fontSize);
+                float rx = len(e.attr("rx"), viewportW, len(e.attr("ry"), viewportH, 0, fontSize),
+                        fontSize);
+                float ry = len(e.attr("ry"), viewportH, rx, fontSize);
+                float x = len(e.attr("x"), viewportW, 0, fontSize);
+                float y = len(e.attr("y"), viewportH, 0, fontSize);
                 yield rx > 0 || ry > 0 ? new RoundRectangle2D.Float(x, y, w, h, 2 * rx, 2 * ry)
                         : new Rectangle2D.Float(x, y, w, h);
             }
             case "circle" -> {
-                float r = number(e.attr("r"), 0);
-                yield new Ellipse2D.Float(number(e.attr("cx"), 0) - r, number(e.attr("cy"), 0) - r, 2 * r, 2 * r);
+                float r = len(e.attr("r"), diagonal, 0, fontSize);
+                float cx = len(e.attr("cx"), viewportW, 0, fontSize);
+                float cy = len(e.attr("cy"), viewportH, 0, fontSize);
+                yield new Ellipse2D.Float(cx - r, cy - r, 2 * r, 2 * r);
             }
             case "ellipse" -> {
-                float rx = number(e.attr("rx"), 0);
-                float ry = number(e.attr("ry"), 0);
-                yield new Ellipse2D.Float(number(e.attr("cx"), 0) - rx, number(e.attr("cy"), 0) - ry, 2 * rx, 2 * ry);
+                float rx = len(e.attr("rx"), viewportW, 0, fontSize);
+                float ry = len(e.attr("ry"), viewportH, 0, fontSize);
+                float cx = len(e.attr("cx"), viewportW, 0, fontSize);
+                float cy = len(e.attr("cy"), viewportH, 0, fontSize);
+                yield new Ellipse2D.Float(cx - rx, cy - ry, 2 * rx, 2 * ry);
             }
-            case "line" -> new Line2D.Float(number(e.attr("x1"), 0), number(e.attr("y1"), 0), number(e.attr("x2"), 0),
-                    number(e.attr("y2"), 0));
+            case "line" -> new Line2D.Float(len(e.attr("x1"), viewportW, 0, fontSize),
+                    len(e.attr("y1"), viewportH, 0, fontSize), len(e.attr("x2"), viewportW, 0, fontSize),
+                    len(e.attr("y2"), viewportH, 0, fontSize));
             case "polyline", "polygon" -> poly(numbers(e.attr("points")), tag.equals("polygon"));
             default -> null;
         };
+    }
+
+    // Percentages use the viewport, diagonal for r.
+    private static float len(String v, float percentBase, float fallback, float fontSize) {
+        if (v == null || v.isBlank()) {
+            return fallback;
+        }
+        Float pt = Css.length(v, fontSize * 0.75f, percentBase * 0.75f);
+        float r = pt == null ? number(v, fallback) : pt / 0.75f;
+        return v.strip().endsWith("%") && pt == null ? fallback : r;
     }
 
     private static Shape poly(float[] p, boolean close) {
