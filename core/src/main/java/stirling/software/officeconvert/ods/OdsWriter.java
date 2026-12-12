@@ -217,7 +217,8 @@ public final class OdsWriter implements WorkbookSink {
                     .append(seconds / 60 % 60).append('M').append(seconds % 60).append("S\"");
             return;
         }
-        sb.append(" office:value-type=\"date\" office:date-value=\"").append(EPOCH.plusDays(days));
+        long calendar = days >= 1 && days < 60 ? days + 1 : days;
+        sb.append(" office:value-type=\"date\" office:date-value=\"").append(EPOCH.plusDays(calendar));
         if (v.format().hasTime()) {
             sb.append('T').append(time);
         }

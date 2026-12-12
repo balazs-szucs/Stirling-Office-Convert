@@ -38,7 +38,9 @@ final class DateReader {
 
     private static final LocalDate EPOCH = LocalDate.of(1899, 12, 30);
 
-    private static final LocalDate FIRST = LocalDate.of(1900, 3, 1);
+    private static final LocalDate FIRST = LocalDate.of(1900, 1, 1);
+
+    private static final LocalDate LEAP_BUG_END = LocalDate.of(1900, 3, 1);
 
     private DateReader() {}
 
@@ -135,7 +137,7 @@ final class DateReader {
         if (date.isBefore(FIRST)) {
             return null;
         }
-        double serial = ChronoUnit.DAYS.between(EPOCH, date);
+        double serial = ChronoUnit.DAYS.between(EPOCH, date) - (date.isBefore(LEAP_BUG_END) ? 1 : 0);
         List<DatePart> all = new ArrayList<>(parts);
         if (m != null && m.group(timeGroup) != null) {
             all.add(DatePart.text(" "));
