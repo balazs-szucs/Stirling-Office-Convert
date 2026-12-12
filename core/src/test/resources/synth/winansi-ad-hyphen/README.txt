@@ -1,0 +1,1 @@
+well-known-winansi.pdf draws two lines in Helvetica with /WinAnsiEncoding. Line 1 shows byte 0xAD (\255) between well and known; line 2 uses an ordinary hyphen (0x2D). Both draw a hyphen. well-known-winansi.txt is what the converter extracts: both lines keep their hyphens.

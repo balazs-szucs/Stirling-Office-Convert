@@ -829,6 +829,11 @@ final class GlyphCollector extends PDFStreamEngine {
         PDFont pdFont = tp.getFont();
         FontInfo font = fonts.resolve(pdFont);
         int[] codes = tp.getCharacterCodes();
+        if (codes != null && codes.length == 1 && codes[0] == 0xAD && "\u00AD".equals(unicode)
+                && pdFont instanceof PDSimpleFont
+                && pdFont.getCOSObject().getDictionaryObject(COSName.TO_UNICODE) == null) {
+            unicode = "-";
+        }
         float drawnSize = codes != null && codes.length == 1
                 ? positions.unmapped.size(pdFont, codes[0], tp.getTextMatrix()) : Float.NaN;
         if (drawnSize > 0 && pdFont.toUnicode(codes[0], TextPositions.GLYPHS) != null) {
