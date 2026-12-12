@@ -200,7 +200,7 @@ final class HtmlBlocks {
                     .append(HtmlText.pt(p.lineHeight)).append(';');
         }
         if (p.shading >= 0) {
-            sb.append("background-color:").append(HtmlText.hex(p.shading)).append(';');
+            sb.append("background-color:").append(HtmlText.hex(p.shading)).append(';').append(HtmlText.PRINT_EXACT);
         }
         if (p.borderBottom > 0) {
             sb.append("border-bottom:").append(HtmlText.pt(p.borderBottom)).append(" solid ")
@@ -452,7 +452,8 @@ final class HtmlBlocks {
                 sb.append("<div class=\"box\"");
                 StringBuilder css = new StringBuilder();
                 if (box.fillRgb() >= 0) {
-                    css.append("background-color:").append(HtmlText.hex(box.fillRgb())).append(';');
+                    css.append("background-color:").append(HtmlText.hex(box.fillRgb())).append(';')
+                            .append(HtmlText.PRINT_EXACT);
                 }
                 if (box.lineRgb() >= 0 && box.lineWidth() > 0) {
                     css.append("border:").append(HtmlText.pt(box.lineWidth())).append(" solid ")
@@ -569,7 +570,7 @@ final class HtmlBlocks {
         border(sb, "left", cell.left);
         border(sb, "right", cell.right);
         if (cell.shading >= 0) {
-            sb.append("background-color:").append(HtmlText.hex(cell.shading)).append(';');
+            sb.append("background-color:").append(HtmlText.hex(cell.shading)).append(';').append(HtmlText.PRINT_EXACT);
         }
         if (cell.vAlign != Table.VAlign.TOP) {
             sb.append("vertical-align:").append(cell.vAlign == Table.VAlign.CENTER ? "middle" : "bottom").append(';');
