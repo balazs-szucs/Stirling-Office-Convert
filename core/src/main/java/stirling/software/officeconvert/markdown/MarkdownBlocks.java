@@ -279,7 +279,7 @@ final class MarkdownBlocks {
                 }
             }
         }
-        if (href != null && !href.startsWith("#")) {
+        if (href != null) {
             body = "[" + body + "](" + href.replace("(", "%28").replace(")", "%29").replace(" ", "%20") + ")";
         }
         sb.append(lead > 0 ? " " : "").append(body).append(trail < text.length() ? " " : "");

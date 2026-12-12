@@ -26,8 +26,10 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
+import org.apache.pdfbox.pdmodel.interactive.action.PDActionGoTo;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitDestination;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -135,6 +137,47 @@ class PdfToMarkdownTest {
     @Test
     void singleFileCarriesPicturesInline() {
         assertTrue(markdown.contains("![](data:image/png;base64,"), markdown);
+    }
+
+    @Test
+    void internalPageLinksKeepTheirFragment() throws Exception {
+        Path linkPdf = dir.resolve("internal-links.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage first = new PDPage(PDRectangle.LETTER);
+            PDPage second = new PDPage(PDRectangle.LETTER);
+            doc.addPage(first);
+            doc.addPage(second);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, first)) {
+                text(cs, BOLD, 18, 72, 720, "Link Shapes");
+                text(cs, REGULAR, 11, 72, 700, "See the external dashboard now.");
+                text(cs, REGULAR, 11, 72, 676, "Jump to appendix page now.");
+            }
+            try (PDPageContentStream cs = new PDPageContentStream(doc, second)) {
+                text(cs, BOLD, 18, 72, 720, "Appendix Target");
+                text(cs, REGULAR, 11, 72, 700, "Appendix body text follows here.");
+            }
+            PDAnnotationLink external = new PDAnnotationLink();
+            external.setRectangle(new PDRectangle(72, 697, 260, 14));
+            PDActionURI uri = new PDActionURI();
+            uri.setURI("https://example.com/dash");
+            external.setAction(uri);
+            first.getAnnotations().add(external);
+            PDAnnotationLink jump = new PDAnnotationLink();
+            jump.setRectangle(new PDRectangle(72, 673, 220, 14));
+            PDPageFitDestination dest = new PDPageFitDestination();
+            dest.setPage(second);
+            PDActionGoTo goTo = new PDActionGoTo();
+            goTo.setDestination(dest);
+            jump.setAction(goTo);
+            first.getAnnotations().add(jump);
+            doc.save(linkPdf.toFile());
+        }
+        Path md = dir.resolve("internal-links.md");
+        OfficeConvert.convert(linkPdf, md);
+        String out = Files.readString(md, StandardCharsets.UTF_8);
+        assertTrue(out.contains("](https://example.com/dash)"), out);
+        assertTrue(out.contains("[Jump to appendix page now.](#_Pg2)"), out);
+        assertTrue(out.contains("# Appendix Target"), out);
     }
 
     @Test
