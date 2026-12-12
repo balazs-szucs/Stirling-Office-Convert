@@ -65,6 +65,8 @@ final class TextFrame {
 
     private boolean edges;
 
+    private boolean shrinkToFit;
+
     // WordArt warps: straight guide lines stretch the text between them, curved ones bend its outlines
     record Warp(String preset, float adj) {
 
@@ -156,6 +158,7 @@ final class TextFrame {
         frame.spin = chain.isEmpty() ? 0 : Cameras.revolution(chain.get(0));
         String edges = text(chain, "spcFirstLastPara");
         frame.edges = "1".equals(edges) || "true".equals(edges);
+        frame.shrinkToFit = TextStyles.dynamicAutofit(shape);
         return frame;
     }
 
@@ -410,6 +413,13 @@ final class TextFrame {
             return;
         }
         TextBlock b = TextBlock.layout(paras, areaW, wrap, edges);
+        if (shrinkToFit && wrap && warp == null && direction == TextDirection.HORIZONTAL && areaH > 0
+                && b.height > areaH) {
+            List<Para> fitted = fitted(areaW, areaH);
+            if (fitted != null) {
+                b = TextBlock.layout(fitted, areaW, wrap, edges);
+            }
+        }
         Rectangle2D box = new Rectangle2D.Double(area.getX() - insets.left(), area.getY() - insets.top(),
                 area.getWidth() + insets.left() + insets.right(), area.getHeight() + insets.top() + insets.bottom());
         if (warp != null && direction == TextDirection.HORIZONTAL && warped(canvas, b, box)) {
@@ -435,6 +445,49 @@ final class TextFrame {
             }
         }
         TextPainter.draw(canvas, b, (float) area.getX() + dx, (float) area.getY() + dy, deck);
+    }
+
+    private List<Para> fitted(float width, float height) {
+        float lo = 0;
+        float hi = 1;
+        List<Para> best = null;
+        for (int i = 0; i < 14 && hi - lo > 0.004f; i++) {
+            float mid = (lo + hi) / 2;
+            List<Para> scaled = scaled(paras, mid);
+            if (TextBlock.layout(scaled, width, wrap, edges).height <= height) {
+                best = scaled;
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        return best;
+    }
+
+    private static List<Para> scaled(List<Para> paras, float scale) {
+        List<Para> out = new ArrayList<>(paras.size());
+        for (Para p : paras) {
+            List<Piece> pieces = new ArrayList<>(p.pieces().size());
+            for (Piece piece : p.pieces()) {
+                pieces.add(scaled(piece, scale));
+            }
+            Para.Bullet bullet = p.bullet();
+            if (bullet != null && bullet.picture() == null && bullet.piece() != null) {
+                bullet = new Para.Bullet(scaled(bullet.piece(), scale));
+            }
+            out.add(new Para(pieces, p.emptyLine(), p.align(), p.marL(), p.marR(), p.indent(), p.line(), p.before(),
+                    p.after(), p.defTab(), p.tabs(), bullet, p.level(), p.rtl()));
+        }
+        return out;
+    }
+
+    private static Piece scaled(Piece p, float scale) {
+        if (p.emoji() || !(p.size() > 1)) {
+            return p;
+        }
+        float size = Math.max(1, Math.round(p.size() * scale));
+        return new Piece(p.text(), p.style().size(size), size, p.underline(), p.strike(), p.rise() * scale,
+                p.highlight(), p.link(), p.win(), p.metrics(), p.shadow(), p.outline(), p.emoji());
     }
 
     // The ink of the text, from the top of its first line to the bottom of its last, fills the warp's band

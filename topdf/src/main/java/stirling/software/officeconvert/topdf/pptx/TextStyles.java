@@ -137,6 +137,18 @@ final class TextStyles {
                         bullet, indentLevel, rtl);
     }
 
+    static boolean dynamicAutofit(XSLFTextShape shape) {
+        try {
+            if (shape == null || shape instanceof XSLFTableCell) {
+                return false;
+            }
+            CTTextBodyProperties body = TextFrame.bodyPr(shape);
+            return body != null && body.isSetNormAutofit() && !body.getNormAutofit().isSetFontScale();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     // The stored shrink: sizes round to whole points; the reduction takes points off any percentage spacing
     static float autofit(XSLFTextShape shape, boolean fontScale) {
         try {
