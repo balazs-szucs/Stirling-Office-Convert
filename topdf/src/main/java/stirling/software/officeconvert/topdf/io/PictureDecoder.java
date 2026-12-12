@@ -1,13 +1,18 @@
 package stirling.software.officeconvert.topdf.io;
 
 import java.awt.Dimension;
+import java.awt.color.ICC_Profile;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.InterruptedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.zip.GZIPInputStream;
@@ -27,6 +32,7 @@ import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceCMYK;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceGray;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
+import org.apache.pdfbox.pdmodel.graphics.color.PDICCBased;
 import org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 
@@ -267,13 +273,21 @@ public final class PictureDecoder {
         return DecodedPicture.raster(kind, image, points(size.width), points(size.height));
     }
 
-    // The JPEG goes into the PDF as it is, as JPEGFactory would put it, without asking ImageIO about it first
+    // The JPEG goes into the PDF as it is, as JPEGFactory would put it, without asking ImageIO about it first.
+    // A sound APP2 ICC profile rides along as ICCBased (the device space stays the alternate), as Skia and
+    // browsers embed it; without one the samples would print with their wide-gamut values read as sRGB.
     static PDImageXObject dct(PDDocument doc, byte[] data, JpegFrame frame) throws IOException {
         PDColorSpace cs = switch (frame.components()) {
             case 1 -> PDDeviceGray.INSTANCE;
             case 3 -> PDDeviceRGB.INSTANCE;
             default -> PDDeviceCMYK.INSTANCE;
         };
+        if (frame.components() == 1 || frame.components() == 3) {
+            PDColorSpace icc = iccBased(doc, data, frame.components(), cs);
+            if (icc != null) {
+                cs = icc;
+            }
+        }
         PDImageXObject x = new PDImageXObject(doc, new ByteArrayInputStream(data), COSName.DCT_DECODE, frame.width(),
                 frame.height(), 8, cs);
         if (frame.components() == 4) {
@@ -285,6 +299,115 @@ public final class PictureDecoder {
             x.setDecode(decode);
         }
         return x;
+    }
+
+    private static PDColorSpace iccBased(PDDocument doc, byte[] data, int components, PDColorSpace alternate)
+            throws IOException {
+        byte[] profile = iccProfile(data, components);
+        if (profile == null) {
+            return null;
+        }
+        PDICCBased icc = new PDICCBased(doc);
+        try (OutputStream out = icc.getPDStream().createOutputStream()) {
+            out.write(profile);
+        }
+        icc.getPDStream().getCOSObject().setInt(COSName.N, components);
+        icc.setAlternateColorSpaces(List.of(alternate));
+        return icc;
+    }
+
+    private static final int MAX_ICC_BYTES = 4 << 20;
+
+    private static final byte[] ICC_MARKER = {'I', 'C', 'C', '_', 'P', 'R', 'O', 'F', 'I', 'L', 'E', 0};
+
+    /** The reassembled APP2 {@code ICC_PROFILE} chunks, validated for the frame's component count, or null when
+     * absent or unsound (out of order numbers, duplicates, past the size cap, wrong colour space, unparsable).
+     * Falling back to the device space never rejects the picture for its profile. */
+    static byte[] iccProfile(byte[] data, int components) {
+        byte[][] chunks = null;
+        int total = -1;
+        long bytes = 0;
+        int i = 2;
+        while (i + 4 <= data.length) {
+            if ((data[i] & 0xFF) != 0xFF) {
+                return null;
+            }
+            int marker = data[i + 1] & 0xFF;
+            if (marker == 0xFF) {
+                i++;
+                continue;
+            }
+            if (marker == 0xDA || marker == 0xD9) {
+                break;
+            }
+            if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8)) {
+                i += 2;
+                continue;
+            }
+            int len = (data[i + 2] & 0xFF) << 8 | data[i + 3] & 0xFF;
+            if (len < 2 || i + 2 + len > data.length) {
+                return null;
+            }
+            if (marker == 0xE2 && len >= 16 && startsWith(data, i + 4, ICC_MARKER)) {
+                int seq = data[i + 16] & 0xFF;
+                int count = data[i + 17] & 0xFF;
+                if (count < 1 || seq < 1 || seq > count || (total != -1 && count != total)) {
+                    return null;
+                }
+                if (chunks == null) {
+                    chunks = new byte[count][];
+                    total = count;
+                }
+                if (chunks[seq - 1] != null) {
+                    return null;
+                }
+                bytes += len - 2 - ICC_MARKER.length - 2;
+                if (bytes > MAX_ICC_BYTES) {
+                    return null;
+                }
+                chunks[seq - 1] = Arrays.copyOfRange(data, i + 18, i + 2 + len);
+            }
+            i += 2 + len;
+        }
+        if (chunks == null) {
+            return null;
+        }
+        ByteArrayOutputStream profile = new ByteArrayOutputStream((int) bytes);
+        for (byte[] chunk : chunks) {
+            if (chunk == null) {
+                return null;
+            }
+            profile.write(chunk, 0, chunk.length);
+        }
+        byte[] p = profile.toByteArray();
+        return validProfile(p, components) ? p : null;
+    }
+
+    private static boolean startsWith(byte[] data, int at, byte[] prefix) {
+        if (at < 0 || at + prefix.length > data.length) {
+            return false;
+        }
+        for (int k = 0; k < prefix.length; k++) {
+            if (data[at + k] != prefix[k]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean validProfile(byte[] p, int components) {
+        if (p.length < 128 || p[36] != 'a' || p[37] != 'c' || p[38] != 's' || p[39] != 'p') {
+            return false;
+        }
+        String sig = components == 1 ? "GRAY" : "RGB ";
+        if (p[16] != sig.charAt(0) || p[17] != sig.charAt(1) || p[18] != sig.charAt(2) || p[19] != sig.charAt(3)) {
+            return false;
+        }
+        try {
+            return ICC_Profile.getInstance(p).getNumComponents() == components;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     // The size and layout of a JPEG from its frame header (SOFn), read without a decoder

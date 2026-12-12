@@ -1,18 +1,28 @@
 package stirling.software.officeconvert.topdf.io;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
+import java.awt.color.ColorSpace;
+import java.awt.color.ICC_Profile;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.zip.CRC32;
 
+import javax.imageio.ImageIO;
+
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.graphics.color.PDICCBased;
+import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.junit.jupiter.api.Test;
 
 import stirling.software.officeconvert.topdf.testing.Fixtures;
@@ -85,6 +95,66 @@ class PictureDecoderTest {
         assertEquals(PictureDecoder.Kind.PNG, r.kind());
         assertEquals(10, r.getImage().getWidth());
         assertThrows(IOException.class, () -> r.loadImage(pngHeader(20_000, 20_000), "image/png"));
+    }
+
+    @Test
+    void jpegApp2IccIsKeptAsIccBased() throws Exception {
+        byte[] profile = ICC_Profile.getInstance(ColorSpace.CS_sRGB).getData();
+        byte[] jpeg = jpegWithIcc(profile, true);
+        assertArrayEquals(profile, PictureDecoder.iccProfile(jpeg, 3));
+        try (PDDocument doc = new PDDocument()) {
+            DecodedPicture p = PictureDecoder.decode(doc, jpeg);
+            assertTrue(p.image().getColorSpace() instanceof PDICCBased, "APP2 profile kept as ICCBased");
+            PDICCBased icc = (PDICCBased) p.image().getColorSpace();
+            assertEquals(3, icc.getPDStream().getCOSObject().getInt(org.apache.pdfbox.cos.COSName.N, -1));
+            assertEquals(PDDeviceRGB.INSTANCE, icc.getAlternateColorSpace());
+        }
+    }
+
+    @Test
+    void jpegWithoutUsableIccStaysDeviceRgb() throws Exception {
+        byte[] plain = jpegWithIcc(null, false);
+        assertNull(PictureDecoder.iccProfile(plain, 3));
+        byte[] bogus = jpegWithIcc(new byte[200], false);
+        assertNull(PictureDecoder.iccProfile(bogus, 3));
+        byte[] grayOnColour = jpegWithIcc(ICC_Profile.getInstance(ColorSpace.CS_GRAY).getData(), false);
+        assertNull(PictureDecoder.iccProfile(grayOnColour, 3));
+        try (PDDocument doc = new PDDocument()) {
+            DecodedPicture p = PictureDecoder.decode(doc, plain);
+            assertEquals(PDDeviceRGB.INSTANCE, p.image().getColorSpace());
+        }
+    }
+
+    // A baseline JPEG with its profile spliced in as two APP2 chunks, second chunk first
+    private static byte[] jpegWithIcc(byte[] profile, boolean outOfOrder) throws Exception {
+        BufferedImage img = new BufferedImage(24, 16, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 16; y++) {
+            for (int x = 0; x < 24; x++) {
+                img.setRGB(x, y, 0x406080 + x);
+            }
+        }
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        ImageIO.write(img, "jpeg", buf);
+        byte[] j = buf.toByteArray();
+        if (profile == null) {
+            return j;
+        }
+        int half = profile.length / 2;
+        byte[][] parts = {Arrays.copyOfRange(profile, 0, half), Arrays.copyOfRange(profile, half, profile.length)};
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(j, 0, 2);
+        int first = outOfOrder ? 1 : 0;
+        for (int k = 0; k < 2; k++) {
+            int seq = first == 0 ? k + 1 : 2 - k;
+            byte[] data = parts[first == 0 ? k : 1 - k];
+            byte[] head = ("ICC_PROFILE\0" + (char) seq + (char) 2).getBytes(StandardCharsets.ISO_8859_1);
+            int len = head.length + data.length + 2;
+            out.write(new byte[] {(byte) 0xFF, (byte) 0xE2, (byte) (len >>> 8), (byte) len});
+            out.write(head);
+            out.write(data);
+        }
+        out.write(j, 2, j.length - 2);
+        return out.toByteArray();
     }
 
     static byte[] pngHeader(int width, int height) throws IOException {
