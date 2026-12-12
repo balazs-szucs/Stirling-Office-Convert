@@ -19,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -227,6 +228,30 @@ class HtmlAssetsTest {
         Pdf pdf = convert(page, options());
         assertEquals(0, pdf.images());
         assertTrue(pdf.result().warnings().contains(HtmlImages.NOT_FETCHED), pdf.result().warnings().toString());
+    }
+
+    @Test
+    void srcsetOnlyDataUriKeepsItsWholePayload() throws IOException {
+        String red = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(20, 10, Color.RED));
+        String green = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(20, 10, Color.GREEN));
+        assertEquals(red, HtmlImages.firstCandidate(red + " 1x, " + green + " 2x"));
+        assertEquals(red, HtmlImages.firstCandidate(red + ", " + green + " 2x"));
+        assertEquals("a.png", HtmlImages.firstCandidate("a.png, b.png 2x"));
+        assertEquals("a.png", HtmlImages.firstCandidate("a.png 400w, b.png 800w"));
+        assertEquals("", HtmlImages.firstCandidate(" , "));
+        Path page = Files.write(dir.resolve("srcset.html"), utf8("<p>Srcset</p><img srcset='" + red + " 1x, " + green
+                + " 2x'>"));
+        Pdf pdf = convert(page, options());
+        assertEquals(1, pdf.images());
+        try (PDDocument doc = Loader.loadPDF(dir.resolve("srcset.html.pdf").toFile())) {
+            for (var n : doc.getPage(0).getResources().getXObjectNames()) {
+                if (doc.getPage(0).getResources().getXObject(n) instanceof PDImageXObject image) {
+                    BufferedImage painted = image.getImage();
+                    int rgb = painted.getRGB(painted.getWidth() / 2, painted.getHeight() / 2);
+                    assertTrue((rgb >> 16 & 0xFF) > 200 && (rgb >> 8 & 0xFF) < 80, "expected the red first candidate");
+                }
+            }
+        }
     }
 
     @Test

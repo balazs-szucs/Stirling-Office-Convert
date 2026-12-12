@@ -353,16 +353,21 @@ final class HtmlImages {
         return head.startsWith("<svg") || head.startsWith("<?xml") && head.contains("<svg");
     }
 
+    // First srcset URL runs to whitespace; drop trailing commas
     static String firstCandidate(String srcset) {
         String s = srcset.strip();
-        if (s.isEmpty()) {
-            return "";
+        int start = 0;
+        while (start < s.length() && (Character.isWhitespace(s.charAt(start)) || s.charAt(start) == ',')) {
+            start++;
         }
-        int end = 0;
-        while (end < s.length() && !Character.isWhitespace(s.charAt(end)) && s.charAt(end) != ',') {
+        int end = start;
+        while (end < s.length() && !Character.isWhitespace(s.charAt(end))) {
             end++;
         }
-        return s.substring(0, end);
+        while (end > start && s.charAt(end - 1) == ',') {
+            end--;
+        }
+        return s.substring(start, end);
     }
 
     private static Element parseSvg(String src) {
