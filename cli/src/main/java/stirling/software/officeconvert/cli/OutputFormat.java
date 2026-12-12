@@ -89,6 +89,10 @@ enum OutputFormat {
         if ("doc".equals(format)) {
             throw new Usage("Word 97-2003 .doc output is not supported: use docx, or rtf for a file Word 97 opens");
         }
+        if ("ps".equals(format) || "eps".equals(format)) {
+            throw new Usage("PostScript output (." + format + ") is not supported: use svg for one vector file per page,"
+                    + " or keep the PDF for print");
+        }
         if (!PDF.equals(format) && of(format) == null) {
             throw new Usage("unknown output format '" + format + "': use " + choices() + " (pdf for Office input)");
         }

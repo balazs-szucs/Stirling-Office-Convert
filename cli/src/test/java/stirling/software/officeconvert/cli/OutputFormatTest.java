@@ -28,6 +28,16 @@ class OutputFormatTest {
     }
 
     @Test
+    void postScriptOutputIsRefusedByName() {
+        for (String format : new String[] {"ps", "eps"}) {
+            assertNull(OutputFormat.of(format));
+            assertEquals("PostScript output (." + format + ") is not supported: use svg for one vector file per page,"
+                    + " or keep the PDF for print",
+                    assertThrows(Usage.class, () -> OutputFormat.known(format)).getMessage());
+        }
+    }
+
+    @Test
     void wordDocOutputIsRefused() {
         assertNull(OutputFormat.of("doc"));
         assertEquals("Word 97-2003 .doc output is not supported: use docx, or rtf for a file Word 97 opens",
