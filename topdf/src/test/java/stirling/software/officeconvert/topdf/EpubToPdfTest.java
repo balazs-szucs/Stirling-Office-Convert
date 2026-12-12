@@ -411,6 +411,36 @@ class EpubToPdfTest {
     }
 
     @Test
+    void pageRulesInEmbeddedStylesSetThePaper() throws IOException {
+        byte[] chapter = utf8(chapter("<style>@page{size:200pt 200pt;margin:0}</style>",
+                "<p>Small paper text</p>"));
+        Path out = dir.resolve("page-style.pdf");
+        OfficeToPdf.convert(epub("page-style.epub", single(chapter, "x", Map.of(), "")), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(200f, doc.getPage(0).getMediaBox().getWidth(), 0.5f);
+            assertEquals(200f, doc.getPage(0).getMediaBox().getHeight(), 0.5f);
+            assertTrue(new PDFTextStripper().getText(doc).contains("Small paper text"));
+        }
+    }
+
+    @Test
+    void pageRulesInASheetLinkedByOneChapterSetThePaper() throws IOException {
+        Map<String, byte[]> e = book();
+        e.put("OEBPS/styles/page.css", utf8("@page{size:200pt 200pt;margin:0}"));
+        e.put("OEBPS/text/one.xhtml", utf8(chapter("<link rel=\"stylesheet\" href=\"../styles/book.css\"/>"
+                + "<link rel=\"stylesheet\" href=\"../styles/page.css\"/>",
+                "<h1 id=\"start\">Chapter One</h1><p>First chapter on small paper.</p>")));
+        Path out = dir.resolve("page-sheet.pdf");
+        OfficeToPdf.convert(epub("page-sheet.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(200f, doc.getPage(1).getMediaBox().getWidth(), 0.5f);
+            assertEquals(200f, doc.getPage(1).getMediaBox().getHeight(), 0.5f);
+        }
+    }
+
+    @Test
     void inlinedSheetUrlsStayRelativeToTheSheet() {
         assertEquals("a{background:url(\"/OEBPS/images/a.png\")} b{src:url(data:x)} c{x:url(\"/OEBPS/f.otf\")}",
                 EpubBook.packageUrls("a{background:url('../images/a.png')} b{src:url(data:x)} c{x:url(../f.otf)}",
@@ -510,7 +540,9 @@ class EpubToPdfTest {
         assertEquals("#epub-c1{color:red}\n", EpubBook.scoped("body{color:red}", 1, 0));
         assertEquals("#epub-c1 p, #epub-c1.x{a:b}\n", EpubBook.scoped("p, body.x{a:b}", 1, 0));
         assertEquals("@media print{#epub-c1 h1{a:b}\n}\n", EpubBook.scoped("@media print{h1{a:b}}", 1, 0));
-        assertEquals("", EpubBook.scoped("@page{margin:0}", 1, 0));
+        assertEquals("@page{margin:0}\n", EpubBook.scoped("@page{margin:0}", 1, 0));
+        assertEquals("@page wide{size:200pt 200pt;@top-center{content:\"x\"}}\n",
+                EpubBook.scoped("@page wide{size:200pt 200pt;@top-center{content:\"x\"}}", 1, 0));
         assertEquals("#epub-c2 #epub-c2-intro p{a:b}\n", EpubBook.scoped("#intro p{a:b}", 2, 0));
         assertEquals("#epub-c1 p{a:b}\n", EpubBook.scoped("/* note */p{a:b}/* open", 1, 0));
     }
