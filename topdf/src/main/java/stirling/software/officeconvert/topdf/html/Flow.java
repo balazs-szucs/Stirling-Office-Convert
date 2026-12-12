@@ -1158,19 +1158,81 @@ final class Flow {
         blockLook = look;
         blockFrame = inner;
         inColumns = true;
-        walkChildren(e, look, inner, depth);
-        flush();
+        columnChildren(e, look, inner, frame.inner(left, right, fill), base, set, depth);
         inColumns = false;
-        Paragraph closing = sectionMark(inner);
-        closing.endsSection = ctx.ending(set);
-        ctx.count();
-        emit(closing);
         blockLook = outerLook;
         blockFrame = outerFrame;
         space(0);
         pad(BoxCss.padding(d.get("padding-bottom"), em, frame.width()));
         margin(bottom);
         return true;
+    }
+
+    private void columnChildren(Element e, Look look, Frame inner, Frame full, Section base, Section set,
+            int depth) throws IOException {
+        Set<Element> skipping = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Node child : e.childNodes()) {
+            Admission.checkpoint();
+            if (ctx.stopped()) {
+                break;
+            }
+            if (child instanceof Element se && skipping.contains(se)) {
+                continue;
+            }
+            if (child instanceof TextNode t) {
+                text(t.getWholeText(), look);
+            } else if (child instanceof Element c) {
+                if (spansAll(c, look)) {
+                    flush();
+                    closeSegment(inner, set);
+                    inColumns = false;
+                    blockLook = look;
+                    blockFrame = full;
+                    element(c, look, full, depth + 1);
+                    Paragraph opening = sectionMark(full);
+                    opening.endsSection = ctx.ending(base);
+                    ctx.count();
+                    emit(opening);
+                    inColumns = true;
+                    blockLook = look;
+                    blockFrame = inner;
+                    continue;
+                }
+                FloatRun run = besideFloat(c, look, inner);
+                if (run != null) {
+                    floatRow(run.floats(), run.beside(), look, inner, depth + 1);
+                    skipping.addAll(run.beside());
+                    skipping.addAll(run.floats());
+                } else {
+                    element(c, look, inner, depth + 1);
+                }
+            }
+        }
+        flush();
+        closeSegment(inner, set);
+    }
+
+    private void closeSegment(Frame inner, Section set) throws IOException {
+        Paragraph closing = sectionMark(inner);
+        closing.endsSection = ctx.ending(set);
+        ctx.count();
+        emit(closing);
+    }
+
+    private boolean spansAll(Element c, Look look) {
+        if (SKIPPED.contains(c.normalName()) || c.hasAttr("hidden")) {
+            return false;
+        }
+        Map<String, String> cd = ctx.declared(c, look);
+        if (!"all".equalsIgnoreCase(cd.getOrDefault("column-span", "").strip())) {
+            return false;
+        }
+        String display = cd.getOrDefault("display", BLOCKS.contains(c.normalName()) ? "block" : "inline")
+                .strip().toLowerCase(Locale.ROOT);
+        if (display.equals("none") || display.equals("contents") || display.startsWith("inline")) {
+            return false;
+        }
+        return !Positioned.outOfFlow(cd);
     }
 
     private Paragraph sectionMark(Frame frame) {

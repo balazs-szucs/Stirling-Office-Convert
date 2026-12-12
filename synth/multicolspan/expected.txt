@@ -1,0 +1,14 @@
+column-span:all spanner (612pt page, 54pt margins, 2 columns, 24pt gap)
+Positions are PDF points extracted from output.pdf (x from page left, y from page top):
+
+Beforecols    x=60     y=71.25   full width, before the columns
+Prespan       x=60     y=108.75  first column, first line of the pre-spanner segment
+PrespanEnd    x=476.96 y=177.75  second column: pre-spanner text ends balanced in column 2
+Spanheadword  x=60     y=211.45  spanner: starts at the container left edge, below PrespanEnd
+  its line runs unbroken to x=485.37, across the column gap into column 2
+Postspan      x=60     y=241.4   new column line below the spanner, first column again
+PostspanEnd   x=476.96 y=307.45  second column: post-spanner text balanced the same way
+Aftercols     x=60     y=334.4   full width, below the balanced post-spanner columns
+
+Before this fix the heading was laid inside column 2 (x=318, y=116.95, wrapping at the
+column width) and the pre-spanner text filled column 1 unbalanced above it.

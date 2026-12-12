@@ -604,6 +604,98 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void columnSpanAllHeadingCrossesAllColumnsWithBalancedTextAboveAndBelow() throws IOException {
+        String words = "Alpha beta gamma delta epsilon zeta eta theta iota kappa. ".repeat(10);
+        Laid l = lay("<html><head><style>@page{size:612pt 792pt;margin:54pt}"
+                + ".cols{column-count:2;column-gap:24pt}h2{column-span:all}</style></head><body>"
+                + "<p>Beforecols</p><div class=cols><p>Prespan " + words + "PrespanEnd</p>"
+                + "<h2>Spanheadword spanning across every column here now</h2>"
+                + "<p>Postspan " + words + "PostspanEnd</p></div><p>Aftercols</p></body></html>");
+        assertEquals(1, l.pages());
+        Word head = containing(l, "Spanheadword");
+        Word preEnd = containing(l, "PrespanEnd");
+        Word post = containing(l, "Postspan");
+        Word after = l.word("Aftercols");
+        assertEquals(after.left(), head.left(), 1f, l.words().toString());
+        assertTrue(l.words().stream().anyMatch(w -> w.page() == head.page()
+                && Math.abs(w.top() - head.top()) < 2 && w.left() > l.pageWidth() * 0.6f), l.words().toString());
+        assertTrue(preEnd.left() > l.pageWidth() / 2 && preEnd.top() < head.top()
+                && head.top() - preEnd.top() < 60, l.words().toString());
+        float[] bottoms = new float[2];
+        for (Word w : l.words()) {
+            if (w.top() < head.top() - 5 && w.left() >= after.left() - 1) {
+                int column = w.left() < l.pageWidth() / 2 ? 0 : 1;
+                bottoms[column] = Math.max(bottoms[column], w.top());
+            }
+        }
+        assertEquals(bottoms[0], bottoms[1], 25f, l.words().toString());
+        assertEquals(head.left(), post.left(), 1f, l.words().toString());
+        assertTrue(post.top() > head.top() && after.top() > containing(l, "PostspanEnd").top(), l.words().toString());
+    }
+
+    @Test
+    void columnSpanAllAtTheEdgesAndInARowStayAcrossAllColumns() throws IOException {
+        String words = "Alpha beta gamma delta epsilon zeta eta theta iota kappa. ".repeat(6);
+        Laid l = lay("<html><head><style>@page{size:612pt 792pt;margin:54pt}"
+                + ".cols{column-count:2;column-gap:24pt}h2{column-span:all}</style></head><body>"
+                + "<div class=cols><h2>Firsthead word</h2><p>Bodyone " + words + "BodyoneEnd</p>"
+                + "<h2>Secondhead word</h2><h2>Thirdhead word</h2><p>Bodytwo " + words + "BodytwoEnd</p>"
+                + "<h2>Lasthead word</h2></div><p>Aftercols</p></body></html>");
+        assertEquals(1, l.pages());
+        Word after = l.word("Aftercols");
+        for (String head : new String[] {"Firsthead", "Secondhead", "Thirdhead", "Lasthead"}) {
+            assertEquals(after.left(), containing(l, head).left(), 1f, l.words().toString());
+        }
+        assertTrue(containing(l, "Thirdhead").top() > containing(l, "Secondhead").top(), l.words().toString());
+        assertTrue(containing(l, "Bodytwo").top() > containing(l, "Thirdhead").top(), l.words().toString());
+        assertTrue(containing(l, "Lasthead").top() > containing(l, "BodytwoEnd").top()
+                && after.top() > containing(l, "Lasthead").top(), l.words().toString());
+    }
+
+    @Test
+    void columnSpanAllHeadingFollowsColumnsBrokenAcrossPages() throws IOException {
+        StringBuilder before = new StringBuilder();
+        StringBuilder after = new StringBuilder();
+        for (int i = 0; i < 900; i++) {
+            before.append(String.format("t%04d ", i));
+        }
+        for (int i = 900; i < 1100; i++) {
+            after.append(String.format("t%04d ", i));
+        }
+        Laid l = lay("<html><head><style>@page{size:612pt 500pt;margin:54pt}"
+                + ".cols{column-count:2;column-gap:24pt}h2{column-span:all}</style></head><body>"
+                + "<div class=cols><p>" + before + "</p><h2>Pagebreakhead spanning across every column here now</h2>"
+                + "<p>Postpagespan " + after + "PostEnd</p></div>"
+                + "<p>Aftercols</p></body></html>");
+        assertTrue(l.pages() >= 3, l.words().toString());
+        Word head = containing(l, "Pagebreakhead");
+        Word post = containing(l, "Postpagespan");
+        assertTrue(l.words().stream().anyMatch(w -> w.page() == 1 && w.top() > 380), l.words().toString());
+        assertEquals(l.word("Aftercols").left(), head.left(), 1f, l.words().toString());
+        assertTrue(l.words().stream().anyMatch(w -> w.page() == head.page()
+                && Math.abs(w.top() - head.top()) < 2 && w.left() > l.pageWidth() * 0.6f), l.words().toString());
+        assertEquals(head.page(), post.page());
+        assertTrue(post.top() > head.top(), l.words().toString());
+        assertEquals(head.left(), post.left(), 1f, l.words().toString());
+        Word postEnd = containing(l, "PostEnd");
+        Word afterCols = l.word("Aftercols");
+        assertTrue(afterCols.page() > postEnd.page()
+                || afterCols.page() == postEnd.page() && afterCols.top() > postEnd.top(), l.words().toString());
+    }
+
+    @Test
+    void columnSpanAllOnAnInlineElementStaysInTheText() throws IOException {
+        String words = "Alpha beta gamma delta epsilon zeta eta theta iota kappa. ".repeat(6);
+        Laid l = lay("<html><head><style>@page{size:612pt 792pt;margin:54pt}"
+                + ".cols{column-count:2;column-gap:24pt}</style></head><body>"
+                + "<div class=cols><p>Inlinepre <span style=\"column-span:all\">Inlinespanword</span> tail "
+                + words + "InlineEnd</p></div><p>Aftercols</p></body></html>");
+        Word span = containing(l, "Inlinespanword");
+        assertEquals(containing(l, "Inlinepre").top(), span.top(), 1f, l.words().toString());
+        assertTrue(span.left() > l.word("Aftercols").left() + 20, l.words().toString());
+    }
+
+    @Test
     void svgTextIsSetAsTextWhereTheDrawingPutsIt() throws IOException {
         Laid l = lay("""
                 <html><body style="margin:0;font-family:Arial"><p>Chart</p>
