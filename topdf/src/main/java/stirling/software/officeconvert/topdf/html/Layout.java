@@ -19,12 +19,10 @@ import org.jsoup.select.Elements;
 
 import stirling.software.officeconvert.model.Paragraph;
 
-/** Side-by-side layouts (flex rows and grids) as a page can hold them: short items as one line, the rest as
- * the columns of a borderless table. */
+/** Side-by-side layouts (flex rows and grids) as a page can hold them: short items as one line. */
 final class Layout {
 
-    /** How a container's visible children sit side by side: on one line, or as {@code columns} with these widths.
-     * Named grid areas give {@code areas}: per row, cells of {item or -1, column span, vertical merge}. */
+    /** How a container's visible children sit side by side: on one line, or as {@code columns} with these widths. */
     record Plan(List<Element> items, boolean inline, int columns, float[] widths, float gap, List<List<int[]>> areas) {
         Plan(List<Element> items, boolean inline, int columns, float[] widths, float gap) {
             this(items, inline, columns, widths, gap, null);
@@ -61,7 +59,7 @@ final class Layout {
             return null;
         }
         float gap = gap(d, look);
-        if (flex && allShort(items) && (inCell || !framed(items, look, ctx) || !placed(items, look, ctx))) {
+        if (flex && allShort(items) && (inCell || !framed(items, look, ctx))) {
             return new Plan(items, true, items.size(), null, gap);
         }
         int columns = grid ? gridColumns(d.get("grid-template-columns"), look, room) : items.size();
@@ -72,6 +70,12 @@ final class Layout {
             return null;
         }
         boolean wraps = d.getOrDefault("flex-wrap", "nowrap").strip().toLowerCase(Locale.ROOT).startsWith("wrap");
+        if (flex && !wraps && framed(items, look, ctx)) {
+            float[] shrink = contentWidths(items, look, room, ctx, gap);
+            if (shrink != null) {
+                return new Plan(items, false, items.size(), shrink, gap);
+            }
+        }
         columns = Math.min(Math.min(columns, items.size()), flex && !wraps ? MAX_COLUMNS * 2 : MAX_COLUMNS);
         if (flex) {
             // a row too wide for the page, like a carousel, wraps on paper instead of overflowing
@@ -344,14 +348,23 @@ final class Layout {
                 || !shadow.isEmpty() && !shadow.equals("none") && !shadow.startsWith("inset");
     }
 
-    private static boolean placed(List<Element> items, Look look, HtmlContext ctx) {
-        for (Element c : items) {
-            Map<String, String> cd = ctx.declared(c, look);
-            if (grows(cd) || size(cd.getOrDefault("flex-basis", cd.get("width")), look, 1000) != null) {
-                return true;
+    // Shrink-to-fit column widths for a nowrap flex row of framed items with no basis or grow sizing (badges, pills.
+    private static float[] contentWidths(List<Element> items, Look look, float room, HtmlContext ctx, float gap) {
+        float[] widths = new float[items.size()];
+        float total = 0;
+        for (int i = 0; i < items.size(); i++) {
+            Map<String, String> cd = ctx.declared(items.get(i), look);
+            if (grows(cd) || size(cd.getOrDefault("flex-basis", cd.get("width")), look, room) != null) {
+                return null;
             }
+            Look il = look.child(cd, room, false);
+            int chars = widestLine(items.get(i), il, ctx);
+            float text = chars * (il.size * 0.6f + Math.max(0, il.spacing));
+            widths[i] = text + side(cd, il, "left") + side(cd, il, "right")
+                    + BoxCss.border(cd, "left") + BoxCss.border(cd, "right") + gap;
+            total += widths[i];
         }
-        return false;
+        return total - gap <= room ? widths : null;
     }
 
     private static boolean allShort(List<Element> items) {
