@@ -67,6 +67,51 @@ class SvgTest {
     }
 
     @Test
+    void useTakesWidthAndHeightFromTheSymbolWhenItHasNone() throws IOException {
+        Svg.Painted p = paint("<svg viewBox=\"0 0 100 100\"><defs><symbol id=\"i\" viewBox=\"0 0 10 10\" width=\"10\""
+                + " height=\"10\"><rect width=\"10\" height=\"10\" fill=\"#ff0000\"/></symbol></defs>"
+                + "<use href=\"#i\" x=\"10\" y=\"10\"/></svg>", 30, 30);
+        assertNotNull(p);
+        assertEquals(0xFF0000, pixel(p, 0.15f, 0.15f));
+        assertEquals(0, pixel(p, 0.5f, 0.5f), "the symbol width, not the whole viewport, sizes the instance");
+        assertEquals(0, pixel(p, 0.05f, 0.05f));
+    }
+
+    @Test
+    void usePercentWidthAndHeightResolveAgainstTheViewport() throws IOException {
+        Svg.Painted p = paint("<svg viewBox=\"0 0 100 100\"><defs><symbol id=\"i\" viewBox=\"0 0 10 10\">"
+                + "<rect width=\"10\" height=\"10\" fill=\"#ff0000\"/></symbol></defs>"
+                + "<use href=\"#i\" width=\"50%\" height=\"50%\"/></svg>", 30, 30);
+        assertNotNull(p);
+        assertEquals(0xFF0000, pixel(p, 0.25f, 0.25f));
+        assertEquals(0, pixel(p, 0.75f, 0.75f));
+        assertNull(paint("<svg viewBox=\"0 0 100 100\"><defs><symbol id=\"i\" viewBox=\"0 0 10 10\">"
+                + "<rect width=\"10\" height=\"10\" fill=\"#ff0000\"/></symbol></defs>"
+                + "<use href=\"#i\" width=\"0\" height=\"50\"/></svg>", 30, 30), "a zero-width instance draws nothing");
+    }
+
+    @Test
+    void useOfSymbolWithoutViewBoxClipsToTheUseSize() throws IOException {
+        Svg.Painted p = paint("<svg viewBox=\"0 0 100 100\"><defs><symbol id=\"i\">"
+                + "<rect width=\"100\" height=\"100\" fill=\"#ff0000\"/></symbol></defs>"
+                + "<use href=\"#i\" width=\"20\" height=\"20\"/></svg>", 30, 30);
+        assertNotNull(p);
+        assertEquals(0xFF0000, pixel(p, 0.1f, 0.1f));
+        assertEquals(0, pixel(p, 0.5f, 0.5f), "content past the instance viewport is clipped");
+    }
+
+    @Test
+    void useOfSvgEstablishesTheSvgViewBox() throws IOException {
+        Svg.Painted p = paint("<svg viewBox=\"0 0 100 100\"><defs><svg id=\"t\" width=\"20\" height=\"20\""
+                + " viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" fill=\"#ff0000\"/></svg></defs>"
+                + "<use href=\"#t\" x=\"10\" y=\"10\"/></svg>", 30, 30);
+        assertNotNull(p);
+        assertEquals(0xFF0000, pixel(p, 0.25f, 0.25f), "the target svg viewBox scales into its own width");
+        assertEquals(0, pixel(p, 0.05f, 0.05f));
+        assertEquals(0, pixel(p, 0.5f, 0.5f));
+    }
+
+    @Test
     void reusedPointsAndTextCostTheirLength() {
         String points = "0,0 1,1 0,1 ".repeat(4_000);
         String text = "W".repeat(48_000);

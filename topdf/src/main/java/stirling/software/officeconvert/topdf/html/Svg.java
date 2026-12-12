@@ -154,23 +154,41 @@ final class Svg {
     private static AffineTransform viewBox(Element svg, int w, int h) {
         float[] vb = numbers(svg.attr("viewbox"));
         float[] size = size(svg);
-        AffineTransform t = new AffineTransform();
         if (vb.length == 4 && vb[2] > 0 && vb[3] > 0) {
-            float sx = w / vb[2];
-            float sy = h / vb[3];
-            String aspect = svg.attr("preserveaspectratio").strip().toLowerCase(Locale.ROOT);
-            if (!aspect.startsWith("none")) {
-                float s = Math.min(sx, sy);
-                t.translate((w - vb[2] * s) / 2, (h - vb[3] * s) / 2);
-                sx = s;
-                sy = s;
-            }
-            t.scale(sx, sy);
-            t.translate(-vb[0], -vb[1]);
-        } else {
-            t.scale(w / size[0], h / size[1]);
+            return viewBoxTransform(vb, svg.attr("preserveaspectratio"), 0, 0, w, h);
         }
+        AffineTransform t = new AffineTransform();
+        t.scale(w / size[0], h / size[1]);
         return t;
+    }
+
+    private static AffineTransform viewBoxTransform(float[] vb, String par, float x, float y, float w, float h) {
+        String p = par == null ? "" : par.strip().toLowerCase(Locale.ROOT);
+        AffineTransform t = new AffineTransform();
+        if (p.startsWith("none")) {
+            t.translate(x, y);
+            t.scale(w / vb[2], h / vb[3]);
+        } else {
+            float s = p.contains("slice") ? Math.max(w / vb[2], h / vb[3]) : Math.min(w / vb[2], h / vb[3]);
+            float tx = p.contains("xmin") ? 0 : p.contains("xmax") ? w - vb[2] * s : (w - vb[2] * s) / 2;
+            float ty = p.contains("ymin") ? 0 : p.contains("ymax") ? h - vb[3] * s : (h - vb[3] * s) / 2;
+            t.translate(x + tx, y + ty);
+            t.scale(s, s);
+        }
+        t.translate(-vb[0], -vb[1]);
+        return t;
+    }
+
+    private static float length(String v, float percentBase, float fallback) {
+        if (v == null || v.isBlank()) {
+            return fallback;
+        }
+        String s = v.strip().toLowerCase(Locale.ROOT);
+        float f = number(s, Float.NaN);
+        if (!Float.isFinite(f)) {
+            return fallback;
+        }
+        return s.endsWith("%") ? f * percentBase : f;
     }
 
     private record Style(Color fill, Color stroke, float strokeWidth, float opacity, boolean evenOdd, int color,
@@ -250,20 +268,46 @@ final class Svg {
         if (target == null) {
             return;
         }
-        g.translate(number(e.attr("x"), 0), number(e.attr("y"), 0));
-        if (target.normalName().endsWith("symbol") && !target.attr("viewbox").isBlank()) {
+        g.translate(length(e.attr("x"), viewportW, 0), length(e.attr("y"), viewportH, 0));
+        String local = target.normalName();
+        int colon = local.indexOf(':');
+        if (colon >= 0) {
+            local = local.substring(colon + 1);
+        }
+        if (!local.equals("symbol") && !local.equals("svg")) {
+            element(g, target, style, depth, useDepth + 1);
+            return;
+        }
+        float w = length(e.attr("width"), viewportW, Float.NaN);
+        if (!Float.isFinite(w)) {
+            w = length(target.attr("width"), viewportW, viewportW);
+        }
+        float h = length(e.attr("height"), viewportH, Float.NaN);
+        if (!Float.isFinite(h)) {
+            h = length(target.attr("height"), viewportH, viewportH);
+        }
+        if (!(w > 0) || !(h > 0)) {
+            return;
+        }
+        Shape savedClip = g.getClip();
+        float savedW = viewportW;
+        float savedH = viewportH;
+        try {
+            g.clip(new Rectangle2D.Double(0, 0, w, h));
             float[] vb = numbers(target.attr("viewbox"));
-            // without a size of its own, a symbol fills the drawing it is used in
-            float w = number(e.attr("width"), viewportW);
-            float h = number(e.attr("height"), viewportH);
-            if (vb.length == 4 && vb[2] > 0 && vb[3] > 0 && w > 0 && h > 0) {
-                float s = Math.min(w / vb[2], h / vb[3]);
-                g.scale(s, s);
-                g.translate(-vb[0], -vb[1]);
+            if (vb.length == 4 && vb[2] > 0 && vb[3] > 0) {
+                g.transform(viewBoxTransform(vb, target.attr("preserveaspectratio"), 0, 0, w, h));
+                viewportW = vb[2];
+                viewportH = vb[3];
+            } else {
+                viewportW = w;
+                viewportH = h;
             }
             children(g, target, style, depth, useDepth + 1);
-        } else {
-            element(g, target, style, depth, useDepth + 1);
+        } finally {
+            g.setClip(savedClip);
+            viewportW = savedW;
+            viewportH = savedH;
         }
     }
 
