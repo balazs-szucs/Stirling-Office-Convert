@@ -136,7 +136,10 @@ final class FontCompaction {
                 return;
             }
         }
-        TrueTypeFont ttf = trueType(loaded.get(0));
+        TrueTypeFont ttf = SfntRepair.locaRepairedFont(StreamFixer.read(program));
+        if (ttf == null) {
+            ttf = trueType(loaded.get(0));
+        }
         if (ttf == null || ttf.getTableMap().get("glyf") == null || ttf.getIndexToLocation() == null) {
             return;
         }

@@ -116,6 +116,14 @@ public final class WebFonts {
     private record Parsed(TrueTypeFont font, boolean repaired, byte[] bytes) {}
 
     private static Parsed open(byte[] data) throws IOException {
+        boolean locaFixed = false;
+        if (SfntRepair.locaEndBroken(data)) {
+            byte[] fixed = SfntRepair.repair(data);
+            if (fixed != null) {
+                data = fixed;
+                locaFixed = true;
+            }
+        }
         try {
             TrueTypeFont font = parseSfnt(data);
             try {
@@ -126,7 +134,7 @@ public final class WebFonts {
                 throw e;
             }
             if (font.getNumberOfGlyphs() > 0) {
-                return new Parsed(font, false, data);
+                return new Parsed(font, locaFixed, data);
             }
             font.close();
             throw new IOException("The TrueType program has no glyphs");
