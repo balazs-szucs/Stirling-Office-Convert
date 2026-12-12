@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
@@ -160,6 +161,27 @@ final class Grid {
     // text for a cell whose stored value differs, so formula rules must not be evaluated at all.
     private boolean storedValuesIncomplete;
 
+    private record PendingFormula(int row, int col, int anchorRow, int anchorCol, String formula,
+            CellFormat format) {}
+
+    private static final class CircularFormula extends RuntimeException {}
+
+    private static final int MAX_PENDING_FORMULAS = 250_000;
+
+    private static final long FORMULA_WORK = 50_000_000;
+
+    private final Map<Long, PendingFormula> pendingFormulas = new HashMap<>();
+
+    private final Map<String, PendingFormula> sharedMasters = new HashMap<>();
+
+    private final Map<Long, CellText> calculatedFormulas = new HashMap<>();
+
+    private final java.util.Set<Long> calculating = new HashSet<>();
+
+    private CfFormula.Work formulaWork;
+
+    private boolean pendingOverflow;
+
     private final double defaultSource;
 
     private final double defaultDescent;
@@ -255,6 +277,7 @@ final class Grid {
         }, job);
         lastCol = Math.max(lastCol, -1);
         keepDefaultHeights();
+        evaluateMissingFormulas(job);
         if (sheetPart != null) {
             overlay(Overlays.read(book, sheetPart, ws, this, job));
         }
@@ -334,6 +357,7 @@ final class Grid {
             CellFormat format = book.styles().at(cell.style());
             CellText text = book.formatter().display(cell, format);
             rememberStoredValue(index, cell, format, text);
+            registerFormula(index, cell, format);
             if (text != null && text.isEmpty()) {
                 text = null;
             }
@@ -1038,6 +1062,116 @@ final class Grid {
             return;
         }
         storedValues.put(key(row, col), stored);
+    }
+
+    private void registerFormula(int row, RawRow.Cell cell, CellFormat format) {
+        if (cell.formula() == null) {
+            return;
+        }
+        String text = cell.formula();
+        String si = cell.sharedId();
+        if (si != null && !text.isEmpty()) {
+            sharedMasters.put(si, new PendingFormula(row, cell.col(), row, cell.col(), text, format));
+        }
+        if (cell.value() != null && !cell.value().isEmpty()) {
+            return;
+        }
+        PendingFormula pending = null;
+        if (si != null && text.isEmpty()) {
+            PendingFormula master = sharedMasters.get(si);
+            if (master != null) {
+                pending = new PendingFormula(row, cell.col(), master.anchorRow(), master.anchorCol(),
+                        master.formula(), format);
+            }
+        } else if (!text.isEmpty()) {
+            pending = new PendingFormula(row, cell.col(), row, cell.col(), text, format);
+        }
+        if (pending == null) {
+            return;
+        }
+        if (pendingFormulas.size() >= MAX_PENDING_FORMULAS) {
+            pendingOverflow = true;
+            return;
+        }
+        pendingFormulas.put(key(row, cell.col()), pending);
+    }
+
+    private void evaluateMissingFormulas(RenderJob job) {
+        if (pendingFormulas.isEmpty()) {
+            return;
+        }
+        formulaWork = new CfFormula.Work(FORMULA_WORK);
+        for (PendingFormula p : new ArrayList<>(pendingFormulas.values())) {
+            if (formulaWork.spent()) {
+                job.warn("Some formula cells without cached values were not calculated: too much work");
+                break;
+            }
+            CellText text = calculateFormula(p);
+            if (text == null || text.isEmpty()) {
+                continue;
+            }
+            RowInfo info = row(p.row());
+            if (info == null) {
+                continue;
+            }
+            info.put(new CellEntry(p.row(), p.col(), p.format(), text));
+            if (!info.hidden) {
+                lastRow = Math.max(lastRow, p.row());
+                if (columns.width(p.col()) > 0) {
+                    lastCol = Math.max(lastCol, p.col());
+                }
+            }
+        }
+        if (pendingOverflow) {
+            job.warn("Some formula cells without cached values were not calculated: too many");
+        }
+    }
+
+    private CellText formulaValue(int row, int col) {
+        PendingFormula p = pendingFormulas.get(key(row, col));
+        return p != null ? calculateFormula(p) : storedValue(row, col);
+    }
+
+    private CellText calculateFormula(PendingFormula p) {
+        long key = key(p.row(), p.col());
+        if (calculatedFormulas.containsKey(key)) {
+            return calculatedFormulas.get(key);
+        }
+        if (!calculating.add(key)) {
+            throw new CircularFormula();
+        }
+        try {
+            CfFormula.Node node = CfFormula.parse(p.formula());
+            CellText result = node == null ? null
+                    : shown(p, CfFormula.evaluate(node, p.anchorRow(), p.anchorCol(), p.row(), p.col(),
+                            this::formulaValue, formulaWork));
+            calculatedFormulas.put(key, result);
+            return result;
+        } catch (ArithmeticException e) {
+            CellText error = new CellText(CellText.Kind.ERROR,
+                    List.of(new TextRun("#DIV/0!", p.format().font())), null, false, 0);
+            calculatedFormulas.put(key, error);
+            return error;
+        } catch (RuntimeException e) {
+            calculatedFormulas.put(key, null);
+            return null;
+        } finally {
+            calculating.remove(key);
+        }
+    }
+
+    private CellText shown(PendingFormula p, Object v) {
+        if (v instanceof Double d) {
+            return book.formatter().number(d, p.format());
+        }
+        if (v instanceof Boolean b) {
+            return new CellText(CellText.Kind.BOOLEAN,
+                    List.of(new TextRun(b ? "TRUE" : "FALSE", p.format().font())), null, false, 0);
+        }
+        if (v instanceof String s && !s.isEmpty()) {
+            return new CellText(CellText.Kind.TEXT, List.of(new TextRun(s, p.format().font())), null, false, 0);
+        }
+        return null;
     }
 
     CellFormat formatAt(int row, int col) {

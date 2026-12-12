@@ -109,6 +109,15 @@ final class CfFormula {
         return test(node, anchorRow, anchorCol, row, col, cells, new Work(ONE_TEST_WORK));
     }
 
+    static Object evaluate(Node node, int anchorRow, int anchorCol, int row, int col, Cells cells, Work work) {
+        if (work.spent()) {
+            return null;
+        }
+        Context ctx = new Context(row - anchorRow, col - anchorCol, row, col, cells, work);
+        Object v = value(node.eval(ctx), ctx);
+        return v == BLANK ? null : v;
+    }
+
     static Boolean test(Node node, int anchorRow, int anchorCol, int row, int col, Cells cells, Work work) {
         if (work.spent()) {
             return null;
