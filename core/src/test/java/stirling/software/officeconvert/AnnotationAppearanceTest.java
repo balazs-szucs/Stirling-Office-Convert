@@ -233,7 +233,6 @@ class AnnotationAppearanceTest {
 
     @Test
     void textWidgetWithEmptyAppearanceIsReadFromItsValue() throws IOException {
-        // Producers also emit a present-but-empty appearance (here a bare marked-content pair.
         try (PDDocument d = document(null, List.of())) {
             PDAnnotationWidget field = bareWidget();
             field.setRectangle(new PDRectangle(72, 600, 260, 30));
@@ -251,6 +250,122 @@ class AnnotationAppearanceTest {
             assertTrue(text.contains("salad pi"), text);
             assertEquals(1, count(text, "salad pi"), text);
         }
+    }
+
+    @Test
+    void staleAppearanceIsRegeneratedFromValueWhenNeedAppearancesSet() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            needAppearances(d, true);
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 260, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "fresh value text");
+            field.getCOSObject().setString(COSName.DA, "1 0.5 0 rg /F1 12 Tf");
+            PDAppearanceStream appearance = new PDAppearanceStream(stream(d,
+                    "BT /F1 12 Tf 0 g 4 10 Td (stale appearance text) Tj ET").getCOSObject());
+            appearance.setBBox(new PDRectangle(260, 30));
+            appearance.setResources(d.getPage(0).getResources());
+            PDAppearanceDictionary ap = new PDAppearanceDictionary();
+            ap.setNormalAppearance(appearance);
+            field.setAppearance(ap);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("fresh value text"), text);
+            assertFalse(text.contains("stale appearance text"), text);
+            assertEquals(1, count(text, "fresh value text"), text);
+        }
+    }
+
+    @Test
+    void staleAppearanceWithBlankValueIsSuppressedWhenNeedAppearancesSet() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            needAppearances(d, true);
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 260, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "");
+            field.getCOSObject().setString(COSName.DA, "/F1 12 Tf 0 g");
+            PDAppearanceStream appearance = new PDAppearanceStream(stream(d,
+                    "BT /F1 12 Tf 0 g 4 10 Td (stale appearance text) Tj ET").getCOSObject());
+            appearance.setBBox(new PDRectangle(260, 30));
+            appearance.setResources(d.getPage(0).getResources());
+            PDAppearanceDictionary ap = new PDAppearanceDictionary();
+            ap.setNormalAppearance(appearance);
+            field.setAppearance(ap);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertFalse(text.contains("stale appearance text"), text);
+        }
+    }
+
+    @Test
+    void passwordFieldKeepsItsAppearanceWhenNeedAppearancesSet() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            needAppearances(d, true);
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 260, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "hunter2secret");
+            field.getCOSObject().setInt(COSName.getPDFName("Ff"), 8192);
+            field.getCOSObject().setString(COSName.DA, "/F1 12 Tf 0 g");
+            PDAppearanceStream appearance = new PDAppearanceStream(stream(d,
+                    "BT /F1 12 Tf 0 g 4 10 Td (Shown appearance text) Tj ET").getCOSObject());
+            appearance.setBBox(new PDRectangle(260, 30));
+            appearance.setResources(d.getPage(0).getResources());
+            PDAppearanceDictionary ap = new PDAppearanceDictionary();
+            ap.setNormalAppearance(appearance);
+            field.setAppearance(ap);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("Shown appearance text"), text);
+            assertFalse(text.contains("hunter2secret"), text);
+        }
+    }
+
+    @Test
+    void nestedFormAppearanceTextIsDrawnOnceNotDuplicatedFromValue() throws IOException {
+        try (PDDocument d = document(null, List.of())) {
+            PDAnnotationWidget field = bareWidget();
+            field.setRectangle(new PDRectangle(72, 600, 260, 30));
+            field.getCOSObject().setName(COSName.FT, "Tx");
+            field.getCOSObject().setString(COSName.V, "Unshown stale value");
+            field.getCOSObject().setString(COSName.DA, "/F1 12 Tf 0 g");
+            org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject nested = new org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject(
+                    stream(d, "BT /F1 12 Tf 0 g 4 10 Td (Nested form text) Tj ET"));
+            nested.setBBox(new PDRectangle(260, 30));
+            nested.setResources(d.getPage(0).getResources());
+            PDResources apResources = new PDResources();
+            apResources.put(COSName.getPDFName("Fm1"), nested);
+            PDAppearanceStream appearance = new PDAppearanceStream(stream(d, "/Fm1 Do").getCOSObject());
+            appearance.setBBox(new PDRectangle(260, 30));
+            appearance.setResources(apResources);
+            PDAppearanceDictionary ap = new PDAppearanceDictionary();
+            ap.setNormalAppearance(appearance);
+            field.setAppearance(ap);
+            annots(d).add(field);
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("Nested form text"), text);
+            assertFalse(text.contains("Unshown stale value"), text);
+            assertEquals(1, count(text, "Nested form text"), text);
+        }
+    }
+
+    @Test
+    void pj12SynthFixtureReadsBack() throws IOException {
+        try (InputStream in = AnnotationAppearanceTest.class.getResourceAsStream(
+                        "/synth/needappearances-stale-ap/stale-appearance.pdf");
+                PDDocument d = Loader.loadPDF(in.readAllBytes())) {
+            String text = PdfToText.text(d, PdfToDocx.Options.defaults());
+            assertTrue(text.contains("freshvaluepj12"), text);
+            assertFalse(text.contains("staleappj12"), text);
+        }
+    }
+
+    private static void needAppearances(PDDocument d, boolean value) {
+        COSDictionary acro = new COSDictionary();
+        acro.setItem(COSName.getPDFName("Fields"), new COSArray());
+        acro.setBoolean(COSName.NEED_APPEARANCES, value);
+        d.getDocumentCatalog().getCOSObject().setItem(COSName.ACRO_FORM, acro);
     }
 
     @Test

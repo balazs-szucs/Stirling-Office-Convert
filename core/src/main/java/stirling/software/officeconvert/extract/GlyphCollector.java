@@ -157,7 +157,6 @@ final class GlyphCollector extends PDFStreamEngine {
     }
 
     private final FontResolver fonts;
-    // The TeX maths name test is a regex, so it runs once per resolved font rather than per glyph
     private FontInfo texChecked;
     private boolean texMath;
     private COSDictionary scaledFont;
@@ -192,6 +191,7 @@ final class GlyphCollector extends PDFStreamEngine {
     private float cropY;
     private int nextIndex;
     private PDDocument document;
+    private Boolean needAppearancesCache;
     private OptionalContent layers;
     private HiddenContent hiddenContent = new HiddenContent(OptionalContent.of(null));
     private OperatorBudget budget = new OperatorBudget("reading text");
@@ -364,6 +364,9 @@ final class GlyphCollector extends PDFStreamEngine {
 
     @Override
     protected void processAnnotation(PDAnnotation annotation, PDAppearanceStream appearance) throws IOException {
+        if (regeneratesFromValue(annotation)) {
+            return;
+        }
         int mark = clips.mark();
         int level = clips.level();
         try {
@@ -417,7 +420,6 @@ final class GlyphCollector extends PDFStreamEngine {
         }
     }
 
-    // Annotations without an appearance stream, or with one that shows no text, are drawn by viewers from their text.
     private void synthesizedAnnotationText(PDPage page) {
         if (Math.floorMod(rotation, 360) != 0) {
             return;
@@ -426,7 +428,6 @@ final class GlyphCollector extends PDFStreamEngine {
             try {
                 synthesize(a, page);
             } catch (RuntimeException e) {
-                // A malformed annotation loses only its own synthesized text.
             }
         }
     }
@@ -460,7 +461,7 @@ final class GlyphCollector extends PDFStreamEngine {
         } else {
             return;
         }
-        if (text == null || text.isBlank() || hasTextAppearance(a)) {
+        if (text == null || text.isBlank() || (!regeneratesFromValue(a) && hasTextAppearance(a))) {
             return;
         }
         PDRectangle rect = a.getRectangle();
@@ -488,7 +489,6 @@ final class GlyphCollector extends PDFStreamEngine {
             float lineW = textWidth(line, size);
             float offset = align == 1 ? Math.max(0, (maxW - lineW) / 2)
                     : align == 2 ? Math.max(0, maxW - lineW) : 0;
-            // Glyph baselines are measured from the top of the crop box (YDirAdj), like drawn text.
             float shownBaseline = crop.getHeight() - (baseline - cropY);
             boolean rtl = firstStrongRtl(line);
             float x = rtl
@@ -538,7 +538,42 @@ final class GlyphCollector extends PDFStreamEngine {
         return false;
     }
 
-    // An appearance only counts as drawn text when it actually shows some: producers also emit empty appearances.
+    private boolean needAppearances() {
+        if (needAppearancesCache == null) {
+            boolean value = false;
+            try {
+                if (document != null
+                        && document.getDocumentCatalog().getCOSObject().getDictionaryObject(COSName.ACRO_FORM)
+                                instanceof COSDictionary acro) {
+                    value = acro.getBoolean(COSName.NEED_APPEARANCES, false);
+                }
+            } catch (RuntimeException e) {
+                value = false;
+            }
+            needAppearancesCache = value;
+        }
+        return needAppearancesCache;
+    }
+
+    private boolean regeneratesFromValue(PDAnnotation a) {
+        if (!needAppearances() || Math.floorMod(rotation, 360) != 0) {
+            return false;
+        }
+        COSDictionary dict = a.getCOSObject();
+        if (!COSName.WIDGET.equals(dict.getCOSName(COSName.SUBTYPE))) {
+            return false;
+        }
+        COSName type = inheritableName(dict, COSName.FT);
+        if (!TX.equals(type) && !CH.equals(type)) {
+            return false;
+        }
+        if ((inheritableInt(dict, FF) & PASSWORD) != 0) {
+            return false;
+        }
+        COSDictionary mk = dict.getDictionaryObject(COSName.MK) instanceof COSDictionary m ? m : null;
+        return mk == null || mk.getInt(COSName.getPDFName("R"), 0) % 360 == 0;
+    }
+
     private static boolean hasTextAppearance(PDAnnotation a) {
         try {
             if (a.getAppearance() == null) {
@@ -566,6 +601,13 @@ final class GlyphCollector extends PDFStreamEngine {
         if (stream == null) {
             return false;
         }
+        return streamShowsText(stream, Collections.newSetFromMap(new IdentityHashMap<>()), 0);
+    }
+
+    private static boolean streamShowsText(PDFormXObject stream, Set<COSBase> seen, int depth) {
+        if (stream == null || depth > 8 || !seen.add(stream.getCOSObject())) {
+            return false;
+        }
         PDFStreamParser parser = null;
         try {
             parser = new PDFStreamParser(stream);
@@ -576,20 +618,33 @@ final class GlyphCollector extends PDFStreamEngine {
                         && showsNonEmptyText(previous)) {
                     return true;
                 }
+                if (token instanceof Operator op && "Do".equals(op.getName()) && previous instanceof COSName name
+                        && formShowsText(stream, name, seen, depth)) {
+                    return true;
+                }
                 previous = token;
             }
             return false;
         } catch (IOException | RuntimeException e) {
-            // An unreadable appearance shows nothing we can read; synthesizing /V is the viewer fallback.
             return false;
         } finally {
             if (parser != null) {
                 try {
                     parser.close();
                 } catch (IOException ignored) {
-                    // closing a token parser after EOF or failure has nothing left to release
                 }
             }
+        }
+    }
+
+    private static boolean formShowsText(PDFormXObject stream, COSName name, Set<COSBase> seen,
+            int depth) {
+        try {
+            PDResources resources = stream.getResources();
+            var xobject = resources == null ? null : resources.getXObject(name);
+            return xobject instanceof PDFormXObject form && streamShowsText(form, seen, depth + 1);
+        } catch (IOException | RuntimeException e) {
+            return false;
         }
     }
 
@@ -708,7 +763,6 @@ final class GlyphCollector extends PDFStreamEngine {
                     try {
                         numbers.add(Float.parseFloat(token));
                     } catch (NumberFormatException e) {
-                        // Operators and names carry no colour here.
                     }
             }
         }
@@ -800,7 +854,6 @@ final class GlyphCollector extends PDFStreamEngine {
                     return w;
                 }
             } catch (IOException | RuntimeException e) {
-                // Fall through to the average width.
             }
         }
         return 0.55f * size;
@@ -1527,7 +1580,6 @@ final class GlyphCollector extends PDFStreamEngine {
         return tone >= 0 ? tone : PdfColours.toRgb(colour, 0);
     }
 
-    // Glyphs run in one font, so its scale and metrics are kept for the next glyph instead of looked up again
     private float fontScale(PDFont font) {
         COSDictionary key = font == null ? null : font.getCOSObject();
         if (key == null || key != scaledFont) {
