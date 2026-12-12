@@ -10,6 +10,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -17,6 +18,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import javax.imageio.ImageIO;
 
@@ -33,10 +35,13 @@ import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDDe
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.rendering.PDFRenderer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import stirling.software.officeconvert.topdf.OfficeToPdf.Format;
+import stirling.software.officeconvert.topdf.html.HtmlDocument;
+import stirling.software.officeconvert.topdf.markdown.MarkdownPage;
 import stirling.software.officeconvert.topdf.testing.Fixtures;
 
 class MarkdownToPdfTest {
@@ -303,6 +308,87 @@ class MarkdownToPdfTest {
             }
         }
         return n;
+    }
+
+    @Test
+    void alertsPrintAsTintedBoxesWithBoldLabels() throws IOException {
+        Path md = write("alert.md", "> [!WARNING]\n> Mind the gap.\n\n> [!NOTE] Heads up\n> Body text.\n");
+        try (PDDocument doc = convert(md, OPTIONS)) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Warning") && text.contains("Mind the gap."), text);
+            assertTrue(text.contains("Heads up") && text.contains("Body text."), text);
+            assertFalse(text.contains("[!WARNING]") || text.contains("[!NOTE]"), text);
+            BufferedImage page = new PDFRenderer(doc).renderImageWithDPI(0, 72);
+            int warningTint = 0;
+            int noteTint = 0;
+            for (int y = 0; y < page.getHeight(); y++) {
+                for (int x = 0; x < page.getWidth(); x++) {
+                    int rgb = page.getRGB(x, y);
+                    if (Math.abs(((rgb >> 16) & 0xFF) - 0xFF) <= 4 && Math.abs(((rgb >> 8) & 0xFF) - 0xF8) <= 4
+                            && Math.abs((rgb & 0xFF) - 0xC5) <= 4) {
+                        warningTint++;
+                    }
+                    if (Math.abs(((rgb >> 16) & 0xFF) - 0xDD) <= 4 && Math.abs(((rgb >> 8) & 0xFF) - 0xF4) <= 4
+                            && Math.abs((rgb & 0xFF) - 0xFF) <= 4) {
+                        noteTint++;
+                    }
+                }
+            }
+            assertTrue(warningTint > 500, "warning tint pixels: " + warningTint);
+            assertTrue(noteTint > 500, "note tint pixels: " + noteTint);
+        }
+    }
+
+    @Test
+    void alertsLayOutAsShadedDocxWithBoldLabels() throws IOException {
+        Path page = write("alert.html",
+                MarkdownPage.html("> [!WARNING]\n> Mind the gap.\n".getBytes(StandardCharsets.UTF_8)));
+        ByteArrayOutputStream docx = new ByteArrayOutputStream();
+        HtmlDocument.write(page, docx);
+        String document = "";
+        try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(
+                new ByteArrayInputStream(docx.toByteArray()))) {
+            for (java.util.zip.ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
+                if (entry.getName().equals("word/document.xml")) {
+                    document = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+        }
+        assertTrue(document.toUpperCase(Locale.ROOT).contains("FFF8C5"), document);
+        String before = document.substring(0, document.indexOf(">Warning<"));
+        String run = before.substring(before.lastIndexOf("<w:r>"));
+        assertTrue(run.contains("<w:b"), run);
+        assertTrue(document.contains("Mind the gap."), document);
+    }
+
+    @Test
+    void epubAlertAsidesKeepTheirTitleAndBody() throws IOException {
+        String html = MarkdownPage.html("> [!CAUTION]\n> Watch out.\n".getBytes(StandardCharsets.UTF_8));
+        String aside = html.substring(html.indexOf("<aside"), html.indexOf("</aside>") + "</aside>".length());
+        assertTrue(aside.contains("markdown-alert-caution"), aside);
+        Path epub = dir.resolve("alert.epub");
+        try (OutputStream out = Files.newOutputStream(epub);
+                java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(out)) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("META-INF/container.xml"));
+            zip.write(("<container xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
+                    + "<rootfile full-path=\"c.opf\"/></rootfiles></container>").getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new java.util.zip.ZipEntry("c.opf"));
+            zip.write(("<package xmlns=\"http://www.idpf.org/2007/opf\"><metadata>"
+                    + "<dc:title xmlns:dc=\"http://purl.org/dc/elements/1.1/\">Alerts</dc:title></metadata>"
+                    + "<manifest><item id=\"a\" href=\"a.xhtml\" media-type=\"application/xhtml+xml\"/></manifest>"
+                    + "<spine><itemref idref=\"a\"/></spine></package>").getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new java.util.zip.ZipEntry("a.xhtml"));
+            zip.write(("<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>" + aside
+                    + "</body></html>").getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        try (PDDocument doc = convert(epub, OPTIONS)) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Caution") && text.contains("Watch out."), text);
+            assertFalse(text.contains("[!CAUTION]"), text);
+        }
     }
 
     @Test

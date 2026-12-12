@@ -104,9 +104,63 @@ class MarkdownPageTest {
     @Test
     void alertsBecomeTitledPanels() {
         String html = body("> [!WARNING]\n> Mind the **gap**.\n\n> [!NOTE] not alone\n");
-        assertTrue(html.contains("<div class=\"alert alert-warning\"><p class=\"alert-title\">Warning</p>"), html);
+        assertTrue(html.contains("<aside class=\"markdown-alert markdown-alert-warning\">"
+                + "<p class=\"markdown-alert-title\">Warning</p>"), html);
         assertTrue(html.contains("<p>Mind the <strong>gap</strong>.</p>"), html);
-        assertTrue(html.contains("<blockquote>\n<p>[!NOTE] not alone</p>"), html);
+        assertTrue(html.contains("</aside>"), html);
+    }
+
+    @Test
+    void allAlertTypesAndCasesBecomePanels() {
+        String html = body("> [!tip]\n> t\n\n> [!Important]\n> i\n\n> [!WARNING]\n> w\n\n> [!Caution]\n> c\n\n"
+                + "> [!note]\n> n\n");
+        for (String kind : new String[] {"tip", "important", "warning", "caution", "note"}) {
+            assertTrue(html.contains("markdown-alert-" + kind), kind + " in " + html);
+        }
+        for (String title : new String[] {"Tip", "Important", "Warning", "Caution", "Note"}) {
+            assertTrue(html.contains("<p class=\"markdown-alert-title\">" + title + "</p>"), title + " in " + html);
+        }
+        assertFalse(html.contains("[!"), html);
+    }
+
+    @Test
+    void customAlertTitlesComeFromTheMarkerLine() {
+        String html = body("> [!NOTE] My *custom* title\n> body follows\n\n> [!TIP]**Bold** start\n> tip body\n");
+        assertTrue(html.contains("<aside class=\"markdown-alert markdown-alert-note\">"
+                + "<p class=\"markdown-alert-title\">My <em>custom</em> title</p>"), html);
+        assertTrue(html.contains("<p>body follows</p>"), html);
+        assertTrue(html.contains("<p class=\"markdown-alert-title\"><strong>Bold</strong> start</p>"), html);
+        assertTrue(html.contains("<p>tip body</p>"), html);
+        assertFalse(html.contains("My custom title\n"), html);
+    }
+
+    @Test
+    void alertsNeedTheMarkerFirstAndKnown() {
+        String html = body("> intro\n> [!NOTE]\n> body\n\n> [!FOO]\n> body\n\n> [!NOTE ]\n> body\n\n[!NOTE]\nplain\n");
+        assertFalse(html.contains("markdown-alert"), html);
+        assertTrue(html.contains("[!NOTE]"), html);
+        assertTrue(html.contains("[!FOO]"), html);
+    }
+
+    @Test
+    void alertsNestInListsAndBlockquotesAndKeepTheirBlocks() {
+        String html = body("- item\n  > [!WARNING]\n  > in a list\n\n> > [!CAUTION]\n> > nested\n\n"
+                + "> [!NOTE]\n> - a\n> - b\n\n> [!TIP]\n> first\n>\n> second\n");
+        assertTrue(html.contains("markdown-alert-warning"), html);
+        assertTrue(html.contains("markdown-alert-caution"), html);
+        assertTrue(html.contains("<li>a</li>\n<li>b</li>"), html);
+        assertTrue(html.contains("<p>first</p>\n<p>second</p>"), html);
+        assertFalse(html.contains("[!WARNING]"), html);
+        assertFalse(html.contains("[!CAUTION]"), html);
+    }
+
+    @Test
+    void alertStyleCarriesARecognisableTintPerType() {
+        String html = MarkdownPage.html("> [!WARNING]\n> body\n");
+        String style = html.substring(html.indexOf("<style>"), html.indexOf("</style>"));
+        assertTrue(style.contains(".markdown-alert-warning") && style.contains("#fff8c5"), style);
+        assertTrue(style.contains(".markdown-alert-note") && style.contains("#ddf4ff"), style);
+        assertTrue(style.contains(".markdown-alert-title"), style);
     }
 
     @Test

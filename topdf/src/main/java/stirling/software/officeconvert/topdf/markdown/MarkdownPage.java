@@ -277,12 +277,20 @@ public final class MarkdownPage {
         public void render(Node node) {
             if (node instanceof Alert alert) {
                 context.getWriter().line();
-                context.getWriter().raw("<div class=\"alert alert-" + alert.kind() + "\"><p class=\"alert-title\">"
-                        + TITLES.get(alert.kind()) + "</p>");
+                context.getWriter().raw("<aside class=\"markdown-alert markdown-alert-" + alert.kind()
+                        + "\"><p class=\"markdown-alert-title\">");
+                if (alert.title() != null) {
+                    for (Node child = alert.title().getFirstChild(); child != null; child = child.getNext()) {
+                        context.render(child);
+                    }
+                } else {
+                    context.getWriter().raw(TexHtml.escape(TITLES.get(alert.kind())));
+                }
+                context.getWriter().raw("</p>\n");
                 for (Node child = alert.getFirstChild(); child != null; child = child.getNext()) {
                     context.render(child);
                 }
-                context.getWriter().raw("</div>");
+                context.getWriter().raw("</aside>");
                 context.getWriter().line();
             } else if (node instanceof MathBlock block && !block.closed()) {
                 context.getWriter().line();

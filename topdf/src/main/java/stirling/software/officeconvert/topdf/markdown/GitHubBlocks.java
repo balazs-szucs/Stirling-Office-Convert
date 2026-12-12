@@ -212,29 +212,69 @@ final class GitHubBlocks implements PostProcessor {
         if (!(quote.getFirstChild() instanceof Paragraph first) || !(first.getFirstChild() instanceof Text marker)) {
             return;
         }
-        String literal = marker.getLiteral().strip();
-        if (!literal.startsWith("[!") || !literal.endsWith("]")) {
+        String literal = marker.getLiteral();
+        int start = 0;
+        while (start < literal.length() && (literal.charAt(start) == ' ' || literal.charAt(start) == '\t')) {
+            start++;
+        }
+        if (!literal.startsWith("[!", start)) {
             return;
         }
-        String kind = literal.substring(2, literal.length() - 1).toLowerCase(Locale.ROOT);
-        Node after = marker.getNext();
-        if (!ALERTS.contains(kind) || after != null && !(after instanceof SoftLineBreak)
-                && !(after instanceof HardLineBreak)) {
+        int close = literal.indexOf(']', start + 2);
+        if (close < 0) {
             return;
+        }
+        String kind = literal.substring(start + 2, close).toLowerCase(Locale.ROOT);
+        if (!ALERTS.contains(kind)) {
+            return;
+        }
+        // Material after the marker on its first line is a custom title; the
+        // type name is the title only when the marker stands alone on the line.
+        String rest = literal.substring(close + 1);
+        List<Node> title = new ArrayList<>();
+        Node next = marker.getNext();
+        while (next != null && !(next instanceof SoftLineBreak) && !(next instanceof HardLineBreak)) {
+            Node following = next.getNext();
+            title.add(next);
+            next = following;
+        }
+        String titleText = rest.strip();
+        if (titleText.isEmpty() && title.isEmpty()) {
+            title = null;
+        } else if (!titleText.isEmpty()) {
+            title.add(0, new Text(rest.stripLeading()));
+        }
+        if (next != null) {
+            next.unlink();
         }
         marker.unlink();
-        if (after != null) {
-            after.unlink();
+        if (title != null) {
+            while (!title.isEmpty() && title.getLast() instanceof Text last) {
+                String stripped = last.getLiteral().stripTrailing();
+                if (!stripped.isEmpty()) {
+                    last.setLiteral(stripped);
+                    break;
+                }
+                title.removeLast();
+            }
+        }
+        Paragraph heading = null;
+        if (title != null && !title.isEmpty()) {
+            heading = new Paragraph();
+            for (Node node : title) {
+                node.unlink();
+                heading.appendChild(node);
+            }
         }
         if (first.getFirstChild() == null) {
             first.unlink();
         }
-        Alert alert = new Alert(kind);
+        Alert alert = new Alert(kind, heading);
         Node child = quote.getFirstChild();
         while (child != null) {
-            Node next = child.getNext();
+            Node following = child.getNext();
             alert.appendChild(child);
-            child = next;
+            child = following;
         }
         quote.insertAfter(alert);
         quote.unlink();

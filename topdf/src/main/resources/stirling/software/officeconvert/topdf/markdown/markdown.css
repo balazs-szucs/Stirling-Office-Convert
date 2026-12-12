@@ -26,13 +26,18 @@ del { color: #59636e; }
 li.task-list-item { list-style-type: none; }
 .task-list-item input { margin: 0 0.4em 0 -1.4em; }
 blockquote.headed { border-left: 0; padding-left: 1.25em; }
-.alert { padding: 0.5em 1em; margin: 0 0 1em; border-left: 0.25em solid #0969da; }
-.alert > p:last-child { margin-bottom: 0; }
-.alert-title { font-weight: bold; margin-bottom: 0.25em; color: #0969da; }
-.alert-tip { border-left-color: #1a7f37; } .alert-tip .alert-title { color: #1a7f37; }
-.alert-important { border-left-color: #8250df; } .alert-important .alert-title { color: #8250df; }
-.alert-warning { border-left-color: #9a6700; } .alert-warning .alert-title { color: #9a6700; }
-.alert-caution { border-left-color: #d1242f; } .alert-caution .alert-title { color: #d1242f; }
+.markdown-alert, .alert { padding: 0.5em 1em; margin: 0 0 1em; border-left: 0.25em solid #0969da; background-color: #ddf4ff; }
+.markdown-alert > p:last-child, .alert > p:last-child { margin-bottom: 0; }
+.markdown-alert-title, .alert-title { font-weight: bold; margin-bottom: 0.25em; color: #0969da; }
+.markdown-alert-note, .alert-note { background-color: #ddf4ff; }
+.markdown-alert-tip, .alert-tip { border-left-color: #1a7f37; background-color: #dafbe1; }
+.markdown-alert-tip .markdown-alert-title, .alert-tip .alert-title { color: #1a7f37; }
+.markdown-alert-important, .alert-important { border-left-color: #8250df; background-color: #fbefff; }
+.markdown-alert-important .markdown-alert-title, .alert-important .alert-title { color: #8250df; }
+.markdown-alert-warning, .alert-warning { border-left-color: #9a6700; background-color: #fff8c5; }
+.markdown-alert-warning .markdown-alert-title, .alert-warning .alert-title { color: #9a6700; }
+.markdown-alert-caution, .alert-caution { border-left-color: #d1242f; background-color: #ffebe9; }
+.markdown-alert-caution .markdown-alert-title, .alert-caution .alert-title { color: #d1242f; }
 .math { font-family: "Liberation Serif", "Times New Roman", serif; }
 .math .up { font-style: normal; }
 .math.display { display: block; text-align: center; font-size: 1.1em; }
