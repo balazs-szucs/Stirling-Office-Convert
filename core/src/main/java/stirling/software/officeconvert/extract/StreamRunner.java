@@ -5,7 +5,13 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
+import org.apache.pdfbox.cos.COSDictionary;
 
 import org.apache.pdfbox.contentstream.PDContentStream;
 import org.apache.pdfbox.contentstream.operator.Operator;
@@ -43,12 +49,21 @@ final class StreamRunner {
 
     private static final String NO_PAGE = "No current page, call #processChildStream(PDContentStream, PDPage) instead";
 
+    private static final Log LOG = LogFactory.getLog(StreamRunner.class);
+
+    static final int MAX_FORM_DEPTH = 16;
+
+    static final int MAX_FORM_REPEATS = 100;
+
     private final Host host;
     private final ParsedStreams parsed;
     private PDPage page;
     private PDResources resources;
     private Matrix initialMatrix;
     private boolean colors;
+    private int formDepth;
+    private boolean formLeftOut;
+    private final Map<COSDictionary, Integer> formRepeats = new HashMap<>();
 
     StreamRunner(Host host, ParsedStreams parsed) {
         this.host = host;
@@ -81,6 +96,7 @@ final class StreamRunner {
         host.restore(stack);
         resources = null;
         initialMatrix = target.getMatrix();
+        formRepeats.clear();
         if (target.hasContents()) {
             processStream(target);
         }
@@ -90,32 +106,60 @@ final class StreamRunner {
         if (page == null) {
             throw new IllegalStateException(NO_PAGE);
         }
-        if (form.getCOSObject().getLength() > 0) {
-            processStream(form);
+        if (form.getCOSObject().getLength() > 0 && enterForm(form.getCOSObject())) {
+            try {
+                processStream(form);
+            } finally {
+                formDepth--;
+            }
         }
+    }
+
+    private boolean enterForm(COSDictionary cos) {
+        if (formDepth >= MAX_FORM_DEPTH
+                || cos != null && formRepeats.getOrDefault(cos, 0) >= MAX_FORM_REPEATS) {
+            if (!formLeftOut) {
+                formLeftOut = true;
+                LOG.warn("A form nested too deeply or repeated too often while reading a page; "
+                        + "the rest of it is left out");
+            }
+            return false;
+        }
+        if (cos != null) {
+            formRepeats.merge(cos, 1, Integer::sum);
+        }
+        formDepth++;
+        return true;
     }
 
     void processTransparencyGroup(PDTransparencyGroup group) throws IOException {
         if (page == null) {
             throw new IllegalStateException(NO_PAGE);
         }
-        PDResources parent = pushResources(group);
-        Deque<PDGraphicsState> saved = host.save();
-        Matrix parentMatrix = initialMatrix;
-        PDGraphicsState gs = host.state();
-        initialMatrix = gs.getCurrentTransformationMatrix().clone();
-        gs.getCurrentTransformationMatrix().concatenate(group.getMatrix());
-        gs.setBlendMode(BlendMode.NORMAL);
-        gs.setAlphaConstant(1.0);
-        gs.setNonStrokeAlphaConstant(1.0);
-        gs.setSoftMask(null);
-        clipToRect(group.getBBox());
+        if (!enterForm(group.getCOSObject())) {
+            return;
+        }
         try {
-            processOperators(group);
+            PDResources parent = pushResources(group);
+            Deque<PDGraphicsState> saved = host.save();
+            Matrix parentMatrix = initialMatrix;
+            PDGraphicsState gs = host.state();
+            initialMatrix = gs.getCurrentTransformationMatrix().clone();
+            gs.getCurrentTransformationMatrix().concatenate(group.getMatrix());
+            gs.setBlendMode(BlendMode.NORMAL);
+            gs.setAlphaConstant(1.0);
+            gs.setNonStrokeAlphaConstant(1.0);
+            gs.setSoftMask(null);
+            clipToRect(group.getBBox());
+            try {
+                processOperators(group);
+            } finally {
+                initialMatrix = parentMatrix;
+                host.restore(saved);
+                resources = parent;
+            }
         } finally {
-            initialMatrix = parentMatrix;
-            host.restore(saved);
-            resources = parent;
+            formDepth--;
         }
     }
 
