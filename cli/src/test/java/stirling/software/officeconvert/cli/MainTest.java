@@ -27,6 +27,8 @@ import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
+import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
@@ -809,6 +811,97 @@ class MainTest {
     private static void assertUsage(Result r, String fragment) {
         assertEquals(2, r.code(), r.err());
         assertTrue(r.err().contains(fragment), r.err());
+    }
+
+    // Owner-only (empty user password) and user-password files, both print/extract denied,
+    // through the txt, optimize (pdf) and pdfa routes: refusals are exit 1 naming the fix,
+    // with no output and no stack trace; an empty user password opens with none given.
+    @Test
+    void passwordRefusalsAreExitOneWithGuidanceOnEveryPdfRoute() throws Exception {
+        Path locked = protectedPdf(dir.resolve("locked.pdf"), "userpw", "ownerpw");
+        Object[][] routes = {
+            {dir.resolve("locked.txt"), null},
+            {dir.resolve("locked.pdfa.pdf"), "--pdfa"},
+            {dir.resolve("locked.optimized.pdf"), "--optimize"},
+        };
+        for (Object[] route : routes) {
+            List<String> args = new ArrayList<>(List.of(locked.toString(), "-o", route[0].toString()));
+            if (route[1] != null) {
+                args.add((String) route[1]);
+                if ("--pdfa".equals(route[1])) {
+                    args.add("2b");
+                }
+            }
+            Result refused = run(args.toArray(String[]::new));
+            assertEquals(1, refused.code(), route[1] + ": " + refused.err());
+            assertTrue(refused.err().contains("FAIL " + locked + ": the PDF is password protected; "
+                    + "give its password with --password"), route[1] + ": " + refused.err());
+            assertFalse(refused.err().contains("Exception"), route[1] + ": " + refused.err());
+            assertFalse(Files.exists((Path) route[0]), route[1] + ": output written");
+        }
+    }
+
+    @Test
+    void aWrongPasswordSaysItDidNotOpenThePdfAndNeverEchoesIt() throws Exception {
+        Path locked = protectedPdf(dir.resolve("locked-wrong.pdf"), "userpw", "ownerpw");
+        Path txt = dir.resolve("locked-wrong.txt");
+        Result wrong = run(locked.toString(), "-o", txt.toString(), "--password", "wrongpw");
+        assertEquals(1, wrong.code(), wrong.err());
+        assertTrue(wrong.err().contains("the password given with --password did not open the PDF"), wrong.err());
+        assertFalse(wrong.err().contains("give its password"), wrong.err());
+        assertFalse(wrong.err().contains("wrongpw") || wrong.out().contains("wrongpw"), wrong.err());
+        assertFalse(Files.exists(txt));
+        Result right = run(locked.toString(), "-o", txt.toString(), "--password", "userpw");
+        assertEquals(0, right.code(), right.err());
+        assertTrue(Files.readString(txt).contains("Hello PDF"), txt.toString());
+    }
+
+    @Test
+    void anOwnerOnlyPdfOpensOnEveryRouteWithoutAPassword() throws Exception {
+        Path ownerOnly = protectedPdf(dir.resolve("owner-only.pdf"), "", "ownerpw");
+        Path txt = dir.resolve("owner-only.txt");
+        assertEquals(0, run(ownerOnly.toString(), "-o", txt.toString()).code());
+        assertTrue(Files.readString(txt).contains("Hello PDF"), txt.toString());
+        assertEquals(0, run(ownerOnly.toString(), "-o", txt.toString(), "--overwrite", "--password", "").code());
+        Path pdfa = dir.resolve("owner-only.pdfa.pdf");
+        assertEquals(0, run(ownerOnly.toString(), "-o", pdfa.toString(), "--pdfa", "2b").code());
+        try (PDDocument d = Loader.loadPDF(pdfa.toFile())) {
+            assertFalse(d.isEncrypted(), "pdf/a output must not stay encrypted");
+        }
+        Path optimized = dir.resolve("owner-only.optimized.pdf");
+        assertEquals(0, run(ownerOnly.toString(), "-o", optimized.toString(), "--optimize").code());
+        try (PDDocument d = Loader.loadPDF(optimized.toFile())) {
+            assertTrue(d.isEncrypted(), "optimized output keeps its encryption");
+            assertFalse(d.getCurrentAccessPermission().canPrint());
+        }
+    }
+
+    private static Path protectedPdf(Path file, String userPassword, String ownerPassword) throws IOException {
+        try (PDDocument doc = new PDDocument();
+                InputStream font = PDDocument.class.getResourceAsStream(
+                        "/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {
+            PDPage page = new PDPage();
+            doc.addPage(page);
+            PDType0Font f = PDType0Font.load(doc, font);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(f, 14);
+                cs.newLineAtOffset(72, 700);
+                cs.showText("Hello PDF");
+                cs.endText();
+            }
+            AccessPermission permissions = new AccessPermission();
+            permissions.setCanPrint(false);
+            permissions.setCanExtractContent(false);
+            permissions.setCanModify(false);
+            StandardProtectionPolicy policy =
+                    new StandardProtectionPolicy(ownerPassword, userPassword, permissions);
+            policy.setEncryptionKeyLength(256);
+            policy.setPreferAES(true);
+            doc.protect(policy);
+            doc.save(file.toFile());
+        }
+        return file;
     }
 
     private static Path helloPdf(Path file) throws IOException {
