@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.topdf.pdf;
 
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayInputStream;
 import java.io.Closeable;
 import java.io.FilterOutputStream;
 import java.io.IOException;
@@ -8,7 +9,10 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.ArrayDeque;
 import java.util.Calendar;
@@ -16,6 +20,7 @@ import java.util.GregorianCalendar;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -29,6 +34,7 @@ import org.apache.pdfbox.pdmodel.PDDocumentCatalog;
 import org.apache.pdfbox.pdmodel.PDDocumentInformation;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PageMode;
+import org.apache.pdfbox.pdmodel.common.PDMetadata;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
@@ -385,7 +391,7 @@ public final class PdfOutput implements Closeable {
         document.getDocument().getTrailer().setItem(COSName.ID, pair);
     }
 
-    private void writeInfo() {
+    private void writeInfo() throws IOException {
         PDDocumentInformation pdi = document.getDocumentInformation();
         pdi.setTitle(info.title());
         pdi.setAuthor(info.author());
@@ -393,7 +399,8 @@ public final class PdfOutput implements Closeable {
         pdi.setKeywords(info.keywords());
         pdi.setCreator(CREATOR);
         pdi.setProducer(CREATOR);
-        String now = DateConverter.toString(stamped == null ? Calendar.getInstance() : GregorianCalendar.from(stamped));
+        Calendar cal = stamped == null ? Calendar.getInstance() : GregorianCalendar.from(stamped);
+        String now = DateConverter.toString(cal);
         pdi.getCOSObject().setString(COSName.CREATION_DATE, now);
         pdi.getCOSObject().setString(COSName.MOD_DATE, now);
         if (idSeed != null) {
@@ -402,5 +409,60 @@ public final class PdfOutput implements Closeable {
         if (info.language() != null) {
             document.getDocumentCatalog().setLanguage(info.language());
         }
+        writeMetadata(cal);
+    }
+
+    private void writeMetadata(Calendar cal) throws IOException {
+        String iso = iso(cal);
+        StringBuilder x = new StringBuilder(512);
+        x.append("<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n")
+                .append("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n")
+                .append("<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n");
+        x.append("<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n")
+                .append("<dc:format>application/pdf</dc:format>\n");
+        if (info.title() != null) {
+            x.append("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">").append(esc(info.title()))
+                    .append("</rdf:li></rdf:Alt></dc:title>\n");
+        }
+        if (info.author() != null) {
+            x.append("<dc:creator><rdf:Seq><rdf:li>").append(esc(info.author()))
+                    .append("</rdf:li></rdf:Seq></dc:creator>\n");
+        }
+        if (info.subject() != null) {
+            x.append("<dc:description><rdf:Alt><rdf:li xml:lang=\"x-default\">").append(esc(info.subject()))
+                    .append("</rdf:li></rdf:Alt></dc:description>\n");
+        }
+        if (info.language() != null) {
+            x.append("<dc:language><rdf:Bag><rdf:li>").append(esc(info.language()))
+                    .append("</rdf:li></rdf:Bag></dc:language>\n");
+        }
+        x.append("</rdf:Description>\n");
+        x.append("<rdf:Description rdf:about=\"\" xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\">\n")
+                .append("<pdf:Producer>").append(esc(CREATOR)).append("</pdf:Producer>\n");
+        if (info.keywords() != null) {
+            x.append("<pdf:Keywords>").append(esc(info.keywords())).append("</pdf:Keywords>\n");
+        }
+        x.append("</rdf:Description>\n");
+        x.append("<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">\n")
+                .append("<xmp:CreatorTool>").append(esc(CREATOR)).append("</xmp:CreatorTool>\n")
+                .append("<xmp:CreateDate>").append(iso).append("</xmp:CreateDate>\n")
+                .append("<xmp:ModifyDate>").append(iso).append("</xmp:ModifyDate>\n")
+                .append("<xmp:MetadataDate>").append(iso).append("</xmp:MetadataDate>\n")
+                .append("</rdf:Description>\n")
+                .append("</rdf:RDF>\n</x:xmpmeta>\n")
+                .append("<?xpacket end=\"w\"?>");
+        byte[] packet = x.toString().getBytes(StandardCharsets.UTF_8);
+        document.getDocumentCatalog().setMetadata(
+                new PDMetadata(document, new ByteArrayInputStream(packet)));
+    }
+
+    private static String iso(Calendar cal) {
+        int offset = cal.getTimeZone().getOffset(cal.getTimeInMillis()) / 1000;
+        OffsetDateTime t = OffsetDateTime.ofInstant(cal.toInstant(), ZoneOffset.ofTotalSeconds(offset));
+        return t.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.ROOT));
+    }
+
+    private static String esc(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 }
