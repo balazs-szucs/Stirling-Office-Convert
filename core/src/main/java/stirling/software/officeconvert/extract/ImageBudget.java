@@ -24,7 +24,10 @@ import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.filter.DecodeOptions;
 import org.apache.pdfbox.filter.FilterFactory;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
+import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceCMYK;
+import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceGray;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceN;
+import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.apache.pdfbox.pdmodel.graphics.color.PDIndexed;
 import org.apache.pdfbox.pdmodel.graphics.color.PDSeparation;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
@@ -53,6 +56,10 @@ public final class ImageBudget {
     public static PDImage fitted(PDImage image) {
         int step = step(image);
         if (step == 1) {
+            PDImage alpha = jpxAlpha(image);
+            if (alpha != null) {
+                return alpha;
+            }
             PDColorSpace space = componentsOverridden(image);
             return space == null ? image : new JpxSamplesImage((PDImageXObject) image, space);
         }
@@ -251,12 +258,7 @@ public final class ImageBudget {
             return null;
         }
         // Parsed outside the map's lock so a slow or hostile header cannot stall other conversions.
-        int[] shape = JP2_SHAPES.get(stream);
-        if (shape == null) {
-            shape = shape(stream);
-            int[] raced = JP2_SHAPES.putIfAbsent(stream, shape);
-            shape = raced == null ? shape : raced;
-        }
+        int[] shape = cachedShape(stream);
         PDColorSpace space;
         try {
             space = x.getColorSpace();
@@ -271,12 +273,23 @@ public final class ImageBudget {
         return shape[0] == NO_PALETTE && !inferable && shape[1] == n ? space : null;
     }
 
+    private static int[] cachedShape(COSStream stream) {
+        int[] shape = JP2_SHAPES.get(stream);
+        if (shape == null) {
+            shape = shape(stream);
+            int[] raced = JP2_SHAPES.putIfAbsent(stream, shape);
+            shape = raced == null ? shape : raced;
+        }
+        return shape;
+    }
+
+    // {palette, components, width, height} of the codestream, as distinct from the dictionary's claims.
     private static int[] shape(COSStream stream) {
         byte[] header;
         try {
             header = jpxHeader(stream);
         } catch (IOException | RuntimeException e) {
-            return new int[] {NO_PALETTE, 0};
+            return new int[] {NO_PALETTE, 0, 0, 0};
         }
         int palette;
         try {
@@ -285,10 +298,68 @@ public final class ImageBudget {
             palette = NO_PALETTE;
         }
         try {
-            return new int[] {palette, JpxDecoder.size(header)[2]};
+            int[] size = JpxDecoder.size(header);
+            return new int[] {palette, size[2], size[0], size[1]};
         } catch (IOException | RuntimeException e) {
-            return new int[] {palette, 0};
+            return new int[] {palette, 0, 0, 0};
         }
+    }
+
+    /**
+     * The picture decoded with its codestream alpha when {@code /SMaskInData} promises one and no
+     * separate {@code /SMask} overrides it, else null. A codestream without the extra band (the
+     * dictionary lying about in-data alpha) keeps the plain PDFBox path, as does an indexed space.
+     */
+    private static PDImage jpxAlpha(PDImage image) {
+        if (!(image instanceof PDImageXObject x) || !jpx(x.getCOSObject())) {
+            return null;
+        }
+        COSStream stream = x.getCOSObject();
+        if (stream.getInt(COSName.SMASK_IN_DATA, 0) == 0 || stream.getCOSStream(COSName.SMASK) != null) {
+            return null;
+        }
+        int[] shape = cachedShape(stream);
+        PDColorSpace space;
+        try {
+            space = x.getColorSpace();
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        if (space instanceof PDIndexed) {
+            return null;
+        }
+        int comps = shape[1];
+        if (space != null && comps == space.getNumberOfComponents()
+                && !stream.containsKey(COSName.COLORSPACE)) {
+            // Without a dictionary colour space PDFBox synthesises one from the decoded image,
+            // alpha band included; the colour bands are the device space for one band fewer.
+            PDColorSpace device = deviceFor(comps - 1);
+            if (device != null) {
+                space = device;
+            }
+        }
+        if (space == null) {
+            space = deviceFor(comps - 1);
+        }
+        if (space == null) {
+            return null;
+        }
+        int n = space.getNumberOfComponents();
+        if (comps != n + 1 || (n != 1 && n != 3 && n != 4)) {
+            return null;
+        }
+        int w = shape[2] > 0 ? shape[2] : x.getWidth();
+        int h = shape[3] > 0 ? shape[3] : x.getHeight();
+        return new JpxAlphaImage(x, space, w, h);
+    }
+
+    private static PDColorSpace deviceFor(int components) {
+        return switch (components) {
+            case 1 -> PDDeviceGray.INSTANCE;
+            case 3 -> PDDeviceRGB.INSTANCE;
+            case 4 -> PDDeviceCMYK.INSTANCE;
+            default -> null;
+        };
     }
 
     private static boolean jpx(PDImage image) {
