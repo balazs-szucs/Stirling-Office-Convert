@@ -131,8 +131,27 @@ final class UnicodeRecovery {
         return out;
     }
 
-    private record Lookup(PDFont font, TrueTypeFont ttf, CmapSubtable cmap, PostScriptTable post,
-            boolean standardOrder, Map<Integer, Boolean> blanks, Map<Integer, String> drawn) {
+    private static final class Lookup {
+
+        private final PDFont font;
+        private final TrueTypeFont ttf;
+        private final CmapSubtable cmap;
+        private final PostScriptTable post;
+        private final boolean standardOrder;
+        private final Map<Integer, Boolean> blanks;
+        private final Map<Integer, String> drawn;
+        private Boolean cmapConsistent;
+
+        private Lookup(PDFont font, TrueTypeFont ttf, CmapSubtable cmap, PostScriptTable post,
+                boolean standardOrder, Map<Integer, Boolean> blanks, Map<Integer, String> drawn) {
+            this.font = font;
+            this.ttf = ttf;
+            this.cmap = cmap;
+            this.post = post;
+            this.standardOrder = standardOrder;
+            this.blanks = blanks;
+            this.drawn = drawn;
+        }
 
         static Lookup of(PDFont font) {
             try {
@@ -183,7 +202,53 @@ final class UnicodeRecovery {
             return name == null ? null : GlyphList.getAdobeGlyphList().toUnicode(name);
         }
 
+        private boolean cmapConsistent() {
+            if (cmapConsistent != null) {
+                return cmapConsistent;
+            }
+            boolean consistent = true;
+            if (font instanceof PDType0Font t0) {
+                int agree = 0;
+                int disagree = 0;
+                int glyphs;
+                try {
+                    glyphs = ttf.getNumberOfGlyphs();
+                } catch (IOException | RuntimeException e) {
+                    glyphs = Integer.MAX_VALUE;
+                }
+                for (int code = 1; code <= 8192 && agree + disagree < 64; code++) {
+                    try {
+                        String uni = t0.toUnicode(code);
+                        if (uni == null || uni.codePointCount(0, uni.length()) != 1 || privateUse(uni)) {
+                            continue;
+                        }
+                        int cp = uni.codePointAt(0);
+                        if (Character.isISOControl(cp)) {
+                            continue;
+                        }
+                        int gid = t0.codeToGID(code);
+                        int said = cmap.getGlyphId(cp);
+                        if (gid <= 0 || said <= 0) {
+                            continue;
+                        }
+                        if (said == gid && said < glyphs) {
+                            agree++;
+                        } else {
+                            disagree++;
+                        }
+                    } catch (IOException | RuntimeException e) {
+                    }
+                }
+                consistent = agree + disagree == 0 || agree >= disagree;
+            }
+            cmapConsistent = consistent;
+            return consistent;
+        }
+
         private String composite(PDType0Font t0, int code, String unicode) throws IOException {
+            if (!cmapConsistent()) {
+                return "";
+            }
             int gid = t0.codeToGID(code);
             int said = cmap.getGlyphId(unicode.codePointAt(0));
             if (gid <= 0 || said <= 0 || said == gid) {
