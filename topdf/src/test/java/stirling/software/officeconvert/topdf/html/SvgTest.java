@@ -91,6 +91,36 @@ class SvgTest {
     }
 
     @Test
+    void paintedAtFourTimesCssResolution() throws IOException {
+        // 300x150pt shown = 400x200 CSS px; at 4 pixels per CSS pixel the PNG is 1600x800 (384 dpi)
+        Svg.Painted p = paint("<svg viewBox=\"0 0 400 200\"><rect width=\"400\" height=\"200\" fill=\"#ff0000\"/></svg>",
+                300, 150);
+        assertNotNull(p);
+        assertEquals(1600, p.pixelWidth());
+        assertEquals(800, p.pixelHeight());
+        // a thin diagonal stroke gets a pure-black core at this resolution, not only grey antialiasing
+        Svg.Painted line = paint("<svg viewBox=\"0 0 400 200\"><rect width=\"400\" height=\"200\" fill=\"#ffffff\"/>"
+                + "<path d=\"M120 190 L390 10\" stroke=\"#000000\" stroke-width=\"0.5\" fill=\"none\"/></svg>", 300, 150);
+        assertNotNull(line);
+        BufferedImage img = ImageIO.read(new ByteArrayInputStream(line.png()));
+        int y = img.getHeight() / 2;
+        int darkest = 255;
+        for (int x = 0; x < img.getWidth(); x++) {
+            darkest = Math.min(darkest, (img.getRGB(x, y) >> 8) & 255);
+        }
+        assertEquals(0, darkest, "half-unit stroke core is solid black at 384 dpi");
+    }
+
+    @Test
+    void largeDrawingsStayWithinThePixelCap() {
+        Svg.Painted p = paint("<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\"/></svg>", 750, 750);
+        assertNotNull(p);
+        assertTrue((long) p.pixelWidth() * p.pixelHeight() <= Svg.MAX_PIXELS,
+                "750x750pt at 384 dpi would be 16M pixels; the cap shrinks it to fit");
+        assertEquals(2000, p.pixelWidth());
+    }
+
+    @Test
     void hostileDrawingsStayBounded() {
         assertNotNull(paint("<svg viewBox=\"0 0 10 10\"><g id=\"a\"><use href=\"#a\"/><rect width=\"1\" height=\"1\"/>"
                 + "</g></svg>", 10, 10), "a use that points at itself stops");
