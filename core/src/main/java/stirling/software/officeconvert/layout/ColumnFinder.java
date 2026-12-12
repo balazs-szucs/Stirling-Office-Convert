@@ -177,15 +177,32 @@ public final class ColumnFinder {
             Polls.check(i);
             Item a = texts.get(i);
             Item nearest = null;
+            Item near = null;
             for (int j = firstClear(texts, a.right(), minGutter); j < texts.size(); j++) {
                 Item b = texts.get(j);
                 if (b.top() < a.bottom() && a.top() < b.bottom()) {
                     nearest = b;
                     break;
                 }
+                // Columns on offset baselines may only touch between rows; seed from the closest
+                // such row too and let grow() judge the pair.
+                float gap = Math.max(b.top() - a.bottom(), a.top() - b.bottom());
+                if (near == null && gap <= bodySize) {
+                    near = b;
+                }
+            }
+            if (nearest == null) {
+                nearest = near;
             }
             if (nearest != null) {
-                float y = (Math.max(a.top(), nearest.top()) + Math.min(a.bottom(), nearest.bottom())) / 2f;
+                float y;
+                if (nearest.top() >= a.bottom()) {
+                    y = (a.bottom() + nearest.top()) / 2f;
+                } else if (a.top() >= nearest.bottom()) {
+                    y = (nearest.bottom() + a.top()) / 2f;
+                } else {
+                    y = (Math.max(a.top(), nearest.top()) + Math.min(a.bottom(), nearest.bottom())) / 2f;
+                }
                 seeds.add(new float[] {a.right(), nearest.x(), y});
             }
         }
