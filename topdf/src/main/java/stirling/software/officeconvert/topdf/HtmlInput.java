@@ -78,7 +78,7 @@ final class HtmlInput {
     static boolean named(Path source) {
         Path name = source.getFileName();
         String n = name == null ? "" : name.toString().toLowerCase(Locale.ROOT);
-        return n.endsWith(".html") || n.endsWith(".htm") || n.endsWith(".xhtml");
+        return n.endsWith(".html") || n.endsWith(".htm") || n.endsWith(".xhtml") || n.endsWith(".xht");
     }
 
     static Long estimate(Path source, Format requested) throws IOException {

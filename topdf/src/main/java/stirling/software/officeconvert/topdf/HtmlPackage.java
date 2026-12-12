@@ -65,7 +65,7 @@ final class HtmlPackage implements HtmlAssets, Closeable {
                 return null;
             }
             if (e.isDirectory() || !HtmlAssets.packagePath(name) || lower.startsWith("__macosx/")
-                    || !(lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".xhtml"))) {
+                    || !(lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".xhtml") || lower.endsWith(".xht"))) {
                 continue;
             }
             if (best == null || PAGE_ORDER.compare(name, best) < 0) {

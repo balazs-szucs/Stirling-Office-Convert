@@ -51,6 +51,14 @@ class ContentDetectionTest {
     }
 
     @Test
+    void anXhtFileConvertsAsHtml() throws IOException {
+        String t = convert("page.xht",
+                "<html><body><p>XhtMarkerText</p></body></html>".getBytes(StandardCharsets.UTF_8));
+        assertTrue(t.contains("XhtMarkerText"), t);
+        assertTrue(OfficeToPdf.Format.recognises(dir.resolve("page.xht")));
+    }
+
+    @Test
     void aWordDocumentUnderAnotherFormatsNameStillConverts() throws IOException {
         byte[] docx = Fixtures.docx("Renamed but readable");
         for (String name : new String[] {"report.rtf", "report.wk1", "report.dbf"}) {
