@@ -221,6 +221,124 @@ final class CellBoxes {
         }
     }
 
+    static void alignItems(HtmlContext ctx, Look blockLook, Map<String, String> container, Table.Row row, Table t,
+            Map<Table.Cell, Element> placed, Set<Table.Cell> painted, Look look) {
+        String shown = container.getOrDefault("display", "").strip().toLowerCase(Locale.ROOT);
+        if (!shown.endsWith("flex")) {
+            return;
+        }
+        String line = alignMode(container.get("align-items"));
+        if (line.equals("auto")) {
+            line = "stretch";
+        }
+        if (line.equals("stretch") && placed.values().stream()
+                .map(item -> alignMode(ctx.declared(item, look).get("align-self")))
+                .allMatch(mode -> mode.equals("auto") || mode.equals("stretch"))) {
+            return;
+        }
+        int columns = Math.min(row.cells.size(), t.columnWidths.size());
+        float tallest = row.height;
+        float[] own = new float[columns];
+        for (int c = 0; c < columns; c++) {
+            Table.Cell cell = row.cells.get(c);
+            float w = t.columnWidths.get(c) - t.cellMarginLeft - t.cellMarginRight;
+            own[c] = Measure.height(cell.blocks(), w) + spaceAfter(cell.blocks()) + cell.top.width()
+                    + cell.bottom.width();
+            tallest = Math.max(tallest, own[c]);
+        }
+        boolean boxed = false;
+        for (int c = 0; c < columns; c++) {
+            Table.Cell cell = row.cells.get(c);
+            Element item = placed.get(cell);
+            if (item == null || painted.contains(cell) || cell.empty()) {
+                continue;
+            }
+            Map<String, String> declared = ctx.declared(item, look);
+            String mode = alignMode(declared.get("align-self"));
+            if (mode.equals("auto")) {
+                mode = line;
+            }
+            if (mode.equals("stretch")) {
+                continue;
+            }
+            Map<String, String> box = framedChild(ctx, item, declared, look);
+            Map<String, String> d = box != null ? box : declared;
+            boolean shadowEdge = cell.top.equals(new Table.Border(0.5f, BoxCss.SHADOW_EDGE))
+                    && cell.top.equals(cell.bottom) && cell.top.equals(cell.left) && cell.top.equals(cell.right);
+            if (shadowEdge || BoxCss.height(d, look) > 0 || Gradient.parse(d.get("background-gradient")) != null
+                    || !BoxPaint.shadows(d.get("box-shadow"), look.size, look.color).isEmpty()) {
+                continue;
+            }
+            float offset = mode.equals("center") ? Math.max(0, (tallest - own[c]) / 2)
+                    : mode.equals("end") ? Math.max(0, tallest - own[c]) : 0;
+            if (offset < 1 && !mode.equals("start") || own[c] >= tallest - 0.5f) {
+                continue;
+            }
+            if (offset >= 1) {
+                cell.tables.replaceAll(n -> new Table.Nested(n.before() + 1, n.table()));
+                cell.paragraphs.addFirst(bar(offset, look));
+            }
+            float w = t.columnWidths.get(c) - t.cellMarginLeft - t.cellMarginRight;
+            boxed |= ownBox(blockLook, cell, d, look, w, own[c], offset);
+        }
+        if (boxed) {
+            row.splits = false;
+        }
+    }
+
+    private static String alignMode(String value) {
+        if (value == null || value.isBlank()) {
+            return "auto";
+        }
+        String[] parts = value.strip().toLowerCase(Locale.ROOT).split("\\s+");
+        return switch (parts[parts.length - 1]) {
+            case "flex-start", "start", "self-start", "baseline" -> "start";
+            case "center" -> "center";
+            case "flex-end", "end", "self-end" -> "end";
+            case "auto" -> "auto";
+            default -> "stretch";
+        };
+    }
+
+    private static boolean ownBox(Look blockLook, Table.Cell cell, Map<String, String> d, Look look, float width,
+            float height, float y) {
+        if (cell.empty() || !(height >= 1) || width < 1) {
+            return false;
+        }
+        Table.Border edge = BoxPaint.even(cell);
+        if (edge == null && cell.shading < 0) {
+            return false;
+        }
+        if (edge == null && BoxPaint.bordered(cell)) {
+            return false;
+        }
+        float corner = BoxCss.corner(d, look, width, height);
+        float inset = edge != null ? edge.width() / 2 : 0;
+        Inline.Shape shape = new Inline.Shape(inset, y + inset, Math.max(0, width - 2 * inset),
+                Math.max(0, height - 2 * inset), cell.shading, edge != null ? edge.rgb() : -1,
+                edge != null ? edge.width() : 0, corner > 0, false, true, 0, Math.max(0, corner - inset));
+        if (cell.blocks().getFirst() instanceof Paragraph first) {
+            first.inlines.add(0, shape);
+        } else {
+            cell.tables.replaceAll(n -> new Table.Nested(n.before() + 1, n.table()));
+            cell.paragraphs.addFirst(Flow.anchorParagraph(List.of(shape), 0, blockLook.run()));
+        }
+        if (edge != null) {
+            cell.top = Table.Border.NONE;
+            cell.bottom = Table.Border.NONE;
+            cell.left = Table.Border.NONE;
+            cell.right = Table.Border.NONE;
+        }
+        int fill = cell.shading;
+        cell.shading = -1;
+        for (Paragraph p : cell.paragraphs) {
+            if (p.shading == fill) {
+                p.shading = -1;
+            }
+        }
+        return true;
+    }
+
     private static float spaceAfter(List<Block> blocks) {
         float total = 0;
         for (Block b : blocks) {
