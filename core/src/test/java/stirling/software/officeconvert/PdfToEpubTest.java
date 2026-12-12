@@ -199,6 +199,58 @@ class PdfToEpubTest {
     }
 
     @Test
+    void greyPicturesKeepTheirSamples() throws IOException {
+        // DeviceGray samples are the picture: a mid grey must stay mid grey, not be
+        // brightened by treating the samples as linear light. Smooth gradients keep
+        // JPEG/PNG error tiny, so anything near the source samples passes easily.
+        int w = 800;
+        int h = 600;
+        byte[] samples = new byte[w * h];
+        BufferedImage grey = new BufferedImage(w, h, BufferedImage.TYPE_BYTE_GRAY);
+        byte[] data = ((java.awt.image.DataBufferByte) grey.getRaster().getDataBuffer()).getData();
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int v = (int) Math.round(127 + 70 * Math.sin(x * 0.03) + 40 * Math.cos(y * 0.025));
+                v = Math.max(0, Math.min(255, v));
+                samples[y * w + x] = (byte) v;
+                data[y * w + x] = (byte) v;
+            }
+        }
+        Path pdf = dir.resolve("grey.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, BOLD, 24, 72, 720, "Grey Chapter");
+                cs.drawImage(LosslessFactory.createFromImage(doc, grey), 150, 220, 300, 200);
+            }
+            doc.save(pdf.toFile());
+        }
+        Path epub = dir.resolve("grey.epub");
+        OfficeConvert.convert(pdf, epub);
+        byte[] picture = null;
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                byte[] part = zip.readAllBytes();
+                if (e.getName().startsWith("OEBPS/images/p")) {
+                    picture = part;
+                }
+            }
+        }
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(picture));
+        double squared = 0;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int want = samples[y * w + x] & 0xff;
+                int got = (image.getRGB(x, y) >> 16) & 0xff;
+                squared += (double) (want - got) * (want - got);
+            }
+        }
+        double psnr = 10 * Math.log10(255.0 * 255.0 / (squared / (w * h)));
+        assertTrue(psnr > 40, "grey picture PSNR " + psnr + " dB against its own samples");
+    }
+
+    @Test
     void firstPageIsTheCoverPicture() throws IOException {
         byte[] cover = parts.get("OEBPS/images/cover.png");
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(cover));
