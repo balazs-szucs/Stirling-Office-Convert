@@ -133,7 +133,21 @@ final class TextFit {
         return !shrink.equals("0") && !flex.equals("none") && !flex.matches("[0-9.]+\\s+0(\\s.*)?");
     }
 
-    // Keeps the first chars characters of a paragraph's text, ending at a word
+    // Keeps the first chars characters of a paragraph's text, ending at a word Lines a <br> ends are exact whatever the width
+    static boolean cutLines(Paragraph p, int lines) {
+        int seen = 0;
+        for (int i = 0; i < p.inlines.size(); i++) {
+            if (p.inlines.get(i) instanceof Inline.Break) {
+                seen++;
+                if (seen >= lines) {
+                    p.inlines.subList(i, p.inlines.size()).clear();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     static void cut(Paragraph p, int chars) {
         int left = chars;
         for (int i = 0; i < p.inlines.size(); i++) {

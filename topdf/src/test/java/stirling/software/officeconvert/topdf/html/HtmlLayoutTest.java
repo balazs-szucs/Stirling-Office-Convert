@@ -1452,6 +1452,27 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void aBorderedBoxWithOverflowHiddenClipsItsTallContent() throws IOException {
+        Laid l = lay("<!doctype html><html><body style=\"margin:0\">"
+                + "<div style=\"height:40px;overflow:hidden;border:2px solid #000;font-size:13px;"
+                + "line-height:18px\">"
+                + "<p style=\"margin:0\">Alpha line</p><p style=\"margin:0\">Bravo line</p>"
+                + "<p style=\"margin:0\">Charlie line</p><p style=\"margin:0\">Delta line</p></div>"
+                + "<p style=\"margin:0\">After</p></body></html>");
+        assertTrue(l.text().contains("Alpha") && l.text().contains("Bravo") && l.text().contains("After"),
+                l.text());
+        assertFalse(l.text().contains("Charlie") || l.text().contains("Delta"), l.text());
+        assertTrue(l.word("After").top() > l.word("Bravo").top(), l.words().toString());
+        Laid broken = lay("<!doctype html><html><body style=\"margin:0\">"
+                + "<div style=\"height:40px;overflow:hidden;border:2px solid #000;font-size:13px;"
+                + "line-height:18px\"><p style=\"margin:0\">Alpha<br>Bravo<br>Charlie<br>Delta</p></div>"
+                + "</body></html>");
+        assertTrue(broken.text().contains("Alpha") && broken.text().contains("Bravo"), broken.text());
+        assertFalse(broken.text().contains("Charlie") || broken.text().contains("Delta"), broken.text());
+        assertFalse(broken.text().contains("\u2026"), broken.text());
+    }
+
+    @Test
     void fontSizesBetweenHalfPointsKeepTheirSize() throws IOException {
         Laid l = lay("<p style=\"font-family:TestSans;font-size:9.35pt\">exactsizeexactsize</p>"
                 + "<p style=\"font-family:TestSans;font-size:9.5pt\">exactsizeexactsize</p>", testFonts());

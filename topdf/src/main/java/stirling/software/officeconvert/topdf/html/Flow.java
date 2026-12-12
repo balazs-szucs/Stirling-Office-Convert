@@ -29,8 +29,7 @@ import stirling.software.officeconvert.model.Table;
 import stirling.software.officeconvert.sink.Links;
 import stirling.software.officeconvert.topdf.docx.BlockFlow;
 
-/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space
- * before the next paragraph, and padding and nesting add up to its indents. */
+/** Lays nested HTML blocks out as the flat run of paragraphs and tables a page holds: margins collapse into the space */
 final class Flow {
 
     // Compiled once: String.matches compiles its pattern again on every call, once per element here
@@ -1387,6 +1386,15 @@ final class Flow {
         cell.right = HtmlTables.border(d, "right", 0);
         Flow inner = new Flow(ctx, cell::add, true);
         inner.pad(Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width())));
+        float clip = BoxCss.clipHeight(d, look);
+        if (clip >= 0) {
+            // a framed box clips like a plain one: only the lines its height holds are kept
+            boolean borderBox = "border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip());
+            float cut = borderBox ? BoxCss.padding(d.get("padding-top"), em, frame.width())
+                    + BoxCss.padding(d.get("padding-bottom"), em, frame.width()) + cell.top.width()
+                    + cell.bottom.width() : 0;
+            inner.clipLeft = Math.min(inner.clipLeft, Math.max(0, clip - cut));
+        }
         ctx.enterCell();
         try {
             inner.children(e, look, new Frame(0, 0, Math.max(24, width - padLeft - padRight), -1), depth);
@@ -2053,7 +2061,9 @@ final class Flow {
         if (keep < 1 || tallest > 0) {
             return false;
         }
-        TextFit.cut(p, (int) (keep * width / (size * 0.5f)));
+        if (!TextFit.cutLines(p, keep)) {
+            TextFit.cut(p, (int) (keep * width / (size * 0.5f)));
+        }
         return true;
     }
 
