@@ -891,7 +891,11 @@ final class Flow {
             lowered = pendingSpace - before;
         }
         List<Positioned.Item> absolutes = Positioned.contains(d) && ctx.positions() && !tag.equals("body")
-                && !tag.equals("html") ? Positioned.absolutes(ctx, e, look, frame.width()) : List.of();
+                && !tag.equals("html") ? new ArrayList<>(Positioned.absolutes(ctx, e, look, frame.width()))
+                : new ArrayList<>();
+        if (Positioned.fixedContains(d) && ctx.positions() && !tag.equals("body") && !tag.equals("html")) {
+            absolutes.addAll(Positioned.fixedBelow(ctx, e, look, frame.width()));
+        }
         for (Positioned.Item item : absolutes) {
             ctx.place(item.element());
         }
