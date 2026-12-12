@@ -114,6 +114,11 @@ public final class StreamGuard {
                 Jpeg.Frame f = Jpeg.frame(data);
                 return f != null && (long) f.width() * f.height() * Math.max(1, f.components()) <= MAX_DECODED;
             }
+            if (filters.stream().anyMatch(StreamGuard::imageFilter)) {
+                int w = params.getInt(COSName.WIDTH, params.getInt(COSName.getPDFName("W"), 0));
+                int h = params.getInt(COSName.HEIGHT, params.getInt(COSName.getPDFName("H"), 0));
+                return w <= 0 || h <= 0 || (long) w * h <= MAX_DECODED;
+            }
             return true;
         } catch (InterruptedIOException stop) {
             throw stop;
@@ -124,6 +129,10 @@ public final class StreamGuard {
 
     static boolean overflows(COSStream s) throws IOException {
         List<COSName> filters = filters(s.getFilters());
+        if (!COSName.IMAGE.equals(s.getDictionaryObject(COSName.SUBTYPE))
+                && filters.stream().anyMatch(StreamGuard::imageFilter)) {
+            return true;
+        }
         if (potential(filters, s.getLength()) <= MAX_DECODED) {
             return false;
         }
@@ -190,6 +199,14 @@ public final class StreamGuard {
         } catch (IOException broken) {
             return false;
         }
+    }
+
+    private static boolean imageFilter(COSName filter) {
+        return switch (filter.getName()) {
+            case "JBIG2Decode", "JBIG2", "JPXDecode", "JPX", "DCTDecode", "DCT", "CCITTFaxDecode",
+                    "CCF" -> true;
+            default -> false;
+        };
     }
 
     private static double ratio(COSName filter) {
