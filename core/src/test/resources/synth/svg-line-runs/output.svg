@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="612pt" height="792pt" viewBox="0 0 612 792" xml:space="preserve">
+<rect width="612" height="792" fill="#fff"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 72 72)" font-size="12" x="0 7.33 10 13.99 19.99 23.33 26.66 29.33 31.99 38.66 45.34 48.67 55.34 58.68 62.02 65.35 72.02 78.7 82.03 88.7 95.38 99.37 106.04 112.72 116.71 123.38 130.06" font-family="'Helvetica',sans-serif" fill="#000000">First line of the paragraph</text>
+<text xml:space="preserve" transform="matrix(1 0 0 1 72 86)" font-size="12" x="0 8 14.68 20.68 27.35 34.02 40.69 44.03 46.69 49.36 56.03 62.7 66.04 72.71 76.04 79.38 82.72 89.39 96.06 99.4 106.07 112.74 116.74 123.41 130.08 134.08 140.75 147.42" font-family="'Helvetica',sans-serif" fill="#000000">Second line of the paragraph</text>
+</svg>

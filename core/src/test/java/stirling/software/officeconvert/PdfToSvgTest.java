@@ -179,6 +179,29 @@ class PdfToSvgTest {
     }
 
     @Test
+    void eachLineIsItsOwnTextElement() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(new PDRectangle(200, 100));
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
+                cs.newLineAtOffset(10, 60);
+                cs.showText("First line");
+                cs.newLineAtOffset(0, -14);
+                cs.showText("Second line");
+                cs.endText();
+            }
+            PdfToSvg.writePage(doc, 0, out, PdfToSvg.Options.defaults());
+        }
+        List<Element> texts = all(xml(out.toByteArray()), "text");
+        assertEquals(2, texts.size(), "lines must not merge into one text run");
+        assertEquals("First line", texts.get(0).getTextContent());
+        assertEquals("Second line", texts.get(1).getTextContent());
+    }
+
+    @Test
     void aSoftMaskTransferFunctionStaysVector() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (PDDocument doc = new PDDocument()) {

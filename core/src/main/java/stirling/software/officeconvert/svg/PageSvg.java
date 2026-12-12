@@ -1288,6 +1288,8 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         boolean anyY;
         boolean visible;
         boolean inHidden;
+        double lastY;
+        boolean hasY;
         int chars;
 
         Run(SvgFonts.Face face, AffineTransform linear, AffineTransform inverse, double ox, double oy, double size,
@@ -1364,6 +1366,8 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                     visible = true;
                 }
             }
+            lastY = y;
+            hasY = true;
         }
     }
 
@@ -1608,6 +1612,15 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         }
         Point2D local = run.inverse.transform(new Point2D.Double(m.getTranslateX() - run.ox,
                 m.getTranslateY() - run.oy), null);
+        if (run.hasY && (run.chars > 0 || run.paths.length() > 0)
+                && Math.abs(local.getY() - run.lastY) > 0.5 * size) {
+            Run before = run;
+            flushText();
+            run = new Run(before.face, before.linear, before.inverse, m.getTranslateX(), m.getTranslateY(), size,
+                    before.fill, before.fillOpacity, before.stroke, before.lineWidth, gs);
+            local = run.inverse.transform(new Point2D.Double(m.getTranslateX() - run.ox,
+                    m.getTranslateY() - run.oy), null);
+        }
         double advance = displacement.getX() * size;
         if (asText) {
             run.add(unicode, local.getX(), local.getY(), true, advance);
