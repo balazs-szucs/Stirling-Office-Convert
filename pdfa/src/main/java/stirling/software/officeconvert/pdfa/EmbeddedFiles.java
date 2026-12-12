@@ -19,6 +19,8 @@ import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 
+import stirling.software.officeconvert.extract.PdfFiles;
+
 final class EmbeddedFiles {
 
     private static final COSName FILE_ATTACHMENT = COSName.getPDFName("FileAttachment");
@@ -128,6 +130,19 @@ final class EmbeddedFiles {
                 if (a != null && FILE_ATTACHMENT.equals(a.getCOSName(COSName.SUBTYPE))) {
                     COSDictionary fs = ContentGraph.dict(a.getDictionaryObject(COSName.FS));
                     if (fs == null || !keep(fs)) {
+                        // The annotation goes, but what a viewer draws for it stays on the page.
+                        if (Annotations.hasVisibleAppearance(a)) {
+                            try {
+                                AnnotationFlatten.run(doc, page, a);
+                                report.warn("Drew the appearance of a file attachment annotation into the page "
+                                        + "and removed the annotation, as " + level.label()
+                                        + " allows only " + (level.part() >= 3
+                                                ? "attached files with a file specification" : "PDF/A attachments"));
+                                continue;
+                            } catch (IOException | RuntimeException e) {
+                                PdfFiles.stopIfInterrupted();
+                            }
+                        }
                         report.warn("Removed a file attachment annotation, as " + level.label()
                                 + " allows only " + (level.part() >= 3 ? "attached files with a file specification"
                                 : "PDF/A attachments"));

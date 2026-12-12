@@ -1,0 +1,10 @@
+FD93 synth trio expectations (convert input.pdf to PDF/A-1b; page 400x400pt,
+blue background; samples are PDF coordinates, origin bottom-left):
+
+  Redact band centre        (200, 325)  red    (255, 0, 0)     AP baked into page
+  CustomThing band centre   (200, 235)  green  (0, 255, 0)     AP baked into page
+  FileAttachment centre     (200, 155)  orange (255, ~128, 0)  AP baked into page
+  Stamp band                Rect[100 20 300 110]: red ink present (border + word),
+                            Stamp annotation kept, its AP stream contains (APPROVED)
+  Annots after conversion:  Stamp only (the other three are removed after baking)
+  Output is veraPDF compliant at A-1b.

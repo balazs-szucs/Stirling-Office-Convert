@@ -33,8 +33,16 @@ final class AnnotationFlatten {
             appearance = annotation.getNormalAppearanceStream();
         }
         PDRectangle rect = annotation.getRectangle();
-        if (rect == null || rect.getWidth() <= 0 || rect.getHeight() <= 0) {
-            return;
+        if (rect == null) {
+            throw new NoAppearance("An annotation could not be drawn into the page for PDF/A-1");
+        }
+        // A rectangle may name its corners in any order; viewers draw the normalised box.
+        float left = Math.min(rect.getLowerLeftX(), rect.getUpperRightX());
+        float bottom = Math.min(rect.getLowerLeftY(), rect.getUpperRightY());
+        float width = Math.abs(rect.getWidth());
+        float height = Math.abs(rect.getHeight());
+        if (width <= 0 || height <= 0) {
+            throw new NoAppearance("An annotation appearance has no drawable bounds");
         }
         if (appearance == null || appearance.getBBox() == null) {
             throw new NoAppearance("An annotation could not be drawn into the page for PDF/A-1");
@@ -44,10 +52,10 @@ final class AnnotationFlatten {
         if (bounds.getWidth() <= 0 || bounds.getHeight() <= 0) {
             throw new NoAppearance("An annotation appearance has no drawable bounds");
         }
-        float sx = (float) (rect.getWidth() / bounds.getWidth());
-        float sy = (float) (rect.getHeight() / bounds.getHeight());
-        float tx = rect.getLowerLeftX() - (float) bounds.getMinX() * sx;
-        float ty = rect.getLowerLeftY() - (float) bounds.getMinY() * sy;
+        float sx = (float) (width / bounds.getWidth());
+        float sy = (float) (height / bounds.getHeight());
+        float tx = left - (float) bounds.getMinX() * sx;
+        float ty = bottom - (float) bounds.getMinY() * sy;
         try (PDPageContentStream content = new PDPageContentStream(doc, page,
                 PDPageContentStream.AppendMode.APPEND, true, true)) {
             COSDictionary layer = ContentGraph.dict(dictionary.getDictionaryObject(COSName.OC));
@@ -56,7 +64,7 @@ final class AnnotationFlatten {
             }
             content.beginMarkedContent(COSName.ARTIFACT);
             content.saveGraphicsState();
-            content.addRect(rect.getLowerLeftX(), rect.getLowerLeftY(), rect.getWidth(), rect.getHeight());
+            content.addRect(left, bottom, width, height);
             content.clip();
             content.transform(new Matrix(sx, 0, 0, sy, tx, ty));
             content.drawForm(appearance);

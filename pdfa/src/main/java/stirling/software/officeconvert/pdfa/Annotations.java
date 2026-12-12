@@ -29,8 +29,6 @@ final class Annotations {
             "Polygon", "PolyLine", "Highlight", "Underline", "Squiggly", "StrikeOut", "Stamp", "Caret", "Ink", "Popup",
             "FileAttachment", "Widget", "PrinterMark", "TrapNet", "Watermark", "Redact");
 
-    private static final Set<String> MULTIMEDIA = Set.of("Screen", "Movie", "Sound", "RichMedia", "3D");
-
     private static final Set<String> ANNOTATION_TRIGGERS = Set.of("E", "X", "D", "U", "Fo", "Bl");
 
     private static final int INVISIBLE = 1;
@@ -74,7 +72,7 @@ final class Annotations {
             boolean forbidden = level.part() == 4 && "FileAttachment".equals(type);
             boolean allowed = (level.part() == 1 ? ALLOWED_A1 : ALLOWED).contains(type)
                     || level.part() == 4 && "Projection".equals(type);
-            if (!allowed && poster(a, type, level)) {
+            if ((!allowed || forbidden) && hasVisibleAppearance(a)) {
                 try {
                     AnnotationFlatten.run(doc, page, a);
                     report.warn("Drew the appearance of a %s annotation into the page and removed the annotation, which "
@@ -158,6 +156,17 @@ final class Annotations {
             ButtonAppearances.run(doc, a, report);
             ap = ContentGraph.dict(a.getDictionaryObject(COSName.AP));
         }
+        // PDFBox has no stamp appearance generator, so the generic construction below
+        // would leave a stamp that viewers draw from its name with an empty appearance.
+        if ("Stamp".equals(type) && (ap == null || ap.getDictionaryObject(COSName.N) == null)) {
+            try {
+                StampAppearances.run(doc, a, report);
+            } catch (IOException | RuntimeException e) {
+                PdfFiles.stopIfInterrupted();
+                report.warn("Could not draw a Stamp annotation's appearance");
+            }
+            ap = ContentGraph.dict(a.getDictionaryObject(COSName.AP));
+        }
         if (ap == null || ap.getDictionaryObject(COSName.N) == null) {
             try {
                 PDAnnotation annot = PDAnnotation.createAnnotation(a);
@@ -202,10 +211,12 @@ final class Annotations {
         }
     }
 
-    private static boolean poster(COSDictionary a, String type, PdfALevel level) {
-        if (!MULTIMEDIA.contains(type) && !(level.part() == 1 && "Watermark".equals(type))) {
-            return false;
-        }
+    /**
+     * Whether removing this annotation would lose something a viewer draws: a normal
+     * appearance stream, or the stream the current appearance state selects. Hidden and
+     * no-view annotations draw nothing, so they are never baked into the page.
+     */
+    static boolean hasVisibleAppearance(COSDictionary a) {
         if ((a.getInt(COSName.F, 0) & (HIDDEN | NO_VIEW)) != 0) {
             return false;
         }
