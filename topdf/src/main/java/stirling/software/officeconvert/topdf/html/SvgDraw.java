@@ -2161,13 +2161,18 @@ final class SvgDraw {
                 return new Server(null, null, new Color((last.rgb() >> 16) & 0xFF, (last.rgb() >> 8) & 0xFF,
                         last.rgb() & 0xFF, Math.round(last.alpha() * 255)));
             }
-            double d = Math.hypot(fx - cx, fy - cy);
-            if (d >= r) {
-                double k = r * 0.99 / d;
-                fx = (float) (cx + (fx - cx) * k);
-                fy = (float) (cy + (fy - cy) * k);
+            // Pass the focal geometry to the PDF shading unchanged: PDF radial
+            // shading solves the same cone equation as SVG, including focal
+            // points outside the ending circle and fr > r. Clamping the focal
+            // point onto the ending circle flips which quadratic root a
+            // renderer picks and inverts the gradient. The one degenerate
+            // case is concentric fr == r (every interpolated circle coincides,
+            // renderers take the last stop everywhere); shrink fr by a
+            // sub-perceptual epsilon there so the interior takes the first stop.
+            fr = Math.max(0, fr);
+            if (fr == r && fx == cx && fy == cy) {
+                fr = r * (1 - 1e-3f);
             }
-            fr = Math.max(0, Math.min(fr, r));
             geo = new float[] {fx, fy, fr, cx, cy, r};
         } else {
             geo = new float[] {coord(e, "x1", box, gs, true, 0), coord(e, "y1", box, gs, false, 0),

@@ -19,8 +19,10 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
+import org.apache.pdfbox.pdmodel.graphics.pattern.PDShadingPattern;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -388,5 +390,74 @@ class SvgToPdfTest {
                 + "\"/></defs>");
         uses.append("<use xlink:href=\"#i\"/>".repeat(50_000));
         draw(uses.append("</svg>").toString());
+    }
+
+    private float[] shadingCoords(String svg) throws IOException {
+        Path in = dir.resolve("coords.svg");
+        Path out = dir.resolve("coords.pdf");
+        Files.write(in, svg.getBytes(StandardCharsets.UTF_8));
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults());
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            PDResources res = doc.getPage(0).getResources();
+            for (COSName name : res.getPatternNames()) {
+                if (res.getPattern(name) instanceof PDShadingPattern sp) {
+                    COSArray coords = (COSArray) sp.getShading().getCOSObject().getItem(COSName.COORDS);
+                    float[] values = new float[coords.size()];
+                    for (int i = 0; i < coords.size(); i++) {
+                        values[i] = coords.getObject(i) instanceof org.apache.pdfbox.cos.COSNumber n
+                                ? n.floatValue() : Float.NaN;
+                    }
+                    return values;
+                }
+            }
+        }
+        return new float[0];
+    }
+
+    @Test
+    void aRadialGradientWithFocalRadiusEqualToItsEndingRadiusFillsTheInsideWithTheFirstStop()
+            throws IOException {
+        // Concentric fr == r is degenerate in PDF shading (every interpolated circle
+        // coincides and renderers take the last stop); references fill the ending
+        // circle with the first stop and pad the last stop outside it.
+        Drawn d = draw("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\">"
+                + "<radialGradient id=\"g\" fr=\"0.5\"><stop offset=\"0\" stop-color=\"#000000\"/>"
+                + "<stop offset=\"1\" stop-color=\"#ffffff\"/></radialGradient>"
+                + "<rect x=\"20\" y=\"20\" width=\"160\" height=\"160\" fill=\"url(#g)\"/></svg>");
+        assertEquals(0x000000, rgb(d, 100, 100));
+        assertEquals(0x000000, rgb(d, 50, 100));
+        assertEquals(0xFFFFFF, rgb(d, 30, 30));
+    }
+
+    @Test
+    void aRadialGradientWithFocalRadiusBeyondItsEndingRadiusIsNotClamped() throws IOException {
+        // fr > r inverts the cone: t falls from above 1 at the centre to 0 beyond the
+        // focal circle, so the centre takes the last stop and the corners blend back.
+        Drawn d = draw("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\">"
+                + "<radialGradient id=\"g\" fr=\"0.7\"><stop offset=\"0\" stop-color=\"#000000\"/>"
+                + "<stop offset=\"1\" stop-color=\"#ffffff\"/></radialGradient>"
+                + "<rect x=\"20\" y=\"20\" width=\"160\" height=\"160\" fill=\"url(#g)\"/></svg>");
+        assertEquals(0xFFFFFF, rgb(d, 100, 100));
+        int corner = (rgb(d, 30, 30) >> 16) & 0xFF;
+        assertTrue(corner > 90 && corner < 120, "corner channel was " + corner);
+    }
+
+    @Test
+    void aRadialGradientFocalPointOutsideTheEndingCircleKeepsItsCoordinates() throws IOException {
+        // PDF shading solves the same cone equation with the focal point as given, and
+        // picking the root for a focal point clamped onto the ending circle inverts
+        // the gradient, so the shading must carry fx/fy unchanged.
+        float[] c = shadingCoords("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\">"
+                + "<radialGradient id=\"g\" gradientUnits=\"userSpaceOnUse\" cx=\"20\" cy=\"20\" r=\"60\""
+                + " fx=\"95\" fy=\"70\"><stop offset=\"0\" stop-color=\"#ffffff\"/>"
+                + "<stop offset=\"1\" stop-color=\"#000000\"/></radialGradient>"
+                + "<rect width=\"200\" height=\"200\" fill=\"url(#g)\"/></svg>");
+        assertEquals(6, c.length);
+        assertEquals(95f, c[0], 0.01f);
+        assertEquals(70f, c[1], 0.01f);
+        assertEquals(0f, c[2], 0.01f);
+        assertEquals(20f, c[3], 0.01f);
+        assertEquals(20f, c[4], 0.01f);
+        assertEquals(60f, c[5], 0.01f);
     }
 }
