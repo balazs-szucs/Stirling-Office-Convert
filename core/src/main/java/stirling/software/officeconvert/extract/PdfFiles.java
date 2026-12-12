@@ -37,11 +37,14 @@ public final class PdfFiles {
 
     private PdfFiles() {}
 
-    public record Repairs(Salvage.Rebuilt salvaged, boolean pageTree) {}
+    public record Repairs(Salvage.Rebuilt salvaged, boolean pageTree, boolean pageLabels) {}
 
     private static final Map<COSDocument, Repairs> REPAIRS = Collections.synchronizedMap(new WeakHashMap<>());
 
     private static final Set<COSDocument> TREE_CHECKED = Collections.synchronizedSet(
+            Collections.newSetFromMap(new WeakHashMap<>()));
+
+    private static final Set<COSDocument> LABELS_CHECKED = Collections.synchronizedSet(
             Collections.newSetFromMap(new WeakHashMap<>()));
 
     public static PDDocument open(Path pdf, String password) throws IOException {
@@ -65,14 +68,24 @@ public final class PdfFiles {
 
     public static Repairs repairs(PDDocument doc) {
         Repairs found = REPAIRS.get(doc.getDocument());
-        return found != null ? found : new Repairs(null, false);
+        return found != null ? found : new Repairs(null, false, false);
     }
 
     public static boolean repairPageTree(PDDocument doc) {
         if (!TREE_CHECKED.add(doc.getDocument()) || !PageTreeRepair.run(doc)) {
             return false;
         }
-        REPAIRS.merge(doc.getDocument(), new Repairs(null, true), (a, b) -> new Repairs(a.salvaged(), true));
+        REPAIRS.merge(doc.getDocument(), new Repairs(null, true, false),
+                (a, b) -> new Repairs(a.salvaged(), true, a.pageLabels()));
+        return true;
+    }
+
+    public static boolean repairPageLabels(PDDocument doc) {
+        if (!LABELS_CHECKED.add(doc.getDocument()) || !PageLabelRepair.run(doc)) {
+            return false;
+        }
+        REPAIRS.merge(doc.getDocument(), new Repairs(null, false, true),
+                (a, b) -> new Repairs(a.salvaged(), a.pageTree(), true));
         return true;
     }
 
@@ -184,6 +197,7 @@ public final class PdfFiles {
         if (tolerant) {
             try {
                 repairPageTree(doc);
+                repairPageLabels(doc);
             } catch (RuntimeException e) {
                 doc.close();
                 throw new IOException("The PDF could not be opened: " + e.getMessage(), e);
@@ -220,7 +234,7 @@ public final class PdfFiles {
                 return null;
             }
             opened = true;
-            REPAIRS.put(doc.getDocument(), new Repairs(found, false));
+            REPAIRS.put(doc.getDocument(), new Repairs(found, false, false));
             return doc;
         } finally {
             if (!opened) {

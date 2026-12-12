@@ -214,6 +214,9 @@ public final class PdfOptimizer {
                     if (recovered != null) {
                         try (PDDocument recoveredDoc = PdfFiles.openAsStored(emptyRepair, options.password());
                                 OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
+                            if (PdfFiles.repairPageLabels(recoveredDoc)) {
+                                notes.add("Page labels that were not well formed were rebuilt");
+                            }
                             Rewrite.Run r = Rewrite.run(recoveredDoc, os, options, size);
                             return repaired(r, recovered, notes);
                         }
@@ -221,6 +224,9 @@ public final class PdfOptimizer {
                 } finally {
                     Files.deleteIfExists(emptyRepair);
                 }
+            }
+            if (PdfFiles.repairPageLabels(open)) {
+                notes.add("Page labels that were not well formed were rebuilt");
             }
             try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
                 Rewrite.Run r = Rewrite.run(open, os, options, size);
@@ -277,6 +283,7 @@ public final class PdfOptimizer {
                 try {
                     Result r;
                     try (PDDocument doc = PdfFiles.openAsStored(saved, options.password())) {
+                        PdfFiles.repairPageLabels(doc);
                         r = Rewrite.run(doc, out, options, size).result();
                     }
                     if (r.rewritten()) {

@@ -40,6 +40,9 @@ final class Conversion {
         if (PdfFiles.repairPageTree(doc) || PdfFiles.repairs(doc).pageTree()) {
             report.warn("Rebuilt a page tree that was not well formed");
         }
+        if (PdfFiles.repairPageLabels(doc) || PdfFiles.repairs(doc).pageLabels()) {
+            report.warn("Rebuilt page labels that were not well formed");
+        }
         int pages = doc.getNumberOfPages();
         pageLimit(pages, options);
         FontProgramBounds.run(doc);
