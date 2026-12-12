@@ -18,6 +18,7 @@ dependencies {
     implementation(libs.commonmark.ext.task.list.items)
     implementation(libs.commonmark.ext.footnotes)
     implementation(libs.imageio.webp)
+    implementation(libs.brotli.dec)
 
     testImplementation(testFixtures(project(":core")))
     testImplementation(platform(libs.junit.bom))
