@@ -107,7 +107,15 @@ final class HtmlBlocks {
         }
         boolean gaps = justified(p);
         Paragraph.TabStop rightTab = rightTab(p);
-        String css = paragraphCss(p, base(p).size()) + (columnBreak(p) ? "break-after:column;" : "")
+        // spaceBefore reaches past the previous text; the figure emitted above already covers its own height
+        float beforeHeight = 0;
+        for (Inline in : before) {
+            if (in instanceof Inline.Image im && takesRoom(in)) {
+                beforeHeight += im.picture().height;
+            }
+        }
+        String css = paragraphCss(p, base(p).size(), Math.max(0, p.spaceBefore - beforeHeight))
+                + (columnBreak(p) ? "break-after:column;" : "")
                 + (shapes.isEmpty() ? "" : "position:relative;")
                 + (rightTab != null ? "display:flex;align-items:baseline;" : "");
         if (!css.isEmpty()) {
@@ -181,7 +189,7 @@ final class HtmlBlocks {
         return "Title".equals(style) ? "h1" : "p";
     }
 
-    private String paragraphCss(Paragraph p, float textSize) {
+    private String paragraphCss(Paragraph p, float textSize, float spaceBefore) {
         StringBuilder sb = new StringBuilder();
         if (p.align != Paragraph.Align.LEFT) {
             sb.append("text-align:").append(p.align.name().toLowerCase(java.util.Locale.ROOT)).append(';');
@@ -189,7 +197,7 @@ final class HtmlBlocks {
         length(sb, "margin-left", p.indentLeft);
         length(sb, "margin-right", indentRight(p));
         length(sb, "text-indent", p.indentFirst);
-        length(sb, "margin-top", p.spaceBefore);
+        length(sb, "margin-top", spaceBefore);
         length(sb, "margin-bottom", p.spaceAfter);
         if (relative) {
             if (p.lineRule == Paragraph.LineRule.EXACT && p.lineHeight > 0 && textSize > 0) {
