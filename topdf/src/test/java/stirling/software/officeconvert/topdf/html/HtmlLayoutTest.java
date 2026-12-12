@@ -36,7 +36,7 @@ class HtmlLayoutTest {
     @TempDir
     Path dir;
 
-    record Word(String text, int page, float left, float right, float top) {}
+    record Word(String text, int page, float left, float right, float top, float size) {}
 
     record Laid(int pages, String text, List<Word> words, float pageWidth, BufferedImage first) {
 
@@ -83,7 +83,8 @@ class HtmlLayoutTest {
                     run.forEach(p -> sb.append(p.getUnicode()));
                     TextPosition last = run.getLast();
                     words.add(new Word(sb.toString(), getCurrentPageNo(), run.getFirst().getXDirAdj(),
-                            last.getXDirAdj() + last.getWidthDirAdj(), run.getFirst().getYDirAdj()));
+                            last.getXDirAdj() + last.getWidthDirAdj(), run.getFirst().getYDirAdj(),
+                            run.getFirst().getFontSizeInPt()));
                 }
             };
             String text = stripper.getText(doc);
@@ -1046,6 +1047,18 @@ class HtmlLayoutTest {
                 font-weight:bold">A sized link without any background has long text</a><p>After</p></body></html>""");
         assertTrue(l.word("background").top() > l.word("sized").top(), l.words().toString());
         assertTrue(l.word("After").top() > l.word("text").top(), l.words().toString());
+    }
+
+    @Test
+    void aFormControlTakesTheSmallControlFontNotItsParents() throws IOException {
+        Laid l = lay("""
+                <!doctype html><html><body><div style="font-size:32px;font-family:Georgia,serif">Big
+                <button>butval</button> <button style="font:inherit">inhbtn</button></div></body></html>""");
+        // UA small-control font is 10pt here
+        assertEquals(24f, l.word("Big").size(), 1f, l.words().toString());
+        assertEquals(10f, l.word("butval").size(), 1f, l.words().toString());
+        // font: inherit takes the parent size
+        assertEquals(24f, l.word("inhbtn").size(), 1f, l.words().toString());
     }
 
     @Test

@@ -484,7 +484,20 @@ final class Css {
         return null;
     }
 
+    private static boolean isSizeKeyword(String token) {
+        return switch (token) {
+            case "xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large" -> true;
+            default -> false;
+        };
+    }
+
     private static void font(Map<String, String> out, String value) {
+        if (value.strip().equalsIgnoreCase("inherit")) {
+            // Inherited longhands resolve against the parent
+            out.put("font-size", "inherit");
+            out.put("font-family", "inherit");
+            return;
+        }
         List<String> t = tokens(value);
         for (int i = 0; i < t.size(); i++) {
             String token = t.get(i).toLowerCase(Locale.ROOT);
@@ -494,6 +507,12 @@ final class Css {
                 out.put("font-style", token);
             } else if (token.equals("small-caps")) {
                 out.put("font-variant", token);
+            } else if (isSizeKeyword(token)) {
+                out.put("font-size", token);
+                if (i + 1 < t.size()) {
+                    out.put("font-family", String.join(" ", t.subList(i + 1, t.size())));
+                }
+                return;
             } else if (Character.isDigit(token.charAt(0)) || token.startsWith(".")) {
                 String size = token;
                 int slash = size.indexOf('/');
