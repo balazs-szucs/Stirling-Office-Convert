@@ -72,7 +72,32 @@ final class HtmlInput {
     private static boolean zipNamed(Path source) {
         Path name = source.getFileName();
         String n = name == null ? "" : name.toString().toLowerCase(Locale.ROOT);
-        return n.endsWith(".zip") || n.endsWith(".epub") || n.endsWith(".fbz") || n.endsWith(".htmlz");
+        return n.endsWith(".zip") || n.endsWith(".epub") || n.endsWith(".fbz") || n.endsWith(".htmlz")
+                || n.endsWith(".cbz");
+    }
+
+    private static boolean comicNamed(Path source) {
+        Path name = source.getFileName();
+        String n = name == null ? "" : name.toString().toLowerCase(Locale.ROOT);
+        return n.endsWith(".cbz");
+    }
+
+    private static boolean rar(byte[] head) {
+        return head.length >= 4 && head[0] == 'R' && head[1] == 'a' && head[2] == 'r' && head[3] == '!';
+    }
+
+    /** RAR comic archives (CBR, or RAR data under a package name) refuse by name before any ZIP or text reading. */
+    private static void refuseRar(Path source) throws IOException {
+        Path name = source.getFileName();
+        String n = name == null ? "" : name.toString().toLowerCase(Locale.ROOT);
+        if (n.endsWith(".cbr")) {
+            throw new UnsupportedFormatException("The CBR comic archive (RAR) is not supported; convert it to a"
+                    + " ZIP-based CBZ archive first");
+        }
+        if (zipNamed(source) && rar(head(source))) {
+            throw new UnsupportedFormatException("The file starts with RAR data (a CBR comic archive), not the ZIP"
+                    + " data a CBZ archive holds; RAR archives are not supported, convert it to CBZ first");
+        }
     }
 
     static boolean named(Path source) {
@@ -100,6 +125,7 @@ final class HtmlInput {
 
     static Result render(Path source, Format requested, OutputStream sink, Options options,
             OfficeToPdf.Renderer renderer) throws IOException {
+        refuseRar(source);
         if (markdown(source, requested)) {
             return renderMarkdown(source, sink, options, renderer);
         }
@@ -186,7 +212,8 @@ final class HtmlInput {
             OfficeToPdf.Renderer renderer) throws IOException {
         try (HtmlPackage pkg = HtmlPackage.open(source)) {
             boolean book = EpubBook.is(pkg);
-            if (requested == Format.EPUB && !book) {
+            boolean comic = !book && CbzBook.is(pkg);
+            if (requested == Format.EPUB && !book && !comic) {
                 throw new UnsupportedFormatException("The file is not an EPUB book: it has no META-INF/container.xml");
             }
             if (book && (requested == Format.EPUB || options.allowPackages())) {
@@ -201,6 +228,14 @@ final class HtmlInput {
                             + (HtmlAssets.MAX_ASSET_BYTES >> 20) + " MB");
                 }
                 return renderBook(Fb2Book.read(xml), sink, options, renderer);
+            }
+            // An image-only archive is a comic archive when it is named .cbz, when packages are
+            // allowed, or when the caller declared EPUB contents (the stream API, as for an EPUB
+            // book itself). An image-only .zip under any other name falls through to the package
+            // refusal below, like every other package of separate files.
+            if (comic && (comicNamed(source) || options.allowPackages() || requested == Format.EPUB)) {
+                pkg.page(Ebook.PAGE);
+                return renderBook(new Ebook(CbzBook.read(pkg), pkg), sink, options, renderer);
             }
             if (!options.allowPackages() && !htmlBook(source)) {
                 throw new IOException(PACKAGES_REFUSED);

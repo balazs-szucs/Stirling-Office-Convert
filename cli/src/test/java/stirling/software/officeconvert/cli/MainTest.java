@@ -778,6 +778,13 @@ class MainTest {
         assertTrue(guard.refusal(word, pdf).contains("is an input"));
     }
 
+    @Test
+    void comicArchiveNamesAreOfficeInputs() {
+        assertTrue(Main.officeOrPage(Path.of("comic.cbz")));
+        assertTrue(Main.officeOrPage(Path.of("comic.CBZ")));
+        assertTrue(Main.officeOrPage(Path.of("comic.zip")));
+    }
+
     private static Path minimalXlsx(Path file) throws IOException {
         try (OutputStream os = Files.newOutputStream(file); ZipOutputStream zip = new ZipOutputStream(os)) {
             entry(zip, "[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
