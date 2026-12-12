@@ -20,7 +20,8 @@ final class ButtonAppearances {
 
     static void run(PDDocument doc, COSDictionary widget, Report report) throws IOException {
         COSDictionary ap = ContentGraph.dict(widget.getDictionaryObject(COSName.AP));
-        if (ap != null && drawn(ap.getDictionaryObject(COSName.N))) {
+if (ap != null && drawn(ap.getDictionaryObject(COSName.N))) {
+            alignState(widget, ap, report);
             return;
         }
         COSBase flags = inherited(widget, COSName.FF);
@@ -62,6 +63,68 @@ final class ButtonAppearances {
             }
         }
         return true;
+    }
+
+    /**
+     * Repair a button whose stored value and displayed state disagree: fillers that write
+     * {@code /V} without touching {@code /AS} (or write both as strings) leave a checked
+     * value drawn unchecked. When the normal appearance is a state dictionary, the widget's
+     * own state keys say which appearance each value selects, so {@code /AS} (and a
+     * string-typed {@code /V}) can be aligned to {@code /V} without losing the artwork.
+     * A value with no matching state is left alone: its appearance cannot be invented here.
+     */
+    private static void alignState(COSDictionary widget, COSDictionary ap, Report report) {
+        COSBase flags = inherited(widget, COSName.FF);
+        int bits = flags instanceof org.apache.pdfbox.cos.COSNumber number ? number.intValue() : 0;
+        if ((bits & (1 << 16)) != 0) {
+            return;
+        }
+        COSDictionary normal = ContentGraph.dict(ap.getDictionaryObject(COSName.N));
+        if (normal == null || !normal.containsKey(OFF)) {
+            return;
+        }
+        COSDictionary holder = inheritedDict(widget, COSName.V);
+        COSBase raw = holder == null ? null : holder.getDictionaryObject(COSName.V);
+        String value = raw instanceof COSName name ? name.getName()
+                : raw instanceof org.apache.pdfbox.cos.COSString s ? s.getString() : null;
+        if (value == null || value.isEmpty()) {
+            return;
+        }
+        boolean radio = (bits & (1 << 15)) != 0;
+        COSName want;
+        if (OFF.getName().equals(value)) {
+            want = OFF;
+        } else if (radio) {
+            want = normal.containsKey(COSName.getPDFName(value)) ? COSName.getPDFName(value) : OFF;
+        } else {
+            if (!normal.containsKey(COSName.getPDFName(value))) {
+                return;
+            }
+            want = COSName.getPDFName(value);
+        }
+        if (raw instanceof org.apache.pdfbox.cos.COSString) {
+            holder.setItem(COSName.V, want);
+        }
+        COSBase current = widget.getDictionaryObject(COSName.AS);
+        String shown = current instanceof COSName name ? name.getName()
+                : current instanceof org.apache.pdfbox.cos.COSString s ? s.getString() : null;
+        if (!want.getName().equals(shown)) {
+            widget.setItem(COSName.AS, want);
+            report.warn("Aligned the " + (radio ? "radio button" : "checkbox")
+                    + " appearance state with its stored value");
+        }
+    }
+
+    private static COSDictionary inheritedDict(COSDictionary widget, COSName key) {
+        COSDictionary field = widget;
+        for (int depth = 0; field != null && depth < 64; depth++) {
+            if (field.getDictionaryObject(key) != null) {
+                return field;
+            }
+            field = ContentGraph.dict(field.getDictionaryObject(COSName.PARENT));
+        }
+        return null;
+    }
     }
 
     static COSBase inherited(COSDictionary widget, COSName key) {
