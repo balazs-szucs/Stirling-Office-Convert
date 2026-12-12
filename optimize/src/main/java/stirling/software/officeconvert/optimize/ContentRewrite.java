@@ -64,6 +64,7 @@ final class ContentRewrite {
         if (ops == null) {
             return null;
         }
+        dropCollinearPoints(ops);
         collapseNestedSaves(ops);
         mergeSiblingGroups(ops, clippingShows(ops, pageStart));
         dropRedundantState(ops, pageStart);
@@ -148,6 +149,37 @@ final class ContentRewrite {
             return null;
         }
         return operands.isEmpty() && depth == 0 ? ops : null;
+    }
+
+    // An `l` point on the exact line between its neighbours, continued in the same
+    // direction, adds no geometry: the chord is the same segment. Adjacent ops only,
+    // so a curve, close, paint or `cm` between points always breaks the run.
+    private static void dropCollinearPoints(List<Op> ops) {
+        for (int i = 1; i + 1 < ops.size(); i++) {
+            Op op = ops.get(i);
+            if (!"l".equals(op.name)) {
+                continue;
+            }
+            Op prev = ops.get(i - 1);
+            Op next = ops.get(i + 1);
+            if (!"m".equals(prev.name) && !"l".equals(prev.name) || !"l".equals(next.name)) {
+                continue;
+            }
+            BigDecimal[] a = numbers(prev.operands, 2);
+            BigDecimal[] b = numbers(op.operands, 2);
+            BigDecimal[] c = numbers(next.operands, 2);
+            if (a == null || b == null || c == null) {
+                continue;
+            }
+            BigDecimal dx1 = b[0].subtract(a[0]);
+            BigDecimal dy1 = b[1].subtract(a[1]);
+            BigDecimal dx2 = c[0].subtract(b[0]);
+            BigDecimal dy2 = c[1].subtract(b[1]);
+            if (dx1.multiply(dy2).compareTo(dy1.multiply(dx2)) == 0
+                    && dx1.multiply(dx2).add(dy1.multiply(dy2)).signum() > 0) {
+                op.removed = true;
+            }
+        }
     }
 
     private static int[] matches(List<Op> ops) {

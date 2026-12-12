@@ -100,6 +100,32 @@ class ContentRewriteTest {
     }
 
     @Test
+    void pointsExactlyOnTheLineBetweenNeighboursAreDropped() {
+        assertEquals("0 0 m 4 4 l S", rewrite("0 0 m 1 1 l 2 2 l 3 3 l 4 4 l S", false));
+        assertEquals("0 0 m 10 0 l 10 10 l 0 10 l h f",
+                rewrite("0 0 m 5 0 l 10 0 l 10 10 l 5 10 l 0 10 l h f", false));
+    }
+
+    @Test
+    void aCollinearPointBeforeACurveIsDroppedButTheCurveStartIsKept() {
+        assertEquals("0 0 m 10 0 l 10 5 15 5 20 0 c S",
+                rewrite("0 0 m 5 0 l 10 0 l 10 5 15 5 20 0 c S", false));
+    }
+
+    @Test
+    void nearCollinearAndReversingPointsAreNotDropped() {
+        assertNull(rewrite("0 0 m 1 1 l 2 2.01 l 3 3 l S", false));
+        assertNull(rewrite("0 0 m 2 0 l 1 0 l 3 0 l S", false));
+        assertNull(rewrite("0 0 m 1 1 l 1 1 l 2 2 l S", false));
+    }
+
+    @Test
+    void aStateChangeOrMatrixBetweenPointsBreaksTheRun() {
+        assertNull(rewrite("0 0 m 1 0 l 1 0 0 rg 2 0 l 3 0 l S", false));
+        assertNull(rewrite("0 0 m 1 0 l 1 0 0 1 5 5 cm 2 0 l 3 0 l S", false));
+    }
+
+    @Test
     void aStreamWithAnInlineImageIsLeftAlone() {
         assertNull(rewrite("q q BI /W 2 /H 1 /CS /G /BPC 8 ID xx EI Q Q", false));
     }
