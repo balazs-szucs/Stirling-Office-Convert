@@ -56,8 +56,15 @@ final class XmpProperties {
 
     Element property(String namespace, String name, String type) {
         List<Element> values = properties.get(namespace + name);
-        return values != null && values.size() == 1 && XmpExtensions.typed(values.getFirst(), type)
-                ? values.getFirst() : null;
+        if (values == null) {
+            return null;
+        }
+        for (Element value : values) {
+            if (XmpExtensions.typed(value, type)) {
+                return value;
+            }
+        }
+        return null;
     }
 
     String first(String namespace, String name, String type) {
@@ -92,9 +99,29 @@ final class XmpProperties {
         }
         String old = info.getString(org.apache.pdfbox.cos.COSName.AUTHOR);
         if (old != null && !Metadata.clean(old).isEmpty() && !old.equals(joined(creator))) {
-            entries.getFirst().setTextContent(Metadata.clean(old));
+            Element container = (Element) XmpCarryOver.children(creator).getFirst();
+            Node first = entries.getFirst();
+            Node next = first.getNextSibling();
+            container.removeChild(first);
+            for (String segment : splitAuthors(Metadata.clean(old))) {
+                Element li = creator.getOwnerDocument()
+                        .createElementNS(XmpCarryOver.RDF, "rdf:li");
+                li.setTextContent(segment);
+                container.insertBefore(li, next);
+            }
         }
         info.setString(org.apache.pdfbox.cos.COSName.AUTHOR, joined(creator));
+    }
+
+    static List<String> splitAuthors(String value) {
+        List<String> segments = new ArrayList<>();
+        for (String part : value.split(";", -1)) {
+            String segment = part.strip();
+            if (!segment.isEmpty()) {
+                segments.add(segment);
+            }
+        }
+        return segments.isEmpty() ? List.of(value) : segments;
     }
 
     private static String joined(Element creator) {
@@ -103,7 +130,7 @@ final class XmpProperties {
         return String.join("; ", names);
     }
 
-    String array(String prefix, String namespace, String name, String kind, String value) {
+    String array(String prefix, String namespace, String name, String kind, String value, boolean splitCreators) {
         if (value == null) {
             return "";
         }
@@ -126,6 +153,13 @@ final class XmpProperties {
             while (container.hasChildNodes()) {
                 container.removeChild(container.getFirstChild());
             }
+            List<String> segments = splitCreators ? splitAuthors(value) : List.of(value);
+            for (String segment : segments) {
+                Element li = owner.createElementNS(XmpCarryOver.RDF, "rdf:li");
+                li.setTextContent(segment);
+                container.appendChild(li);
+            }
+            return XmpCarryOver.serialise(List.of(property), Map.of(), Map.of());
         }
         Element selected = null;
         for (Node child : XmpCarryOver.children(container)) {
@@ -177,9 +211,14 @@ final class XmpProperties {
             kept.add(urgency);
         }
         List<Element> history = properties.get(MM + "History");
-        Element events = history != null && history.size() == 1 ? XmpHistory.repaired(history.getFirst()) : null;
-        if (events != null) {
-            kept.add(events);
+        if (history != null) {
+            for (Element candidate : history) {
+                Element events = XmpHistory.repaired(candidate);
+                if (events != null) {
+                    kept.add(events);
+                    break;
+                }
+            }
         }
         return kept.isEmpty() ? List.of() : List.of(XmpCarryOver.serialise(kept, Map.of(), Map.of()));
     }

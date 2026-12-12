@@ -59,7 +59,11 @@ final class Metadata {
         info.setDate(COSName.MOD_DATE, modified);
         List<String> carried;
         if (level.part() == 4) {
-            carried = XmpPassThrough.descriptions(original);
+            carried = new java.util.ArrayList<>(XmpPassThrough.descriptions(original));
+            String custom = customInfoXmp(info);
+            if (custom != null) {
+                carried.add(custom);
+            }
         } else {
             carried = new java.util.ArrayList<>(XmpCarryOver.descriptions(original));
             carried.addAll(preserved.extras());
@@ -82,6 +86,38 @@ final class Metadata {
                 trailer.removeItem(COSName.INFO);
             }
         }
+    }
+
+    private static final String DOCINFO_NS = "https://stirling.software/office-convert/docinfo/1.0/";
+
+    private static final java.util.Set<String> STANDARD_INFO = java.util.Set.of("Title", "Author", "Subject",
+            "Keywords", "Creator", "Producer", "CreationDate", "ModDate", "Trapped");
+
+    private static String customInfoXmp(COSDictionary info) {
+        var owner = XmpCarryOver.parse(("<rdf:RDF xmlns:rdf='" + XmpCarryOver.RDF + "'/>")
+                .getBytes(StandardCharsets.UTF_8));
+        if (owner == null) {
+            return null;
+        }
+        List<org.w3c.dom.Element> properties = new java.util.ArrayList<>();
+        for (COSName key : info.keySet()) {
+            String name = key.getName();
+            if (STANDARD_INFO.contains(name) || !name.matches("[A-Za-z_][A-Za-z0-9_.-]*")) {
+                continue;
+            }
+            if (!(info.getDictionaryObject(key) instanceof COSString s)) {
+                continue;
+            }
+            String value = clean(s.getString());
+            if (value.isEmpty()) {
+                continue;
+            }
+            var property = owner.createElementNS(DOCINFO_NS, "docinfo:" + name);
+            property.setTextContent(value);
+            properties.add(property);
+        }
+        return properties.isEmpty() ? null
+                : XmpCarryOver.serialise(properties, java.util.Map.of(), java.util.Map.of());
     }
 
     private static byte[] original(PDDocument doc) {
@@ -136,9 +172,9 @@ final class Metadata {
         x.append("<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n")
                 .append("<dc:format>application/pdf</dc:format>\n");
         x.append("</rdf:Description>\n");
-        x.append(preserved.array("dc", XmpProperties.DC, "title", "Alt", v[0]));
-        x.append(preserved.array("dc", XmpProperties.DC, "creator", "Seq", v[1]));
-        x.append(preserved.array("dc", XmpProperties.DC, "description", "Alt", v[2]));
+        x.append(preserved.array("dc", XmpProperties.DC, "title", "Alt", v[0], false));
+        x.append(preserved.array("dc", XmpProperties.DC, "creator", "Seq", v[1], level.part() != 1));
+        x.append(preserved.array("dc", XmpProperties.DC, "description", "Alt", v[2], false));
         x.append("<rdf:Description rdf:about=\"\" xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\">\n");
         if (trapped != null) {
             x.append("<pdf:Trapped>").append(trapped).append("</pdf:Trapped>\n");
