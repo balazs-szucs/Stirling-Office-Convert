@@ -11,9 +11,13 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,9 +56,14 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
+import org.apache.pdfbox.pdmodel.graphics.color.PDCalGray;
+import org.apache.pdfbox.pdmodel.graphics.color.PDCalRGB;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceN;
+import org.apache.pdfbox.pdmodel.graphics.color.PDICCBased;
 import org.apache.pdfbox.pdmodel.graphics.color.PDIndexed;
+import org.apache.pdfbox.pdmodel.graphics.color.PDLab;
+import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
 import org.apache.pdfbox.pdmodel.graphics.color.PDSeparation;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
@@ -299,6 +308,9 @@ final class Downsample {
         String family = colorSpace.getName();
         boolean indexed = colorSpace instanceof PDIndexed;
         boolean special = indexed || "Separation".equals(family) || "DeviceN".equals(family) || "Lab".equals(family);
+        if (!faithfullyDecodable(colorSpace)) {
+            return false;
+        }
         boolean toGray = gray && !rendersGray(colorSpace);
         boolean colourKey = stream.getDictionaryObject(COSName.MASK) instanceof COSArray
                 || stream.getInt(COSName.SMASK_IN_DATA, 0) != 0
@@ -611,6 +623,63 @@ final class Downsample {
             srgb.add(fresh.add(profile));
         }
         return srgb;
+    }
+
+    private static final float[] D50_WHITE_POINT = {0.9642f, 1f, 0.8249f};
+
+    private static final float D50_TOLERANCE = 0.01f;
+
+    private static boolean faithfullyDecodable(PDColorSpace space) throws IOException {
+        // PDFBox returns the samples (nearly) unchanged for CalRGB/CalGray, reads a
+        // Lab space against its dictionary white point with no Bradford adaptation,
+        // and takes an ICCBased profile's component count over the declared /N.
+        // Decoding through any of those and writing the result as sRGB shifts the
+        // colour by tens of ΔE, so such images are left alone instead. The walk is
+        // iterative and cycle-guarded: spaces may reference themselves.
+        Set<COSBase> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<PDColorSpace> todo = new ArrayDeque<>();
+        todo.push(space);
+        int steps = 0;
+        while (!todo.isEmpty()) {
+            if (++steps > 64) {
+                return false;
+            }
+            PDColorSpace current = todo.pop();
+            if (current == null || !seen.add(current.getCOSObject())) {
+                continue;
+            }
+            try {
+                if (current instanceof PDCalRGB || current instanceof PDCalGray) {
+                    return false;
+                } else if (current instanceof PDLab lab) {
+                    var whitePoint = lab.getWhitepoint();
+                    if (Math.abs(whitePoint.getX() - D50_WHITE_POINT[0]) > D50_TOLERANCE
+                            || Math.abs(whitePoint.getY() - D50_WHITE_POINT[1]) > D50_TOLERANCE
+                            || Math.abs(whitePoint.getZ() - D50_WHITE_POINT[2]) > D50_TOLERANCE) {
+                        return false;
+                    }
+                } else if (current instanceof PDICCBased icc) {
+                    if (icc.getPDStream().getCOSObject().getInt(COSName.N, -1)
+                            != icc.getNumberOfComponents()) {
+                        return false;
+                    }
+                    todo.push(icc.getAlternateColorSpace());
+                } else if (current instanceof PDIndexed indexed) {
+                    todo.push(indexed.getBaseColorSpace());
+                } else if (current instanceof PDSeparation separation) {
+                    todo.push(separation.getAlternateColorSpace());
+                } else if (current instanceof PDDeviceN deviceN) {
+                    todo.push(deviceN.getAlternateColorSpace());
+                } else if (current instanceof PDPattern pattern) {
+                    todo.push(pattern.getUnderlyingColorSpace());
+                }
+            } catch (java.io.InterruptedIOException interrupted) {
+                throw interrupted;
+            } catch (IOException | RuntimeException e) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean invisible(PDColorSpace space) throws IOException {
