@@ -12,8 +12,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 import org.apache.pdfbox.cos.COSArray;
@@ -385,14 +387,7 @@ public final class ImageBudget {
         }
     }
 
-    /**
-     * Bytes {@code getImage()} allocates for a masked image or a stencil: it scales the base image
-     * and its {@code /SMask} or stencil {@code /Mask} to a common size and builds a
-     * 4-byte-per-pixel raster. {@link #decodedBytes} measures the base image only, so the mask
-     * and stencil dimensions are accounted for here, as are the grey key mask and ARGB copy a
-     * colour-key {@code /Mask} array adds. Returns 0 when no mask applies, leaving plain images to
-     * {@code decodedBytes}.
-     */
+    /** Bytes {@code getImage()} allocates for a masked image or a stencil. */
     static long maskedRenderBytes(PDImage image) {
         return maskedRenderBytes(image, 1);
     }
@@ -542,7 +537,7 @@ public final class ImageBudget {
                 case "jb2" -> jbig2Bytes(image);
                 default -> 0;
             };
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | StackOverflowError e) {
             return Long.MAX_VALUE;
         }
     }
@@ -554,16 +549,62 @@ public final class ImageBudget {
         } catch (IOException e) {
             return Long.MAX_VALUE;
         }
+        if (image.getCOSObject() instanceof COSStream stream) {
+            for (COSStream globals : jbig2Globals(stream)) {
+                if (jbig2GlobalsCycle(stream, globals)) {
+                    return Long.MAX_VALUE;
+                }
+            }
+        }
         if (image.getCOSObject() instanceof COSDictionary dict
                 && dict.getDictionaryObject(COSName.DECODE_PARMS, COSName.DP) instanceof COSDictionary parms
                 && parms.getDictionaryObject(COSName.JBIG2_GLOBALS) instanceof COSStream globals) {
             try (InputStream in = globals.createInputStream()) {
                 largest = Math.max(largest, Jbig2Size.largestBitmap(in));
-            } catch (IOException e) {
+            } catch (IOException | StackOverflowError e) {
                 return Long.MAX_VALUE;
             }
         }
         return largest;
+    }
+
+    private static List<COSStream> jbig2Globals(COSStream stream) {
+        List<COSStream> out = new ArrayList<>();
+        COSBase parms = stream.getDictionaryObject(COSName.DECODE_PARMS, COSName.DP);
+        if (parms instanceof COSDictionary dict) {
+            COSStream globals = dict.getCOSStream(COSName.JBIG2_GLOBALS);
+            if (globals != null) {
+                out.add(globals);
+            }
+        } else if (parms instanceof COSArray array) {
+            for (int i = 0; i < array.size(); i++) {
+                if (array.getObject(i) instanceof COSDictionary dict) {
+                    COSStream globals = dict.getCOSStream(COSName.JBIG2_GLOBALS);
+                    if (globals != null) {
+                        out.add(globals);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    // PDFBox decodes the globals stream with its own filters, so a globals chain that cycles back.
+    private static boolean jbig2GlobalsCycle(COSStream stream, COSStream globals) {
+        Set<COSStream> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        seen.add(stream);
+        COSStream next = globals;
+        while (next != null) {
+            if (!seen.add(next)) {
+                return true;
+            }
+            if (!filters(next).contains(COSName.JBIG2_DECODE)) {
+                return false;
+            }
+            List<COSStream> following = jbig2Globals(next);
+            next = following.isEmpty() ? null : following.get(0);
+        }
+        return false;
     }
 
     static long jpxBytes(byte[] b) {
