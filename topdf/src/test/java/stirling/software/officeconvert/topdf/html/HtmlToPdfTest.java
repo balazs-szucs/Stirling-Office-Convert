@@ -345,6 +345,18 @@ class HtmlToPdfTest {
     }
 
     @Test
+    void colourMixBackgroundsFromTheSyntheticFixtureConvert() throws IOException {
+        byte[] html;
+        try (var in = getClass().getResourceAsStream("/synth/deep29-colormix/input.html")) {
+            assertTrue(in != null, "synthetic colour-mix fixture is on the test classpath");
+            html = in.readAllBytes();
+        }
+        Pdf p = convert("input.html", html);
+        assertEquals(1, p.pages());
+        assertTrue(p.text().contains("0") && p.text().contains("9"), p.text());
+    }
+
+    @Test
     void notHtmlIsRefused() {
         assertThrows(IOException.class, () -> convert("binary.html", new byte[] {'P', 'K', 3, 4, 0, 0}));
     }

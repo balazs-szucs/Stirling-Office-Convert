@@ -213,6 +213,31 @@ class CssTest {
     }
 
     @Test
+    void colourMixInSrgbInterpolatesPremultipliedAndNormalizesPercentages() {
+        assertEquals(0x800080, Css.color("color-mix(in srgb, red, blue)"));
+        assertEquals(0x4000BF, Css.color("color-mix(in srgb, red 25%, blue)"));
+        assertEquals(0x800080, Css.color("color-mix(in srgb, red 80%, blue 80%)"));
+        assertEquals(0xB366B3, Css.color("color-mix(in srgb, red 30%, blue 30%)"));
+        assertEquals(0.6f, Css.alpha("color-mix(in srgb, red 30%, blue 30%)"), 0.001);
+        assertEquals(0x800080, Css.opaque("color-mix(in srgb, red 30%, blue 30%)"));
+        assertEquals(-1, Css.color("color-mix(in srgb, red 0%, blue 0%)"));
+        assertEquals(0xFF8080, Css.color("color-mix(in srgb, red, transparent)"));
+        assertEquals(0x8080FF, Css.color("color-mix(in srgb, transparent, blue)"));
+        assertEquals(0x8040BF, Css.color("color-mix(in srgb, rgb(255 0 0 / 0.5), blue)"));
+        assertEquals(0xC080C0, Css.color("color-mix(in srgb, rgb(255 0 0 / 0.5) 50%, rgb(0 0 255 / 0.5) 50%)"), 0x010101);
+        assertEquals(0xBF80BF, Css.color("color-mix(in srgb, color-mix(in srgb, red, blue), white)"), 0x010101);
+        assertEquals(0x000080, Css.color("color-mix(in srgb, rgb(none 0 0), blue)"));
+        assertEquals(0xFF0000, Css.color("rgb(255 none 0)"));
+        assertEquals(-1, Css.color("rgb(255 0 0 / none)"));
+        assertEquals(0x660099, Css.color(Css.declarations("background:color-mix(in srgb, red, blue 60%)")
+                .get("background-color")));
+        assertNull(Css.color("color-mix(in srgb-linear, red, blue)"));
+        assertNull(Css.color("color-mix(in srgb, red 120%, blue)"));
+        assertNull(Css.color("color-mix(in srgb, red -10%, blue)"));
+        assertNull(Css.color("color-mix(in srgb, red 25% 25%, blue)"));
+    }
+
+    @Test
     void tablesInQuirksModeDoNotInheritTextStyles() {
         String quirks = "<html><body style=\"text-align:center;font-size:30px\"><table><tr><td>x</td></tr></table>";
         assertEquals("start", declared(quirks, "table").get("text-align"));

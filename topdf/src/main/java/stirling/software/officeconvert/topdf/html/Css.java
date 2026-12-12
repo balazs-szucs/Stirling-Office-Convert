@@ -602,6 +602,10 @@ final class Css {
         if (s.equals("transparent")) {
             return 0;
         }
+        if (s.startsWith("color-mix(")) {
+            float[] rgba = mixRgba(s, 0);
+            return rgba == null ? 1 : Math.max(0, Math.min(1, rgba[3]));
+        }
         if (s.startsWith("rgb") || s.startsWith("hsl")) {
             return Math.max(0, Math.min(1, alpha(args(s))));
         }
@@ -630,6 +634,17 @@ final class Css {
         if (s.startsWith("light-dark(")) {
             return null;
         }
+        if (s.startsWith("color-mix(")) {
+            float[] rgba = mixRgba(s, 0);
+            if (rgba == null) {
+                return null;
+            }
+            int rgb = 0;
+            for (int i = 0; i < 3; i++) {
+                rgb = rgb << 8 | Math.max(0, Math.min(255, Math.round(rgba[i] * 255)));
+            }
+            return flatten ? withAlpha(rgb, rgba[3]) : rgb;
+        }
         if (s.startsWith("#")) {
             return hex(s.substring(1), flatten);
         }
@@ -640,6 +655,117 @@ final class Css {
             return hsl(s, flatten);
         }
         return NamedColors.get(s);
+    }
+
+    // sRGB color-mix() only, premultiplied by alpha.
+    private static float[] mixRgba(String s, int depth) {
+        if (depth > 8 || s.length() > 10_000) {
+            return null;
+        }
+        int open = s.indexOf('(');
+        int close = s.lastIndexOf(')');
+        if (open < 0 || close <= open) {
+            return null;
+        }
+        List<String> parts = splitTopLevel(s.substring(open + 1, close), ',');
+        if (parts.size() != 3) {
+            return null;
+        }
+        List<String> method = tokens(parts.get(0).strip());
+        if (method.size() != 2 || !method.get(0).equalsIgnoreCase("in") || !method.get(1).equalsIgnoreCase("srgb")) {
+            return null;
+        }
+        float[] a = mixPartRgba(parts.get(1), depth);
+        float[] b = mixPartRgba(parts.get(2), depth);
+        if (a == null || b == null) {
+            return null;
+        }
+        float p1 = a[4];
+        float p2 = b[4];
+        if (Float.isNaN(p1) && Float.isNaN(p2)) {
+            p1 = 50;
+            p2 = 50;
+        } else if (Float.isNaN(p1)) {
+            p1 = 100 - p2;
+        } else if (Float.isNaN(p2)) {
+            p2 = 100 - p1;
+        }
+        if (p1 < 0 || p2 < 0 || p1 > 100 || p2 > 100) {
+            return null;
+        }
+        float sum = p1 + p2;
+        if (sum <= 0) {
+            return new float[] {0, 0, 0, 0};
+        }
+        float w1 = p1 / sum;
+        float w2 = p2 / sum;
+        float denom = w1 * a[3] + w2 * b[3];
+        if (denom <= 0) {
+            return new float[] {0, 0, 0, 0};
+        }
+        float[] out = new float[4];
+        for (int i = 0; i < 3; i++) {
+            out[i] = (w1 * a[3] * a[i] + w2 * b[3] * b[i]) / denom;
+        }
+        out[3] = denom * (sum < 100 ? sum / 100 : 1);
+        return out;
+    }
+
+    private static float[] mixPartRgba(String spec, int depth) {
+        List<String> t = tokens(spec.strip());
+        if (t.isEmpty()) {
+            return null;
+        }
+        Float pct = null;
+        String colour = spec.strip();
+        if (t.size() >= 2 && t.get(t.size() - 1).endsWith("%")) {
+            pct = percent(t.get(t.size() - 1));
+            if (pct == null) {
+                return null;
+            }
+            colour = String.join(" ", t.subList(0, t.size() - 1));
+        } else if (t.size() >= 2 && t.get(0).endsWith("%")) {
+            pct = percent(t.get(0));
+            if (pct == null) {
+                return null;
+            }
+            colour = String.join(" ", t.subList(1, t.size()));
+        } else if (t.stream().anyMatch(x -> x.startsWith("calc(") || x.startsWith("var("))) {
+            return null;
+        }
+        if (pct != null && (pct < 0 || pct > 100)) {
+            return null;
+        }
+        float[] rgba = unflattened(colour, depth);
+        if (rgba == null) {
+            return null;
+        }
+        return new float[] {rgba[0], rgba[1], rgba[2], rgba[3], pct == null ? Float.NaN : pct};
+    }
+
+    private static float[] unflattened(String v, int depth) {
+        String s = v.strip().toLowerCase(Locale.ROOT);
+        if (s.equals("transparent")) {
+            return new float[] {0, 0, 0, 0};
+        }
+        if (s.startsWith("color-mix(")) {
+            return mixRgba(s, depth + 1);
+        }
+        Integer rgb = color(s, false);
+        if (rgb == null || rgb < 0) {
+            return null;
+        }
+        float a = Math.max(0, Math.min(1, alpha(s)));
+        return new float[] {(rgb >> 16 & 0xFF) / 255f, (rgb >> 8 & 0xFF) / 255f, (rgb & 0xFF) / 255f, a};
+    }
+
+    private static Float percent(String token) {
+        try {
+            float f = Float.parseFloat(token.substring(0, token.length() - 1));
+            return Float.isFinite(f) ? f : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     static float opacity(String v) {
@@ -734,6 +860,9 @@ final class Css {
     }
 
     private static Float number(String p, float percentOf) {
+        if (p.equals("none")) {
+            return 0f;
+        }
         try {
             return p.endsWith("%") ? Float.parseFloat(p.substring(0, p.length() - 1)) * percentOf / 100
                     : Float.parseFloat(p.replace("deg", ""));
