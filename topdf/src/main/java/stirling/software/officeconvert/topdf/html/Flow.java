@@ -604,7 +604,8 @@ final class Flow {
         rowNested += nests ? 1 : 0;
         if (display.equals("inline-block") && padded(e, d, look)) {
             String own = e.normalName().equals("a") ? Links.safeUrl(e.attr("href").strip()) : null;
-            inline(Controls.button(e, d, look, frame.width(), e.text().strip(), own != null ? own : link), look);
+            inline(Controls.button(e, d, look, frame.width(), look.transform(e.text().strip()),
+                    own != null ? own : link), look);
             lastSpace = false;
             rowNested -= nests ? 1 : 0;
             if (stacks) {
