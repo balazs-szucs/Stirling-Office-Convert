@@ -13,6 +13,7 @@ import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.Writer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -244,9 +245,29 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         }
         try {
             super.processOperator(painted, operands);
-        } catch (RuntimeException e) {
+        } catch (IOException | RuntimeException e) {
+            if (e instanceof InterruptedIOException stop) {
+                throw stop;
+            }
             path.reset();
             clipRule = -1;
+            missingColour(painted);
+        }
+    }
+
+    // As in the raster drawer: a colour operator naming a missing pattern must
+    // not leave the previous colour in place for the next paint.
+    private void missingColour(Operator operator) {
+        String name = operator.getName();
+        boolean stroking = "SCN".equals(name) || "SC".equals(name);
+        if (!stroking && !"scn".equals(name) && !"sc".equals(name)) {
+            return;
+        }
+        PDColor invisible = new PDColor(new float[0], null);
+        if (stroking) {
+            getGraphicsState().setStrokingColor(invisible);
+        } else {
+            getGraphicsState().setNonStrokingColor(invisible);
         }
     }
 

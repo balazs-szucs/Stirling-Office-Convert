@@ -16,6 +16,7 @@ import org.apache.fontbox.FontBoxFont;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.font.PDFont;
@@ -27,6 +28,8 @@ import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
+import org.apache.pdfbox.pdmodel.graphics.state.PDSoftMask;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -178,15 +181,64 @@ public class GuardedRenderer extends PDFRenderer {
                 left = true;
                 return;
             }
-            if (!PAINTS.contains(operator.getName())) {
+            boolean paint = PAINTS.contains(operator.getName());
+            try {
                 super.processOperator(operator, operands);
+                if ("gs".equals(operator.getName())) {
+                    sanitizedSoftMask();
+                }
+            } catch (IOException | RuntimeException e) {
+                BrokenOperators.skip(operator, e);
+                if (paint) {
+                    getLinePath().reset();
+                }
+                left = true;
+                missingColour(operator);
+            }
+        }
+
+        // A colour operator naming a missing pattern leaves the previous colour in
+        // place, so the next paint would be drawn in it. PDFBox's own invalid-colour
+        // sentinel (a colour with no colour space) renders as transparency, which
+        // is what other readers paint for a missing pattern.
+        private void missingColour(Operator operator) {
+            String name = operator.getName();
+            boolean stroking = "SCN".equals(name) || "SC".equals(name);
+            if (!stroking && !"scn".equals(name) && !"sc".equals(name)) {
+                return;
+            }
+            PDColor invisible = new PDColor(new float[0], null);
+            if (stroking) {
+                getGraphicsState().setStrokingColor(invisible);
+            } else {
+                getGraphicsState().setNonStrokingColor(invisible);
+            }
+        }
+
+        // PDFBox throws at paint time for a soft mask whose subtype is neither
+        // /Alpha nor /Luminosity (or is absent). Readers treat such a mask as an
+        // alpha mask, so re-apply it with /S /Alpha on a copy, through an
+        // ExtGState wrapper so the mask keeps the current transformation matrix.
+        private void sanitizedSoftMask() {
+            PDSoftMask mask = getGraphicsState().getSoftMask();
+            if (mask == null) {
+                return;
+            }
+            COSName subType = mask.getSubType();
+            if (COSName.ALPHA.equals(subType) || COSName.LUMINOSITY.equals(subType)) {
                 return;
             }
             try {
-                super.processOperator(operator, operands);
-            } catch (RuntimeException e) {
-                getLinePath().reset();
-                left = true;
+                if (mask.getGroup() == null) {
+                    return;
+                }
+                COSDictionary copy = new COSDictionary(mask.getCOSObject());
+                copy.setItem(COSName.S, COSName.ALPHA);
+                COSDictionary state = new COSDictionary();
+                state.setItem(COSName.SMASK, copy);
+                new PDExtendedGraphicsState(state).copyIntoGraphicsState(getGraphicsState());
+            } catch (IOException | RuntimeException e) {
+                // Keep the original mask; a paint it breaks is skipped above.
             }
         }
 
