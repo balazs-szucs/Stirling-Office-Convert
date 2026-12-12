@@ -10,10 +10,10 @@ import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import stirling.software.officeconvert.topdf.OfficeToPdf;
 import stirling.software.officeconvert.topdf.RenderJob;
 import stirling.software.officeconvert.topdf.io.OfficeZip;
+import stirling.software.officeconvert.topdf.io.Relationship;
 import stirling.software.officeconvert.topdf.io.XmlElements;
 import stirling.software.officeconvert.topdf.pdf.PdfCanvas;
 
-/** Draws a DrawingML chart part from its cached values (never its workbook); shared by every format. */
 public final class Charts {
 
     public static final String REVERSED_ORDER = "urn:stirling:chart:reversed-order";
@@ -77,6 +77,23 @@ public final class Charts {
         }
     }
 
+    private static ChartWorkbook workbook(RenderJob job, OfficeZip zip, String chartPart) {
+        try {
+            Relationship r = zip.relationships(chartPart).first("package");
+            if (r == null || r.external() || r.part() == null || !zip.exists(r.part())) {
+                return null;
+            }
+            ChartWorkbook workbook = ChartWorkbook.read(zip.read(r.part()));
+            if (workbook == null) {
+                job.warn("The workbook embedded in chart " + chartPart + " could not be read");
+            }
+            return workbook;
+        } catch (IOException | RuntimeException e) {
+            job.warn("The workbook embedded in chart " + chartPart + " could not be read: " + e.getMessage());
+            return null;
+        }
+    }
+
     private record Key(String chart, String theme) {}
 
     private record Size(Key key, float w, float h) {}
@@ -99,8 +116,10 @@ public final class Charts {
             }
         }
         try {
-            Chart chart = job.format() == OfficeToPdf.Format.PPTX ? ChartReader.readSlide(root, theme)
-                    : ChartReader.read(root, theme);
+            ChartWorkbook workbook = workbook(job, zip, chartPart);
+            Chart chart = job.format() == OfficeToPdf.Format.PPTX
+                    ? ChartReader.readSlide(root, theme, workbook)
+                    : ChartReader.read(root, theme, workbook);
             return new Read(chart, theme);
         } catch (RuntimeException | StackOverflowError e) {
             return new Read(null, theme);
