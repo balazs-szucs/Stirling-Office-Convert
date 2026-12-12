@@ -19,12 +19,10 @@ import org.jsoup.select.Elements;
 
 import stirling.software.officeconvert.model.Paragraph;
 
-/** Side-by-side layouts (flex rows and grids) as a page can hold them: short items as one line, the rest as
- * the columns of a borderless table. */
+/** Side-by-side layouts (flex rows and grids) as a page can hold them: short items as one line. */
 final class Layout {
 
-    /** How a container's visible children sit side by side: on one line, or as {@code columns} with these widths.
-     * Named grid areas give {@code areas}: per row, cells of {item or -1, column span, vertical merge}. */
+    /** How a container's visible children sit side by side: on one line, or as {@code columns} with these widths. */
     record Plan(List<Element> items, boolean inline, int columns, float[] widths, float gap, List<List<int[]>> areas) {
         Plan(List<Element> items, boolean inline, int columns, float[] widths, float gap) {
             this(items, inline, columns, widths, gap, null);
@@ -61,7 +59,7 @@ final class Layout {
             return null;
         }
         float gap = gap(d, look);
-        if (flex && allShort(items) && (inCell || !framed(items, look, ctx) || !placed(items, look, ctx))) {
+        if (flex && allShort(items, look, ctx) && (inCell || !framed(items, look, ctx) || !placed(items, look, ctx))) {
             return new Plan(items, true, items.size(), null, gap);
         }
         int columns = grid ? gridColumns(d.get("grid-template-columns"), look, room) : items.size();
@@ -354,13 +352,25 @@ final class Layout {
         return false;
     }
 
-    private static boolean allShort(List<Element> items) {
+    private static boolean allShort(List<Element> items, Look look, HtmlContext ctx) {
         for (Element c : items) {
-            if (text(c, SHORT_ITEM + 1).length() > SHORT_ITEM || !c.select(BLOCKS).isEmpty() || Controls.holdsBox(c)) {
+            if (text(c, SHORT_ITEM + 1).length() > SHORT_ITEM || !c.select(BLOCKS).isEmpty() || Controls.holdsBox(c)
+                    || containsStacked(c, look, ctx)) {
                 return false;
             }
         }
         return true;
+    }
+
+    // An item whose own descendants stack (a value set display:block under its label.
+    private static boolean containsStacked(Element item, Look look, HtmlContext ctx) {
+        int seen = 0;
+        for (Element c : item.select("*")) {
+            if (++seen > 128 || stacks(c, c.normalName(), ctx.declared(c, look), look, ctx)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static float gap(Map<String, String> d, Look look) {
