@@ -98,22 +98,42 @@ final class Filters {
 
     static byte[] inflate(byte[] in, long limit) throws Undecodable {
         try {
-            return inflate(in, limit, false);
+            return inflate(in, limit, false, 0);
+        } catch (TooLarge e) {
+            throw e;
         } catch (Undecodable e) {
-            if (in.length > 1 && ((in[0] & 0x0F) != 8 || ((in[0] & 0xFF) << 8 | (in[1] & 0xFF)) % 31 != 0)) {
-                return inflate(in, limit, true);
+            boolean badHeader = in.length > 1
+                    && ((in[0] & 0x0F) != 8 || ((in[0] & 0xFF) << 8 | (in[1] & 0xFF)) % 31 != 0);
+            if (badHeader) {
+                return inflate(in, limit, true, 0);
+            }
+            // Zlib header is sound but the trailer check failed (e.g. a corrupt Adler-32):
+            // the deflate payload itself may be complete. Retry as raw deflate past the
+            // 2-byte header and ignore the trailer, as tolerant readers do.
+            if (in.length > 2) {
+                try {
+                    return inflate(in, limit, true, 2);
+                } catch (TooLarge tooLarge) {
+                    throw tooLarge;
+                } catch (Undecodable ignored) {
+                    // fall through to the original failure
+                }
             }
             throw e;
         }
     }
 
     private static byte[] inflate(byte[] in, long limit, boolean raw) throws Undecodable {
-        if (in.length >= EXACT_INFLATE_BYTES) {
+        return inflate(in, limit, raw, 0);
+    }
+
+    private static byte[] inflate(byte[] in, long limit, boolean raw, int offset) throws Undecodable {
+        if (offset == 0 && in.length >= EXACT_INFLATE_BYTES) {
             return inflateExactly(in, limit, raw);
         }
         Inflater inf = new Inflater(raw);
         try {
-            inf.setInput(in);
+            inf.setInput(in, offset, in.length - offset);
             Bytes out = new Bytes(Math.max(64, Math.min(in.length * 4, 1 << 20)));
             byte[] buf = new byte[1 << 16];
             while (!inf.finished()) {

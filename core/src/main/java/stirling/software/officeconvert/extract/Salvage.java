@@ -239,22 +239,46 @@ public final class Salvage {
 
     private static StringBuilder xrefTable(int size, TreeMap<Integer, Long> all, TreeMap<Integer, Long> extra,
             Map<Integer, Integer> generations, int pagesNumber, int pagesGeneration) throws IOException {
-        StringBuilder table = new StringBuilder("xref\n0 " + size + "\n0000000000 65535 f\r\n");
-        for (int n = 1; n < size; n++) {
-            if ((n & 1023) == 0) {
+        // Emit one subsection per run of present objects (object 0 merged into a run
+        // starting at 1, as in a dense table). A single 0..size table would write a
+        // free entry for every absent number, so one stray huge object number found
+        // in stream text would inflate the rebuilt file by roughly 20 bytes per gap.
+        StringBuilder table = new StringBuilder("xref\n");
+        int runStart = -1;
+        int runEnd = -2;
+        StringBuilder run = new StringBuilder();
+        int scanned = 0;
+        for (Map.Entry<Integer, Long> e : all.entrySet()) {
+            if ((++scanned & 1023) == 0) {
                 PdfFiles.stopIfInterrupted();
             }
-            Long o = all.get(n);
-            int gen = o == null ? 0 : extra.containsKey(n) ? n == pagesNumber ? pagesGeneration : 0
-                    : generations.getOrDefault(n, 0);
-            if (o == null) {
-                table.append("0000000000 65535 f\r\n");
-            } else {
-                padded(table, o, 10);
-                table.append(' ');
-                padded(table, gen, 5);
-                table.append(" n\r\n");
+            int n = e.getKey();
+            if (n != runEnd + 1) {
+                if (runStart >= 0) {
+                    table.append(runStart).append(' ').append(runEnd - runStart + 1).append('\n').append(run);
+                }
+                runStart = n;
+                run.setLength(0);
+                if (n == 1) {
+                    runStart = 0;
+                    run.append("0000000000 65535 f\r\n");
+                }
             }
+            int gen = extra.containsKey(n) ? n == pagesNumber ? pagesGeneration : 0
+                    : generations.getOrDefault(n, 0);
+            padded(run, e.getValue(), 10);
+            run.append(' ');
+            padded(run, gen, 5);
+            run.append(" n\r\n");
+            runEnd = n;
+        }
+        if (runStart < 0) {
+            table.append("0 1\n0000000000 65535 f\r\n");
+        } else {
+            if (runStart != 0) {
+                table.append("0 1\n0000000000 65535 f\r\n");
+            }
+            table.append(runStart).append(' ').append(runEnd - runStart + 1).append('\n').append(run);
         }
         return table;
     }

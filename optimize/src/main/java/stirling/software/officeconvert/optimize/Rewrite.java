@@ -110,10 +110,10 @@ final class Rewrite {
         if (!(trailer.getItem(COSName.ROOT) instanceof COSObject rootRef) || rootRef.getKey() == null) {
             throw new IOException("The PDF has no document catalog");
         }
+        List<String> warnings = new ArrayList<>(StructureRepair.run(doc));
         Source source = new Source(cos);
         Index index = new Index();
         Roles roles = new Roles(index);
-        List<String> warnings = new ArrayList<>();
         try (Spill spill = new Spill()) {
             Rewrite r = new Rewrite(index, source, options, spill, encryption != null);
             r.encryption = encryption;
