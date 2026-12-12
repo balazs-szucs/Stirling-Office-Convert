@@ -74,6 +74,32 @@ class PaletteTest {
     }
 
     @Test
+    void indicesWithinAgreesWithTheMeanErrorVerdict() {
+        for (int colours : new int[] {2, 16, 256}) {
+            BufferedImage image = noise(BufferedImage.TYPE_INT_RGB, 211, 97, 64, colours + 3);
+            int[] palette = Palette.medianCut(image, colours);
+            byte[] expected = Palette.indices(image, palette);
+            for (double max : new double[] {0.5, 2, 6, 20}) {
+                byte[] within = Palette.indicesWithin(image, palette, max);
+                if (Palette.meanError(image, palette, expected) > max) {
+                    assertEquals(null, within, "max " + max + " colours " + colours);
+                } else {
+                    assertArrayEquals(expected, within, "max " + max + " colours " + colours);
+                }
+            }
+        }
+        // An exact palette never rejects, whatever the limit
+        BufferedImage flat = new BufferedImage(40, 30, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < flat.getHeight(); y++) {
+            for (int x = 0; x < flat.getWidth(); x++) {
+                flat.setRGB(x, y, (x + y) % 2 == 0 ? 0x102030 : 0xF0E0D0);
+            }
+        }
+        int[] exact = Palette.exact(flat);
+        assertArrayEquals(Palette.indices(flat, exact), Palette.indicesWithin(flat, exact, 0));
+    }
+
+    @Test
     void tiesGoToTheFirstPaletteEntry() {
         BufferedImage image = new BufferedImage(3, 1, BufferedImage.TYPE_INT_RGB);
         image.setRGB(0, 0, 0x808080);
