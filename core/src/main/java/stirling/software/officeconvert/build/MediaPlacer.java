@@ -27,6 +27,7 @@ final class MediaPlacer {
     private final MediaEncoder media;
     private final DocSink sink;
     private final ParagraphFactory paragraphs;
+    private final boolean lossless;
 
     MediaPlacer(PDDocument document, float figureDpi, Pictures pictures, DocSink sink, ParagraphFactory paragraphs) {
         this(document, figureDpi, pictures, sink, paragraphs, false);
@@ -38,6 +39,7 @@ final class MediaPlacer {
         this.media = new MediaEncoder(document, figureDpi, pictures).slantedTextAsArt(slantedAsArt);
         this.sink = sink;
         this.paragraphs = paragraphs;
+        this.lossless = pictures == Pictures.LOSSLESS;
     }
 
     private static final float OVERFLOW = 1f;
@@ -76,6 +78,24 @@ final class MediaPlacer {
         return d.stencilRgb() >= 0 || opacity < 255 ? List.of(d.key(), d.stencilRgb(), opacity) : d.key();
     }
 
+    private Picture.MediaRef encode(ImageDraw d, Object key) throws IOException {
+        MediaEncoder.Encoded enc = media.image(d);
+        return enc == null ? null : sink.media(enc.bytes(), enc.ext(), enc.width(), enc.height(), key);
+    }
+
+    private boolean enough(Picture.MediaRef ref, ImageDraw d) {
+        if (d.stencilRgb() >= 0) {
+            return true;
+        }
+        int s = MediaEncoder.subsampling(d, lossless);
+        return ref.pixelWidth() >= needed(d.image().getWidth(), s)
+                && ref.pixelHeight() >= needed(d.image().getHeight(), s);
+    }
+
+    private static int needed(int source, int subsampling) {
+        return Math.max(1, (source + subsampling - 1) / subsampling);
+    }
+
     Picture picture(PageLayout.Item item, PageLayout layout, java.awt.geom.AffineTransform toDisplay)
             throws IOException {
         PageData page = layout.page();
@@ -87,11 +107,22 @@ final class MediaPlacer {
             Object key = mediaKey(d);
             Picture.MediaRef ref = sink.media(key);
             if (ref == null) {
-                MediaEncoder.Encoded enc = media.image(d);
-                if (enc == null) {
+                ref = encode(d, key);
+                if (ref == null) {
                     return null;
                 }
-                ref = sink.media(enc.bytes(), enc.ext(), enc.width(), enc.height(), key);
+            } else if (!enough(ref, d)) {
+                // The shared encoding was subsampled for a smaller drawing of this
+                // picture; re-encode at this drawing's resolution instead of
+                // stretching it. Same-size repeats keep sharing one file below.
+                Object sized = List.of(key, MediaEncoder.subsampling(d, lossless));
+                Picture.MediaRef bigger = sink.media(sized);
+                if (bigger == null) {
+                    bigger = encode(d, sized);
+                }
+                if (bigger != null) {
+                    ref = bigger;
+                }
             }
             boolean quarter = d.quarterTurns() % 2 == 1;
             float fullW = d.right() - d.x();
