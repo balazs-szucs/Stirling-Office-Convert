@@ -57,9 +57,13 @@ final class Controls {
 
     static Map<String, String> withDefaults(Element e, Map<String, String> declared) {
         Map<String, String> d = new HashMap<>();
-        d.put("font-size", "0.85em");
-        d.put("text-align", "left");
+        // UA small-control font, ignoring the parent
         String kind = kind(e);
+        d.put("font-size", "13.3333px");
+        d.put("font-family", kind.equals("textarea") ? "monospace" : "Arial");
+        d.put("font-weight", "normal");
+        d.put("font-style", "normal");
+        d.put("text-align", "left");
         switch (kind) {
             case "checkbox", "radio" -> d.put("vertical-align", "-0.2em");
             case "button", "select" -> {
