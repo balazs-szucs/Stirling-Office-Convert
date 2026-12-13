@@ -272,11 +272,23 @@ final class ContentReader {
                         math(k, out, paraRun, link);
                     }
                 }
-                case "w:br", "w:cr", "w:tab" -> runChild(k, paraRun, out, link);
+                case "w:br", "w:cr", "w:tab", "w:ruby" -> runChild(k, paraRun, out, link);
                 default -> {
                 }
             }
         }
+    }
+
+    // The annotation size a rubyPr declares, in points, where one is given
+    private static Float rubyPrSize(XEl ruby) {
+        XEl pr = ruby.child("w:rubyPr");
+        XEl sz = pr == null ? null : pr.child("w:sz");
+        if (sz == null && pr != null) {
+            XEl rPr = pr.child("w:rPr");
+            sz = rPr == null ? null : rPr.child("w:sz");
+        }
+        Float size = sz == null ? null : Ooxml.halfPoints(sz.val());
+        return size != null && size > 0 ? Math.min(1638, size) : null;
     }
 
     // Equations are written in Word's linear form (x+1)/2, y^2, with scripts raised; nothing is evaluated
@@ -809,6 +821,24 @@ final class ContentReader {
                 XEl base = k.child("w:rubyBase");
                 if (base != null) {
                     inline(base.kids, out, rp, link);
+                }
+                // Keep the annotation readable after its base, smaller and raised by its position, at the
+                // rubyPr size when one is given and half the base size otherwise; the annotation's own run
+                // sizes still win. A position raise keeps the declared size, unlike a superscript script,
+                // which the renderer draws at two thirds of its size
+                XEl ann = k.child("w:rt");
+                if (ann == null) {
+                    ann = k.child("w:rubyText");
+                }
+                if (ann != null && !rp.hidden()) {
+                    RunProps small = rp.copy();
+                    small.vertAlign = null;
+                    Float size = rubyPrSize(k);
+                    float annSize = size != null ? size : Math.max(0.5f, rp.fontSize() / 2);
+                    small.size = annSize;
+                    small.sizeCs = annSize;
+                    small.position = annSize * 0.35f;
+                    inline(ann.kids, out, small, link);
                 }
             }
             default -> {

@@ -17,6 +17,8 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -475,5 +477,37 @@ class DocxRendererTest {
         String text = DocxDoc.render(dir, "bidi", new DocxDoc().body(body).bytes()).text();
         assertTrue(text.contains("The Arabic word"), text);
         assertTrue(text.contains("means hello"), text);
+    }
+
+    // A paragraph-level w:ruby (as Word writes it) reads base then annotation, the annotation smaller and raised;
+    // the first ruby declares its annotation size in rubyPr, the second uses w:rubyText with no size anywhere
+    @Test
+    void paragraphRubyShowsItsBaseAndAnnotation() throws IOException {
+        java.util.function.Function<String, String> run = text -> "<w:r><w:t xml:space=\"preserve\">" + text + "</w:t></w:r>";
+        String body = "<w:p><w:ruby><w:rubyPr><w:sz w:val=\"14\"/><w:rubyAlign w:val=\"distribute\"/></w:rubyPr>"
+                + "<w:rubyBase>" + run.apply("\u6F22\u5B57") + "</w:rubyBase>"
+                + "<w:rt>" + run.apply("\u304B\u3093\u3058") + "</w:rt></w:ruby>"
+                + run.apply("\u306E\u8AAD\u307F") + "</w:p>"
+                + "<w:p><w:ruby><w:rubyBase>" + run.apply("\u6771\u4EAC") + "</w:rubyBase>"
+                + "<w:rubyText>" + run.apply("\u3068\u3046\u304D\u3087\u3046") + "</w:rubyText></w:ruby></w:p>";
+        DocxDoc.Rendered r = DocxDoc.render(dir, "ruby", new DocxDoc().body(body).bytes());
+        String text = r.text();
+        assertTrue(text.contains("\u6F22\u5B57") && text.contains("\u304B\u3093\u3058"), text);
+        assertTrue(text.contains("\u6771\u4EAC") && text.contains("\u3068\u3046\u304D\u3087\u3046"), text);
+        assertTrue(text.indexOf("\u6F22\u5B57") < text.indexOf("\u304B\u3093\u3058"), text);
+        java.util.Map<String, float[]> glyphs = new java.util.LinkedHashMap<>();
+        try (PDDocument d = r.open()) {
+            new PDFTextStripper() {
+                @Override
+                protected void processTextPosition(TextPosition p) {
+                    glyphs.putIfAbsent(p.getUnicode(), new float[] {p.getFontSizeInPt(), p.getYDirAdj()});
+                }
+            }.getText(d);
+        }
+        float[] base = glyphs.get("\u6F22");
+        float[] ann = glyphs.get("\u304B");
+        assertTrue(base != null && ann != null, glyphs.keySet().toString());
+        assertTrue(ann[0] < base[0] * 0.8f, "annotation smaller: base=" + base[0] + " ann=" + ann[0]);
+        assertTrue(ann[1] < base[1] - 1, "annotation raised: baseY=" + base[1] + " annY=" + ann[1]);
     }
 }
