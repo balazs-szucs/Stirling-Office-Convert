@@ -22,6 +22,9 @@ final class NumberFormat {
         if (fmt == null) {
             return Integer.toString(n);
         }
+        if (fmt.startsWith("picture:")) {
+            return picture(n, fmt.substring("picture:".length()));
+        }
         return switch (fmt) {
             case "none" -> "";
             case "bullet" -> "";
@@ -47,6 +50,64 @@ final class NumberFormat {
                 yield world != null ? world : Integer.toString(n);
             }
         };
+    }
+
+    // The integer part of a Word numeric picture: 0 pads to its count, a comma groups thousands,
+    // quoted text is literal; a fractional 0 keeps that many decimal places (all zero here)
+    static String picture(int n, String pattern) {
+        StringBuilder prefix = new StringBuilder();
+        StringBuilder suffix = new StringBuilder();
+        StringBuilder whole = new StringBuilder();
+        StringBuilder fraction = new StringBuilder();
+        boolean inFraction = false;
+        boolean placed = false;
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '"') {
+                int end = pattern.indexOf('"', i + 1);
+                if (end < 0) {
+                    break;
+                }
+                (placed ? suffix : prefix).append(pattern, i + 1, end);
+                i = end;
+            } else if (c == '.' && !inFraction) {
+                inFraction = true;
+                placed = true;
+            } else if (c == '0' || c == '#' || c == ',') {
+                (inFraction ? fraction : whole).append(c);
+                placed = true;
+            } else {
+                (placed ? suffix : prefix).append(c);
+            }
+        }
+        String digits = Integer.toString(Math.abs(n));
+        int minDigits = 0;
+        for (int i = 0; i < whole.length(); i++) {
+            if (whole.charAt(i) == '0') {
+                minDigits++;
+            }
+        }
+        digits = "0".repeat(Math.max(0, minDigits - digits.length())) + digits;
+        if (whole.indexOf(",") >= 0 && digits.length() > 3) {
+            StringBuilder grouped = new StringBuilder();
+            for (int i = 0; i < digits.length(); i++) {
+                if (i > 0 && (digits.length() - i) % 3 == 0) {
+                    grouped.append(',');
+                }
+                grouped.append(digits.charAt(i));
+            }
+            digits = grouped.toString();
+        }
+        StringBuilder frac = new StringBuilder();
+        if (!fraction.isEmpty() && fraction.indexOf("0") >= 0) {
+            frac.append('.');
+            for (int i = 0; i < fraction.length(); i++) {
+                if (fraction.charAt(i) == '0' || fraction.charAt(i) == '#') {
+                    frac.append('0');
+                }
+            }
+        }
+        return (n < 0 ? "-" : "") + prefix + digits + frac + suffix;
     }
 
     static String roman(int n) {

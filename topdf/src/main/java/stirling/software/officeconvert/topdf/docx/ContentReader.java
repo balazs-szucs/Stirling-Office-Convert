@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 import stirling.software.officeconvert.topdf.field.EqField;
@@ -533,27 +534,74 @@ final class ContentReader {
     static String fieldFormat(String instr) {
         List<String> tokens = tokens(instr);
         for (int i = 0; i + 1 < tokens.size(); i++) {
-            if (!tokens.get(i).equals("\\*")) {
+            String sw = tokens.get(i);
+            if (!sw.equals("\\*") && !sw.equals("\\#")) {
                 continue;
             }
-            String f = switch (tokens.get(i + 1)) {
-                case "ROMAN" -> "upperRoman";
-                case "roman" -> "lowerRoman";
-                case "ALPHABETIC" -> "upperLetter";
-                case "alphabetic" -> "lowerLetter";
-                case "Arabic" -> "decimal";
-                case "ArabicDash" -> "numberInDash";
-                case "Ordinal", "ordinal" -> "ordinal";
-                case "CardText", "cardtext" -> "cardinalText";
-                case "OrdText", "ordtext" -> "ordinalText";
-                case "Hex", "hex" -> "hex";
-                default -> null;
-            };
+            String arg = tokens.get(i + 1);
+            String f = formatName(arg);
             if (f != null) {
                 return f;
             }
+            if (sw.equals("\\#") && numericPicture(arg)) {
+                return "picture:" + arg;
+            }
         }
         return null;
+    }
+
+    // Word writes canonical tokens (Arabic, roman, ROMAN); hand-written instructions vary in case
+    private static String formatName(String arg) {
+        String exact = switch (arg) {
+            case "ROMAN" -> "upperRoman";
+            case "roman" -> "lowerRoman";
+            case "ALPHABETIC" -> "upperLetter";
+            case "alphabetic" -> "lowerLetter";
+            case "Arabic" -> "decimal";
+            case "ArabicDash" -> "numberInDash";
+            case "Ordinal", "ordinal" -> "ordinal";
+            case "CardText", "cardtext" -> "cardinalText";
+            case "OrdText", "ordtext" -> "ordinalText";
+            case "Hex", "hex" -> "hex";
+            default -> null;
+        };
+        if (exact != null) {
+            return exact;
+        }
+        boolean upper = arg.chars().anyMatch(Character::isLetter) && arg.equals(arg.toUpperCase(Locale.ROOT));
+        return switch (arg.toLowerCase(Locale.ROOT)) {
+            case "roman" -> upper ? "upperRoman" : "lowerRoman";
+            case "alphabetic" -> upper ? "upperLetter" : "lowerLetter";
+            case "arabic" -> "decimal";
+            case "arabicdash" -> "numberInDash";
+            case "ordinal" -> "ordinal";
+            case "cardtext" -> "cardinalText";
+            case "ordtext" -> "ordinalText";
+            case "hex" -> "hex";
+            default -> null;
+        };
+    }
+
+    // A numeric picture we can render exactly: digit placeholders with optional grouping,
+    // fraction and quoted literals, no section separators
+    private static boolean numericPicture(String p) {
+        if (p.isEmpty() || p.length() > 40 || p.indexOf(';') >= 0) {
+            return false;
+        }
+        boolean digit = false;
+        for (int i = 0; i < p.length(); i++) {
+            char c = p.charAt(i);
+            if (c == '0' || c == '#') {
+                digit = true;
+            } else if (c == '"') {
+                int end = p.indexOf('"', i + 1);
+                if (end < 0) {
+                    return false;
+                }
+                i = end;
+            }
+        }
+        return digit;
     }
 
     private static String collectText(XEl e) {

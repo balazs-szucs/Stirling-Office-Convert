@@ -126,11 +126,21 @@ final class PageFlow extends Region {
             flow.run();
         }
         if (ctx.bodyTotals && !flow.stopped) {
-            ctx.knownPages = flow.pages.size();
-            ctx.knownSectionPages = sectionCounts(flow.pages);
-            PageFlow again = new PageFlow(ctx, flow.seeds, flow.breakBefore);
-            again.run();
-            flow = again;
+            // Digit counts change widths, which can move breaks; rerun until the totals settle
+            for (int pass = 0; pass < 3; pass++) {
+                Map<Integer, Integer> counts = sectionCounts(flow.pages);
+                if (flow.pages.size() == ctx.knownPages && counts.equals(ctx.knownSectionPages)) {
+                    break;
+                }
+                ctx.knownPages = flow.pages.size();
+                ctx.knownSectionPages = counts;
+                PageFlow again = new PageFlow(ctx, flow.seeds, flow.breakBefore);
+                again.run();
+                flow = again;
+                if (flow.stopped) {
+                    break;
+                }
+            }
         }
         return flow;
     }
@@ -147,10 +157,19 @@ final class PageFlow extends Region {
         return first;
     }
 
+    // A page a section puts content on is one of its pages, even when a continuous break
+    // shares that page with the previous section
     private static Map<Integer, Integer> sectionCounts(List<PageBox> pages) {
         Map<Integer, Integer> perSection = new HashMap<>();
         for (PageBox p : pages) {
-            perSection.merge(p.section, 1, Integer::sum);
+            java.util.Set<Integer> onPage = new java.util.HashSet<>();
+            onPage.add(p.section);
+            for (Placed pl : p.placed) {
+                onPage.add(pl.section);
+            }
+            for (int s : onPage) {
+                perSection.merge(s, 1, Integer::sum);
+            }
         }
         return perSection;
     }
@@ -369,7 +388,7 @@ final class PageFlow extends Region {
         p.bodyBottom = s.pageH - s.bottom;
         p.footerTop = s.pageH;
         ctx.numbers = numbers(p, ctx.knownPages > 0 ? Integer.toString(ctx.knownPages) : "1",
-                Integer.toString(ctx.knownSectionPages.getOrDefault(p.section, 1)));
+                () -> ctx.knownSectionPages.getOrDefault(sectionIndex, 1));
         StackLayout.Result header = headerLayout(p, true);
         StackLayout.Result footer = headerLayout(p, false);
         if (header != null && !s.topFixed) {
@@ -418,7 +437,7 @@ final class PageFlow extends Region {
         }
     }
 
-    private Ctx.PageNumbers numbers(PageBox p, String pages, String sectionPages) {
+    private Ctx.PageNumbers numbers(PageBox p, String pages, java.util.function.IntSupplier sectionPages) {
         String page = p.display();
         int number = p.number;
         return new Ctx.PageNumbers() {
@@ -443,7 +462,7 @@ final class PageFlow extends Region {
             @Override
             public String sectionPages() {
                 numbered = true;
-                return sectionPages;
+                return Integer.toString(sectionPages.getAsInt());
             }
 
             @Override
@@ -598,7 +617,7 @@ final class PageFlow extends Region {
             if (p.blank) {
                 continue;
             }
-            ctx.numbers = numbers(p, Integer.toString(total), Integer.toString(perSection.get(p.section)));
+            ctx.numbers = numbers(p, Integer.toString(total), () -> perSection.getOrDefault(p.section, 1));
             StackLayout.Result header = headerLayout(p, true);
             StackLayout.Result footer = headerLayout(p, false);
             SectionProps s = p.sect;
