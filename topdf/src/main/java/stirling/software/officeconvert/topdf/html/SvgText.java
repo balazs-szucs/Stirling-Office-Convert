@@ -23,6 +23,7 @@ import org.jsoup.nodes.Element;
 import org.jsoup.nodes.Node;
 import org.jsoup.nodes.TextNode;
 
+import stirling.software.officeconvert.model.FontFeatures;
 import stirling.software.officeconvert.topdf.font.FontFace;
 import stirling.software.officeconvert.topdf.font.GlyphRun;
 import stirling.software.officeconvert.topdf.pdf.TextStyle;
@@ -459,6 +460,29 @@ final class SvgText {
         }
     }
 
+    // The OpenType features a style switches, from font-feature-settings and font-kerning together
+    private static FontFeatures features(SvgStyle s) {
+        FontFeatures f = FontFeatures.parse(s.get("font-feature-settings"));
+        String kerning = SvgDoc.lower(s.get("font-kerning"));
+        if (kerning.equals("none")) {
+            f = f.with("kern", 0);
+        } else if (kerning.equals("normal") && f.value("kern") == null) {
+            f = f.with("kern", 1);
+        }
+        return f;
+    }
+
+    private static boolean kernOn(SvgStyle s) {
+        String raw = s.get("font-feature-settings");
+        if (!raw.isBlank()) {
+            Integer kern = FontFeatures.parse(raw).value("kern");
+            if (kern != null) {
+                return kern != 0;
+            }
+        }
+        return !SvgDoc.lower(s.get("font-kerning")).equals("none");
+    }
+
     private float spacing(SvgStyle s, String name) {
         String v = s.get(name).strip();
         if (v.isEmpty() || v.equalsIgnoreCase("normal")) {
@@ -559,7 +583,7 @@ final class SvgText {
                 adv = 0;
             }
             if (!starts && prev >= 0 && l.chars.get(prev).face == c.face
-                    && !SvgDoc.lower(c.style.get("font-kerning")).equals("none")
+                    && kernOn(c.style)
                     && !SvgDoc.lower(c.style.get("kerning")).equals("0")) {
                 int k = c.face.pairKerning(l.chars.get(prev).cp, c.cp);
                 if (k != 0) {
@@ -689,7 +713,8 @@ final class SvgText {
                 byte dir = Character.getDirectionality(c.cp);
                 boolean rtl = dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT
                         || dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC;
-                GlyphRun g = c.face.shape(t.toString(), rtl);
+                FontFeatures f = features(c.style);
+                GlyphRun g = c.face.shape(t.toString(), rtl, f.ligatureMask(), f.stored());
                 float w = g.width(c.size);
                 float b = (asc + desc) / 2;
                 for (int k = i; k < end; k++) {
@@ -709,7 +734,7 @@ final class SvgText {
                 continue;
             } else {
                 if (prev >= 0 && l.chars.get(prev).face == c.face && !upright(l.chars.get(prev).cp)
-                        && !SvgDoc.lower(c.style.get("font-kerning")).equals("none")) {
+                        && kernOn(c.style)) {
                     pen += c.face.pairKerning(l.chars.get(prev).cp, c.cp) * c.size / c.face.unitsPerEm();
                 }
                 float b = (asc + desc) / 2;
@@ -942,7 +967,8 @@ final class SvgText {
                             for (int j = k; j < end; j++) {
                                 cluster.appendCodePoint(l.chars.get(idx.get(j)).cp);
                             }
-                            GlyphRun g = base.face.shape(cluster.toString(), false);
+                            FontFeatures bf = features(base.style);
+                            GlyphRun g = base.face.shape(cluster.toString(), false, bf.ligatureMask(), bf.stored());
                             w = g.width(base.size);
                             base.shaped = g;
                         } else {
@@ -963,7 +989,8 @@ final class SvgText {
                     continue;
                 }
                 if (hard && first.face.shapeable()) {
-                    GlyphRun g = first.face.shape(t.toString(), rtl);
+                    FontFeatures ff = features(first.style);
+                    GlyphRun g = first.face.shape(t.toString(), rtl, ff.ligatureMask(), ff.stored());
                     float w = g.width(first.size);
                     for (int k = seg[0]; k < seg[1]; k++) {
                         Ch c = l.chars.get(idx.get(k));

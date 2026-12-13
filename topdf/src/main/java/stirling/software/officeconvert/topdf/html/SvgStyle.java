@@ -14,7 +14,7 @@ final class SvgStyle {
             "shape-rendering", "stroke", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin",
             "stroke-miterlimit", "stroke-opacity", "stroke-width", "text-anchor", "text-rendering", "visibility",
             "word-spacing", "writing-mode", "white-space", "glyph-orientation-vertical", "font-kerning",
-            "font-variant-caps", "text-orientation");
+            "font-variant-caps", "text-orientation", "font-feature-settings");
 
     private static final Map<String, String> INITIAL = new HashMap<>();
 

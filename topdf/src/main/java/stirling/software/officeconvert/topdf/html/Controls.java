@@ -117,7 +117,7 @@ final class Controls {
         Paragraph shown = new Paragraph();
         shown.align = look.align == Paragraph.Align.JUSTIFY ? Paragraph.Align.LEFT : look.align;
         RunStyle style = new RunStyle(look.font, look.size, look.bold, look.italic, look.underline, look.strike,
-                look.color, -1, 0, false, look.spacing, 100, look.smallCaps);
+                look.color, -1, 0, false, look.spacing, 100, look.smallCaps).withFeatures(look.features);
         shown.markStyle = style;
         if (bottomOnly) {
             shown.borderBottom = borders[2].width();

@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
+import stirling.software.officeconvert.model.FontFeatures;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.RunStyle;
 
@@ -61,6 +62,8 @@ final class Look {
     String lang = "";
     int widows = 2;
     int orphans = 2;
+    // OpenType features in stored tag=value form, null when none are switched
+    String features;
 
     Look copy() {
         Look l = new Look();
@@ -84,6 +87,7 @@ final class Look {
         l.lang = lang;
         l.widows = widows;
         l.orphans = orphans;
+        l.features = features;
         l.linePoints = linePoints;
         l.textIndent = textIndent;
         l.whiteSpace = whiteSpace;
@@ -144,7 +148,57 @@ final class Look {
             l.italic = !v.toLowerCase(Locale.ROOT).startsWith("normal");
         }
         if ((v = d.get("font-variant")) != null) {
-            l.smallCaps = v.toLowerCase(Locale.ROOT).contains("small-caps");
+            String variant = v.toLowerCase(Locale.ROOT);
+            l.smallCaps = variant.contains("small-caps");
+            FontFeatures f = FontFeatures.fromStored(l.features);
+            if (variant.contains("small-caps")) {
+                f = f.with("smcp", 1);
+            } else if (variant.contains("normal") || variant.contains("none")) {
+                f = f.with("smcp", 0);
+            }
+            if (variant.contains("oldstyle-nums")) {
+                f = f.with("onum", 1);
+            } else if (variant.contains("lining-nums")) {
+                f = f.with("lnum", 1);
+            }
+            if (variant.contains("proportional-nums")) {
+                f = f.with("pnum", 1);
+            } else if (variant.contains("tabular-nums")) {
+                f = f.with("tnum", 1);
+            }
+            l.features = f.stored();
+        }
+        if ((v = d.get("font-variant-caps")) != null) {
+            String caps = v.toLowerCase(Locale.ROOT);
+            boolean small = caps.contains("small-caps") || caps.contains("petite-caps");
+            l.smallCaps = small;
+            l.features = FontFeatures.fromStored(l.features).with("smcp", small ? 1 : 0).stored();
+        }
+        if ((v = d.get("font-kerning")) != null) {
+            String kerning = v.strip().toLowerCase(Locale.ROOT);
+            FontFeatures f = FontFeatures.fromStored(l.features);
+            if (kerning.equals("none")) {
+                f = f.with("kern", 0);
+            } else if (kerning.equals("normal")) {
+                f = f.with("kern", 1);
+            } else {
+                f = f.without("kern");
+            }
+            l.features = f.stored();
+        }
+        if ((v = d.get("font-feature-settings")) != null) {
+            String settings = v.strip().toLowerCase(Locale.ROOT);
+            if (settings.equals("normal") || settings.equals("initial") || settings.equals("unset")) {
+                l.features = null;
+                l.smallCaps = false;
+            } else if (!settings.equals("inherit")) {
+                FontFeatures f = FontFeatures.parse(v);
+                l.features = f.stored();
+                Integer smcp = f.value("smcp");
+                if (smcp != null) {
+                    l.smallCaps = smcp != 0;
+                }
+            }
         }
         if ((v = d.get("text-decoration")) != null) {
             String t = v.toLowerCase(Locale.ROOT);
@@ -428,7 +482,7 @@ final class Look {
 
     RunStyle run() {
         return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false, spacing, 100,
-                smallCaps);
+                smallCaps).withFeatures(features);
     }
 
     String transform(String text) {

@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import stirling.software.officeconvert.model.FontFeatures;
 import stirling.software.officeconvert.topdf.font.BidiRuns;
 import stirling.software.officeconvert.topdf.font.CloudFonts;
 import stirling.software.officeconvert.topdf.font.ColorEmoji;
@@ -263,7 +264,9 @@ final class ParaItems {
                 part.level = bidi.getLevelAt(part.start);
                 part.rtl = (part.level & 1) == 1;
                 part.shaped = part.emoji != null || part.look.face().shapeable()
-                        && (FontFace.needsShaping(part.text) || part.rtl && !part.text.isBlank());
+                        && (FontFace.needsShaping(part.text) || part.rtl && !part.text.isBlank()
+                                || part.look.face().hasSubstitutions(part.text, part.features))
+                        || part.ligatures != 0 && !part.rtl && part.look.face().ligates(part.text, part.ligatures);
                 out.add(part);
                 from = k;
             }
@@ -335,7 +338,9 @@ final class ParaItems {
         if (Boolean.TRUE.equals(rp.caps)) {
             s = s.toUpperCase(Locale.ROOT);
         }
-        boolean small = Boolean.TRUE.equals(rp.smallCaps) && !Boolean.TRUE.equals(rp.caps);
+        Integer smcp = FontFeatures.fromStored(rp.fontFeatures).value("smcp");
+        boolean small = !Boolean.TRUE.equals(rp.caps)
+                && (smcp != null ? smcp != 0 : Boolean.TRUE.equals(rp.smallCaps));
         boolean gridded = charGrid && ctx.charGrid() > 0;
         ColorEmoji colour = ctx.fonts.colorEmoji();
         int i = 0;
@@ -438,8 +443,13 @@ final class ParaItems {
             it.link = link;
             it.lang = rp.lang;
             it.lineHeight = rp.lineHeight == null ? 0 : Math.max(0, Math.min(1584, rp.lineHeight));
-            it.shaped = it.emoji != null || box || FontFace.needsShaping(it.text) && f.shapeable();
+            it.features = it.look.features();
+            it.ligatures = (rp.ligatures == null ? 0 : rp.ligatures)
+                    | FontFeatures.fromStored(it.features).ligatureMask();
             it.rtl = BidiRuns.needed(it.text) && BidiRuns.baseRightToLeft(it.text);
+            it.shaped = it.emoji != null || box || FontFace.needsShaping(it.text) && f.shapeable()
+                    || it.ligatures != 0 && !it.rtl && f.ligates(it.text, it.ligatures)
+                    || f.shapeable() && f.hasSubstitutions(it.text, it.features);
             add(it);
             i = j;
         }

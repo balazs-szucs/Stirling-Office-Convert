@@ -16,13 +16,14 @@ public record RunStyle(
         boolean smallCaps,
         int border,
         float lineHeight,
-        String math) {
+        String math,
+        String features) {
 
     public RunStyle(String font, float size, boolean bold, boolean italic, boolean underline, boolean strike,
             int rgb, int highlight, int vertAlign, boolean symbol, float spacing, int scale, boolean smallCaps,
             int border, float lineHeight) {
         this(font, size, bold, italic, underline, strike, rgb, highlight, vertAlign, symbol, spacing, scale, smallCaps,
-                border, lineHeight, null);
+                border, lineHeight, null, null);
     }
 
     public RunStyle(String font, float size, boolean bold, boolean italic, boolean underline, boolean strike,
@@ -48,23 +49,31 @@ public record RunStyle(
     }
 
     public RunStyle withFont(String f) {
-        return new RunStyle(f, size, bold, italic, underline, strike, rgb, highlight, vertAlign, symbol, spacing, scale, smallCaps, border, lineHeight, math);
+        return new RunStyle(f, size, bold, italic, underline, strike, rgb, highlight, vertAlign, symbol, spacing, scale, smallCaps, border, lineHeight, math, features);
     }
 
     public RunStyle withSize(float s) {
-        return new RunStyle(font, s, bold, italic, underline, strike, rgb, highlight, vertAlign, symbol, spacing, scale, smallCaps, border, lineHeight, math);
+        return new RunStyle(font, s, bold, italic, underline, strike, rgb, highlight, vertAlign, symbol, spacing, scale, smallCaps, border, lineHeight, math, features);
     }
 
     public RunStyle withBorder(int b) {
-        return new RunStyle(font, size, bold, italic, underline, strike, rgb, highlight, vertAlign, symbol, spacing, scale, smallCaps, b, lineHeight, math);
+        return new RunStyle(font, size, bold, italic, underline, strike, rgb, highlight, vertAlign, symbol, spacing, scale, smallCaps, b, lineHeight, math, features);
     }
 
     public RunStyle withVertAlign(int v) {
-        return new RunStyle(font, size, bold, italic, underline, strike, rgb, highlight, v, symbol, spacing, scale, smallCaps, border, lineHeight, math);
+        return new RunStyle(font, size, bold, italic, underline, strike, rgb, highlight, v, symbol, spacing, scale, smallCaps, border, lineHeight, math, features);
     }
 
     public RunStyle withLineHeight(float l) {
-        return new RunStyle(font, size, bold, italic, underline, strike, rgb, highlight, vertAlign, symbol, spacing, scale, smallCaps, border, l, math);
+        return new RunStyle(font, size, bold, italic, underline, strike, rgb, highlight, vertAlign, symbol, spacing, scale, smallCaps, border, l, math, features);
+    }
+
+    /** OpenType features in stored {@code tag=value} form, or null when the run asks for none. */
+    public RunStyle withFeatures(String f) {
+        if (java.util.Objects.equals(f, features)) {
+            return this;
+        }
+        return new RunStyle(font, size, bold, italic, underline, strike, rgb, highlight, vertAlign, symbol, spacing, scale, smallCaps, border, lineHeight, math, f);
     }
 
     public RunStyle withMath(String m) {
@@ -72,6 +81,6 @@ public record RunStyle(
             return this;
         }
         return new RunStyle(font, size, bold, italic, underline, strike, rgb, highlight, vertAlign, symbol, spacing, scale,
-                smallCaps, border, lineHeight, m);
+                smallCaps, border, lineHeight, m, features);
     }
 }

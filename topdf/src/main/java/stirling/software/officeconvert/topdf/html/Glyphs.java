@@ -3,6 +3,7 @@ package stirling.software.officeconvert.topdf.html;
 import java.util.HashMap;
 import java.util.Map;
 
+import stirling.software.officeconvert.model.FontFeatures;
 import stirling.software.officeconvert.topdf.font.FontFace;
 import stirling.software.officeconvert.topdf.font.FontLibrary;
 
@@ -102,9 +103,25 @@ final class Glyphs {
     }
 
     static float measured(String text, float size, String family, boolean bold, boolean italic) {
+        return measured(text, size, family, bold, italic, null);
+    }
+
+    // A run whose features change its glyphs measures by shaping it, so ligature and variant
+    // widths wrap as they will be drawn; plain runs keep the sum of advances
+    static float measured(String text, float size, String family, boolean bold, boolean italic, String features) {
         FontLibrary fonts = FONTS.get();
         FontFace face = fonts == null || family == null ? null : fonts.find(family, bold, italic);
-        return face == null ? 0 : face.width(text, size);
+        if (face == null) {
+            return 0;
+        }
+        FontFeatures wanted = FontFeatures.fromStored(features);
+        int ligatures = wanted.ligatureMask();
+        boolean shaped = ligatures != 0 && !text.isEmpty() && face.shapeable()
+                && face.ligates(text, ligatures) || face.hasSubstitutions(text, features);
+        if (!shaped) {
+            return face.width(text, size);
+        }
+        return face.shape(text, false, ligatures, features).width(size);
     }
 
     static float estimate(String text, float size) {

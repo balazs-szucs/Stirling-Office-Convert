@@ -2,6 +2,8 @@ package stirling.software.officeconvert.topdf.docx;
 
 import java.awt.Color;
 
+import stirling.software.officeconvert.topdf.font.Ligatures;
+
 final class RunProps {
 
     static final Color AUTO = new Color(0, 0, 0, 0);
@@ -49,6 +51,9 @@ final class RunProps {
     String bidiLang;
     String lang;
     Boolean snapToGrid;
+    Integer ligatures;
+    // OpenType features in stored tag=value form (so:fontFeatures from the HTML writer)
+    String fontFeatures;
 
     RunProps copy() {
         RunProps r = new RunProps();
@@ -113,6 +118,8 @@ final class RunProps {
         lang = o.lang != null ? o.lang : lang;
         bidiLang = o.bidiLang != null ? o.bidiLang : bidiLang;
         snapToGrid = o.snapToGrid != null ? o.snapToGrid : snapToGrid;
+        ligatures = o.ligatures != null ? o.ligatures : ligatures;
+        fontFeatures = o.fontFeatures != null ? o.fontFeatures : fontFeatures;
     }
 
     static RunProps parse(XEl rPr, Theme theme) {
@@ -199,6 +206,26 @@ final class RunProps {
                     lang = k.val();
                 }
                 case "w:snapToGrid" -> snapToGrid = Ooxml.on(k);
+                case "w14:ligatures" -> {
+                    String v = k.attr("w14:val");
+                    if (v == null) {
+                        v = k.attr("val");
+                    }
+                    int mask = Ligatures.parse(v);
+                    if (mask >= 0) {
+                        ligatures = mask;
+                    }
+                }
+                case "so:fontFeatures" -> {
+                    String v = k.attr("so:val");
+                    if (v == null) {
+                        v = k.attr("val");
+                    }
+                    if (v != null) {
+                        // an empty value clears features an outer style switched on
+                        fontFeatures = v;
+                    }
+                }
                 default -> {
                 }
             }

@@ -31,7 +31,7 @@ final class SvgCss {
             "stroke-width", "text-anchor", "text-decoration", "text-rendering", "unicode-bidi", "visibility",
             "word-spacing", "writing-mode", "paint-order", "mask-type",
             "transform-origin", "white-space", "glyph-orientation-vertical", "font-variant-caps",
-            "text-orientation", "vector-effect");
+            "text-orientation", "vector-effect", "font-feature-settings");
 
     record Rule(String selector, Map<String, String> declarations, int specificity, int order) {}
 

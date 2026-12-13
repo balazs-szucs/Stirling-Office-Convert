@@ -16,7 +16,8 @@ final class StylesPart {
         RunStyle normal = sheet.normal;
         StringBuilder sb = new StringBuilder(4096);
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
-                .append("<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">")
+                .append("<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"")
+                .append(" xmlns:so=\"urn:stirling-software:office-convert\">")
                 .append("<w:docDefaults><w:rPrDefault><w:rPr>");
         Scripts.Fonts slots = Scripts.defaults(normal.font(), sheet.scripts);
         String latin = Xml.esc(normal.font());
@@ -24,6 +25,10 @@ final class StylesPart {
                 .append(Xml.esc(slots.eastAsian())).append("\" w:cs=\"").append(Xml.esc(slots.complex())).append("\"/>");
         String hp = Xml.size(normal.size(), exactSizes);
         sb.append(sheet.kerning ? "<w:kern w:val=\"1\"/>" : "");
+        if (normal.features() != null) {
+            sb.append("<so:fontFeatures xmlns:so=\"urn:stirling-software:office-convert\" so:val=\"")
+                    .append(Xml.esc(normal.features())).append("\"/>");
+        }
         sb.append("<w:sz w:val=\"").append(hp).append("\"/><w:szCs w:val=\"").append(hp).append("\"/>")
                 .append("<w:lang w:val=\"").append(latinLanguage(sheet.scripts)).append("\" w:eastAsia=\"")
                 .append(eastAsianLanguage(sheet.scripts))
@@ -93,6 +98,9 @@ final class StylesPart {
                 }
                 if (r.smallCaps()) {
                     sb.append("<w:smallCaps/>");
+                }
+                if (r.features() != null && !r.features().equals(normal.features())) {
+                    sb.append("<so:fontFeatures so:val=\"").append(Xml.esc(r.features())).append("\"/>");
                 }
                 if (r.rgb() != 0) {
                     sb.append("<w:color w:val=\"").append(Xml.hex(r.rgb())).append("\"/>");

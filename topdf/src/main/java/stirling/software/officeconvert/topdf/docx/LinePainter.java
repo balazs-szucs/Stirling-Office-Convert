@@ -248,7 +248,8 @@ final class LinePainter {
                 } else if (it.emoji != null) {
                     emoji(ops, ctx, it, t, s.x, base - it.look.rise());
                 } else {
-                    ops.add(new Op.Glyphs(s.x, base - it.look.rise(), it.look.face().shape(t, it.rtl), it.look.style()));
+                    ops.add(new Op.Glyphs(s.x, base - it.look.rise(),
+                            it.look.face().shape(t, it.rtl, it.ligatures, it.features), it.look.style()));
                 }
             } else if (it.kind == Item.Kind.TAB && s.tab != null && s.tab.leader() != 0 && s.w > 2) {
                 leader(ops, s, base);

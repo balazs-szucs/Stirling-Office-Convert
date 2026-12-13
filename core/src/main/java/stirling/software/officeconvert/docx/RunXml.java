@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import stirling.software.officeconvert.model.FontFeatures;
 import stirling.software.officeconvert.model.RunStyle;
 import stirling.software.officeconvert.model.Scripts;
 
@@ -211,5 +212,53 @@ final class RunXml {
         if (Math.abs(s.size() - base.size()) > 0.01f && Math.abs(s.size() * 2 - Xml.halfPoints(s.size())) > 0.02f) {
             sb.append("<so:size so:val=\"").append(Xml.twips(s.size())).append("\"/>");
         }
+        features(sb, s, base);
+    }
+
+    // OpenType features ride along in the so: namespace; the ones Word also names get their standard
+    // elements too, so a reader that only knows w:kern or w14:ligatures still honours the toggles
+    private static void features(StringBuilder sb, RunStyle s, RunStyle base) {
+        if (Objects.equals(s.features(), base.features())) {
+            return;
+        }
+        FontFeatures f = FontFeatures.fromStored(s.features());
+        if (f.isEmpty()) {
+            sb.append("<so:fontFeatures so:val=\"\"/>");
+            return;
+        }
+        Integer kern = f.value("kern");
+        if (kern != null) {
+            sb.append("<w:kern w:val=\"").append(kern != 0 ? 1 : 0).append("\"/>");
+        }
+        int ligatures = f.ligatureMask();
+        if (ligatures != 0) {
+            sb.append("<w14:ligatures xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" w14:val=\"")
+                    .append(ligatureWords(ligatures)).append("\"/>");
+        }
+        sb.append("<so:fontFeatures so:val=\"").append(Xml.esc(f.stored())).append("\"/>");
+    }
+
+    static String ligatureWords(int mask) {
+        StringBuilder sb = new StringBuilder();
+        if ((mask & FontFeatures.LIGA) != 0 && (mask & FontFeatures.CLIG) != 0) {
+            sb.append("standardContextual");
+        } else if ((mask & FontFeatures.LIGA) != 0) {
+            sb.append("standard");
+        } else if ((mask & FontFeatures.CLIG) != 0) {
+            sb.append("contextual");
+        }
+        if ((mask & FontFeatures.HLIG) != 0) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append("historical");
+        }
+        if ((mask & FontFeatures.DLIG) != 0) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append("discretional");
+        }
+        return sb.toString();
     }
 }
