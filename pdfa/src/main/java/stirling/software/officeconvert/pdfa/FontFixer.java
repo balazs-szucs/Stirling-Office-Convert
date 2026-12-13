@@ -63,6 +63,11 @@ final class FontFixer {
 
     static void run(PDDocument doc, FontUsage usage, PdfALevel level, Supplier<FontLibrary> libraries, Report report)
             throws IOException {
+        run(doc, usage, level, libraries, report, null);
+    }
+
+    static void run(PDDocument doc, FontUsage usage, PdfALevel level, Supplier<FontLibrary> libraries, Report report,
+            ContentGraph graph) throws IOException {
         FontFixer f = new FontFixer(doc, level, libraries, report);
         Map<COSDictionary, List<COSDictionary>> siblings = sharedDescendants(usage);
         for (Map.Entry<COSDictionary, TreeSet<Integer>> e : usage.codes().entrySet()) {
@@ -90,7 +95,85 @@ final class FontFixer {
                 }
             }
         }
+        if (graph != null) {
+            f.clearUnused(graph, usage);
+        }
         usage.silent().putAll(f.silent);
+    }
+
+    /**
+     * Fonts no shown text uses never enter {@code usage}: a resource entry that is never selected, selected
+     * with {@code Tf} but shows nothing, named only by a field's default appearance, or carried only by an
+     * extended graphics state. PDF/A validators only check fonts that draw glyphs, but PDF/X-1a needs every
+     * font embedded, so embed those too (with no used codes) and drop any that cannot be read or embedded.
+     */
+    private void clearUnused(ContentGraph graph, FontUsage usage) throws IOException {
+        Map<COSDictionary, List<Runnable>> homes = new IdentityHashMap<>();
+        List<COSDictionary> candidates = new ArrayList<>();
+        for (COSDictionary res : graph.resources()) {
+            PdfFiles.stopIfInterrupted();
+            COSDictionary fonts = ContentGraph.dict(res.getDictionaryObject(COSName.FONT));
+            if (fonts != null) {
+                for (COSName key : fonts.keySet()) {
+                    COSDictionary font = ContentGraph.dict(fonts.getDictionaryObject(key));
+                    if (font != null) {
+                        addCandidate(candidates, homes, font, () -> fonts.removeItem(key));
+                    }
+                }
+            }
+            COSDictionary states = ContentGraph.dict(res.getDictionaryObject(COSName.EXT_G_STATE));
+            if (states != null) {
+                for (COSName key : states.keySet()) {
+                    COSDictionary gs = ContentGraph.dict(states.getDictionaryObject(key));
+                    COSArray f = gs == null ? null : ContentGraph.array(gs.getDictionaryObject(COSName.FONT));
+                    COSDictionary font = f == null || f.size() < 1 ? null : ContentGraph.dict(f.getObject(0));
+                    if (font != null) {
+                        addCandidate(candidates, homes, font, () -> gs.removeItem(COSName.FONT));
+                    }
+                }
+            }
+        }
+        for (COSDictionary font : candidates) {
+            PdfFiles.stopIfInterrupted();
+            if (usage.codes().containsKey(font)) {
+                continue;
+            }
+            COSName subtype = font.getCOSName(COSName.SUBTYPE);
+            if (COSName.TYPE3.equals(subtype)) {
+                continue;
+            }
+            if (COSName.CID_FONT_TYPE0.equals(subtype) || COSName.CID_FONT_TYPE2.equals(subtype)) {
+                drop(homes.get(font), font);
+                continue;
+            }
+            try {
+                PDFont kept = fix(font, new TreeSet<>(), usage.bytesPerCode(font));
+                if (kept != null) {
+                    usage.unchanged(kept);
+                }
+            } catch (IOException | RuntimeException e) {
+                PdfFiles.stopIfInterrupted();
+                drop(homes.get(font), font);
+            }
+        }
+    }
+
+    private static void addCandidate(List<COSDictionary> candidates, Map<COSDictionary, List<Runnable>> homes,
+            COSDictionary font, Runnable home) {
+        List<Runnable> list = homes.computeIfAbsent(font, k -> new ArrayList<>());
+        if (list.isEmpty()) {
+            candidates.add(font);
+        }
+        list.add(home);
+    }
+
+    private void drop(List<Runnable> homes, COSDictionary font) {
+        if (homes != null) {
+            homes.forEach(Runnable::run);
+        }
+        String name = font.getNameAsString(COSName.BASE_FONT);
+        report.warn("Removed a font that no text uses and that could not be embedded for PDF/A: %s",
+                name == null ? "an unnamed font" : name);
     }
 
     private static Map<COSDictionary, List<COSDictionary>> sharedDescendants(FontUsage usage) {
