@@ -168,8 +168,12 @@ record PageSetup(PageSize paper, PageSize output, double left, double right, dou
         return byCode(code);
     }
 
+    // Paper sizes are the ST_PaperSize codes: 2 is Letter Small, 19-23 the numbered US envelopes, 32 and 35-43 the
+    // remaining envelopes, fanfolds and ISO/Japanese sizes. Sizes listed wide-first (Ledger, fanfold, B6 envelope,
+    // double postcard) are swapped to the sheet's orientation in of(), as Tabloid already was.
     static PageSize byCode(int code) {
         return switch (code) {
+            case 2 -> PageSize.LETTER;
             case 3, 17 -> PageSize.TABLOID;
             case 4 -> new PageSize(1224, 792);
             case 5 -> PageSize.LEGAL;
@@ -180,11 +184,15 @@ record PageSetup(PageSize paper, PageSize output, double left, double right, dou
             case 11 -> PageSize.A5;
             case 12 -> mm(257, 364);
             case 13 -> mm(182, 257);
-            case 14 -> new PageSize(612, 936);
+            case 14, 41 -> new PageSize(612, 936);
             case 15 -> mm(215, 275);
             case 16 -> new PageSize(720, 1008);
             case 18 -> new PageSize(612, 792);
+            case 19 -> new PageSize(279, 639);
             case 20 -> new PageSize(297, 684);
+            case 21 -> new PageSize(324, 747);
+            case 22 -> new PageSize(342, 792);
+            case 23 -> new PageSize(360, 828);
             case 24 -> new PageSize(1224, 1584);
             case 25 -> new PageSize(1584, 2448);
             case 26 -> new PageSize(2448, 3168);
@@ -193,8 +201,16 @@ record PageSetup(PageSize paper, PageSize output, double left, double right, dou
             case 29 -> mm(324, 458);
             case 30 -> mm(229, 324);
             case 31 -> mm(114, 162);
-            case 33 -> mm(250, 353);
+            case 32 -> mm(114, 229);
+            case 33, 42 -> mm(250, 353);
             case 34 -> mm(176, 250);
+            case 35 -> mm(176, 125);
+            case 36 -> mm(110, 230);
+            case 37 -> new PageSize(279, 540);
+            case 38 -> new PageSize(261, 468);
+            case 39 -> new PageSize(1071, 792);
+            case 40 -> new PageSize(612, 864);
+            case 43 -> mm(200, 148);
             case 66 -> mm(420, 594);
             case 70 -> mm(105, 148);
             default -> DEFAULT_PAPER;
