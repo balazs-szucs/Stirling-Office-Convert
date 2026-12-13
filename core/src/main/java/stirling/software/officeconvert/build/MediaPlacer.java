@@ -1,16 +1,22 @@
 package stirling.software.officeconvert.build;
 
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Point2D;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 
+import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 
 import stirling.software.officeconvert.Pictures;
+import stirling.software.officeconvert.extract.AltTexts;
 import stirling.software.officeconvert.extract.PageData;
 import stirling.software.officeconvert.extract.PageGraphics.ImageDraw;
 import stirling.software.officeconvert.extract.PageGraphics;
@@ -27,6 +33,8 @@ final class MediaPlacer {
     private final MediaEncoder media;
     private final DocSink sink;
     private final ParagraphFactory paragraphs;
+
+    private final Map<Integer, List<AltTexts.Alt>> harvestedAlts = new HashMap<>();
 
     MediaPlacer(PDDocument document, float figureDpi, Pictures pictures, DocSink sink, ParagraphFactory paragraphs) {
         this(document, figureDpi, pictures, sink, paragraphs, false);
@@ -82,7 +90,10 @@ final class MediaPlacer {
         if (item instanceof PageLayout.ImageItem im) {
             ImageDraw d = im.draw();
             if (d.skewed()) {
-                return figurePicture(new Box(d.clipX(), d.clipTop(), d.clipRight(), d.clipBottom()), page, toDisplay, false);
+                Box box = new Box(d.clipX(), d.clipTop(), d.clipRight(), d.clipBottom());
+                Picture pic = figurePicture(box, page, toDisplay, false);
+                applyHarvestedAlt(pic, page, toDisplay, box, d.key());
+                return pic;
             }
             Object key = mediaKey(d);
             Picture.MediaRef ref = sink.media(key);
@@ -109,6 +120,8 @@ final class MediaPlacer {
                 pic.width = d.clipRight() - d.clipX();
                 pic.height = d.clipBottom() - d.clipTop();
             }
+            applyHarvestedAlt(pic, page, toDisplay,
+                    new Box(d.clipX(), d.clipTop(), d.clipRight(), d.clipBottom()), d.key());
             return pic;
         }
         if (item instanceof PageLayout.FigureItem fi && fi.paper()) {
@@ -123,10 +136,82 @@ final class MediaPlacer {
             Picture pic = figurePicture(fi.box(), page, toDisplay, !fi.backdrop());
             if (pic != null && !fi.backdrop()) {
                 pic.description = FigureWords.text(page, fi.box());
+                applyHarvestedAlt(pic, page, toDisplay, fi.box(), null);
             }
             return pic;
         }
         return null;
+    }
+
+    // Alternative text carried outside the structure tree: a marked-content
+    // /Alt or an annotation lying over this picture wins over the XObject's
+    // own /Alt. Glyphs painted inside a figure box (chart labels) still win
+    // over all three, as they are the visible description already collected.
+    private void applyHarvestedAlt(Picture pic, PageData page, AffineTransform toDisplay, Box box, COSBase key) {
+        if (pic == null || pic.description != null && !pic.description.isBlank()) {
+            return;
+        }
+        String alt = harvestedAlt(page, toDisplay, box);
+        if (alt == null) {
+            alt = AltTexts.xObjectAlt(key);
+        }
+        if (alt != null) {
+            pic.description = alt;
+        }
+    }
+
+    private String harvestedAlt(PageData page, AffineTransform toDisplay, Box box) {
+        if (toDisplay == null) {
+            return null;
+        }
+        List<AltTexts.Alt> alts = harvestedAlts.computeIfAbsent(page.index(),
+                i -> AltTexts.onPage(document, i));
+        String best = null;
+        int bestRank = Integer.MAX_VALUE;
+        float bestScore = 0f;
+        for (AltTexts.Alt alt : alts) {
+            Box shown = userBox(alt, toDisplay);
+            if (shown == null) {
+                continue;
+            }
+            // A page-wide annotation centred on the page must not claim every
+            // picture it happens to cover; an annotation describing one
+            // picture has a comparable extent.
+            if (alt.rank() == AltTexts.RANK_ANNOT && shown.area() > 9f * box.area()) {
+                continue;
+            }
+            float score;
+            if (box.grow(4f).contains(shown.centreX(), shown.centreY())) {
+                score = 1f;
+            } else {
+                float area = Math.min(shown.area(), box.area());
+                score = area <= 0 ? 0f : shown.overlapArea(box) / area;
+            }
+            if (score >= 0.5f && (alt.rank() < bestRank || alt.rank() == bestRank && score > bestScore)) {
+                bestRank = alt.rank();
+                bestScore = score;
+                best = alt.text();
+            }
+        }
+        return best;
+    }
+
+    private static Box userBox(AltTexts.Alt alt, AffineTransform toDisplay) {
+        float minX = Float.MAX_VALUE;
+        float minY = Float.MAX_VALUE;
+        float maxX = -Float.MAX_VALUE;
+        float maxY = -Float.MAX_VALUE;
+        for (float[] corner : new float[][] {
+            {alt.left(), alt.bottom()}, {alt.right(), alt.bottom()},
+            {alt.left(), alt.top()}, {alt.right(), alt.top()}}) {
+            Point2D p = toDisplay.transform(
+                    new Point2D.Float(corner[0], corner[1]), null);
+            minX = Math.min(minX, (float) p.getX());
+            minY = Math.min(minY, (float) p.getY());
+            maxX = Math.max(maxX, (float) p.getX());
+            maxY = Math.max(maxY, (float) p.getY());
+        }
+        return new Box(minX, minY, maxX, maxY);
     }
 
     Picture veil(PageLayout.Veil veil, PageData page, List<Box> shown) throws IOException {
