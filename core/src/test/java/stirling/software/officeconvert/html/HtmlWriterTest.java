@@ -118,6 +118,14 @@ class HtmlWriterTest {
         assertEquals("'Times New Roman', 'Liberation Serif', 'Tinos', serif", HtmlText.family("Times New Roman"));
         assertEquals("'Courier New', 'Liberation Mono', 'Cousine', monospace", HtmlText.family("Courier New"));
         assertEquals("'Georgia', serif", HtmlText.family("Georgia"));
+        // serif office faces whose names carry no serif keyword still end in serif
+        assertEquals("'Palatino Linotype', serif", HtmlText.family("Palatino Linotype"));
+        assertEquals("'Constantia', serif", HtmlText.family("Constantia"));
+        assertEquals("'Baskerville Old Face', serif", HtmlText.family("Baskerville Old Face"));
+        assertEquals("'Minion Pro', serif", HtmlText.family("Minion Pro"));
+        assertEquals("'Century Schoolbook', serif", HtmlText.family("Century Schoolbook"));
+        // ...while the gothic is a sans
+        assertEquals("'Century Gothic', sans-serif", HtmlText.family("Century Gothic"));
     }
 
     @Test

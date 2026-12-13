@@ -81,7 +81,10 @@ final class HtmlText {
             return "sans-serif";
         }
         boolean serif = n.contains("times") || n.contains("serif") || n.contains("georgia") || n.contains("garamond")
-                || n.contains("cambria") || n.contains("roman") || n.contains("book");
+                || n.contains("cambria") || n.contains("roman") || n.contains("book") || n.contains("palatino")
+                || n.contains("constantia") || n.contains("baskerville") || n.contains("caslon")
+                || n.contains("minion") || n.contains("mincho") || n.contains("song")
+                || n.contains("century") && !n.contains("gothic");
         return serif ? "serif" : "sans-serif";
     }
 
