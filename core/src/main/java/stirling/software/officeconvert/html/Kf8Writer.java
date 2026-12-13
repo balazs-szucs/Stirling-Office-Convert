@@ -1,14 +1,21 @@
 package stirling.software.officeconvert.html;
 
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -19,6 +26,17 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.plugins.jpeg.JPEGImageWriteParam;
+import javax.imageio.stream.ImageOutputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
+
+import stirling.software.officeconvert.build.RgbPixels;
+import stirling.software.officeconvert.extract.Jpeg;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.sink.Timestamps;
 
@@ -29,6 +47,23 @@ final class Kf8Writer {
     static final int CHUNK = 8192;
 
     static final int MAX_RECORDS = 65_000;
+
+    // The densest Kindle screens run at 300 ppi, and the largest Kindle panel is 2480 px on its
+    // long side (Scribe portrait height; Fire HDX is 2560 px wide), so a picture shown at a given
+    // size never needs more than the size below at 300 ppi, nor more than 2560 px on either side.
+    private static final int DISPLAY_DPI = 300;
+
+    private static final int MAX_LONG_SIDE = 2560;
+
+    private static final double FAR_LARGER = 1.25;
+
+    private static final long MAX_DECODE_PIXELS = 32_000_000L;
+
+    private static final Pattern STYLE = Pattern.compile("\\sstyle=\"([^\"]*)\"");
+
+    private static final Pattern STYLE_WIDTH = Pattern.compile("\\bwidth:([0-9]+(?:\\.[0-9]+)?)pt");
+
+    private static final Pattern STYLE_HEIGHT = Pattern.compile("\\bheight:([0-9]+(?:\\.[0-9]+)?)pt");
 
     private static final String POS = "kindle:pos:fid:&&&&:off:&&&&&&&&&&";
 
@@ -70,6 +105,7 @@ final class Kf8Writer {
     private final List<TocEntry> toc = new ArrayList<>();
     private final Map<String, Integer> resources = new HashMap<>();
     private final List<ZipEntry> resourceEntries = new ArrayList<>();
+    private final Map<String, Integer> displayLongSides = new HashMap<>();
     private final List<byte[]> flows = new ArrayList<>();
     private final Map<String, Integer> svgFlows = new HashMap<>();
     private final List<Target> links = new ArrayList<>();
@@ -253,6 +289,10 @@ final class Kf8Writer {
                 index = resourceEntries.size();
                 resources.put(path, index);
             }
+            int shown = displayLongSide(attrs);
+            if (shown > 0) {
+                displayLongSides.merge(path, shown, Math::max);
+            }
             String mime = lower.endsWith(".png") ? "image/png" : lower.endsWith(".gif") ? "image/gif" : "image/jpeg";
             replacement = "kindle:embed:" + base32(index, 4) + "?mime=" + mime;
         }
@@ -262,6 +302,169 @@ final class Kf8Writer {
     private static ZipEntry resource(ZipFile zip, String name) {
         ZipEntry e = zip.getEntry(name);
         return e == null || e.getSize() < 0 || e.getSize() > Integer.MAX_VALUE - 16 ? null : e;
+    }
+
+    private static int displayLongSide(String attrs) {
+        Matcher style = STYLE.matcher(attrs);
+        if (!style.find()) {
+            return -1;
+        }
+        String css = style.group(1);
+        double longest = 0;
+        Matcher w = STYLE_WIDTH.matcher(css);
+        if (w.find()) {
+            longest = Math.max(longest, Double.parseDouble(w.group(1)));
+        }
+        Matcher h = STYLE_HEIGHT.matcher(css);
+        if (h.find()) {
+            longest = Math.max(longest, Double.parseDouble(h.group(1)));
+        }
+        if (!(longest > 0)) {
+            return -1;
+        }
+        long px = (long) Math.ceil(longest * DISPLAY_DPI / 72.0);
+        return (int) Math.min(MAX_LONG_SIDE, Math.max(1, px));
+    }
+
+    // A picture far larger than the size it is shown at (or than any Kindle panel, when its tag
+    // carries no size) is re-encoded at that display size; anything else is copied verbatim, so
+    // ordinary pictures keep their original bytes. A picture that cannot be decoded, or whose
+    // scaled copy would not be smaller, also keeps its original bytes.
+    private List<byte[]> scaledResources(ZipFile zip) throws IOException {
+        List<byte[]> scaled = new ArrayList<>(resourceEntries.size());
+        for (int i = 0; i < resourceEntries.size(); i++) {
+            scaled.add(null);
+        }
+        Map<Integer, String> paths = new HashMap<>();
+        resources.forEach((path, index) -> paths.put(index, path));
+        for (int i = 0; i < resourceEntries.size(); i++) {
+            PdfFiles.stopIfInterrupted();
+            String path = paths.get(i + 1);
+            ZipEntry entry = resourceEntries.get(i);
+            byte[] copy = path == null ? null : scaledResource(zip, entry, path);
+            if (copy != null && copy.length < entry.getSize()) {
+                scaled.set(i, copy);
+            }
+        }
+        return scaled;
+    }
+
+    private byte[] scaledResource(ZipFile zip, ZipEntry entry, String path) throws IOException {
+        String lower = path.toLowerCase(Locale.ROOT);
+        boolean jpeg = lower.endsWith(".jpg") || lower.endsWith(".jpeg");
+        boolean png = lower.endsWith(".png");
+        if (!jpeg && !png) {
+            return null;
+        }
+        int[] dims;
+        try (InputStream in = zip.getInputStream(entry)) {
+            dims = jpeg ? jpegDims(in) : pngDims(in);
+        }
+        if (dims == null || dims[0] < 1 || dims[1] < 1 || (long) dims[0] * dims[1] > MAX_DECODE_PIXELS) {
+            return null;
+        }
+        int target = displayLongSides.getOrDefault(path, MAX_LONG_SIDE);
+        int longest = Math.max(dims[0], dims[1]);
+        if (longest <= FAR_LARGER * target) {
+            return null;
+        }
+        double scale = (double) target / longest;
+        int w = Math.max(1, (int) Math.round(dims[0] * scale));
+        int h = Math.max(1, (int) Math.round(dims[1] * scale));
+        byte[] bytes;
+        try (InputStream in = zip.getInputStream(entry)) {
+            bytes = in.readAllBytes();
+        }
+        BufferedImage img;
+        // Memory-cached streams keep document bytes out of ImageIO's temp-file cache; read closes its input
+        try {
+            img = ImageIO.read(new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes)));
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        if (img == null) {
+            return null;
+        }
+        try {
+            BufferedImage shown = new BufferedImage(w, h,
+                    jpeg || !img.getColorModel().hasAlpha() ? alphaFreeType(img) : BufferedImage.TYPE_INT_ARGB);
+            Graphics2D g = shown.createGraphics();
+            try {
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+                if (jpeg) {
+                    g.setColor(Color.WHITE);
+                    g.fillRect(0, 0, w, h);
+                }
+                g.drawImage(img, 0, 0, w, h, null);
+            } finally {
+                g.dispose();
+            }
+            return jpeg ? jpeg(shown) : png(shown);
+        } catch (IOException | RuntimeException e) {
+            if (e instanceof InterruptedIOException stop) {
+                throw stop;
+            }
+            return null;
+        }
+    }
+
+    private static int alphaFreeType(BufferedImage img) {
+        return img.getType() == BufferedImage.TYPE_BYTE_GRAY ? BufferedImage.TYPE_BYTE_GRAY
+                : BufferedImage.TYPE_INT_RGB;
+    }
+
+    private static int[] jpegDims(InputStream in) throws IOException {
+        Jpeg.Frame f = Jpeg.frame(in);
+        return f == null || f.width() < 1 || f.height() < 1 ? null : new int[] {f.width(), f.height()};
+    }
+
+    private static int[] pngDims(InputStream in) throws IOException {
+        byte[] head = in.readNBytes(24);
+        byte[] signature = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+        if (head.length < 24 || !"IHDR".equals(new String(head, 12, 4, StandardCharsets.US_ASCII))) {
+            return null;
+        }
+        for (int i = 0; i < signature.length; i++) {
+            if (head[i] != signature[i]) {
+                return null;
+            }
+        }
+        int w = (head[16] & 0xFF) << 24 | (head[17] & 0xFF) << 16 | (head[18] & 0xFF) << 8 | head[19] & 0xFF;
+        int h = (head[20] & 0xFF) << 24 | (head[21] & 0xFF) << 16 | (head[22] & 0xFF) << 8 | head[23] & 0xFF;
+        return w < 1 || h < 1 ? null : new int[] {w, h};
+    }
+
+    private static byte[] jpeg(BufferedImage img) throws IOException {
+        Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
+        if (!writers.hasNext()) {
+            return png(img);
+        }
+        ImageWriter writer = writers.next();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {
+            writer.setOutput(ios);
+            ImageWriteParam param = writer.getDefaultWriteParam();
+            param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+            param.setCompressionQuality(0.9f);
+            if (param instanceof JPEGImageWriteParam jpegParam) {
+                jpegParam.setOptimizeHuffmanTables(true);
+            }
+            writer.write(null, new IIOImage(RgbPixels.forJpeg(img), null, null), param);
+        } finally {
+            writer.dispose();
+        }
+        return out.toByteArray();
+    }
+
+    private static byte[] png(BufferedImage img) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {
+            if (!ImageIO.write(img, "png", ios)) {
+                throw new IOException("No PNG writer");
+            }
+        }
+        return out.toByteArray();
     }
 
     private void write(ZipFile zip, OutputStream out) throws IOException {
@@ -369,7 +572,7 @@ final class Kf8Writer {
         }
         records.set(0, recordZero(all.length, textRecords, firstNonBook, firstResource, fdst, flowTable.size(), fcis,
                 flis, ncxIndex, chunkIndex, skeletonIndex, guideIndex));
-        pdb(records, zip, firstResource, out);
+        pdb(records, zip, firstResource, scaledResources(zip), out);
     }
 
     private List<String> split(String body) {
@@ -689,7 +892,8 @@ final class Kf8Writer {
         return 1;
     }
 
-    private void pdb(List<byte[]> records, ZipFile zip, int firstResource, OutputStream out) throws IOException {
+    private void pdb(List<byte[]> records, ZipFile zip, int firstResource, List<byte[]> scaled,
+            OutputStream out) throws IOException {
         ByteArrayOutputStream h = new ByteArrayOutputStream();
         byte[] name = new byte[32];
         byte[] ascii = title.replaceAll("[^A-Za-z0-9]+", "_").getBytes(StandardCharsets.US_ASCII);
@@ -712,7 +916,8 @@ final class Kf8Writer {
         for (int i = 0; i < records.size(); i++) {
             Kf8Index.u32(h, offset);
             Kf8Index.u32(h, 2L * i);
-            offset += records.get(i) != null ? records.get(i).length : resourceEntries.get(i - firstResource).getSize();
+            byte[] copy = records.get(i) != null ? records.get(i) : scaled.get(i - firstResource);
+            offset += copy != null ? copy.length : resourceEntries.get(i - firstResource).getSize();
         }
         h.writeBytes(new byte[2]);
         out.write(h.toByteArray());
@@ -722,6 +927,11 @@ final class Kf8Writer {
                 continue;
             }
             PdfFiles.stopIfInterrupted();
+            byte[] copy = scaled.get(i - firstResource);
+            if (copy != null) {
+                out.write(copy);
+                continue;
+            }
             ZipEntry e = resourceEntries.get(i - firstResource);
             try (InputStream in = zip.getInputStream(e)) {
                 if (in.transferTo(out) != e.getSize()) {
