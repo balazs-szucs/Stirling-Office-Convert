@@ -53,6 +53,10 @@ final class Jbig2Generic {
     }
 
     static void header(ByteArrayOutputStream s, int number, int type, int length, int referred) {
+        header(s, number, type, length, referred, 1);
+    }
+
+    static void header(ByteArrayOutputStream s, int number, int type, int length, int referred, int page) {
         int32(s, number);
         s.write(type);
         if (referred < 0) {
@@ -61,7 +65,7 @@ final class Jbig2Generic {
             s.write(0x20);
             s.write(referred);
         }
-        s.write(1);
+        s.write(page);
         int32(s, length);
     }
 

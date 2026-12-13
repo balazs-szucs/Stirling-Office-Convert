@@ -14,7 +14,7 @@ import org.apache.pdfbox.cos.COSName;
 
 final class Codecs {
 
-    record Encoded(LineArt.Codec codec, byte[] data, COSName filter, COSDictionary parameters) {}
+    record Encoded(LineArt.Codec codec, byte[] data, COSName filter, COSDictionary parameters, boolean jbig2Globals) {}
 
     private Codecs() {}
 
@@ -62,7 +62,19 @@ final class Codecs {
             symbolsFuture.cancel(true);
         }
         byte[] data = symbols != null && symbols.length < generic.length ? symbols : generic;
-        return new Encoded(LineArt.Codec.JBIG2, data, COSName.JBIG2_DECODE, null);
+        return new Encoded(LineArt.Codec.JBIG2, data, COSName.JBIG2_DECODE, null, false);
+    }
+
+    static Encoded jbig2Shared(Bitmap bitmap, Jbig2Symbols.Shared shared) {
+        byte[] sharedData = shared.encode(bitmap);
+        if (sharedData == null) {
+            return jbig2(bitmap);
+        }
+        Encoded standalone = jbig2(bitmap);
+        if (sharedData.length < standalone.data().length) {
+            return new Encoded(LineArt.Codec.JBIG2, sharedData, COSName.JBIG2_DECODE, null, true);
+        }
+        return standalone;
     }
 
     static Encoded g4(Bitmap bitmap) {
@@ -78,7 +90,7 @@ final class Codecs {
         parameters.setInt(COSName.K, -1);
         parameters.setInt(COSName.COLUMNS, bitmap.width());
         parameters.setInt(COSName.ROWS, bitmap.height());
-        return new Encoded(LineArt.Codec.CCITT_G4, data, COSName.CCITTFAX_DECODE, parameters);
+        return new Encoded(LineArt.Codec.CCITT_G4, data, COSName.CCITTFAX_DECODE, parameters, false);
     }
 
     static Encoded flate(Bitmap bitmap) {
@@ -112,9 +124,9 @@ final class Codecs {
             parameters.setInt(COSName.COLORS, 1);
             parameters.setInt(COSName.BITS_PER_COMPONENT, 1);
             parameters.setInt(COSName.COLUMNS, bitmap.width());
-            return new Encoded(LineArt.Codec.FLATE, up, COSName.FLATE_DECODE, parameters);
+            return new Encoded(LineArt.Codec.FLATE, up, COSName.FLATE_DECODE, parameters, false);
         }
-        return direct == null ? null : new Encoded(LineArt.Codec.FLATE, direct, COSName.FLATE_DECODE, null);
+        return direct == null ? null : new Encoded(LineArt.Codec.FLATE, direct, COSName.FLATE_DECODE, null, false);
     }
 
     private static byte[] deflate(Bitmap bitmap, boolean predicted, int level, long shorterThan) {

@@ -262,6 +262,8 @@ public final class LineArt {
         JpxImageIO.install();
         ImageWalk.Walk walk = ImageWalk.walk(document);
         List<ImageWalk.Found> found = walk.images();
+        Jbig2Symbols.Shared shared = sharedDictionary(found, options);
+        COSStream globalsStream = null;
         Map<Codec, Integer> codecs = new EnumMap<>(Codec.class);
         List<String> warnings = new ArrayList<>();
         long before = 0;
@@ -278,7 +280,7 @@ public final class LineArt {
             long length = stream.getLength();
             Codecs.Encoded encoded;
             try {
-                encoded = convert(document, f, options, warnings);
+                encoded = convert(document, f, options, warnings, shared);
             } catch (IOException | RuntimeException e) {
                 rethrowCancelled(e);
                 if (tooLarge(e)) {
@@ -296,6 +298,18 @@ public final class LineArt {
             converted++;
             before += length;
             after += encoded.data().length;
+            if (encoded.jbig2Globals() && shared != null) {
+                if (globalsStream == null) {
+                    globalsStream = document.getDocument().createCOSStream();
+                    try (OutputStream os = globalsStream.createRawOutputStream()) {
+                        os.write(shared.globals());
+                    }
+                    after += shared.globals().length;
+                }
+                COSDictionary parms = new COSDictionary();
+                parms.setItem(COSName.JBIG2_GLOBALS, globalsStream);
+                stream.setItem(COSName.DECODE_PARMS, parms);
+            }
             codecs.merge(encoded.codec(), 1, Integer::sum);
             jbig2 |= encoded.codec() == Codec.JBIG2;
         }
@@ -357,8 +371,44 @@ public final class LineArt {
         PdfFiles.stopIfInterrupted();
     }
 
-    private static Codecs.Encoded convert(PDDocument document, ImageWalk.Found f, Options options, List<String> warnings)
-            throws IOException {
+    private static final class Prepared implements AutoCloseable {
+
+        private final COSStream stream;
+        private final Bitmap bitmap;
+        private final Source source;
+        private final boolean alreadyBilevel;
+        private final PDColorSpace colourSpace;
+        private final COSStream soft;
+        private final boolean matte;
+        private final int rows;
+        private final Admission.Ticket ticket;
+
+        private Prepared(COSStream stream, Bitmap bitmap, Source source, boolean alreadyBilevel,
+                PDColorSpace colourSpace, COSStream soft, boolean matte, int rows, Admission.Ticket ticket) {
+            this.stream = stream;
+            this.bitmap = bitmap;
+            this.source = source;
+            this.alreadyBilevel = alreadyBilevel;
+            this.colourSpace = colourSpace;
+            this.soft = soft;
+            this.matte = matte;
+            this.rows = rows;
+            this.ticket = ticket;
+        }
+
+        @Override
+        public void close() {
+            ticket.close();
+        }
+    }
+
+    private static void warn(List<String> warnings, String message) {
+        if (warnings != null) {
+            warnings.add(message);
+        }
+    }
+
+    private static Prepared prepare(ImageWalk.Found f, Options options, List<String> warnings) throws IOException {
         COSStream stream = f.stream();
         if (stream.getBoolean(COSName.IMAGE_MASK, false) || stream.getDictionaryObject(COSName.F) != null
                 || !StrictFilters.decodable(stream)) {
@@ -370,7 +420,7 @@ public final class LineArt {
             return null;
         }
         if (pixels > options.maxPixels()) {
-            warnings.add("Page " + f.page() + ": a " + image.getWidth() + "x" + image.getHeight()
+            warn(warnings, "Page " + f.page() + ": a " + image.getWidth() + "x" + image.getHeight()
                     + " image is larger than " + options.maxPixels() + " pixels and was left as it was");
             return null;
         }
@@ -396,7 +446,7 @@ public final class LineArt {
             }
         }
         if (band > budget) {
-            warnings.add("Page " + f.page() + ": a " + w + "x" + h
+            warn(warnings, "Page " + f.page() + ": a " + w + "x" + h
                     + " image has rows too wide to convert in the memory available and was left as it was");
             return null;
         }
@@ -404,22 +454,57 @@ public final class LineArt {
         Admission.Ticket ticket = Admission.jvm().enter(pixels / 8 * 4 + band + kept);
         try {
             Bitmap bitmap = Binarizer.binarize(source, options, rows, rows >= h || kept > 0);
-            Codecs.Encoded encoded = Codecs.encode(bitmap, options.codec());
-            if (alreadyBilevel && encoded.data().length >= stream.getLength()) {
+            return new Prepared(stream, bitmap, source, alreadyBilevel, colourSpace, soft, matte, rows, ticket);
+        } catch (IOException | RuntimeException | Error e) {
+            ticket.close();
+            throw e;
+        }
+    }
+
+    private static Jbig2Symbols.Shared sharedDictionary(List<ImageWalk.Found> found, Options options)
+            throws IOException {
+        if (options.codec() != Codec.JBIG2 || found.size() < 2) {
+            return null;
+        }
+        Jbig2Symbols.Census census = new Jbig2Symbols.Census();
+        int limit = Math.min(found.size(), Math.max(0, options.maxImages()));
+        for (int i = 0; i < limit; i++) {
+            PdfFiles.stopIfInterrupted();
+            try (Prepared prepared = prepare(found.get(i), options, null)) {
+                if (prepared != null) {
+                    census.add(prepared.bitmap);
+                }
+            } catch (IOException | RuntimeException e) {
+                rethrowCancelled(e);
+            }
+        }
+        return census.finish();
+    }
+
+    private static Codecs.Encoded convert(PDDocument document, ImageWalk.Found f, Options options,
+            List<String> warnings, Jbig2Symbols.Shared shared) throws IOException {
+        try (Prepared prepared = prepare(f, options, warnings)) {
+            if (prepared == null) {
                 return null;
             }
-            COSStream keyMask = soft == null && stream.getDictionaryObject(COSName.MASK) instanceof COSArray
-                    ? keyMask(document, source, rows, options.codec()) : null;
-            rewrite(stream, encoded, colour(bitmap, colourSpace, options.inkColour()), null);
+            COSStream stream = prepared.stream;
+            Bitmap bitmap = prepared.bitmap;
+            Codecs.Encoded encoded = shared != null ? Codecs.jbig2Shared(bitmap, shared)
+                    : Codecs.encode(bitmap, options.codec());
+            if (prepared.alreadyBilevel && encoded.data().length >= stream.getLength()) {
+                return null;
+            }
+            COSStream keyMask = prepared.soft == null
+                    && stream.getDictionaryObject(COSName.MASK) instanceof COSArray
+                            ? keyMask(document, prepared.source, prepared.rows, options.codec()) : null;
+            rewrite(stream, encoded, colour(bitmap, prepared.colourSpace, options.inkColour()), null);
             if (keyMask != null) {
                 stream.setItem(COSName.MASK, keyMask);
             }
-            if (matte) {
-                stream.setItem(COSName.SMASK, withoutMatte(document, soft));
+            if (prepared.matte) {
+                stream.setItem(COSName.SMASK, withoutMatte(document, prepared.soft));
             }
             return encoded;
-        } finally {
-            ticket.close();
         }
     }
 
