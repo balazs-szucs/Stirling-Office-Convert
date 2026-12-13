@@ -24,6 +24,7 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -347,5 +348,76 @@ class HtmlToPdfTest {
     @Test
     void notHtmlIsRefused() {
         assertThrows(IOException.class, () -> convert("binary.html", new byte[] {'P', 'K', 3, 4, 0, 0}));
+    }
+
+    private record Glyph(float size, float y) {}
+
+    private java.util.Map<String, Glyph> glyphs(String name, String html) throws IOException {
+        convert(name, html);
+        java.util.Map<String, Glyph> out = new java.util.LinkedHashMap<>();
+        try (PDDocument doc = Loader.loadPDF(dir.resolve(name + ".pdf").toFile())) {
+            new PDFTextStripper() {
+                @Override
+                protected void processTextPosition(TextPosition p) {
+                    out.putIfAbsent(p.getUnicode(), new Glyph(p.getFontSizeInPt(), p.getYDirAdj()));
+                }
+            }.getText(doc);
+        }
+        return out;
+    }
+
+    @Test
+    void rubyAnnotationUsesUaHalfSizeAndItsBracketsAreHidden() throws IOException {
+        String html = "<p style='font-size:32px'><ruby>\u6F22\u5B57<rp>(</rp><rt>\u304B\u3093\u3058</rt><rp>)</rp></ruby>"
+                + "\u306E\u8AAD\u307F</p>";
+        Pdf pdf = convert("ruby.html", html);
+        assertTrue(pdf.text().contains("\u6F22\u5B57"), pdf.text());
+        assertTrue(pdf.text().contains("\u304B\u3093\u3058"), pdf.text());
+        assertFalse(pdf.text().contains("("), pdf.text());
+        java.util.Map<String, Glyph> g = glyphs("ruby2.html", html);
+        Glyph base = g.get("\u6F22");
+        Glyph ann = g.get("\u304B");
+        assertTrue(base != null && ann != null, g.toString());
+        float ratio = ann.size() / base.size();
+        assertTrue(ratio > 0.35f && ratio < 0.65f, "annotation at UA half size: base=" + base + " ann=" + ann);
+        assertTrue(Math.abs(ann.y() - base.y()) < 1.5f, "annotation on the base line: base=" + base + " ann=" + ann);
+        // an rp with no ruby around it keeps its brackets
+        Pdf outside = convert("rp.html", "<p>\u524D<rp>(</rp>\u5F8C</p>");
+        assertTrue(outside.text().contains("(\u5F8C"), outside.text());
+    }
+
+    @Test
+    void nestedRubyAnnotationIsHalfSizeAndItsBracketsAreHidden() throws IOException {
+        String html = "<p style='font-size:32px'><ruby>\u5916<ruby>\u6771\u4EAC<rp>(</rp><rt>\u3068\u3046\u304D\u3087\u3046</rt>"
+                + "<rp>)</rp></ruby>\u5B57<rp>(</rp><rt>\u304B\u3093\u3058</rt><rp>)</rp></ruby></p>";
+        Pdf pdf = convert("ruby-nested.html", html);
+        assertTrue(pdf.text().contains("\u5916") && pdf.text().contains("\u6771\u4EAC")
+                && pdf.text().contains("\u5B57"), pdf.text());
+        assertTrue(pdf.text().contains("\u3068\u3046\u304D\u3087\u3046") && pdf.text().contains("\u304B\u3093\u3058"),
+                pdf.text());
+        assertFalse(pdf.text().contains("("), pdf.text());
+        java.util.Map<String, Glyph> g = glyphs("ruby-nested2.html", html);
+        Glyph innerBase = g.get("\u6771");
+        Glyph innerAnn = g.get("\u3068");
+        Glyph outerAnn = g.get("\u304B");
+        assertTrue(innerBase != null && innerAnn != null && outerAnn != null, g.toString());
+        float innerRatio = innerAnn.size() / innerBase.size();
+        assertTrue(innerRatio > 0.35f && innerRatio < 0.65f,
+                "inner annotation at half its ruby's size: " + innerRatio + " " + g);
+        float outerRatio = outerAnn.size() / innerBase.size();
+        assertTrue(outerRatio > 0.35f && outerRatio < 0.65f,
+                "outer annotation at half the base size: " + outerRatio + " " + g);
+    }
+
+    @Test
+    void authorRtSizeWinsOverTheUaHalfSize() throws IOException {
+        String html = "<style>rt { font-size: 75% }</style>"
+                + "<p style='font-size:32px'><ruby>\u6F22\u5B57<rt>\u304B\u3093\u3058</rt></ruby></p>";
+        java.util.Map<String, Glyph> g = glyphs("ruby-author.html", html);
+        Glyph base = g.get("\u6F22");
+        Glyph ann = g.get("\u304B");
+        assertTrue(base != null && ann != null, g.toString());
+        float ratio = ann.size() / base.size();
+        assertTrue(ratio > 0.65f && ratio < 0.9f, "author rt size wins over the UA half: " + ratio + " " + g);
     }
 }

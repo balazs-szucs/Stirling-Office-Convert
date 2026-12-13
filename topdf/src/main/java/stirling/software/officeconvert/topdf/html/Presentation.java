@@ -39,6 +39,12 @@ final class Presentation {
             out.put("color", "#0000ee");
             out.put("text-decoration", "underline");
         }
+        // rp carries the fallback brackets for renderers without ruby; inside a ruby the annotation is
+        // shown, so the brackets stay hidden unless the book's own rules ask for them. A nested ruby
+        // hides its own rp the same way: its parent is the inner ruby element.
+        if ("rp".equals(e.normalName()) && e.parent() != null && "ruby".equals(e.parent().normalName())) {
+            out.put("display", "none");
+        }
         attributes(e, out);
     }
 
@@ -79,6 +85,11 @@ final class Presentation {
             case "big" -> out.put("font-size", "larger");
             case "sub" -> out.put("vertical-align", "sub");
             case "sup" -> out.put("vertical-align", "super");
+            // A browser sets ruby annotations at half the base size (the UA sheet's rt rule); this flow
+            // has no annotation box, so they follow their base inline at that size, nested ones at half
+            // of their own ruby's size. No vertical-align super: the renderer draws scripts at two
+            // thirds of their size, which would shrink an author's rt size too
+            case "rt", "rtc" -> out.put("font-size", "50%");
             case "mark" -> out.put("background-color", "yellow");
             case "th" -> {
                 out.put("font-weight", "bold");
