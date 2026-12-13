@@ -340,7 +340,16 @@ public final class FontLibrary {
     }
 
     public FontFace fallback(int codePoint, boolean bold, boolean italic) {
-        long key = (long) codePoint << 2 | (bold ? 2 : 0) | (italic ? 1 : 0);
+        return fallback(codePoint, bold, italic, new String[0]);
+    }
+
+    // likeFamilies steer the Simplified/Traditional choice for Han (see Substitutes.preference), so the
+    // cache key carries the variant alongside the codepoint: one document may need both orders
+    private FontFace fallback(int codePoint, boolean bold, boolean italic, String... likeFamilies) {
+        int preference = Substitutes.preference(codePoint, likeFamilies);
+        boolean serif = preference > 0 && Substitutes.serifTraditional(likeFamilies);
+        long key = (long) codePoint << 4 | (preference > 0 ? 8 : 0) | (serif ? 4 : 0) | (bold ? 2 : 0)
+                | (italic ? 1 : 0);
         Optional<FontFace> known = fallbacks.get(key);
         if (known != null) {
             return known.orElse(null);
@@ -349,7 +358,7 @@ public final class FontLibrary {
         FontFace found = null;
         FontFace light = null;
         List<Object> lights = new ArrayList<>();
-        for (String family : Substitutes.script(codePoint)) {
+        for (String family : Substitutes.script(codePoint, likeFamilies)) {
             List<FontEntry> entries = candidates(family, bold, italic);
             if (codePoint > 0xFF && entries.stream().noneMatch(e -> e.mayCover(codePoint))) {
                 continue;
@@ -377,6 +386,7 @@ public final class FontLibrary {
                 }
             }
         }
+        FontFace crossVariant = null;
         if (found == null) {
             int loads = 0;
             for (FontEntry e : usable) {
@@ -386,10 +396,19 @@ public final class FontLibrary {
                 FontFace f = face(e, e.family(), bold, italic, null);
                 if (f != null && f.covers(codePoint)) {
                     if (!Weights.tooLight(null, f)) {
-                        found = f;
-                        break;
+                        int variant = Substitutes.familyVariant(e.family());
+                        if (variant == 0 || preference == 0 || variant == preference) {
+                            found = f;
+                            break;
+                        }
+                        // A face of the other Chinese variant: keep it as the last resort (it still beats a
+                        // box) but let a same-variant face found later in the scan win
+                        if (crossVariant == null) {
+                            crossVariant = f;
+                        }
+                    } else {
+                        light = light == null ? f : light;
                     }
-                    light = light == null ? f : light;
                 }
                 if (++loads >= FALLBACK_LOADS) {
                     break;
@@ -397,7 +416,7 @@ public final class FontLibrary {
             }
         }
         if (found == null) {
-            found = light;
+            found = crossVariant != null ? crossVariant : light;
         }
         remember(fallbacks, key, Optional.ofNullable(found), misses);
         return found;
@@ -413,7 +432,8 @@ public final class FontLibrary {
         if (symbol != null) {
             return symbol;
         }
-        FontFace f = fallback(codePoint, like.boldStyle(), like.italicStyle());
+        FontFace f = fallback(codePoint, like.boldStyle(), like.italicStyle(), like.requestedFamily(),
+                like.family());
         if (f == null) {
             return null;
         }

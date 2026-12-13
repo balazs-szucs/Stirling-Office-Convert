@@ -155,8 +155,10 @@ final class Fonts {
     }
 
     FontFace fallback(int codePoint, FontFace like) {
-        String key = "fallback|" + Character.UnicodeScript.of(codePoint) + "|" + like.boldStyle() + "|"
-                + like.italicStyle() + "|" + like.requestedFamily();
+        // Per codepoint, not per script: a Simplified-only and a Traditional-only character in one run take
+        // faces of different variants, and FontLibrary's own cache is keyed the same way
+        String key = "fallback|" + codePoint + "|" + like.boldStyle() + "|" + like.italicStyle() + "|"
+                + like.requestedFamily();
         FontFace f = cache.get(key);
         if (f == null || !f.covers(codePoint)) {
             f = job.fonts().fallback(codePoint, like);

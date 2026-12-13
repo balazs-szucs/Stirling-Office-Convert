@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.topdf.font;
 
+import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -30,6 +31,8 @@ final class Substitutes {
     private static final List<String> JAPANESE_SERIF = List.of("Yu Mincho", "MS Mincho", "MS PMincho",
             "Noto Serif JP", "Noto Serif CJK JP", "IPAexMincho", "IPAMincho", "TakaoMincho");
 
+    // These lists double as whole-family substitution tables (see table()/generic()), so they must not gain
+    // speculative names: an installed PingFang/Heiti face would hijack e.g. SimSun on a host that has one
     private static final List<String> CHINESE_SANS = List.of("Microsoft YaHei", "DengXian", "SimHei",
             "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei",
             "Droid Sans Fallback");
@@ -42,6 +45,24 @@ final class Substitutes {
 
     private static final List<String> TAIWAN_SERIF = List.of("PMingLiU", "MingLiU", "Noto Serif TC",
             "Noto Serif CJK TC", "AR PL UMing TW", "Microsoft JhengHei", "Noto Sans TC", "WenQuanYi Zen Hei");
+
+    // The commonest characters whose simplified and traditional forms are different codepoints; used to tell
+    // the variants apart on a runtime without the GB2312/Big5 charsets (see variant(int))
+    private static final String SIMPLIFIED = "\u8FD9\u4EEC\u8BF4\u4E3A\u65F6\u4F1A\u56FD\u4E2A\u6765\u5BF9\u53D1\u7ECF\u8FC7\u8FD8\u8FDB\u4E0E\u4E8E\u5B9E\u73B0\u52A8\u5173\u957F\u95EE\u95E8\u89C1\u4E66\u5B66\u5E94\u4ECE\u7535\u4E1C\u8F66\u9A6C\u9E1F\u9C7C\u8BED\u8BDD\u8BA9\u8BA4\u8BF7\u8BFB\u8C01\u8C03\u5458\u52A1\u4EA7\u4E1A\u6C14\u5F00\u4F53\u5934\u534E\u603B\u533A\u4E49\u529E\u62A5\u573A\u8BE5\u8FB9\u79CD\u6837\u4E13\u6570\u636E\u7F51\u7EBF";
+
+    private static final String TRADITIONAL = "\u9019\u5011\u8AAA\u70BA\u6642\u6703\u570B\u500B\u4F86\u5C0D\u767C\u7D93\u904E\u9084\u9032\u8207\u65BC\u5BE6\u73FE\u52D5\u95DC\u9577\u554F\u9580\u898B\u66F8\u5B78\u61C9\u5F9E\u96FB\u6771\u8ECA\u99AC\u9CE5\u9B5A\u8A9E\u8A71\u8B93\u8A8D\u8ACB\u8B80\u8AB0\u8ABF\u54E1\u52D9\u7522\u696D\u6C23\u958B\u9AD4\u982D\u83EF\u7E3D\u5340\u7FA9\u8FA6\u5831\u5834\u8A72\u908A\u7A2E\u6A23\u5C08\u6578\u64DA\u7DB2\u7DDA";
+
+    private static final Charset GB2312 = supported("GB2312");
+
+    private static final Charset BIG5 = supported("Big5");
+
+    private static Charset supported(String name) {
+        try {
+            return Charset.isSupported(name) ? Charset.forName(name) : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
 
     private static final List<String> KOREAN = List.of("Malgun Gothic", "Gulim", "Dotum", "Batang", "Noto Sans KR",
             "Noto Sans CJK KR", "NanumGothic", "UnDotum", "Baekmuk Gulim");
@@ -304,7 +325,103 @@ final class Substitutes {
         return chain;
     }
 
+    /**
+     * Which Chinese variant a fallback face for {@code codePoint} should come from first: 1 for a
+     * traditional face, -1 for a simplified (the historic default). A character that exists in only one
+     * variant's repertoire decides on its own - a simplified-variant glyph under a traditional character
+     * (and the other way round) is the wrong text, however well the other font's cmap covers the codepoint.
+     * A character common to both follows the variant of the families a face is being replaced for.
+     * Non-Han codepoints have no preference (0) and keep the historic first-covering-face behaviour.
+     */
+    static int preference(int codePoint, String... families) {
+        Character.UnicodeScript script;
+        try {
+            script = Character.UnicodeScript.of(codePoint);
+        } catch (IllegalArgumentException e) {
+            return 0;
+        }
+        if (script != Character.UnicodeScript.HAN && script != Character.UnicodeScript.BOPOMOFO) {
+            return 0;
+        }
+        int own = variant(codePoint);
+        return own != 0 ? own : traditional(families) ? 1 : -1;
+    }
+
+    /** 1 when the character is in the Big5 repertoire only, -1 in GB2312 only, 0 in both or neither. */
+    private static int variant(int codePoint) {
+        if (codePoint < 0 || codePoint > 0xFFFF) {
+            return 0;
+        }
+        char c = (char) codePoint;
+        if (GB2312 != null && BIG5 != null) {
+            boolean gb = GB2312.newEncoder().canEncode(c);
+            boolean big5 = BIG5.newEncoder().canEncode(c);
+            if (big5 && !gb) {
+                return 1;
+            }
+            return gb && !big5 ? -1 : 0;
+        }
+        if (TRADITIONAL.indexOf(c) >= 0) {
+            return 1;
+        }
+        return SIMPLIFIED.indexOf(c) >= 0 ? -1 : 0;
+    }
+
+    /** True when any of these family names is a traditional-Chinese face. */
+    static boolean traditional(String... families) {
+        for (String f : families) {
+            if (familyVariant(f) > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 1 for a traditional-Chinese family name, -1 for a simplified-Chinese one, 0 for anything else. */
+    static int familyVariant(String family) {
+        if (family == null) {
+            return 0;
+        }
+        String english = FontNames.english(family);
+        String both = FontLibrary.normalize(family) + " "
+                + (english == null ? "" : FontLibrary.normalize(english));
+        if (containsAny(both, "jhenghei", "mingliu", "dfkai", "noto sans tc", "noto serif tc", "cjk tc",
+                "source han sans tc", "source han serif tc", "pingfang tc", "heiti tc", "songti tc",
+                "\u6a19\u6977", "\u6b63\u9ed1", "\u7d30\u660e", "\u660e\u9ad4", "\u5b8b\u9ad4")
+                || both.trim().endsWith(" tc")) {
+            return 1;
+        }
+        if (containsAny(both, "yahei", "simsun", "simhei", "dengxian", "kaiti", "fangsong", "noto sans sc",
+                "noto serif sc", "cjk sc", "source han sans sc", "source han serif sc", "pingfang sc",
+                "wenquanyi", "\u96c5\u9ed1", "\u5b8b\u4f53", "\u7b49\u7ebf")
+                || both.trim().endsWith(" sc")) {
+            return -1;
+        }
+        return 0;
+    }
+
+    static boolean serifTraditional(String... families) {
+        for (String f : families) {
+            if (f == null || familyVariant(f) <= 0) {
+                continue;
+            }
+            String english = FontNames.english(f);
+            String both = FontLibrary.normalize(f) + " "
+                    + (english == null ? "" : FontLibrary.normalize(english));
+            if (containsAny(both, "serif", "mingliu", "dfkai", "songti", "\u6a19\u6977", "\u7d30\u660e",
+                    "\u660e\u9ad4")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static List<String> script(int codePoint) {
+        return script(codePoint, new String[0]);
+    }
+
+    /** The fallback chain for a character a face of one of {@code likeFamilies} lacks. */
+    static List<String> script(int codePoint, String... likeFamilies) {
         Character.UnicodeScript script;
         try {
             script = Character.UnicodeScript.of(codePoint);
@@ -313,13 +430,7 @@ final class Substitutes {
         }
         List<String> out = new ArrayList<>();
         switch (script) {
-            case HAN, BOPOMOFO -> {
-                out.addAll(CHINESE_SANS);
-                out.addAll(CHINESE_SERIF);
-                out.addAll(JAPANESE_SANS);
-                out.addAll(TAIWAN);
-                out.addAll(KOREAN);
-            }
+            case HAN, BOPOMOFO -> han(out, preference(codePoint, likeFamilies), serifTraditional(likeFamilies));
             case HIRAGANA, KATAKANA -> {
                 out.addAll(JAPANESE_SANS);
                 out.addAll(JAPANESE_SERIF);
@@ -359,6 +470,33 @@ final class Substitutes {
                 "FreeSerif"));
         out.addAll(SYMBOLS);
         return out;
+    }
+
+    // The wanted Chinese variant first (style kept where the run had one), then the other variant, then
+    // Japanese and Korean faces: a wrong-variant Han glyph is wrong text, but still better than a box
+    private static void han(List<String> out, int preference, boolean serif) {
+        if (preference > 0) {
+            if (serif) {
+                out.addAll(TAIWAN_SERIF);
+                out.addAll(TAIWAN);
+                out.addAll(CHINESE_SERIF);
+                out.addAll(CHINESE_SANS);
+            } else {
+                out.addAll(TAIWAN);
+                out.addAll(TAIWAN_SERIF);
+                out.addAll(CHINESE_SANS);
+                out.addAll(CHINESE_SERIF);
+            }
+            out.addAll(JAPANESE_SANS);
+            out.addAll(KOREAN);
+        } else {
+            out.addAll(CHINESE_SANS);
+            out.addAll(CHINESE_SERIF);
+            out.addAll(JAPANESE_SANS);
+            out.addAll(TAIWAN);
+            out.addAll(TAIWAN_SERIF);
+            out.addAll(KOREAN);
+        }
     }
 
     // Word draws these from Segoe UI Emoji too: the star, circle, squares, watch, hourglass and clock symbols
