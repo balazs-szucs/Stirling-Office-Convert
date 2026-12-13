@@ -274,6 +274,18 @@ class MainTest {
             assertTrue(css.contains("font-size:1em"), css);
         }
         assertUsage(run(pdf.toString(), "-o", dir.resolve("book2.epub").toString(), "--device", "nook"), "--device");
+        Path look = dir.resolve("book3.epub");
+        Result styled = run(pdf.toString(), "-o", look.toString(), "--justify", "--minimum-line-height", "240", "-q");
+        assertEquals(0, styled.code(), styled.err());
+        try (ZipFile zip = new ZipFile(look.toFile())) {
+            String styledCss = new String(zip.getInputStream(zip.getEntry("OEBPS/styles/book.css")).readAllBytes(),
+                    StandardCharsets.UTF_8);
+            assertTrue(styledCss.contains("line-height:2.4;text-align:justify}"), styledCss);
+        }
+        assertUsage(run(pdf.toString(), "-o", dir.resolve("book4.epub").toString(), "--minimum-line-height", "49"),
+                "--minimum-line-height");
+        assertUsage(run(pdf.toString(), "-o", dir.resolve("book5.epub").toString(), "--minimum-line-height", "soon"),
+                "--minimum-line-height");
     }
 
     @Test

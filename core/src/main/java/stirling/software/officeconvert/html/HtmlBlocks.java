@@ -36,6 +36,7 @@ final class HtmlBlocks {
     private StyleSheet styles;
     private int section = -1;
     private boolean relative;
+    private float minimumLineHeight;
     private PictureFiles files;
     private PdfWebFonts fonts;
     private float cellRoom = Float.NaN;
@@ -62,6 +63,10 @@ final class HtmlBlocks {
 
     void relativeSizes(boolean on) {
         this.relative = on;
+    }
+
+    void minimumLineHeight(float ratio) {
+        this.minimumLineHeight = ratio;
     }
 
     static String styleClass(String id) {
@@ -193,11 +198,16 @@ final class HtmlBlocks {
         length(sb, "margin-bottom", p.spaceAfter);
         if (relative) {
             if (p.lineRule == Paragraph.LineRule.EXACT && p.lineHeight > 0 && textSize > 0) {
-                sb.append("line-height:").append(HtmlText.ratio(Math.clamp(p.lineHeight / textSize, 1f, 2f))).append(';');
+                float ratio = Math.clamp(p.lineHeight / textSize, 1f, 2f);
+                if (minimumLineHeight > 0) {
+                    ratio = Math.max(ratio, minimumLineHeight);
+                }
+                sb.append("line-height:").append(HtmlText.ratio(ratio)).append(';');
             }
         } else if (p.lineRule != Paragraph.LineRule.AUTO && p.lineHeight > 0) {
+            float height = minimumLineHeight > 0 ? Math.max(p.lineHeight, minimumLineHeight * textSize) : p.lineHeight;
             sb.append(p.lineRule == Paragraph.LineRule.EXACT ? "line-height:" : "min-height:")
-                    .append(HtmlText.pt(p.lineHeight)).append(';');
+                    .append(HtmlText.pt(height)).append(';');
         }
         if (p.shading >= 0) {
             sb.append("background-color:").append(HtmlText.hex(p.shading)).append(';');

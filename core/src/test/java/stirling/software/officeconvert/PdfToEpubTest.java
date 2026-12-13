@@ -254,4 +254,22 @@ class PdfToEpubTest {
         String tablet = part("OEBPS/styles/book.css");
         assertTrue(tablet.contains(".s-Heading1{font-family:'Arial', 'Liberation Sans', 'Arimo', sans-serif;font-size:24pt;"), tablet);
     }
+
+    @Test
+    void justifyAndMinimumLineHeightShapeTheBook() throws IOException {
+        Map<String, String> book = convertWith(EbookOptions.defaults().justify(true).minimumLineHeight(2.4f));
+        String css = book.get("OEBPS/styles/book.css");
+        assertTrue(css.contains("line-height:2.4;text-align:justify}"), css);
+        String chapter = book.get("OEBPS/text/ch1.xhtml");
+        assertTrue(chapter.contains("line-height:28.8pt"), chapter);
+        assertFalse(chapter.contains("line-height:14.4pt"), chapter);
+        Map<String, String> kindle = convertWith(EbookOptions.defaults().device(EbookOptions.Device.KINDLE)
+                .justify(true).minimumLineHeight(2.4f));
+        assertTrue(kindle.get("OEBPS/styles/book.css").contains("line-height:2.4;text-align:justify}"),
+                kindle.get("OEBPS/styles/book.css"));
+        assertTrue(kindle.get("OEBPS/text/ch1.xhtml").contains("line-height:2.4"), kindle.get("OEBPS/text/ch1.xhtml"));
+        String defaults = part("OEBPS/styles/book.css");
+        assertTrue(defaults.contains("line-height:1.2}"), defaults);
+        assertFalse(defaults.contains("text-align:justify"), defaults);
+    }
 }

@@ -174,6 +174,9 @@ record Args(
                 case "--pictures" -> pictures = pictures(value(args, ++i, a));
                 case "--no-chapters" -> ebook = ebook.chapters(false);
                 case "--device" -> ebook = ebook.device(device(value(args, ++i, a)));
+                case "--justify" -> ebook = ebook.justify(true);
+                case "--minimum-line-height" -> ebook = ebook.minimumLineHeight(
+                        minimumLineHeight(value(args, ++i, a)));
                 case "-q", "--quiet" -> quiet = true;
                 case "--overwrite" -> overwrite = true;
                 case "--allow-packages" -> office = office.allowPackages(true);
@@ -313,6 +316,22 @@ record Args(
         } catch (IllegalArgumentException e) {
             throw new Usage("--pdfa: " + e.getMessage());
         }
+    }
+
+    private static float minimumLineHeight(String s) throws Usage {
+        float percent;
+        try {
+            percent = Float.parseFloat(s.strip());
+        } catch (NumberFormatException e) {
+            percent = Float.NaN;
+        }
+        if (!(percent == 0 || percent >= EbookOptions.MIN_LINE_HEIGHT * 100
+                && percent <= EbookOptions.MAX_LINE_HEIGHT * 100)) {
+            throw new Usage("--minimum-line-height is a percentage from "
+                    + (int) (EbookOptions.MIN_LINE_HEIGHT * 100) + " to "
+                    + (int) (EbookOptions.MAX_LINE_HEIGHT * 100) + " (0 for none), not '" + s + "'");
+        }
+        return percent / 100f;
     }
 
     private static EbookOptions.Device device(String s) throws Usage {

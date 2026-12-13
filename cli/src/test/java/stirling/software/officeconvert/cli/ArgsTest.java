@@ -84,6 +84,22 @@ class ArgsTest {
     }
 
     @Test
+    void ebookLookAndFeelDefaultsToPlainText() throws Usage {
+        assertFalse(Args.parse(new String[] {"in.pdf"}).ebook().justify());
+        assertEquals(0f, Args.parse(new String[] {"in.pdf"}).ebook().minimumLineHeight());
+        Args a = Args.parse(new String[] {"in.epub", "--justify", "--minimum-line-height", "240"});
+        assertTrue(a.ebook().justify());
+        assertEquals(2.4f, a.ebook().minimumLineHeight());
+        assertEquals(0f, Args.parse(new String[] {"in.epub", "--minimum-line-height", "0"}).ebook()
+                .minimumLineHeight());
+        for (String bad : List.of("49", "401", "soon")) {
+            assertEquals("--minimum-line-height is a percentage from 50 to 400 (0 for none), not '" + bad + "'",
+                    assertThrows(Usage.class, () -> Args.parse(new String[] {"in.epub",
+                            "--minimum-line-height", bad})).getMessage());
+        }
+    }
+
+    @Test
     void formatIsNormalised() throws Usage {
         Args a = Args.parse(new String[] {"in.pdf", "--format", ".TXT"});
         assertEquals("txt", a.format());

@@ -124,6 +124,7 @@ public final class EpubWriter implements DocSink, Closeable {
         this.language = book.language();
         this.options = book.options();
         blocks.relativeSizes(options.device() == EbookOptions.Device.KINDLE);
+        blocks.minimumLineHeight(options.minimumLineHeight());
         blocks.pictureFiles(this::pictureFile);
     }
 
@@ -457,7 +458,13 @@ public final class EpubWriter implements DocSink, Closeable {
     private String css() {
         StringBuilder sb = new StringBuilder(2048);
         float base = options.device() == EbookOptions.Device.KINDLE ? styles.normal.size() : 0;
-        sb.append("body{").append(HtmlText.css(styles.normal, base)).append(";line-height:1.2}\n")
+        float lineHeight = options.minimumLineHeight() > 0 ? options.minimumLineHeight() : 1.2f;
+        sb.append("body{").append(HtmlText.css(styles.normal, base)).append(";line-height:")
+                .append(HtmlText.ratio(lineHeight));
+        if (options.justify()) {
+            sb.append(";text-align:justify");
+        }
+        sb.append("}\n")
                 .append("p,h1,h2,h3,h4,h5,h6{margin:0;white-space:pre-wrap;tab-size:4;overflow-wrap:break-word}\n")
                 .append("h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}\n")
                 .append("table{border-collapse:collapse;max-width:100%}\n")

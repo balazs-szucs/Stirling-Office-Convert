@@ -524,7 +524,8 @@ public final class Main {
                 "Usage: office-convert <in.pdf|dir>... [-o out.docx|dir] [--format ext] [--sheets page|table|single]"
                         + " [--table-filter strict|balanced|lenient] [--pages a-b] [--no-tables] [--dpi n]"
                         + " [--password p] [--picture-fallback]"
-                        + " [--pictures compact|lossless] [--no-chapters] [--device tablet|kindle] [--overwrite] [-q]"
+                        + " [--pictures compact|lossless] [--no-chapters] [--device tablet|kindle] [--justify]"
+                        + " [--minimum-line-height pct] [--overwrite] [-q]"
                         + System.lineSeparator()
                         + "       office-convert <in.docx|in.pptx|in.xlsx|in.doc|in.rtf|in.xls|in.ppt|in.odt|in.ods|in.odp|in.txt|in.csv|in.html|in.json|dir>..."
                         + " [-o out.pdf|dir] [--format pdf] [--password p]"
@@ -612,7 +613,9 @@ public final class Main {
                         + System.lineSeparator()
                         + "An .epub or .azw3 book starts a chapter at each top-level heading unless --no-chapters is given;"
                         + " --device kindle sizes its text relative to the reader's own font setting, tablet (the default)"
-                        + " keeps the PDF's sizes."
+                        + " keeps the PDF's sizes. --justify justifies left-aligned text, leaving right- and centre-aligned"
+                        + " text as it is; --minimum-line-height pct (50 to 400, 240 for double spacing) raises every"
+                        + " paragraph's line height to at least that percentage of its font size."
                         + System.lineSeparator()
                         + "An output that exists already is left alone and its input skipped unless --overwrite is given."
                         + " An input is never overwritten: an output that would take an input's name keeps that input's"
