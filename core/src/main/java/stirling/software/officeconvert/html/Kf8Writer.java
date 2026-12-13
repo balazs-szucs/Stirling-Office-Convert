@@ -328,17 +328,19 @@ final class Kf8Writer {
         byte[] all = text.toByteArray();
         List<byte[]> records = new ArrayList<>();
         records.add(null);
-        List<byte[]> trailing = Tbs.sequences(tocSpans, all.length, RECORD);
+        boolean tbs = !tocSpans.isEmpty();
+        List<byte[]> trailing = tbs ? Tbs.sequences(tocSpans, all.length, RECORD) : List.of();
         for (int i = 0, r = 0; i < all.length; i += RECORD, r++) {
             PdfFiles.stopIfInterrupted();
             ByteArrayOutputStream record = new ByteArrayOutputStream();
             record.writeBytes(textRecord(all, i));
-            record.writeBytes(Tbs.trailingEntry(trailing.get(r)));
+            if (tbs) {
+                record.writeBytes(Tbs.trailingEntry(trailing.get(r)));
+            }
             records.add(record.toByteArray());
         }
         int textRecords = records.size() - 1;
         records.add(new byte[] {0});
-        int firstNonBook = records.size() - 1;
         int chunkIndex = records.size();
         records.addAll(chunks.records());
         int skeletonIndex = records.size();
@@ -367,8 +369,8 @@ final class Kf8Writer {
         if (records.size() > MAX_RECORDS) {
             throw new IOException("The book is too large for the AZW3 format");
         }
-        records.set(0, recordZero(all.length, textRecords, firstNonBook, firstResource, fdst, flowTable.size(), fcis,
-                flis, ncxIndex, chunkIndex, skeletonIndex, guideIndex));
+        records.set(0, recordZero(all.length, textRecords, chunkIndex, firstResource, fdst, flowTable.size(), fcis,
+                flis, ncxIndex, chunkIndex, skeletonIndex, guideIndex, tbs ? 3 : 1));
         pdb(records, zip, firstResource, out);
     }
 
@@ -594,8 +596,56 @@ final class Kf8Writer {
         return out.toByteArray();
     }
 
+    private int locale() {
+        String primary = language.split("-", 2)[0].toLowerCase(Locale.ROOT);
+        return switch (primary) {
+            case "ar" -> 1;
+            case "bg" -> 2;
+            case "ca" -> 3;
+            case "zh" -> 4;
+            case "cs" -> 5;
+            case "da" -> 6;
+            case "de" -> 7;
+            case "el" -> 8;
+            case "en" -> 9;
+            case "es" -> 10;
+            case "fi" -> 11;
+            case "fr" -> 12;
+            case "he" -> 13;
+            case "hu" -> 14;
+            case "is" -> 15;
+            case "it" -> 16;
+            case "ja" -> 17;
+            case "ko" -> 18;
+            case "nl" -> 19;
+            case "no" -> 20;
+            case "pl" -> 21;
+            case "pt" -> 22;
+            case "ro" -> 24;
+            case "ru" -> 25;
+            case "hr" -> 26;
+            case "sk" -> 27;
+            case "sv" -> 29;
+            case "th" -> 30;
+            case "tr" -> 31;
+            case "ur" -> 32;
+            case "id" -> 33;
+            case "uk" -> 34;
+            case "sl" -> 36;
+            case "et" -> 37;
+            case "lv" -> 38;
+            case "lt" -> 39;
+            case "fa" -> 41;
+            case "vi" -> 42;
+            case "hi" -> 57;
+            case "ms" -> 62;
+            case "sr" -> 3098;
+            default -> 0;
+        };
+    }
+
     private byte[] recordZero(long textLength, int textRecords, int firstNonBook, int firstResource, int fdst,
-            int fdstCount, int fcis, int flis, int ncx, int chunks, int skeletons, int guide) {
+            int fdstCount, int fcis, int flis, int ncx, int chunks, int skeletons, int guide, int extraFlags) {
         byte[] h = new byte[16 + 264];
         put16(h, 0, 2);
         put32(h, 4, textLength);
@@ -614,8 +664,9 @@ final class Kf8Writer {
             put32(h, off, 0xFFFFFFFFL);
         }
         put32(h, 80, firstNonBook);
+        put32(h, 92, locale());
         put32(h, 104, 8);
-        put32(h, 108, firstResource);
+        put32(h, 108, resourceEntries.isEmpty() ? 0xFFFFFFFFL : firstResource);
         put32(h, 128, 0x50);
         put32(h, 164, 0xFFFFFFFFL);
         put32(h, 168, 0xFFFFFFFFL);
@@ -628,7 +679,7 @@ final class Kf8Writer {
         put32(h, 224, 0xFFFFFFFFL);
         put32(h, 232, 0xFFFFFFFFL);
         put32(h, 236, 0xFFFFFFFFL);
-        put32(h, 240, 3);
+        put32(h, 240, extraFlags);
         put32(h, 244, ncx < 0 ? 0xFFFFFFFFL : ncx);
         put32(h, 248, chunks);
         put32(h, 252, skeletons);
@@ -663,6 +714,7 @@ final class Kf8Writer {
         if (cover >= 0) {
             count += exth(body, 201, u32(cover));
             count += exth(body, 203, u32(0));
+            count += exth(body, 129, ("kindle:embed:" + base32(cover + 1L, 4)).getBytes(StandardCharsets.US_ASCII));
         }
         count += exth(body, 524, language.getBytes(StandardCharsets.US_ASCII));
         if (rightToLeft) {

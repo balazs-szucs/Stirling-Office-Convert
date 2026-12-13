@@ -192,6 +192,10 @@ class PdfToAzw3Test {
         assertEquals("Field Manual", exth.get(503));
         assertEquals("Ops Team", exth.get(100));
         assertEquals("und", exth.get(524));
+        assertEquals(u32(r0, 248), u32(r0, 80), "first non-book record is the fragment index");
+        assertEquals(3, u16(r0, 242), "trailing sequences are present with a table of contents");
+        assertEquals(2, u32(records.get((int) u32(r0, 248)), 16), "fragment index header field");
+        assertEquals("kindle:embed:000" + (u32(exthBytes().get(201), 0) + 1), exth.get(129));
         assertEquals("FDST", new String(records.get((int) u32(r0, 192)), 0, 4, StandardCharsets.US_ASCII));
         assertEquals("FLIS", new String(records.get((int) u32(r0, 208)), 0, 4, StandardCharsets.US_ASCII));
         assertEquals("FCIS", new String(records.get((int) u32(r0, 200)), 0, 4, StandardCharsets.US_ASCII));

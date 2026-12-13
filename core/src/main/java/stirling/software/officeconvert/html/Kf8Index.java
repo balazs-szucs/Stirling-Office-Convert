@@ -162,6 +162,7 @@ final class Kf8Index {
             rest.write(0);
         }
         byte[] h = header(0, idxt, lastLabels.size());
+        Kf8Writer.put32(h, 16, 2);
         Kf8Writer.put32(h, 28, 65001);
         Kf8Writer.put32(h, 32, 0xFFFFFFFFL);
         Kf8Writer.put32(h, 36, entries.size());

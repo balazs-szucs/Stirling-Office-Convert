@@ -92,6 +92,13 @@ class EbookDirectionTest {
         Map<Integer, String> exth = exth(book);
         assertEquals("he-IL", exth.get(524));
         assertEquals("rtl", exth.get(527));
+        int r0 = (int) u32(book, 78);
+        assertEquals(13, u32(book, r0 + 92), "Hebrew locale");
+        int firstImage = (int) u32(book, r0 + 108);
+        assertTrue(firstImage >= 0, "the generated cover is a resource record");
+        int imageAt = (int) u32(book, 78 + 8 * firstImage);
+        assertEquals(0xFF, book[imageAt] & 0xFF, "the first resource is a JPEG");
+        assertEquals(0xD8, book[imageAt + 1] & 0xFF);
     }
 
     private static long u32(byte[] b, int i) {

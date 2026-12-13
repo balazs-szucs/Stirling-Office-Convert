@@ -4,12 +4,20 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Random;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class Kf8PartsTest {
 
@@ -93,6 +101,64 @@ class Kf8PartsTest {
 
     private static List<String> hex(List<byte[]> sequences) {
         return sequences.stream().map(HexFormat.of()::formatHex).toList();
+    }
+
+    @TempDir Path dir;
+
+    @Test
+    void aBookWithoutATableOfContentsCarriesNoTrailingSequences() throws IOException {
+        Path epub = dir.resolve("tiny.epub");
+        String opf = "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" "
+                + "unique-identifier=\"BookID\" version=\"3.0\">"
+                + "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">"
+                + "<dc:identifier id=\"BookID\">urn:uuid:tiny</dc:identifier>"
+                + "<dc:title>Tiny Only</dc:title><dc:language>en</dc:language>"
+                + "<dc:creator>Tiny Author</dc:creator></metadata>"
+                + "<manifest><item id=\"ch1\" href=\"text/ch1.xhtml\" "
+                + "media-type=\"application/xhtml+xml\"/></manifest>"
+                + "<spine><itemref idref=\"ch1\"/></spine></package>";
+        String chapter = "<!DOCTYPE html><html><head><title>Only</title></head>"
+                + "<body><h1 id=\"only\">Only Title</h1><p>Tiny body.</p></body></html>";
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(epub))) {
+            zip.putNextEntry(new ZipEntry("OEBPS/content.opf"));
+            zip.write(opf.getBytes(StandardCharsets.UTF_8));
+            zip.putNextEntry(new ZipEntry("OEBPS/text/ch1.xhtml"));
+            zip.write(chapter.getBytes(StandardCharsets.UTF_8));
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        Kf8Writer.write(epub, out);
+        byte[] book = out.toByteArray();
+        List<byte[]> recordsFound = records(book);
+        byte[] r0 = recordsFound.get(0);
+        assertEquals(1, u16(r0, 242), "no table of contents means no trailing sequences");
+        assertEquals(u32(r0, 248), u32(r0, 80), "first non-book record is the fragment index");
+        assertEquals(0xFFFFFFFFL, u32(r0, 108), "no pictures means no first image record");
+        assertEquals(0xFFFFFFFFL, u32(r0, 244), "no table of contents index");
+        assertEquals(9, u32(r0, 92), "English locale");
+        byte[] text = recordsFound.get(1);
+        int extra = (text[text.length - 1] & 3) + 1;
+        byte[] plain = decompress(java.util.Arrays.copyOf(text, text.length - extra));
+        assertEquals(u32(r0, 4), plain.length);
+        assertTrue(new String(plain, StandardCharsets.UTF_8).contains("Only Title"));
+    }
+
+    private static List<byte[]> records(byte[] book) {
+        int n = u16(book, 76);
+        List<byte[]> out = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            int from = (int) u32(book, 78 + 8 * i);
+            int to = i + 1 < n ? (int) u32(book, 78 + 8 * (i + 1)) : book.length;
+            out.add(java.util.Arrays.copyOfRange(book, from, to));
+        }
+        return out;
+    }
+
+    private static int u16(byte[] b, int at) {
+        return (b[at] & 0xFF) << 8 | (b[at + 1] & 0xFF);
+    }
+
+    private static long u32(byte[] b, int at) {
+        return (long) (b[at] & 0xFF) << 24 | (b[at + 1] & 0xFF) << 16 | (b[at + 2] & 0xFF) << 8 | (b[at + 3] & 0xFF);
     }
 
     @Test
