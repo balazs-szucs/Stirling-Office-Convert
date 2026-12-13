@@ -30,6 +30,8 @@ import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 
+import stirling.software.officeconvert.json.MediaBytes;
+
 public final class PictureDecoder {
 
     public enum Kind {
@@ -38,6 +40,8 @@ public final class PictureDecoder {
         GIF,
         BMP,
         TIFF,
+        AVIF,
+        JPEG_XL,
         EMF,
         WMF,
         PICT,
@@ -81,6 +85,13 @@ public final class PictureDecoder {
                 || (data[0] == 'M' && data[1] == 'M' && data[2] == 0 && data[3] == 42))) {
             return Kind.TIFF;
         }
+        String unsupported = MediaBytes.unsupportedFormat(data);
+        if ("AVIF".equals(unsupported)) {
+            return Kind.AVIF;
+        }
+        if ("JPEG XL".equals(unsupported)) {
+            return Kind.JPEG_XL;
+        }
         if (n >= 44 && le32(data, 0) == 1 && data[40] == ' ' && data[41] == 'E' && data[42] == 'M' && data[43] == 'F') {
             return Kind.EMF;
         }
@@ -112,6 +123,7 @@ public final class PictureDecoder {
                 return Metafiles.render(doc, bytes, kind);
             }
             case SVG -> throw new IOException("SVG pictures are not supported; use the PNG copy the document keeps");
+            case AVIF, JPEG_XL -> throw new IOException(unsupportedMessage(kind));
             case UNKNOWN -> throw new IOException("The picture is in a format that cannot be read");
             default -> {
                 return raster(doc, bytes, kind);
@@ -383,7 +395,18 @@ public final class PictureDecoder {
         }
     }
 
+    static String unsupportedMessage(Kind kind) {
+        return switch (kind) {
+            case AVIF -> "AVIF pictures are not supported; convert them to PNG or JPEG";
+            case JPEG_XL -> "JPEG XL pictures are not supported; convert them to PNG or JPEG";
+            default -> "The picture is in a format that cannot be read";
+        };
+    }
+
     private static ImageReader reader(Kind kind) throws IOException {
+        if (kind == Kind.AVIF || kind == Kind.JPEG_XL) {
+            throw new IOException(unsupportedMessage(kind));
+        }
         String format = switch (kind) {
             case PNG -> "png";
             case JPEG -> "jpeg";

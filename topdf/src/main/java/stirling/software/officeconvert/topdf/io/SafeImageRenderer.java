@@ -185,7 +185,9 @@ public final class SafeImageRenderer implements ImageRenderer {
                 kind = k;
                 // POI moves on to the next picture (the PNG Office keeps beside an SVG) only after an IOException
                 throw new IOException(k == PictureDecoder.Kind.SVG ? "SVG pictures are never drawn"
-                        : "The picture is in a format that cannot be read");
+                        : k == PictureDecoder.Kind.AVIF || k == PictureDecoder.Kind.JPEG_XL
+                                ? PictureDecoder.unsupportedMessage(k)
+                                : "The picture is in a format that cannot be read");
             }
         }
         delegate = next;

@@ -11,7 +11,9 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 /** A picture from an untrusted document, kept as PNG or JPEG with its size read from its header; GIF and BMP are
- * redrawn as PNG. Pictures are only decoded when drawn, by the renderer's guarded decoder. */
+ * redrawn as PNG. Pictures are only decoded when drawn, by the renderer's guarded decoder. AVIF and JPEG XL
+ * pictures have no decoder here: {@link #unsupportedFormat(byte[])} names them so callers can say so out loud
+ * instead of quietly leaving them out. */
 public record MediaBytes(byte[] bytes, String ext, int pixelWidth, int pixelHeight) {
 
     public static final long MAX_PIXELS = 50_000_000L;
@@ -47,6 +49,64 @@ public record MediaBytes(byte[] bytes, String ext, int pixelWidth, int pixelHeig
             return new MediaBytes(b, kind, size[0], size[1]);
         }
         return (long) size[0] * size[1] > MAX_REDRAWN_PIXELS ? null : redrawn(b);
+    }
+
+    /** "AVIF" or "JPEG XL" when the bytes carry that signature, otherwise null. The signatures are the ones the
+     * reference decoders accept: an ISO-BMFF {@code ftyp} box naming an AV1 image brand, a JPEG XL codestream
+     * starting {@code FF 0A}, or a JPEG XL container whose first box is the 12-byte signature box. */
+    public static String unsupportedFormat(byte[] b) {
+        if (b == null) {
+            return null;
+        }
+        if (isJpegXl(b)) {
+            return "JPEG XL";
+        }
+        return isAvif(b) ? "AVIF" : null;
+    }
+
+    private static boolean isAvif(byte[] b) {
+        return ftyp(b, "avif", "avis");
+    }
+
+    private static boolean isJpegXl(byte[] b) {
+        if (b.length >= 12 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0x0A) {
+            return true;
+        }
+        if (b.length >= 12 && be32(b, 0) == 12 && ascii(b, 4, "JXL ") && (b[8] & 0xFF) == 0x0D
+                && (b[9] & 0xFF) == 0x0A && (b[10] & 0xFF) == 0x87 && (b[11] & 0xFF) == 0x0A) {
+            return true;
+        }
+        return ftyp(b, "jxl ", "jxll");
+    }
+
+    // The major brand at offset 8, then the compatible brands from offset 16, inside the ftyp box at the head
+    private static boolean ftyp(byte[] b, String... brands) {
+        if (b.length < 16 || !ascii(b, 4, "ftyp")) {
+            return false;
+        }
+        long declared = be32(b, 0) & 0xFFFFFFFFL;
+        int limit = declared >= 16 ? (int) Math.min(b.length, declared) : 16;
+        limit = Math.min(limit, 4096);
+        for (int at = 8; at + 4 <= limit; at += at == 8 ? 8 : 4) {
+            for (String brand : brands) {
+                if (ascii(b, at, brand)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean ascii(byte[] b, int at, String s) {
+        if (at < 0 || at + s.length() > b.length) {
+            return false;
+        }
+        for (int i = 0; i < s.length(); i++) {
+            if (b[at + i] != s.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // GIF and BMP have no place in a Word package, so they are drawn once into a PNG

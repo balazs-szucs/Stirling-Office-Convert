@@ -53,6 +53,7 @@ import org.apache.pdfbox.util.Matrix;
 import org.jsoup.nodes.Element;
 
 import stirling.software.officeconvert.extract.PdfFiles;
+import stirling.software.officeconvert.json.MediaBytes;
 import stirling.software.officeconvert.topdf.font.FontLibrary;
 import stirling.software.officeconvert.topdf.io.DecodedPicture;
 import stirling.software.officeconvert.topdf.io.PictureDecoder;
@@ -2764,6 +2765,7 @@ final class SvgDraw {
         try {
             pic = PictureDecoder.decode(output.document(), data);
         } catch (IOException | RuntimeException ex) {
+            warnUnsupported(data);
             return;
         }
         if (pic == null) {
@@ -2796,6 +2798,19 @@ final class SvgDraw {
         placeImage(pic, nw, nh, x, y, w, h, SvgDoc.attr(e, "preserveAspectRatio"), alpha);
     }
 
+    // AVIF and JPEG XL embedded in a drawing are named in the warnings: leaving them out must not pass silently
+    private void warnUnsupported(byte[] data) {
+        String format = MediaBytes.unsupportedFormat(data);
+        if (format != null) {
+            String w = "Left out a picture in " + format
+                    + " format inside an SVG drawing, which cannot be decoded here; convert it to PNG or JPEG in"
+                    + " the source document";
+            if (!warnings.contains(w)) {
+                warnings.add(w);
+            }
+        }
+    }
+
     void picture(byte[] bytes, float x, float y, float w, float h, String aspect, String rendering) throws IOException {
         byte[] data = bytes;
         if (WebP.is(data)) {
@@ -2809,6 +2824,7 @@ final class SvgDraw {
         try {
             pic = PictureDecoder.decode(output.document(), data);
         } catch (IOException | RuntimeException ex) {
+            warnUnsupported(data);
             return;
         }
         if (pic == null || !(w > 0) || !(h > 0)) {

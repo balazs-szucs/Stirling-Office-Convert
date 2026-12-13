@@ -190,7 +190,13 @@ public final class JsonModel {
         }
         MediaBytes pic = MediaBytes.of(bytes);
         if (pic == null) {
-            warnings.add("Left out the picture \"" + id + "\": it is not a PNG, JPEG, GIF or BMP picture that can be read");
+            String format = MediaBytes.unsupportedFormat(bytes);
+            warnings.add(format != null
+                    ? "Left out the picture \"" + id + "\": it is in " + format
+                            + " format, which cannot be decoded here; convert it to PNG or JPEG in the source"
+                            + " document"
+                    : "Left out the picture \"" + id
+                            + "\": it is not a PNG, JPEG, GIF or BMP picture that can be read");
             return;
         }
         media.put(id, sink.media(pic.bytes(), pic.ext(), pic.pixelWidth(), pic.pixelHeight(), "json:" + id));

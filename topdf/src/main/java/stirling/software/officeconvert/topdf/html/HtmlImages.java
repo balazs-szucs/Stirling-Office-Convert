@@ -49,6 +49,9 @@ final class HtmlImages {
     private final long[] svgWork = {SVG_WORK};
     private Map<String, Element> documentIds;
 
+    // The format of the picture the last lookup failed to draw, when it was AVIF or JPEG XL: Flow shows it in place
+    private String droppedFormat;
+
     static final String NOT_IN_PACKAGE = "Left out pictures that could not be found beside the HTML file";
 
     private final Linked linked;
@@ -67,6 +70,7 @@ final class HtmlImages {
     }
 
     Picture picture(Element img, Map<String, String> d, Look look, float maxWidth, float maxHeight) throws IOException {
+        droppedFormat = null;
         String src = img.attr("src").strip();
         if (src.isEmpty()) {
             src = firstCandidate(img.attr("srcset"));
@@ -248,7 +252,7 @@ final class HtmlImages {
         }
         MediaBytes pic = WebP.is(bytes) ? WebP.redraw(bytes) : MediaBytes.of(bytes);
         if (pic == null) {
-            warn("Left out a picture that could not be read (AVIF is not drawn), or was too large to draw");
+            warnUnreadable(bytes);
             return null;
         }
         return new Source(pic, null, null, pic.pixelWidth() * 0.75f, pic.pixelHeight() * 0.75f, key);
@@ -559,10 +563,29 @@ final class HtmlImages {
     private Picture.MediaRef decoded(byte[] bytes, Object key) throws IOException {
         MediaBytes pic = WebP.is(bytes) ? WebP.redraw(bytes) : MediaBytes.of(bytes);
         if (pic == null) {
-            warn("Left out a picture that could not be read (AVIF is not drawn), or was too large to draw");
+            warnUnreadable(bytes);
             return null;
         }
         return sink.media(pic.bytes(), pic.ext(), pic.pixelWidth(), pic.pixelHeight(), key);
+    }
+
+    /** AVIF and JPEG XL are named in the warning (and remembered for the placeholder Flow draws in their
+     * place): no decoder for either is on the classpath, so leaving them out must never pass silently. */
+    private void warnUnreadable(byte[] bytes) {
+        String format = MediaBytes.unsupportedFormat(bytes);
+        if (format != null) {
+            droppedFormat = format;
+            warn("Left out a picture in " + format
+                    + " format, which cannot be decoded here; convert it to PNG or JPEG in the source document");
+        } else {
+            warn("Left out a picture that could not be read, or was too large to draw");
+        }
+    }
+
+    String takeDroppedFormat() {
+        String format = droppedFormat;
+        droppedFormat = null;
+        return format;
     }
 
     private void warn(String w) {

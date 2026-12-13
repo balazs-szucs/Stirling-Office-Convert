@@ -252,7 +252,7 @@ final class Footprint {
         }
         PictureDecoder.Kind kind = PictureDecoder.sniff(head);
         switch (kind) {
-            case JPEG, UNKNOWN, SVG -> {
+            case JPEG, UNKNOWN, SVG, AVIF, JPEG_XL -> {
                 return 0;
             }
             case EMF, WMF -> {

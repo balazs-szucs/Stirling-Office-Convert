@@ -665,7 +665,9 @@ queries are answered for print at the page's text width, `!important`, custom pr
 (short items share a line); absolute positions and visually hidden text (screen-reader-only, off-page, closed
 `<details>`) are left out. Nothing is fetched and no script runs: linked style sheets, `@import`, `@font-face`,
 `url()` and pictures on the web or on disk are left out with a warning, and only pictures inside the file are drawn
-(PNG, JPEG, GIF, BMP, WebP and SVG; AVIF is not). A `.zip` of a page is refused unless
+(PNG, JPEG, GIF, BMP, WebP and SVG; AVIF and JPEG XL are not — no decoder for either is on the classpath, so
+they are left out with a warning naming the format and a bracketed placeholder, such as `[AVIF not drawn -
+unsupported format]`, where the picture stood). A `.zip` of a page is refused unless
 `Options.allowPackages(true)` (`--allow-packages`) is given; then the page it holds (the shallowest `index.html`, else the
 shallowest `.html`) draws the pictures, linked style sheets and `@import`s it holds, resolved relative to the page and
 never outside the archive. A library caller can supply them another way with `Options.htmlAssets(HtmlAssets)`:
@@ -714,7 +716,8 @@ and markers, linear and radial gradients (focal radius, `spreadMethod`, `color-i
 their stop opacities as soft masks, patterns as tiling patterns, clip paths (text included) and masks (luminance and
 alpha) as PDF clips and soft masks, `opacity`, `mix-blend-mode` and `isolation` as transparency groups, `use`,
 `symbol`, nested `svg`, `switch`, style sheets (`<style>` with selectors, `!important`, `@media` and `@font-face`
-from `data:` URIs) and `style` attributes, and `data:` pictures (PNG, JPEG, GIF, WebP, BMP and SVG). Text stays
+from `data:` URIs) and `style` attributes, and `data:` pictures (PNG, JPEG, GIF, WebP, BMP and SVG; AVIF and
+JPEG XL inside a drawing are left out with a warning naming the format). Text stays
 searchable text in the requested font (with fallback per character) with per-character `x`, `y`, `dx`, `dy` and
 `rotate`, kerning, `text-anchor`, `baseline-shift`, `dominant-baseline`, letter and word spacing, `textLength`,
 `textPath`, `tref` and decorations. Only an element with a `filter` becomes a picture, drawn at 180 dpi: the blur,

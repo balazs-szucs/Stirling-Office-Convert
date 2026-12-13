@@ -63,6 +63,51 @@ class PictureDecoderTest {
     }
 
     @Test
+    void namesAvifAndJpegXlWhenRefusingThem() throws Exception {
+        byte[] avif = ftyp("avif", "mif1");
+        byte[] jpegXl = {(byte) 0xFF, 0x0A, 0x58, (byte) 0xF0, 1, 0, 0x13, (byte) 0x88, 2, 0, 0x28, 2, 0, 0, 0, 0};
+        assertEquals(PictureDecoder.Kind.AVIF, PictureDecoder.sniff(avif));
+        assertEquals(PictureDecoder.Kind.JPEG_XL, PictureDecoder.sniff(jpegXl));
+        try (PDDocument doc = new PDDocument()) {
+            IOException fromAvif = assertThrows(IOException.class, () -> PictureDecoder.decode(doc, avif));
+            assertTrue(fromAvif.getMessage().contains("AVIF"), fromAvif.getMessage());
+            IOException fromJpegXl = assertThrows(IOException.class, () -> PictureDecoder.decode(doc, jpegXl));
+            assertTrue(fromJpegXl.getMessage().contains("JPEG XL"), fromJpegXl.getMessage());
+        }
+        IOException sized = assertThrows(IOException.class, () -> PictureDecoder.pixelSize(avif));
+        assertTrue(sized.getMessage().contains("AVIF"), sized.getMessage());
+        IOException raster = assertThrows(IOException.class,
+                () -> PictureDecoder.readRaster(jpegXl, PictureDecoder.DECODE_PIXELS));
+        assertTrue(raster.getMessage().contains("JPEG XL"), raster.getMessage());
+        SafeImageRenderer r = new SafeImageRenderer();
+        IOException rendered = assertThrows(IOException.class, () -> r.loadImage(avif, "image/avif"));
+        assertTrue(rendered.getMessage().contains("AVIF"), rendered.getMessage());
+        assertEquals(PictureDecoder.Kind.AVIF, r.kind());
+    }
+
+    private static byte[] ftyp(String major, String... compatible) {
+        byte[] out = new byte[16 + 4 * compatible.length];
+        int size = out.length;
+        out[0] = (byte) (size >>> 24);
+        out[1] = (byte) (size >>> 16);
+        out[2] = (byte) (size >>> 8);
+        out[3] = (byte) size;
+        String type = "ftyp";
+        String minor = "\0\0\0\0";
+        for (int i = 0; i < 4; i++) {
+            out[4 + i] = (byte) type.charAt(i);
+            out[8 + i] = (byte) major.charAt(i);
+            out[12 + i] = (byte) minor.charAt(i);
+        }
+        for (int b = 0; b < compatible.length; b++) {
+            for (int i = 0; i < 4; i++) {
+                out[16 + 4 * b + i] = (byte) compatible[b].charAt(i);
+            }
+        }
+        return out;
+    }
+
+    @Test
     void refusesUnknownData() throws Exception {
         try (PDDocument doc = new PDDocument()) {
             assertThrows(IOException.class, () -> PictureDecoder.decode(doc, "just text".getBytes(StandardCharsets.UTF_8)));

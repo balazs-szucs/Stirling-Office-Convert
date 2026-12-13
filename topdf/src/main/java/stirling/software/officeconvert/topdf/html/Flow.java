@@ -2063,7 +2063,8 @@ final class Flow {
         FlowImages.measureImage(ctx, e, d, look, frame);
         Picture pic = ctx.images().picture(e, d, look, room, pictureRoom());
         if (pic == null) {
-            Inline.FormControl missing = missingPicture(e, d, look, room);
+            String dropped = ctx.images().takeDroppedFormat();
+            Inline.FormControl missing = missingPicture(e, d, look, room, dropped);
             if (missing != null) {
                 boolean alone = forceInline == 0 && d.getOrDefault("display", "").strip().equalsIgnoreCase("block");
                 if (alone) {
@@ -2077,7 +2078,10 @@ final class Flow {
                 return;
             }
             String alt = e.attr("alt").strip();
-            if (!alt.isEmpty()) {
+            if (dropped != null) {
+                text("[" + dropped + " not drawn - unsupported format" + (alt.isEmpty() ? "" : ": " + alt) + "]",
+                        look);
+            } else if (!alt.isEmpty()) {
                 text("[" + alt + "]", look);
             } else if (!e.hasAttr("alt") || para == null || para.inlines.isEmpty()) {
                 RunStyle r = look.run();
@@ -2093,7 +2097,8 @@ final class Flow {
         place(pic, d, look, frame);
     }
 
-    private Inline.FormControl missingPicture(Element e, Map<String, String> d, Look look, float room) {
+    private Inline.FormControl missingPicture(Element e, Map<String, String> d, Look look, float room,
+            String dropped) {
         String hv = d.getOrDefault("height", "").strip();
         Float w = BoxCss.boxLength(d.get("width"), look, room);
         Float h = hv.endsWith("%") ? null : BoxCss.boxLength(hv, look, room);
@@ -2106,15 +2111,16 @@ final class Flow {
         }
         h = Math.min(h, ctx.pageRoom());
         String alt = e.attr("alt").strip();
-        boolean decorative = e.hasAttr("alt") && alt.isEmpty();
+        boolean decorative = e.hasAttr("alt") && alt.isEmpty() && dropped == null;
         boolean edge = !decorative && w >= 8 && h >= 8;
         Paragraph shown = new Paragraph();
         shown.align = Paragraph.Align.LEFT;
         RunStyle r = look.run();
         float inset = edge ? 2 : 0;
         float lines = (float) Math.floor((h - 2 * inset) / (r.size() * 1.2f));
-        if (!alt.isEmpty() && lines >= 1 && w - 2 * inset >= r.size()) {
-            shown.inlines.add(new Inline.Text(alt, r, link, -1));
+        String label = dropped != null ? dropped + " not drawn" : alt;
+        if (!label.isEmpty() && lines >= 1 && w - 2 * inset >= r.size()) {
+            shown.inlines.add(new Inline.Text(label, r, link, -1));
         }
         return new Inline.FormControl(null, shown, w, h, inset, inset, inset, inset, -1, edge ? MISSING_EDGE : -1,
                 edge ? 0.75f : 0, 0, false, 0, false, true);
