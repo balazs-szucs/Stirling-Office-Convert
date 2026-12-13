@@ -594,6 +594,30 @@ class EbookToPdfTest {
     }
 
     @Test
+    void kf8LinkToIdWithSingleQuoteKeepsItsLinks() throws IOException {
+        Path in = write("squote.azw3", kf8(false, false, "", "id=\"with'quote\" aid=\"1\""));
+        String html = MobiBook.read(in).book().html();
+        assertTrue(html.contains("href=\"#epub-c0-with'quote\""), html);
+        assertTrue(html.contains("id=\"epub-c0-with'quote\""), html);
+    }
+
+    @Test
+    void kf8LinkToIdWithDoubleQuoteKeepsItsLinks() throws IOException {
+        Path in = write("dquote.azw3", kf8(false, false, "", "id='with\"dq' aid=\"1\""));
+        String html = MobiBook.read(in).book().html();
+        assertTrue(html.contains("href=\"#epub-c0-with&quot;dq\""), html);
+        assertTrue(html.contains("id=\"epub-c0-with&quot;dq\""), html);
+    }
+
+    @Test
+    void kf8LinkToIdWithAmpersandKeepsItsLinks() throws IOException {
+        Path in = write("amp.azw3", kf8(false, false, "", "id=\"a&amp;b\" aid=\"1\""));
+        String html = MobiBook.read(in).book().html();
+        assertTrue(html.contains("href=\"#epub-c0-a&amp;b\""), html);
+        assertTrue(html.contains("id=\"epub-c0-a&amp;b\""), html);
+    }
+
+    @Test
     void kf8LinkIntoAPartFullOfOpenBracketsStaysLinear() throws IOException {
         Path in = write("brackets.azw3", kf8(false, false, "<".repeat(200_000)));
         String html = assertTimeoutPreemptively(Duration.ofSeconds(20), () -> MobiBook.read(in).book().html());

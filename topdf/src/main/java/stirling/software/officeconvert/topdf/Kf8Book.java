@@ -33,11 +33,11 @@ final class Kf8Book {
 
     private static final Pattern HAS_ID = Pattern.compile("\\s(?:id|ID)\\s*=");
 
-    private static final Pattern ID = Pattern.compile("<[^<>]+\\s(?:id|ID)\\s*=\\s*['\"]([^'\"]+)['\"]");
+    private static final Pattern ID = Pattern.compile("<[^<>]+\\s(?:id|ID)\\s*=\\s*([\"'])([^<>]+?)\\1");
 
-    private static final Pattern NAME = Pattern.compile("<[^<>]+\\s(?:name|NAME)\\s*=\\s*['\"]([^'\"]+)['\"]");
+    private static final Pattern NAME = Pattern.compile("<[^<>]+\\s(?:name|NAME)\\s*=\\s*([\"'])([^<>]+?)\\1");
 
-    private static final Pattern AID_TARGET = Pattern.compile("<[^<>]+\\s(?:aid|AID)\\s*=\\s*['\"]([^'\"]+)['\"]");
+    private static final Pattern AID_TARGET = Pattern.compile("<[^<>]+\\s(?:aid|AID)\\s*=\\s*([\"'])([^<>]+?)\\1");
 
     private record Fragment(long insert, long length) {}
 
@@ -296,7 +296,8 @@ final class Kf8Book {
             long start = starts.get(i);
             if (pos >= start && pos < start + parts.get(i).length) {
                 String id = anchors.computeIfAbsent(i, n -> PartAnchors.of(parts.get(n))).idBefore((int) (pos - start));
-                return String.format("part%04d.html", i) + (id == null ? "" : "#" + id);
+                String frag = id == null ? "" : "#" + id.replace("\"", "&quot;");
+                return String.format("part%04d.html", i) + frag;
             }
         }
         return "#";
@@ -310,7 +311,7 @@ final class Kf8Book {
             List<String> values = new ArrayList<>();
             while (m.find()) {
                 ends.add(m.end());
-                values.add(m.group(1));
+                values.add(m.group(2));
             }
             return new Anchors(ends.stream().mapToInt(Integer::intValue).toArray(), values.toArray(String[]::new));
         }
