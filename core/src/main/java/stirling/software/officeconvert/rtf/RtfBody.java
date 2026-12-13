@@ -228,7 +228,7 @@ final class RtfBody {
     }
 
     private String props(RunStyle s, boolean rtl, String text) {
-        Scripts.Fonts slots = Scripts.fonts(s.font() != null ? s.font() : sheet.normal.font(), text, sheet.scripts);
+        Scripts.Fonts slots = Scripts.fonts(s.font() != null ? s.font() : sheet.normal.font(), text, sheet.scripts, s.lang());
         int f = tables.font(slots.latin());
         int ea = tables.font(slots.eastAsian());
         int complex = tables.font(slots.complex());
@@ -274,7 +274,7 @@ final class RtfBody {
         if (s.scale() != 100) {
             common.append("\\charscalex").append(Math.max(1, Math.min(600, s.scale())));
         }
-        Scripts.Languages lang = Scripts.beyond(Scripts.languages(text, sheet.scripts), sheet.scripts);
+        Scripts.Languages lang = Scripts.beyond(Scripts.languages(text, sheet.scripts, s.lang()), sheet.scripts);
         if (Scripts.lcid(lang.latin()) > 0) {
             common.append("\\lang").append(Scripts.lcid(lang.latin()));
         }

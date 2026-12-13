@@ -239,7 +239,7 @@ final class ParagraphFactory {
                     RunStyle s = RunBuilder.styleOf(g, hostSize);
                     if (g.vertAlign == 0) {
                         counts.merge(new RunStyle(s.font(), s.size(), s.bold(), s.italic(), false, false, s.rgb(), -1, 0, s.symbol(),
-                                0f, s.scale(), s.smallCaps()),
+                                0f, s.scale(), s.smallCaps()).withLang(s.lang()),
                                 g.text.length(), Integer::sum);
                     }
                 }

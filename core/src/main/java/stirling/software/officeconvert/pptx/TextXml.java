@@ -288,7 +288,7 @@ final class TextXml {
 
     private void rPr(StringBuilder sb, String tag, RunStyle s, String link, int anchorPage, String text) {
         sb.append('<').append(tag);
-        String lang = Scripts.languages(text, scripts).primary();
+        String lang = Scripts.languages(text, scripts, s.lang()).primary();
         if (lang != null) {
             sb.append(" lang=\"").append(lang).append('"');
         }
@@ -317,7 +317,7 @@ final class TextXml {
         }
         if (s.font() != null) {
             String f = Ooxml.esc(s.font());
-            Scripts.Fonts slots = Scripts.fonts(s.font(), text, scripts);
+            Scripts.Fonts slots = Scripts.fonts(s.font(), text, scripts, s.lang());
             String sym = s.symbol() ? " pitchFamily=\"2\" charset=\"2\"" : "";
             sb.append("<a:latin typeface=\"").append(Ooxml.esc(slots.latin())).append('"').append(sym).append("/><a:ea typeface=\"")
                     .append(Ooxml.esc(slots.eastAsian())).append("\"/><a:cs typeface=\"").append(Ooxml.esc(slots.complex())).append("\"/>");

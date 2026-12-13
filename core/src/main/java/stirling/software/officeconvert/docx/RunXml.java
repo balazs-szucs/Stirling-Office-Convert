@@ -119,14 +119,14 @@ final class RunXml {
         if (rtl) {
             r.append("<w:rtl/>");
         }
-        language(r, text);
+        language(r, text, style);
         if (!r.isEmpty()) {
             sb.append("<w:rPr>").append(r).append("</w:rPr>");
         }
     }
 
-    private void language(StringBuilder sb, String text) {
-        Scripts.Languages lang = Scripts.languages(text, ctx.scripts);
+    private void language(StringBuilder sb, String text, RunStyle style) {
+        Scripts.Languages lang = Scripts.languages(text, ctx.scripts, style == null ? null : style.lang());
         String latin = lang.latin() != null && !lang.latin().equals(StylesPart.latinLanguage(ctx.scripts)) ? lang.latin() : null;
         String eastAsian = lang.eastAsian() != null && !lang.eastAsian().equals(StylesPart.eastAsianLanguage(ctx.scripts))
                 ? lang.eastAsian() : null;
@@ -154,7 +154,7 @@ final class RunXml {
 
     private void runProps(StringBuilder sb, RunStyle s, RunStyle base, String text) {
         String family = s.font() != null ? s.font() : base.font();
-        Scripts.Fonts f = Scripts.fonts(family, text, ctx.scripts);
+        Scripts.Fonts f = Scripts.fonts(family, text, ctx.scripts, s.lang());
         boolean own = s.font() != null && !s.font().equals(base.font());
         if (own || !Objects.equals(f.latin(), family) || !Objects.equals(f.eastAsian(), family)
                 || !Objects.equals(f.complex(), family) || f.eastAsianHint()) {

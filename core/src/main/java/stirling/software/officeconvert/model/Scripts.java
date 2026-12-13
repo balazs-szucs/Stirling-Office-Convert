@@ -563,13 +563,20 @@ public final class Scripts {
     }
 
     public static Fonts fonts(String family, String text, Profile profile) {
+        return fonts(family, text, profile, null);
+    }
+
+    /** As {@link #fonts(String, String, Profile)}, but an explicit east Asian language tag (from an HTML
+     *  {@code lang} subtree, already normalized by {@link #eastAsianLanguage(String)}) fixes the east Asian
+     *  slot instead of the text census: shared Han glyphs take the ja, zh-TW or ko-KR variant the source named. */
+    public static Fonts fonts(String family, String text, Profile profile, String lang) {
         if (family == null || text == null || text.isEmpty() || western(text)) {
             return new Fonts(family, family, family, false);
         }
-        return fonts(family, census(text), profile);
+        return fonts(family, census(text), profile, lang);
     }
 
-    private static Fonts fonts(String family, Census c, Profile profile) {
+    private static Fonts fonts(String family, Census c, Profile profile, String lang) {
         boolean serif = serif(family);
         String latin = family;
         if (c.otherCount() > 0 && c.otherCount() >= c.latin()) {
@@ -577,13 +584,19 @@ public final class Scripts {
         } else if (c.emoji() > 0 && c.emoji() >= c.latin() && c.eastAsian() == 0 && c.complex() == null) {
             latin = "Segoe UI Emoji";
         }
-        String eastAsian = c.eastAsian() > 0 ? eastAsianFont(family, eastAsian(c, profile), serif)
+        String eastAsian = c.eastAsian() > 0 ? eastAsianFont(family, lang != null ? lang : eastAsian(c, profile), serif)
                 : c.emoji() > 0 ? "Segoe UI Emoji" : family;
         String complex = c.complex() != null ? complexFont(c.complex(), family, serif) : family;
         return new Fonts(latin, eastAsian, complex, c.eastAsian() > 0 && c.eastAsian() >= c.latin());
     }
 
     public static Languages languages(String text, Profile profile) {
+        return languages(text, profile, null);
+    }
+
+    /** As {@link #languages(String, Profile)}, but an explicit east Asian language tag fixes the east Asian
+     *  language instead of the census, so a {@code lang} subtree keeps its named variant. */
+    public static Languages languages(String text, Profile profile, String lang) {
         if (text == null || text.isEmpty()) {
             return new Languages(null, null, null);
         }
@@ -605,7 +618,7 @@ public final class Scripts {
                 latin = own.language(hAnsi);
             }
         }
-        String eastAsian = c.eastAsian() > 0 ? eastAsian(c, profile) : null;
+        String eastAsian = c.eastAsian() > 0 ? lang != null ? lang : eastAsian(c, profile) : null;
         String complex = null;
         if (c.complex() != null) {
             if (profile != null && c.complex() == profile.complexScript()) {
@@ -631,7 +644,7 @@ public final class Scripts {
             return family;
         }
         Census c = census(text);
-        Fonts f = family == null ? new Fonts(null, null, null, false) : fonts(family, c, profile);
+        Fonts f = family == null ? new Fonts(null, null, null, false) : fonts(family, c, profile, null);
         int latin = c.latin() + c.otherCount();
         if (c.eastAsian() > 0 && c.eastAsian() >= latin && c.eastAsian() >= c.complexCount()) {
             return f.eastAsian();
@@ -680,6 +693,29 @@ public final class Scripts {
                 sb.append(' ').append(parts[i].length() == 4 ? script : country).append("=\"").append(parts[i]).append('"');
             }
         }
+    }
+
+    /** The east Asian language tag a BCP 47 tag names: zh-Hant and the traditional regions are zh-TW, the other
+     *  Chinese tags zh-CN, ja is ja-JP and ko is ko-KR. Null for every other language and for an empty tag. */
+    public static String eastAsianLanguage(String lang) {
+        if (lang == null || lang.isBlank()) {
+            return null;
+        }
+        String[] parts = lang.strip().toLowerCase(Locale.ROOT).replace('_', '-').split("-");
+        return switch (parts[0]) {
+            case "ja", "jpn" -> "ja-JP";
+            case "ko", "kor" -> "ko-KR";
+            case "zh", "zho", "chi", "yue", "cmn" -> {
+                String tag = "zh-CN";
+                for (String part : parts) {
+                    if (part.equals("hant") || part.equals("tw") || part.equals("hk") || part.equals("mo")) {
+                        tag = "zh-TW";
+                    }
+                }
+                yield tag;
+            }
+            default -> null;
+        };
     }
 
     private static String eastAsian(Census c, Profile profile) {

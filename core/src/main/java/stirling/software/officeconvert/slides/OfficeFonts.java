@@ -112,6 +112,6 @@ final class OfficeFonts {
             weighted |= family.contains(w);
         }
         return new RunStyle(family, s.size(), s.bold() && !weighted, s.italic(), s.underline(), s.strike(), s.rgb(),
-                s.highlight(), s.vertAlign(), s.symbol(), 0f, 100, s.smallCaps());
+                s.highlight(), s.vertAlign(), s.symbol(), 0f, 100, s.smallCaps()).withLang(s.lang());
     }
 }

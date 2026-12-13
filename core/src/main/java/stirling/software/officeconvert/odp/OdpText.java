@@ -217,12 +217,12 @@ final class OdpText {
     String textProperties(RunStyle s, String text) {
         StringBuilder p = new StringBuilder("<style:text-properties");
         if (s.font() != null) {
-            Scripts.Fonts slots = Scripts.fonts(s.font(), text, styles.scripts);
+            Scripts.Fonts slots = Scripts.fonts(s.font(), text, styles.scripts, s.lang());
             p.append(" style:font-name=\"").append(Odf.esc(styles.font(slots.latin()))).append("\" style:font-name-asian=\"")
                     .append(Odf.esc(styles.font(slots.eastAsian()))).append("\" style:font-name-complex=\"")
                     .append(Odf.esc(styles.font(slots.complex()))).append('"');
         }
-        p.append(Scripts.odfLanguages(Scripts.languages(text, styles.scripts)));
+        p.append(Scripts.odfLanguages(Scripts.languages(text, styles.scripts, s.lang())));
         String size = Odf.pt(s.size());
         p.append(" fo:font-size=\"").append(size).append("\" style:font-size-asian=\"").append(size)
                 .append("\" style:font-size-complex=\"").append(size).append('"');

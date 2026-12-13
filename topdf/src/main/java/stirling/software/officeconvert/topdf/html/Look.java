@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.RunStyle;
+import stirling.software.officeconvert.model.Scripts;
 
 /** The inherited part of an element's computed style: what its text looks like and how its lines are set. */
 final class Look {
@@ -426,9 +427,14 @@ final class Look {
         };
     }
 
+    /** The east Asian language tag this element's inherited {@code lang} names, or null outside a CJK subtree. */
+    String eastAsianLang() {
+        return Scripts.eastAsianLanguage(lang);
+    }
+
     RunStyle run() {
         return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false, spacing, 100,
-                smallCaps);
+                smallCaps).withLang(eastAsianLang());
     }
 
     String transform(String text) {

@@ -17,7 +17,7 @@ final class OdtProps {
     static String text(RunStyle s, RunStyle base, Set<String> fonts, String text, Scripts.Profile profile) {
         StringBuilder sb = new StringBuilder();
         String family = s.font() != null ? s.font() : base.font();
-        Scripts.Fonts f = Scripts.fonts(family, text, profile);
+        Scripts.Fonts f = Scripts.fonts(family, text, profile, s.lang());
         if (s.font() != null && !s.font().equals(base.font()) || !Objects.equals(f.latin(), family)
                 || !Objects.equals(f.eastAsian(), family) || !Objects.equals(f.complex(), family)) {
             fonts.add(f.latin());
@@ -27,7 +27,7 @@ final class OdtProps {
                     .append(OdtXml.esc(f.eastAsian())).append("\" style:font-name-complex=\"").append(OdtXml.esc(f.complex()))
                     .append('"');
         }
-        sb.append(Scripts.odfLanguages(Scripts.beyond(Scripts.languages(text, profile), profile)));
+        sb.append(Scripts.odfLanguages(Scripts.beyond(Scripts.languages(text, profile, s.lang()), profile)));
         if (Math.abs(s.size() - base.size()) > 0.01f) {
             String size = OdtXml.pt(Math.max(1f, Math.min(1638f, s.size())));
             sb.append(" fo:font-size=\"").append(size).append("\" style:font-size-asian=\"").append(size)

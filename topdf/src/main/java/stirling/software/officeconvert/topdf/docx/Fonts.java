@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
+import stirling.software.officeconvert.model.Scripts;
 import stirling.software.officeconvert.topdf.RenderJob;
 import stirling.software.officeconvert.topdf.font.CloudFonts;
 import stirling.software.officeconvert.topdf.font.ColorEmoji;
@@ -179,8 +180,8 @@ final class Fonts {
         String name = switch (slot) {
             case ASCII -> pick(rp.asciiTheme, rp.ascii);
             case HANSI -> pick(rp.hAnsiTheme, rp.hAnsi);
-            case EAST_ASIA -> pick(rp.eastAsiaTheme, rp.eastAsia, rp.eastAsiaLang != null ? rp.eastAsiaLang
-                    : defaultLang);
+            case EAST_ASIA -> region(pick(rp.eastAsiaTheme, rp.eastAsia, rp.eastAsiaLang != null ? rp.eastAsiaLang
+                    : defaultLang), rp.eastAsiaLang != null ? rp.eastAsiaLang : defaultLang);
             case COMPLEX -> pick(rp.csTheme, rp.cs, rp.bidiLang != null ? rp.bidiLang : bidiLang);
         };
         if (name == null && slot == Slot.HANSI) {
@@ -201,6 +202,31 @@ final class Fonts {
     private String pick(String themeName, String name) {
         boolean bidi = themeName != null && themeName.toLowerCase(Locale.ROOT).endsWith("bidi");
         return pick(themeName, name, bidi && bidiLang != null ? bidiLang : defaultLang);
+    }
+
+    // A unified CJK family carries no region of its own: the run's language picks its variant, as a browser's
+    // font fallback follows the lang subtree. A name that already names a region, and every other family, stands.
+    private static String region(String name, String lang) {
+        if (name == null || lang == null) {
+            return name;
+        }
+        String normalized = FontLibrary.normalize(name);
+        if (!normalized.contains("cjk")) {
+            return name;
+        }
+        for (String token : new String[] {"jp", "sc", "tc", "kr", "hk"}) {
+            if (normalized.endsWith(" " + token)) {
+                return name;
+            }
+        }
+        String suffix = switch (Scripts.eastAsianLanguage(lang)) {
+            case "ja-JP" -> "JP";
+            case "ko-KR" -> "KR";
+            case "zh-TW" -> "TC";
+            case "zh-CN" -> "SC";
+            default -> null;
+        };
+        return suffix == null ? name : name.strip() + " " + suffix;
     }
 
     private String pick(String themeName, String name, String lang) {
