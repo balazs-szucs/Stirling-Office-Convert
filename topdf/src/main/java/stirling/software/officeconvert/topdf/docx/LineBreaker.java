@@ -262,7 +262,18 @@ final class LineBreaker {
                 int to = piece(wit, wo, Math.min(wit.length(), wordEnd - wit.start));
                 if (to > wo) {
                     float sw = wit.width(wo, to);
-                    word.add(new Line.Slice(wit, wo, to, 0, sw));
+                    Line.Slice slice = new Line.Slice(wit, wo, to, 0, sw);
+                    if (!word.isEmpty()) {
+                        // Items split at script-slot boundaries (Á is hAnsi, v is
+                        // ascii) must still kern across the seam inside a word,
+                        // as joinKern does between words.
+                        float kern = itemKern(word.get(word.size() - 1), slice);
+                        if (kern != 0) {
+                            word.get(word.size() - 1).w += kern;
+                            w += kern;
+                        }
+                    }
+                    word.add(slice);
                     w += sw;
                 }
                 pos = wit.start + to;
@@ -544,8 +555,10 @@ final class LineBreaker {
         if (line.slices.isEmpty() || word.isEmpty()) {
             return 0;
         }
-        Line.Slice prev = line.slices.get(line.slices.size() - 1);
-        Line.Slice next = word.get(0);
+        return itemKern(line.slices.get(line.slices.size() - 1), word.get(0));
+    }
+
+    private static float itemKern(Line.Slice prev, Line.Slice next) {
         if (prev.item.kind != Item.Kind.TEXT || next.item.kind != Item.Kind.TEXT || prev.to <= prev.from
                 || next.to <= next.from || prev.item.shaped || next.item.shaped) {
             return 0;
@@ -612,6 +625,13 @@ final class LineBreaker {
             int to = piece(wit, wo, Math.min(wit.length(), wordEnd - wit.start));
             if (to > wo) {
                 Line.Slice s = new Line.Slice(wit, wo, to, 0, wit.width(wo, to));
+                if (!word.isEmpty()) {
+                    float kern = itemKern(word.get(word.size() - 1), s);
+                    if (kern != 0) {
+                        word.get(word.size() - 1).w += kern;
+                        w += kern;
+                    }
+                }
                 word.add(s);
                 w += s.w;
             }

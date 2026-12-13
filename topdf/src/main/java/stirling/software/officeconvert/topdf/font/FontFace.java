@@ -1,7 +1,9 @@
 package stirling.software.officeconvert.topdf.font;
 
+import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class FontFace {
 
@@ -401,19 +403,71 @@ public final class FontFace {
     }
 
     public int kerning(int left, int right) {
-        if (symbols != null) {
-            return 0;
-        }
-        int k = program.kerning(program.glyph(mapped(left)), program.glyph(mapped(right)));
-        return stretch == 1 ? k : Math.round(k * stretch);
+        return pairKerning(left, right, false);
     }
 
     public int pairKerning(int left, int right) {
+        return pairKerning(left, right, true);
+    }
+
+    // Kern tables list the plain letter (A-v, T-e), so an accented letter whose
+    // glyph is a composite of that letter and an accent (Á = A + acute, é = e +
+    // acute) matches no pair under its own glyph id and kerns by nothing, ahead
+    // of or behind its neighbour. When the pair as drawn has no kern, retry
+    // with the starter of each letter's canonical decomposition: its advance
+    // is the accented letter's advance, and the accent sits over it, so the
+    // side bearings the pair kerns by are the starter's. Pairs the font kerns
+    // as drawn (its own Áv entry, or a class Á shares with A) win first, and a
+    // starter with no kern adds nothing.
+    private int pairKerning(int left, int right, boolean gpos) {
         if (symbols != null) {
             return 0;
         }
-        int k = program.pairKerning(program.glyph(mapped(left)), program.glyph(mapped(right)));
+        int lg = glyph(left);
+        int rg = glyph(right);
+        int k = gpos ? program.pairKerning(lg, rg) : program.kerning(lg, rg);
+        if (k == 0) {
+            int lb = lg > 0 ? baseGlyph(left, lg) : lg;
+            int rb = rg > 0 ? baseGlyph(right, rg) : rg;
+            if (lb != lg) {
+                k = gpos ? program.pairKerning(lb, rg) : program.kerning(lb, rg);
+            }
+            if (k == 0 && rb != rg) {
+                k = gpos ? program.pairKerning(lg, rb) : program.kerning(lg, rb);
+            }
+            if (k == 0 && lb != lg && rb != rg) {
+                k = gpos ? program.pairKerning(lb, rb) : program.kerning(lb, rb);
+            }
+        }
         return stretch == 1 ? k : Math.round(k * stretch);
+    }
+
+    private int baseGlyph(int codePoint, int glyph) {
+        int base = baseCodePoint(codePoint);
+        if (base == codePoint) {
+            return glyph;
+        }
+        int b = glyph(base);
+        return b > 0 ? b : glyph;
+    }
+
+    private static final ConcurrentHashMap<Integer, Integer> BASES = new ConcurrentHashMap<>();
+
+    // Starter of a code point's canonical decomposition (Á -> A, ế -> e), itself
+    // when it has none. Hangul syllables decompose to their jamo, which are not
+    // the syllable a kern pair would be drawn with, so they keep themselves.
+    static int baseCodePoint(int codePoint) {
+        if (codePoint < 0x00C0 || codePoint >= 0xAC00 && codePoint <= 0xD7A3) {
+            return codePoint;
+        }
+        Integer cached = BASES.get(codePoint);
+        if (cached != null) {
+            return cached;
+        }
+        String decomposed = Normalizer.normalize(Character.toString(codePoint), Normalizer.Form.NFD);
+        int base = decomposed.codePointAt(0);
+        BASES.put(codePoint, base);
+        return base;
     }
 
     public float subscriptOffset() {
