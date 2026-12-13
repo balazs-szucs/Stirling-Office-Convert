@@ -19,6 +19,7 @@ import stirling.software.officeconvert.Pictures;
 import stirling.software.officeconvert.lineart.LineArt;
 import stirling.software.officeconvert.optimize.PdfOptimizer;
 import stirling.software.officeconvert.pdfa.PdfALevel;
+import stirling.software.officeconvert.pdfa.PdfUALevel;
 import stirling.software.officeconvert.topdf.OfficeToPdf;
 import stirling.software.officeconvert.topdf.WebAssets;
 import stirling.software.officeconvert.topdf.font.FontSet;
@@ -46,6 +47,7 @@ record Args(
         boolean localFiles,
         Set<Mode> rewrites,
         PdfALevel pdfaLevel,
+        PdfUALevel uaLevel,
         LineArt.Options lineArt,
         boolean lineArtTuned,
         PdfOptimizer.Effort effort,
@@ -91,6 +93,7 @@ record Args(
         EbookOptions ebook = EbookOptions.defaults();
         Set<Mode> rewrites = EnumSet.noneOf(Mode.class);
         PdfALevel pdfaLevel = null;
+        PdfUALevel uaLevel = null;
         LineArt.Options lineArt = LineArt.Options.defaults();
         boolean lineArtTuned = false;
         PdfOptimizer.Effort effort = null;
@@ -137,6 +140,7 @@ record Args(
                     pdfaLevel = level(value(args, ++i, a));
                     rewrites.add(Mode.PDFA);
                 }
+                case "--ua" -> uaLevel = uaLevel(value(args, ++i, a));
                 case "--line-art" -> {
                     lineArt = lineArt.method(lineArtMethod(value(args, ++i, a)));
                     rewrites.add(Mode.LINE_ART);
@@ -213,6 +217,10 @@ record Args(
         if (inputs.isEmpty() && urls.isEmpty()) {
             throw new Usage("no PDF or Office document given");
         }
+        if (uaLevel != null && pdfaLevel != PdfALevel.A4) {
+            throw new Usage("--ua 2 goes with --pdfa 4; give --pdfa 4 with --ua 2 (the PDF/UA-2 identification"
+                    + " is stamped only on a PDF/A-4 file)");
+        }
         if (imageDpi == null && imageQuality != null) {
             throw new Usage("--image-quality goes with --image-dpi");
         }
@@ -225,7 +233,8 @@ record Args(
         office = office.fonts(fonts).password(password);
         return new Args(List.copyOf(inputs), List.copyOf(urls), output, format, formatGiven, first, last, pagesGiven, tables,
                 pictureFallback, dpi, password, pictures, sheets, tableFilter, ebook, office, fonts, web, localFiles, Set.copyOf(rewrites),
-                pdfaLevel, lineArt, lineArtTuned, effort, keepPrivateData, images, grayscale, quiet, overwrite);
+                pdfaLevel, uaLevel, lineArt, lineArtTuned, effort, keepPrivateData, images, grayscale, quiet,
+                overwrite);
     }
 
     static int[] pages(String s) throws Usage {
@@ -312,6 +321,14 @@ record Args(
             return PdfALevel.parse(s);
         } catch (IllegalArgumentException e) {
             throw new Usage("--pdfa: " + e.getMessage());
+        }
+    }
+
+    private static PdfUALevel uaLevel(String s) throws Usage {
+        try {
+            return PdfUALevel.parse(s);
+        } catch (IllegalArgumentException e) {
+            throw new Usage("--ua: " + e.getMessage());
         }
     }
 

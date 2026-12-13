@@ -25,7 +25,7 @@ public final class PdfToPdfA {
     public static final long MAX_INPUT_BYTES = PdfFiles.MAX_INPUT_BYTES;
 
     public record Options(PdfALevel level, String password, Duration timeout, List<Path> fontDirs, int maxPages,
-            float flattenDpi, FontSet fonts, boolean levelFallback) {
+            float flattenDpi, FontSet fonts, boolean levelFallback, PdfUALevel ua) {
 
         public static final int DEFAULT_MAX_PAGES = 10_000;
 
@@ -36,6 +36,10 @@ public final class PdfToPdfA {
             Objects.requireNonNull(timeout, "timeout");
             Objects.requireNonNull(fontDirs, "fontDirs");
             Objects.requireNonNull(fonts, "fonts");
+            if (ua != null && level != PdfALevel.A4) {
+                throw new IllegalArgumentException(ua.label() + " goes with --pdfa 4 (PDF/A-4), not " + level.label()
+                        + ": the identification is stamped only on a PDF/A-4 file");
+            }
             if (timeout.isNegative()) {
                 throw new IllegalArgumentException("The timeout must be zero (none) or more, was " + timeout);
             }
@@ -49,8 +53,13 @@ public final class PdfToPdfA {
         }
 
         public Options(PdfALevel level, String password, Duration timeout, List<Path> fontDirs, int maxPages,
+                float flattenDpi, FontSet fonts, boolean levelFallback) {
+            this(level, password, timeout, fontDirs, maxPages, flattenDpi, fonts, levelFallback, null);
+        }
+
+        public Options(PdfALevel level, String password, Duration timeout, List<Path> fontDirs, int maxPages,
                 float flattenDpi, FontSet fonts) {
-            this(level, password, timeout, fontDirs, maxPages, flattenDpi, fonts, false);
+            this(level, password, timeout, fontDirs, maxPages, flattenDpi, fonts, false, null);
         }
 
         public Options(PdfALevel level, String password, Duration timeout, List<Path> fontDirs, int maxPages,
@@ -64,27 +73,34 @@ public final class PdfToPdfA {
         }
 
         public Options level(PdfALevel to) {
-            return new Options(to, password, timeout, fontDirs, maxPages, flattenDpi, fonts, levelFallback);
+            return new Options(to, password, timeout, fontDirs, maxPages, flattenDpi, fonts, levelFallback, ua);
         }
 
         public Options password(String secret) {
-            return new Options(level, secret, timeout, fontDirs, maxPages, flattenDpi, fonts, levelFallback);
+            return new Options(level, secret, timeout, fontDirs, maxPages, flattenDpi, fonts, levelFallback, ua);
         }
 
         public Options timeout(Duration limit) {
-            return new Options(level, password, limit, fontDirs, maxPages, flattenDpi, fonts, levelFallback);
+            return new Options(level, password, limit, fontDirs, maxPages, flattenDpi, fonts, levelFallback, ua);
         }
 
         public Options fontDirs(List<Path> dirs) {
-            return new Options(level, password, timeout, dirs, maxPages, flattenDpi, fonts, levelFallback);
+            return new Options(level, password, timeout, dirs, maxPages, flattenDpi, fonts, levelFallback, ua);
         }
 
         public Options fonts(FontSet set) {
-            return new Options(level, password, timeout, fontDirs, maxPages, flattenDpi, set, levelFallback);
+            return new Options(level, password, timeout, fontDirs, maxPages, flattenDpi, set, levelFallback, ua);
         }
 
         public Options levelFallback(boolean allowed) {
-            return new Options(level, password, timeout, fontDirs, maxPages, flattenDpi, fonts, allowed);
+            return new Options(level, password, timeout, fontDirs, maxPages, flattenDpi, fonts, allowed, ua);
+        }
+
+        /** Stamps the PDF/UA identification ({@code pdfuaid:part} / {@code pdfuaid:rev}) on the output. Only
+         * PDF/UA-2 with PDF/A-4 is offered, and only an already tagged PDF is stamped; the PDF/UA rules
+         * themselves are not checked. */
+        public Options ua(PdfUALevel claim) {
+            return new Options(level, password, timeout, fontDirs, maxPages, flattenDpi, fonts, levelFallback, claim);
         }
 
         public FontLibrary fontLibrary() {
@@ -92,25 +108,27 @@ public final class PdfToPdfA {
         }
 
         public Options maxPages(int pages) {
-            return new Options(level, password, timeout, fontDirs, pages, flattenDpi, fonts, levelFallback);
+            return new Options(level, password, timeout, fontDirs, pages, flattenDpi, fonts, levelFallback, ua);
         }
 
         public Options flattenDpi(float dpi) {
-            return new Options(level, password, timeout, fontDirs, maxPages, dpi, fonts, levelFallback);
+            return new Options(level, password, timeout, fontDirs, maxPages, dpi, fonts, levelFallback, ua);
         }
 
         @Override
         public String toString() {
             return "Options[level=" + level + ", password=" + (password == null ? "none" : "given") + ", timeout="
                     + timeout + ", fontDirs=" + fontDirs + ", maxPages=" + maxPages + ", flattenDpi=" + flattenDpi
-                    + ", fonts=" + fonts + ", levelFallback=" + levelFallback + "]";
+                    + ", fonts=" + fonts + ", levelFallback=" + levelFallback + ", ua=" + ua + "]";
         }
     }
 
     /** {@code unverified} lists PDF/A rules the output may still break, as the converter could not fix them; when
-     * it is not empty, validate the file before relying on its PDF/A label. */
+     * it is not empty, validate the file before relying on its PDF/A label. {@code ua} is the PDF/UA identification
+     * stamped on the output, or null when none was requested (a PDF/A-4 output may still carry one preserved from
+     * the input); stamping it does not mean the PDF/UA rules were checked. */
     public record Result(PdfALevel level, int pages, List<String> warnings, List<Integer> flattenedPages,
-            List<String> substitutedFonts, PdfALevel achievedLevel, List<String> unverified) {
+            List<String> substitutedFonts, PdfALevel achievedLevel, List<String> unverified, PdfUALevel ua) {
 
         public Result {
             Objects.requireNonNull(level, "level");
@@ -122,8 +140,13 @@ public final class PdfToPdfA {
         }
 
         public Result(PdfALevel level, int pages, List<String> warnings, List<Integer> flattenedPages,
+                List<String> substitutedFonts, PdfALevel achievedLevel, List<String> unverified) {
+            this(level, pages, warnings, flattenedPages, substitutedFonts, achievedLevel, unverified, null);
+        }
+
+        public Result(PdfALevel level, int pages, List<String> warnings, List<Integer> flattenedPages,
                 List<String> substitutedFonts, PdfALevel achievedLevel) {
-            this(level, pages, warnings, flattenedPages, substitutedFonts, achievedLevel, List.of());
+            this(level, pages, warnings, flattenedPages, substitutedFonts, achievedLevel, List.of(), null);
         }
 
         public Result(PdfALevel level, int pages, List<String> warnings, List<Integer> flattenedPages,

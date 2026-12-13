@@ -22,6 +22,9 @@ file itself (`data:` URIs) unless the caller opts in: a `.zip` of the page (or a
 iWork files use their embedded PDF or picture preview, and Visio 2003-2010 drawings their first page's preview. PDF/A level a requires an already tagged PDF;
 the converter does not create a structure tree for an untagged document. The library refuses level a for such a file
 unless `levelFallback(true)` is set; the CLI falls back to level b and prints the level it made.
+`--pdfa 4 --ua 2` stamps the PDF/UA-2 identification (`pdfuaid:part` 2, `rev` 2024) on a PDF/A-4 copy of an already
+tagged PDF; the stamp is not a PDF/UA-2 compliance check, so validate stamped files as PDF/UA-2 before relying on
+the claim (see [PDF to PDF/A](docs/usage.md#pdf-to-pdfa)).
 
 See [limits](docs/limits.md) for every memory, time and size limit, which ones a host can set, and suggested
 settings for a public server.

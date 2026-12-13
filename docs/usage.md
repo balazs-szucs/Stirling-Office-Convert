@@ -49,7 +49,8 @@ page|table|single` sets a spreadsheet's layout, and `--table-filter strict|balan
 `--pdfa 1a|1b|2a|2b|2u|3a|3b|3u|4` makes an archival PDF/A copy of each PDF instead (see PDF to PDF/A): `in.pdfa.pdf` beside the
 input, or the `-o` file or folder; it takes `--password`, `--timeout`, `--fonts`, `--font-map` and
 `--no-system-fonts`, and prints what it changed as
-`note: <file>: <message>`.
+`note: <file>: <message>`. `--ua 2` with `--pdfa 4` additionally stamps the PDF/UA-2 identification on a copy of an
+already tagged PDF (identification only, not a compliance check; see PDF to PDF/A).
 
 ## Local test app
 
@@ -957,6 +958,24 @@ exactly what is written.
   file gets a trailer ID. Parts 2 and 3 are written with object streams and a cross-reference stream; part 1 with a
   classic table. Objects are numbered without gaps and unfiltered streams are compressed. Structure elements are
   written without their optional type and with a lone kid in place of a one-item array.
+
+A PDF/UA-2 claim can be stamped on a PDF/A-4 copy with `--ua 2` on the CLI, or `Options.ua(PdfUALevel.UA2)` in the
+library, e.g. `--pdfa 4 --ua 2`. It pairs with PDF/A-4 only: any other level (or no `--pdfa`) is a usage error on
+the CLI and an `IllegalArgumentException` in the library, and only `2` is offered. The input must already be tagged
+(a structure tree referring to marked content or annotation objects); an untagged file fails with an `IOException`
+saying no `pdfuaid` was stamped, and nothing is written. What is stamped is only the PDF/UA identification schema
+(`pdfuaid:part` 2 and `pdfuaid:rev` 2024) in the new XMP, replacing any identification the input carried; it is not
+a PDF/UA-2 compliance check, and every stamped conversion says so in `Result.unverified()`. The following PDF/UA-2
+requirements are not checked or repaired (the FD492 gap list): structure-element namespaces are neither read nor
+written (no `/NS` or `RoleMapNS`; at PDF/A-4 the tree is preserved verbatim, at 2a/3a `Tagging` still role-maps the
+UA-2-only structure types to `NonStruct`); no single `Document` element in the PDF 2.0 namespace is constructed;
+structure destinations are not created, so destinations still point at pages; the annotation rules (Popup out of
+the tree, annotation `Contents`/`TU`, one widget per `Form`, `AFRelationship`/`Desc` on file attachments) are not
+enforced; generic `H` and default-namespace `Note`, both forbidden in PDF/UA-2, pass through; there is no
+`FENote`/`Reference` machinery; and `ListNumbering` is neither emitted nor checked when `Lbl` is present. Validate
+a stamped file with a PDF/UA-2 validator (for example veraPDF's `ua2` flavour) before relying on the claim. Without
+`--ua`, behaviour is unchanged: PDF/A-4 preserves an incoming `pdfuaid`, and parts 1 to 3 strip it, since a PDF 1.x
+file cannot claim PDF/UA-2.
 
 Level a (1a, 2a, 3a) is for PDFs that are already tagged: the module does not build a structure tree, so an untagged
 file fails with an `IOException` that says to use b or u. With `Options.levelFallback(true)` (the CLI's behaviour) a

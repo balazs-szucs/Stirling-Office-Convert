@@ -24,9 +24,13 @@ import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.documentinterchange.markedcontent.PDPropertyList;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
@@ -518,6 +522,47 @@ class MainTest {
     }
 
     @Test
+    void pdfaFourWithUaTwoStampsTheClaimOnATaggedPdf() throws Exception {
+        Path pdf = taggedPdf(dir.resolve("tagged.pdf"));
+        Result r = run(pdf.toString(), "--pdfa", "4", "--ua", "2");
+        assertEquals(0, r.code(), r.err());
+        assertTrue(r.err().contains("Stamped the PDF/UA-2 identification"), r.err());
+        Path out = dir.resolve("tagged.pdfa.pdf");
+        assertTrue(Files.size(out) > 0);
+        try (PDDocument d = Loader.loadPDF(out.toFile())) {
+            String xmp = new String(d.getDocumentCatalog().getMetadata().toByteArray(), StandardCharsets.UTF_8);
+            assertTrue(xmp.contains("<pdfuaid:part>2</pdfuaid:part>"), xmp);
+            assertTrue(xmp.contains("<pdfuaid:rev>2024</pdfuaid:rev>"), xmp);
+            assertTrue(xmp.contains("<pdfaid:part>4</pdfaid:part>"), xmp);
+            assertEquals(1, xmp.split("<pdfuaid:part>", -1).length - 1, xmp);
+        }
+        Result plain = run(pdf.toString(), "--pdfa", "4", "-o", dir.resolve("plain-a4.pdf").toString());
+        assertEquals(0, plain.code(), plain.err());
+        try (PDDocument d = Loader.loadPDF(dir.resolve("plain-a4.pdf").toFile())) {
+            String xmp = new String(d.getDocumentCatalog().getMetadata().toByteArray(), StandardCharsets.UTF_8);
+            assertFalse(xmp.contains("pdfuaid"), xmp);
+        }
+    }
+
+    @Test
+    void uaRefusals() throws Exception {
+        Path tagged = taggedPdf(dir.resolve("tagged.pdf"));
+        Path plain = helloPdf(dir.resolve("plain.pdf"));
+        assertUsage(run(tagged.toString(), "--ua", "2"), "--ua 2 goes with --pdfa 4");
+        assertUsage(run(tagged.toString(), "--pdfa", "2b", "--ua", "2"), "--ua 2 goes with --pdfa 4");
+        assertUsage(run(tagged.toString(), "--pdfa", "2a", "--ua", "2"), "--ua 2 goes with --pdfa 4");
+        assertUsage(run(tagged.toString(), "--pdfa", "4", "--ua", "1"), "Unknown PDF/UA level '1'");
+        assertUsage(run(plain.toString(), "--ua", "2", "--pdfa", "4", "--line-art", "otsu"), "separate runs");
+        // an untagged PDF is refused rather than stamped, and no copy is written
+        Result refused = run(plain.toString(), "--pdfa", "4", "--ua", "2");
+        assertEquals(1, refused.code(), refused.err());
+        assertTrue(refused.err().contains("tagged"), refused.err());
+        assertTrue(refused.err().contains("no pdfuaid was stamped"), refused.err());
+        assertFalse(Files.exists(dir.resolve("plain.pdfa.pdf")));
+        assertTrue(run("--help").out().contains("--ua 2"));
+    }
+
+    @Test
     void lineArtMakesEachPictureOneBit() throws Exception {
         Path pdf = dir.resolve("scan.pdf");
         java.awt.image.BufferedImage picture = new java.awt.image.BufferedImage(64, 48, java.awt.image.BufferedImage.TYPE_INT_RGB);
@@ -809,6 +854,58 @@ class MainTest {
     private static void assertUsage(Result r, String fragment) {
         assertEquals(2, r.code(), r.err());
         assertTrue(r.err().contains(fragment), r.err());
+    }
+
+    private static Path taggedPdf(Path file) throws IOException {
+        try (PDDocument doc = new PDDocument();
+                InputStream font = PDDocument.class.getResourceAsStream(
+                        "/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {
+            PDPage page = new PDPage();
+            doc.addPage(page);
+            PDType0Font f = PDType0Font.load(doc, font);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                COSDictionary mcid = new COSDictionary();
+                mcid.setInt(COSName.MCID, 0);
+                cs.beginMarkedContent(COSName.P, PDPropertyList.create(mcid));
+                cs.beginText();
+                cs.setFont(f, 14);
+                cs.newLineAtOffset(72, 700);
+                cs.showText("A tagged paragraph");
+                cs.endText();
+                cs.endMarkedContent();
+            }
+            COSDictionary root = new COSDictionary();
+            root.setItem(COSName.TYPE, COSName.STRUCT_TREE_ROOT);
+            COSDictionary document = new COSDictionary();
+            document.setItem(COSName.TYPE, COSName.getPDFName("StructElem"));
+            document.setItem(COSName.S, COSName.getPDFName("Document"));
+            document.setItem(COSName.P, root);
+            COSDictionary paragraph = new COSDictionary();
+            paragraph.setItem(COSName.TYPE, COSName.getPDFName("StructElem"));
+            paragraph.setItem(COSName.S, COSName.P);
+            paragraph.setItem(COSName.P, document);
+            paragraph.setItem(COSName.PG, page.getCOSObject());
+            paragraph.setInt(COSName.K, 0);
+            document.setItem(COSName.K, paragraph);
+            root.setItem(COSName.K, document);
+            COSArray nums = new COSArray();
+            COSArray owners = new COSArray();
+            owners.add(paragraph);
+            nums.add(org.apache.pdfbox.cos.COSInteger.ZERO);
+            nums.add(owners);
+            COSDictionary parentTree = new COSDictionary();
+            parentTree.setItem(COSName.NUMS, nums);
+            root.setItem(COSName.PARENT_TREE, parentTree);
+            COSDictionary catalog = doc.getDocumentCatalog().getCOSObject();
+            catalog.setItem(COSName.STRUCT_TREE_ROOT, root);
+            catalog.setString(COSName.LANG, "en");
+            COSDictionary markInfo = new COSDictionary();
+            markInfo.setBoolean(COSName.getPDFName("Marked"), true);
+            catalog.setItem(COSName.MARK_INFO, markInfo);
+            page.getCOSObject().setInt(COSName.STRUCT_PARENTS, 0);
+            doc.save(file.toFile());
+        }
+        return file;
     }
 
     private static Path helloPdf(Path file) throws IOException {

@@ -18,6 +18,8 @@ final class XmpPassThrough {
 
     private static final String XML = "http://www.w3.org/XML/1998/namespace";
 
+    static final String PDFUA = "http://www.aiim.org/pdfua/ns/id/";
+
     private static final Set<String> DROPPED_NAMESPACES = Set.of("http://www.aiim.org/pdfa/ns/id/",
             "http://www.aiim.org/pdfa/ns/extension/", "http://www.aiim.org/pdfa/ns/schema#",
             "http://www.aiim.org/pdfa/ns/property#", "http://www.aiim.org/pdfa/ns/type#",
@@ -31,6 +33,12 @@ final class XmpPassThrough {
     private XmpPassThrough() {}
 
     static List<String> descriptions(byte[] xmp) {
+        return descriptions(xmp, false);
+    }
+
+    /** When {@code dropPdfUa} is set, an incoming PDF/UA identification is dropped instead of preserved, because
+     * the caller writes its own afresh and a second one would duplicate the identification properties. */
+    static List<String> descriptions(byte[] xmp, boolean dropPdfUa) {
         Document doc = XmpCarryOver.parse(xmp);
         if (doc == null) {
             return List.of();
@@ -46,7 +54,7 @@ final class XmpPassThrough {
                 continue;
             }
             for (Node child : XmpCarryOver.children(description)) {
-                offer(kept, (Element) child);
+                offer(kept, (Element) child, dropPdfUa);
             }
             NamedNodeMap attributes = description.getAttributes();
             for (int i = 0; i < attributes.getLength(); i++) {
@@ -57,7 +65,7 @@ final class XmpPassThrough {
                 }
                 Element property = doc.createElementNS(attribute.getNamespaceURI(), attribute.getNodeName());
                 property.setTextContent(attribute.getNodeValue());
-                offer(kept, property);
+                offer(kept, property, dropPdfUa);
             }
         }
         try {
@@ -67,9 +75,9 @@ final class XmpPassThrough {
         }
     }
 
-    private static void offer(Map<String, Element> kept, Element property) {
+    private static void offer(Map<String, Element> kept, Element property, boolean dropPdfUa) {
         String namespace = property.getNamespaceURI();
-        if (namespace == null || DROPPED_NAMESPACES.contains(namespace)) {
+        if (namespace == null || DROPPED_NAMESPACES.contains(namespace) || dropPdfUa && PDFUA.equals(namespace)) {
             return;
         }
         String key = namespace + property.getLocalName();

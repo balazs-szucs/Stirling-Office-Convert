@@ -261,7 +261,8 @@ public final class Main {
         return switch (batch.mode()) {
             case PDFA -> {
                 PdfToPdfA.Options archival = PdfToPdfA.Options.defaults().level(a.pdfaLevel()).password(a.password())
-                        .timeout(office.timeout()).maxPages(office.maxPages()).fonts(a.fonts()).levelFallback(true);
+                        .timeout(office.timeout()).maxPages(office.maxPages()).fonts(a.fonts()).levelFallback(true)
+                        .ua(a.uaLevel());
                 yield (in, target) -> archivalNotes(PdfToPdfA.convert(in, target, archival));
             }
             case LINE_ART -> {
@@ -536,7 +537,7 @@ public final class Main {
                         + " [--allow-private-addresses] [--timeout s] [--overwrite] [-q]; an HTML file with"
                         + " --allow-network --fetch-linked draws http(s) pictures, style sheets and fonts it links"
                         + System.lineSeparator()
-                        + "       office-convert <in.pdf|dir>... --pdfa 1a|1b|2a|2b|2u|3a|3b|3u|4 [-o out.pdf|dir] [--password p]"
+                        + "       office-convert <in.pdf|dir>... --pdfa 1a|1b|2a|2b|2u|3a|3b|3u|4 [--ua 2] [-o out.pdf|dir] [--password p]"
                         + " [--timeout s] [--fonts dir]... [--font-map Family=Installed]... [--no-system-fonts] [--overwrite] [-q]"
                         + System.lineSeparator()
                         + "       office-convert split-photos <scan.png|scan.pdf>... [-o dir] (finds the photos on a flatbed scan;"
@@ -582,7 +583,11 @@ public final class Main {
                         + System.lineSeparator()
                         + "--pdfa makes an archival PDF/A copy of each PDF (in.pdfa.pdf unless -o names it): fonts are embedded,"
                         + " scripts and actions removed, colours given an sRGB output intent; 1a and 1b draw transparency as pictures;"
-                        + " the a levels need a tagged PDF."
+                        + " the a levels need a tagged PDF. --ua 2 stamps the PDF/UA-2 identification (pdfuaid:part 2, rev 2024) on a"
+                        + " --pdfa 4 copy of an already tagged PDF: it pairs with --pdfa 4 only, and a PDF with no tagged structure is"
+                        + " refused rather than stamped. Stamping is not a PDF/UA-2 compliance check -- namespaces, structure"
+                        + " destinations, annotation, list and note rules are not checked -- so validate a stamped file as PDF/UA-2"
+                        + " before relying on the claim (see the usage guide)."
                         + System.lineSeparator()
                         + "--line-art makes every picture 1-bit black and white (in.lineart.pdf unless -o names it). sauvola, the"
                         + " choice for scans, picks a threshold for each neighbourhood (--window, default from the picture size;"

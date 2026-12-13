@@ -27,6 +27,14 @@ final class Metadata {
     private Metadata() {}
 
     static void run(PDDocument doc, PdfALevel level) throws IOException {
+        run(doc, level, null);
+    }
+
+    static void run(PDDocument doc, PdfALevel level, PdfUALevel ua) throws IOException {
+        if (ua != null && level.part() != 4) {
+            throw new IllegalArgumentException(ua.label() + " goes with --pdfa 4 (PDF/A-4), not " + level.label()
+                    + ": the identification is stamped only on a PDF/A-4 file");
+        }
         COSDictionary trailer = doc.getDocument().getTrailer();
         COSDictionary info = ContentGraph.dict(trailer.getDictionaryObject(COSName.INFO));
         if (info == null) {
@@ -59,13 +67,14 @@ final class Metadata {
         info.setDate(COSName.MOD_DATE, modified);
         List<String> carried;
         if (level.part() == 4) {
-            carried = XmpPassThrough.descriptions(original);
+            carried = XmpPassThrough.descriptions(original, ua != null);
         } else {
             carried = new java.util.ArrayList<>(XmpCarryOver.descriptions(original));
             carried.addAll(preserved.extras());
             carried = XmpSupplementSchemas.add(carried, level, info.getNameAsString(COSName.TRAPPED), preserved);
         }
-        String xmp = xmp(level, values, created, modified, carried, preserved, info.getNameAsString(COSName.TRAPPED));
+        String xmp = xmp(level, ua, values, created, modified, carried, preserved,
+                info.getNameAsString(COSName.TRAPPED));
         COSStream s = doc.getDocument().createCOSStream();
         s.setItem(COSName.TYPE, COSName.METADATA);
         s.setItem(COSName.SUBTYPE, COSName.getPDFName("XML"));
@@ -118,7 +127,7 @@ final class Metadata {
         return b.toString().strip();
     }
 
-    private static String xmp(PdfALevel level, String[] v, Calendar created, Calendar modified,
+    private static String xmp(PdfALevel level, PdfUALevel ua, String[] v, Calendar created, Calendar modified,
             List<String> carried, XmpProperties preserved, String trapped) {
         StringBuilder x = new StringBuilder();
         x.append("<?xpacket begin=\"﻿\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n")
@@ -133,6 +142,13 @@ final class Metadata {
             x.append("<pdfaid:conformance>").append(level.conformance()).append("</pdfaid:conformance>\n");
         }
         x.append("</rdf:Description>\n");
+        if (ua != null) {
+            x.append("<rdf:Description rdf:about=\"\" xmlns:pdfuaid=\"").append(XmpPassThrough.PDFUA)
+                    .append("\">\n");
+            x.append("<pdfuaid:part>").append(ua.part()).append("</pdfuaid:part>\n");
+            x.append("<pdfuaid:rev>").append(ua.rev()).append("</pdfuaid:rev>\n");
+            x.append("</rdf:Description>\n");
+        }
         x.append("<rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n")
                 .append("<dc:format>application/pdf</dc:format>\n");
         x.append("</rdf:Description>\n");

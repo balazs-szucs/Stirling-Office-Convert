@@ -7,6 +7,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
 import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.pdmodel.DefaultResourceCache;
@@ -30,6 +31,9 @@ final class Conversion {
     private static PdfToPdfA.Result convert(PDDocument doc, OutputStream out, PdfToPdfA.Options options)
             throws IOException {
         PdfALevel level = options.level();
+        if (options.ua() != null) {
+            requireTagged(doc, options.ua());
+        }
         pageLimit(doc.getNumberOfPages(), options);
         Report report = new Report();
         if (doc.isEncrypted() || doc.getDocument().getEncryptionDictionary() != null) {
@@ -105,11 +109,18 @@ final class Conversion {
             BlendingProfiles.run(doc, graph, report);
         }
         StructureSlimming.run(doc);
-        Metadata.run(doc, level);
+        Metadata.run(doc, level, options.ua());
+        if (options.ua() != null) {
+            report.unverified("Stamped the " + options.ua().label() + " identification (pdfuaid:part="
+                    + options.ua().part() + ", rev=" + options.ua().rev()
+                    + ") as requested; the other PDF/UA rules (namespaces, structure destinations, annotations,"
+                    + " lists, notes) are not checked, so validate the file as " + options.ua().label()
+                    + " before relying on the claim");
+        }
         PdfFiles.stopIfInterrupted();
         save(doc, out, level);
         return new PdfToPdfA.Result(options.level(), pages, report.warnings(), report.flattenedPages(),
-                report.substitutedFonts(), level, report.unverified());
+                report.substitutedFonts(), level, report.unverified(), options.ua());
     }
 
     private static PdfALevel reduced(PdfALevel level, PdfToPdfA.Options options, Report report, LevelANotMet e)
@@ -121,6 +132,24 @@ final class Conversion {
         String reason = e.getMessage().replaceFirst("; use level b or u$", "");
         report.warn("Converted to " + to.label() + " instead of the requested " + level.label() + ": " + reason);
         return to;
+    }
+
+    /** A PDF/UA claim is stamped only on a tagged PDF: a structure tree that refers to marked content (or to an
+     * annotation object). This is a presence check, not a PDF/UA validation; the tree may still break the
+     * PDF/UA rules the converter does not check. */
+    private static void requireTagged(PDDocument doc, PdfUALevel ua) throws IOException {
+        COSDictionary root = ContentGraph.dict(doc.getDocumentCatalog().getCOSObject()
+                .getDictionaryObject(COSName.STRUCT_TREE_ROOT));
+        if (root == null) {
+            throw new IOException("A " + ua.label() + " claim needs a tagged PDF, and this PDF has no structure"
+                    + " tree, so no pdfuaid was stamped; tag the PDF first, or convert with --pdfa 4 without --ua");
+        }
+        StructTree tree = StructTree.read(root);
+        if (tree.mcrs.isEmpty() && tree.objrs.isEmpty()) {
+            throw new IOException("A " + ua.label() + " claim needs a tagged PDF, and this PDF's structure tree"
+                    + " refers to no marked content, so no pdfuaid was stamped; tag the PDF first, or convert"
+                    + " with --pdfa 4 without --ua");
+        }
     }
 
     private static void pageLimit(int pages, PdfToPdfA.Options options) throws IOException {
