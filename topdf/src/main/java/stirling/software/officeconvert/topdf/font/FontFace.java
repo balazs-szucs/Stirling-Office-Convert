@@ -300,6 +300,11 @@ public final class FontFace {
         return program.entry().weight();
     }
 
+    /** How wide this face is drawn, as a percent of a normal face (75 for a condensed face). */
+    public int widthPercent() {
+        return program.entry().widthPercent();
+    }
+
     public boolean syntheticBold() {
         return syntheticBold;
     }

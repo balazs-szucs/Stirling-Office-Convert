@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.RunStyle;
+import stirling.software.officeconvert.topdf.font.Widths;
 
 /** The inherited part of an element's computed style: what its text looks like and how its lines are set. */
 final class Look {
@@ -28,6 +29,8 @@ final class Look {
     private static final int MAX_LINES = 20;
 
     String font = generic("serif");
+    // font-stretch, as a percent of normal width (CSS Fonts: condensed is 75, ultra-expanded is 200)
+    int stretch = 100;
     float size = ROOT_SIZE;
     boolean bold;
     boolean italic;
@@ -65,6 +68,7 @@ final class Look {
     Look copy() {
         Look l = new Look();
         l.font = font;
+        l.stretch = stretch;
         l.size = size;
         l.bold = bold;
         l.italic = italic;
@@ -139,6 +143,12 @@ final class Look {
         }
         if ((v = d.get("font-weight")) != null) {
             l.bold = weight(v, bold);
+        }
+        if ((v = d.get("font-stretch")) != null) {
+            int percent = Widths.cssPercent(v);
+            if (percent >= 0) {
+                l.stretch = Math.max(10, Math.min(400, percent));
+            }
         }
         if ((v = d.get("font-style")) != null) {
             l.italic = !v.toLowerCase(Locale.ROOT).startsWith("normal");
@@ -427,8 +437,9 @@ final class Look {
     }
 
     RunStyle run() {
-        return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false, spacing, 100,
-                smallCaps);
+        // The stretch rides as the run's horizontal scale (Word's w:w); Measure and Glyphs measure to match
+        return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false, spacing,
+                stretch, smallCaps);
     }
 
     String transform(String text) {

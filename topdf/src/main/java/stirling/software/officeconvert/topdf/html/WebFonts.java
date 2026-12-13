@@ -17,6 +17,7 @@ import java.util.zip.Inflater;
 
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.topdf.font.FontLibrary;
+import stirling.software.officeconvert.topdf.font.Widths;
 
 final class WebFonts {
 
@@ -52,12 +53,13 @@ final class WebFonts {
             boolean bold = bold(face.declarations().get("font-weight"));
             String style = face.declarations().getOrDefault("font-style", "normal").toLowerCase(Locale.ROOT);
             boolean italic = style.startsWith("italic") || style.startsWith("oblique");
+            int stretch = stretch(face.declarations().get("font-stretch"));
             byte[] renamed = null;
             for (String part : Css.splitTopLevel(src, ',')) {
                 PdfFiles.stopIfInterrupted();
                 byte[] font = source(part.strip(), face.base(), linked);
-                renamed = font == null ? null : renamed(font, family, bold, italic);
-                if (renamed != null && usable(renamed, family, bold, italic)) {
+                renamed = font == null ? null : renamed(font, family, bold, italic, stretch);
+                if (renamed != null && usable(renamed, family, bold, italic, stretch)) {
                     break;
                 }
                 renamed = null;
@@ -78,14 +80,23 @@ final class WebFonts {
         return fonts.isEmpty() ? Loaded.NONE : new Loaded(List.copyOf(fonts), Set.copyOf(families));
     }
 
-    private static boolean usable(byte[] font, String family, boolean bold, boolean italic) {
+    private static boolean usable(byte[] font, String family, boolean bold, boolean italic, int stretch) {
         try {
             FontLibrary bundled = FontLibrary.of(List.of());
-            var face = bundled.withFonts(List.of(font)).exact(family, bold, italic);
+            var face = bundled.withFonts(List.of(font)).exact(family, bold, italic, stretch);
             return face != null && !face.sameProgram(bundled.exact(family, bold, italic));
         } catch (RuntimeException invalid) {
             return false;
         }
+    }
+
+    // A range ("50% 100%") is a variable face drawn at its default instance here, so it counts as normal width
+    private static int stretch(String descriptor) {
+        if (descriptor == null || Css.tokens(descriptor).size() != 1) {
+            return 100;
+        }
+        int width = Widths.cssPercent(descriptor);
+        return width < 0 ? 100 : Math.max(10, Math.min(400, width));
     }
 
     static String family(String value) {
@@ -234,11 +245,15 @@ final class WebFonts {
     }
 
     static byte[] renamed(byte[] sfnt, String family, boolean bold, boolean italic) {
+        return renamed(sfnt, family, bold, italic, 100);
+    }
+
+    static byte[] renamed(byte[] sfnt, String family, boolean bold, boolean italic, int stretch) {
         TreeMap<String, byte[]> tables = tables(sfnt);
         if (tables == null || !tables.containsKey("glyf") || !tables.containsKey("head")) {
             return null;
         }
-        String sub = bold ? italic ? "Bold Italic" : "Bold" : italic ? "Italic" : "Regular";
+        String sub = subfamily(bold, italic, stretch);
         String ps = family.replaceAll("[^A-Za-z0-9]", "") + "-" + sub.replace(" ", "");
         ps = ps.substring(0, Math.min(63, ps.length()));
         tables.put("name", name(family, sub, family + " " + sub, ps));
@@ -256,6 +271,9 @@ final class WebFonts {
         byte[] os2 = tables.get("OS/2");
         if (os2 != null && os2.length >= 64) {
             os2 = os2.clone();
+            int widthClass = Widths.widthClassOf(stretch);
+            os2[2] = (byte) (widthClass >> 8);
+            os2[3] = (byte) widthClass;
             int weight = bold ? 700 : 400;
             os2[4] = (byte) (weight >> 8);
             os2[5] = (byte) weight;
@@ -279,6 +297,27 @@ final class WebFonts {
             ByteBuffer.wrap(out).putInt(headAt + 8, adjust);
         }
         return out;
+    }
+
+    private static String subfamily(boolean bold, boolean italic, int stretch) {
+        String width = stretch == 100 ? "" : Widths.suffixesFor(stretch).getFirst();
+        StringBuilder sub = new StringBuilder();
+        if (bold) {
+            sub.append("Bold");
+        }
+        if (!width.isEmpty()) {
+            if (sub.length() > 0) {
+                sub.append(' ');
+            }
+            sub.append(width);
+        }
+        if (italic) {
+            if (sub.length() > 0) {
+                sub.append(' ');
+            }
+            sub.append("Italic");
+        }
+        return sub.length() == 0 ? "Regular" : sub.toString();
     }
 
     private static TreeMap<String, byte[]> tables(byte[] sfnt) {

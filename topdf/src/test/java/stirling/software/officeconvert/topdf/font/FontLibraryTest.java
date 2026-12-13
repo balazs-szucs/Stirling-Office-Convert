@@ -17,6 +17,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
+import org.apache.fontbox.ttf.TTFParser;
+import org.apache.fontbox.ttf.TrueTypeFont;
+import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -100,6 +103,41 @@ class FontLibraryTest {
         assertFalse(lib.find("Carlito", false, false).substituted());
         assertEquals("Carlito", lib.find("Carlito", true, false).family());
         assertTrue(lib.find("Carlito", true, false).syntheticBold());
+    }
+
+    private static byte[] withWidthClass(byte[] ttf, int widthClass) throws Exception {
+        try (TrueTypeFont font = new TTFParser().parse(new RandomAccessReadBuffer(ttf))) {
+            long os2 = font.getTableMap().get("OS/2").getOffset();
+            byte[] out = ttf.clone();
+            out[(int) os2 + 2] = (byte) (widthClass >> 8);
+            out[(int) os2 + 3] = (byte) widthClass;
+            return out;
+        }
+    }
+
+    @Test
+    void aStretchPicksTheCondensedOrExpandedFaceANameCarries() throws Exception {
+        Path fonts = Files.createDirectories(dir.resolve("stretch"));
+        Files.write(fonts.resolve("Probe-Regular.ttf"), withWidthClass(TestFonts.renamed("StretchProbe"), 5));
+        Files.write(fonts.resolve("Probe-Condensed.ttf"),
+                withWidthClass(TestFonts.renamed("StretchProbe Condensed"), 3));
+        Files.write(fonts.resolve("Probe-Expanded.ttf"),
+                withWidthClass(TestFonts.renamed("StretchProbe Expanded"), 7));
+        FontLibrary lib = FontLibrary.of(List.of(fonts));
+        assertEquals(100, lib.find("StretchProbe", false, false).widthPercent());
+        assertEquals("StretchProbe", lib.find("StretchProbe", false, false).family());
+        FontFace condensed = lib.find("StretchProbe", false, false, 75);
+        assertEquals("StretchProbe Condensed", condensed.family());
+        assertEquals(75, condensed.widthPercent());
+        assertEquals("StretchProbe", condensed.requestedFamily());
+        assertEquals(75, lib.exact("StretchProbe", false, false, 75).widthPercent());
+        FontFace expanded = lib.find("StretchProbe", false, false, 125);
+        assertEquals("StretchProbe Expanded", expanded.family());
+        assertEquals(125, expanded.widthPercent());
+        // With no ultra-condensed face installed, the closest width available is used
+        assertEquals(75, lib.find("StretchProbe", false, false, 50).widthPercent());
+        // Asking by the wide family's own name still finds it at normal stretch
+        assertEquals("StretchProbe Condensed", lib.find("StretchProbe Condensed", false, false).family());
     }
 
     @Test

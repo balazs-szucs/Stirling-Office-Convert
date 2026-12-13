@@ -29,6 +29,8 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 import org.jsoup.nodes.Element;
 
+import stirling.software.officeconvert.topdf.font.Widths;
+
 /** A small SVG painter for the icons, logos and simple charts web pages draw inline: shapes, paths, groups,
  * transforms and same-document {@code <use>}. Nothing outside the document is ever read: external references,
  * images, scripts, foreign objects and filters are left out. Work and size are bounded. */
@@ -47,7 +49,7 @@ final class Svg {
     record Painted(byte[] png, int pixelWidth, int pixelHeight, float width, float height, List<Label> labels) {}
 
     record Label(String text, float x, float baseline, float size, int rgb, boolean bold, String family, String anchor,
-            float width) {}
+            float width, int stretch) {}
 
     static final int MAX_LABELS = 400;
 
@@ -174,12 +176,12 @@ final class Svg {
     }
 
     private record Style(Color fill, Color stroke, float strokeWidth, float opacity, boolean evenOdd, int color,
-            float fontSize, String fontFamily, boolean bold, String anchor) {
+            float fontSize, String fontFamily, boolean bold, String anchor, int stretch) {
 
         static final String INHERITED_FAMILY = "SansSerif";
 
         static Style initial(int color) {
-            return new Style(Color.BLACK, null, 1, 1, false, color, 16, INHERITED_FAMILY, false, "start");
+            return new Style(Color.BLACK, null, 1, 1, false, color, 16, INHERITED_FAMILY, false, "start", 100);
         }
     }
 
@@ -322,7 +324,7 @@ final class Svg {
         String family = style.fontFamily().equals(Style.INHERITED_FAMILY) ? null : style.fontFamily();
         labels.add(new Label(text, (float) at.getX() * pointsPerPixel, (float) at.getY() * pointsPerPixel,
                 style.fontSize() * scale, style.fill().getRGB() & 0xFFFFFF, style.bold(), family, style.anchor(),
-                width * (float) t.getScaleX() * pointsPerPixel));
+                width * (float) t.getScaleX() * pointsPerPixel, style.stretch()));
         return true;
     }
 
@@ -436,9 +438,11 @@ final class Svg {
         Float size = props.containsKey("font-size") ? Css.length(props.get("font-size"), p.fontSize(), p.fontSize())
                 : null;
         String weight = props.getOrDefault("font-weight", p.bold() ? "bold" : "normal");
+        int stretch = Widths.cssPercent(props.get("font-stretch"));
         return new Style(fill, stroke, width, p.opacity(), evenOdd, color, size == null ? p.fontSize() : size / 0.75f,
                 props.getOrDefault("font-family", p.fontFamily()),
-                weight.equals("bold") || weight.matches("[6-9]00"), props.getOrDefault("text-anchor", p.anchor()));
+                weight.equals("bold") || weight.matches("[6-9]00"), props.getOrDefault("text-anchor", p.anchor()),
+                stretch < 0 ? p.stretch() : Math.max(10, Math.min(400, stretch)));
     }
 
     private static Color paint(String v, Color inherited, int currentColor, float opacity) {

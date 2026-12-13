@@ -25,6 +25,7 @@ import org.jsoup.nodes.TextNode;
 
 import stirling.software.officeconvert.topdf.font.FontFace;
 import stirling.software.officeconvert.topdf.font.GlyphRun;
+import stirling.software.officeconvert.topdf.font.Widths;
 import stirling.software.officeconvert.topdf.pdf.TextStyle;
 
 final class SvgText {
@@ -339,7 +340,8 @@ final class SvgText {
         boolean bold = numeric >= 600;
         String style = SvgDoc.lower(s.get("font-style"));
         boolean italic = style.startsWith("italic") || style.startsWith("oblique");
-        String key = family + "|" + numeric + "|" + italic;
+        int stretch = stretchOf(s);
+        String key = family + "|" + numeric + "|" + italic + "|" + stretch;
         FontFace known = faces.get(key);
         if (known != null) {
             return known;
@@ -354,14 +356,14 @@ final class SvgText {
             if (first == null) {
                 first = f;
             }
-            found = resolve(f, numeric, bold, italic);
+            found = resolve(f, numeric, bold, italic, stretch);
             if (found != null) {
                 break;
             }
         }
         if (found == null) {
             for (String candidate : candidates("serif")) {
-                FontFace face = draw.fonts.exact(candidate, bold, italic);
+                FontFace face = draw.fonts.exact(candidate, bold, italic, stretch);
                 if (face != null) {
                     found = face;
                     break;
@@ -369,21 +371,34 @@ final class SvgText {
             }
         }
         if (found == null) {
-            found = draw.fonts.find(first == null ? "Times New Roman" : first, bold, italic);
+            found = draw.fonts.find(first == null ? "Times New Roman" : first, bold, italic, stretch);
         }
         faces.put(key, found);
         return found;
     }
 
-    private FontFace resolve(String f, int numeric, boolean bold, boolean italic) {
+    private static int stretchOf(SvgStyle s) {
+        int width = Widths.cssPercent(s.get("font-stretch"));
+        return width < 0 ? 100 : Math.max(10, Math.min(400, width));
+    }
+
+    private FontFace resolve(String f, int numeric, boolean bold, boolean italic, int stretch) {
         for (String candidate : candidates(f)) {
             for (String w : weightNames(numeric)) {
-                FontFace face = draw.fonts.exact(candidate + " " + w, false, italic);
+                FontFace face = draw.fonts.exact(candidate + " " + w, false, italic, stretch);
                 if (face != null) {
                     return face;
                 }
             }
-            FontFace face = draw.fonts.exact(candidate, bold, italic);
+            if (stretch != 100) {
+                for (String suffix : Widths.suffixesFor(stretch)) {
+                    FontFace face = draw.fonts.exact(candidate + " " + suffix, bold, italic, stretch);
+                    if (face != null && Math.abs(face.widthPercent() - stretch) <= 12) {
+                        return face;
+                    }
+                }
+            }
+            FontFace face = draw.fonts.exact(candidate, bold, italic, stretch);
             if (face != null) {
                 return face;
             }
@@ -398,7 +413,8 @@ final class SvgText {
         int numeric = weight(SvgDoc.lower(s.get("font-weight")));
         String style = SvgDoc.lower(s.get("font-style"));
         boolean italic = style.startsWith("italic") || style.startsWith("oblique");
-        String key = family + "|" + numeric + "|" + italic;
+        int stretch = stretchOf(s);
+        String key = family + "|" + numeric + "|" + italic + "|" + stretch;
         List<FontFace> known = listed.get(key);
         if (known != null) {
             return known;
@@ -409,7 +425,7 @@ final class SvgText {
             if (f.isEmpty()) {
                 continue;
             }
-            FontFace face = resolve(f, numeric, numeric >= 600, italic);
+            FontFace face = resolve(f, numeric, numeric >= 600, italic, stretch);
             if (face != null && !out.contains(face)) {
                 out.add(face);
             }

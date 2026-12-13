@@ -31,6 +31,34 @@ class CssTest {
     }
 
     @Test
+    void theFontShorthandCarriesItsStretch() {
+        Map<String, String> keyword = Css.declarations("font:italic condensed 12pt Arial");
+        assertEquals("condensed", keyword.get("font-stretch"));
+        assertEquals("italic", keyword.get("font-style"));
+        assertEquals("12pt", keyword.get("font-size"));
+        assertEquals("Arial", keyword.get("font-family"));
+        Map<String, String> percent = Css.declarations("font:75% 12pt Arial");
+        assertEquals("75%", percent.get("font-stretch"));
+        assertEquals("12pt", percent.get("font-size"));
+        // A lone percent is the size, not a stretch
+        Map<String, String> size = Css.declarations("font:120% Arial");
+        assertEquals("120%", size.get("font-size"));
+        assertNull(size.get("font-stretch"));
+    }
+
+    @Test
+    void aStretchIsInheritedAndScalesTheRun() {
+        Look parent = new Look().child(Map.of("font-stretch", "condensed"), 100, false);
+        assertEquals(75, parent.stretch);
+        assertEquals(75, parent.run().scale());
+        assertEquals(75, parent.child(Map.of(), 100, true).stretch);
+        assertEquals(200, parent.child(Map.of("font-stretch", "ultra-expanded"), 100, true).stretch);
+        assertEquals(150, parent.child(Map.of("font-stretch", "150%"), 100, true).stretch);
+        assertEquals(100, parent.child(Map.of("font-stretch", "initial"), 100, true).stretch);
+        assertEquals(75, parent.child(Map.of("font-stretch", "inherit"), 100, true).stretch);
+    }
+
+    @Test
     void markupCommentMarkersAroundAStyleSheetAreIgnored() {
         List<Css.Rule> rules = Css.rules("<!--\nP{font-size:12px}\n-->\n<!-- h1{color:red} -->", new ArrayList<>(), VIEWPORT);
         assertEquals(2, rules.size(), rules.toString());

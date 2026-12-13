@@ -9,6 +9,8 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import stirling.software.officeconvert.topdf.font.Widths;
+
 /** Just enough CSS: rules from a style sheet, declarations, lengths and colours. Nothing is fetched here: a
  * background's url() is kept as {@code background-url} for the caller to resolve, and @import and @font-face are
  * dropped. */
@@ -494,6 +496,12 @@ final class Css {
                 out.put("font-style", token);
             } else if (token.equals("small-caps")) {
                 out.put("font-variant", token);
+            } else if (Widths.cssPercent(token) >= 0 && token.endsWith("%") && sizeLater(t, i)) {
+                // a percent before the size is the stretch; a lone percent is the size itself
+                out.put("font-stretch", token);
+            } else if (Widths.cssPercent(token) >= 0 && !token.endsWith("%")
+                    && !token.equals("normal") && !token.equals("initial") && !token.equals("unset")) {
+                out.put("font-stretch", token);
             } else if (Character.isDigit(token.charAt(0)) || token.startsWith(".")) {
                 String size = token;
                 int slash = size.indexOf('/');
@@ -508,6 +516,16 @@ final class Css {
                 return;
             }
         }
+    }
+
+    private static boolean sizeLater(List<String> t, int from) {
+        for (int i = from + 1; i < t.size(); i++) {
+            String token = t.get(i).strip();
+            if (!token.isEmpty() && (Character.isDigit(token.charAt(0)) || token.startsWith("."))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static String[] box(String value) {

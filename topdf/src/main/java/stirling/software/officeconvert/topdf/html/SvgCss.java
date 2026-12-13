@@ -13,6 +13,8 @@ import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 import org.jsoup.select.Selector;
 
+import stirling.software.officeconvert.topdf.font.Widths;
+
 final class SvgCss {
 
     static final int MAX_RULES = 20_000;
@@ -221,6 +223,9 @@ final class SvgCss {
                 out.put("font-weight", p);
             } else if (p.equals("small-caps")) {
                 out.put("font-variant", p);
+            } else if (Widths.cssPercent(p) >= 0 && !p.equals("normal") && !p.equals("initial")
+                    && !p.equals("unset") && (!p.endsWith("%") || sizeLater(parts, i))) {
+                out.put("font-stretch", p);
             } else if (!p.equals("normal")) {
                 break;
             }
@@ -240,6 +245,16 @@ final class SvgCss {
                 out.put("font-family", String.join(" ", parts.subList(i, parts.size())));
             }
         }
+    }
+
+    private static boolean sizeLater(List<String> parts, int from) {
+        for (int i = from + 1; i < parts.size(); i++) {
+            String token = parts.get(i).strip();
+            if (!token.isEmpty() && (Character.isDigit(token.charAt(0)) || token.startsWith("."))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     Map<String, String> specified(Element e) {

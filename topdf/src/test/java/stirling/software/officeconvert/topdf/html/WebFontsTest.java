@@ -181,6 +181,22 @@ class WebFontsTest {
     }
 
     @Test
+    void stretchedFacesOfOneFamilyStayApartByTheirWidth() throws IOException {
+        byte[] normal = WebFonts.renamed(ttf(), "House Face", false, false, 100);
+        byte[] condensed = WebFonts.renamed(ttf(), "House Face", false, false, 75);
+        byte[] expanded = WebFonts.renamed(ttf(), "House Face", false, false, 150);
+        assertNotNull(normal);
+        assertNotNull(condensed);
+        assertNotNull(expanded);
+        FontLibrary fonts = FontLibrary.of(List.of()).withFonts(List.of(normal, condensed, expanded));
+        assertEquals(100, fonts.exact("House Face", false, false).widthPercent());
+        assertEquals(75, fonts.exact("House Face", false, false, 75).widthPercent());
+        assertEquals(150, fonts.exact("House Face", false, false, 150).widthPercent());
+        assertEquals(75, fonts.find("House Face", false, false, 75).widthPercent());
+        assertEquals("Condensed", fonts.exact("House Face", false, false, 75).subfamily());
+    }
+
+    @Test
     void anUnreadableTrueTypeSourceDoesNotHideTheNextValidSource() throws IOException {
         byte[] malformed = ByteBuffer.allocate(12).putInt(0x00010000).array();
         String bad = "data:font/ttf;base64," + Base64.getEncoder().encodeToString(malformed);

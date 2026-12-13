@@ -32,6 +32,8 @@ final class FontEntry {
 
     private final int weight;
 
+    private final int widthPercent;
+
     private final boolean bold;
 
     private final boolean italic;
@@ -59,6 +61,14 @@ final class FontEntry {
     FontEntry(Path file, byte[] data, int index, long offset, String postScriptName, String family, String subfamily,
             String fullName, List<String> legacyFamilies, List<String> typographicFamilies, int weight, boolean bold,
             boolean italic, boolean symbolCmap, boolean noSubsetting, boolean postScript, String unusable) {
+        this(file, data, index, offset, postScriptName, family, subfamily, fullName, legacyFamilies,
+                typographicFamilies, weight, 100, bold, italic, symbolCmap, noSubsetting, postScript, unusable);
+    }
+
+    FontEntry(Path file, byte[] data, int index, long offset, String postScriptName, String family, String subfamily,
+            String fullName, List<String> legacyFamilies, List<String> typographicFamilies, int weight,
+            int widthPercent, boolean bold, boolean italic, boolean symbolCmap, boolean noSubsetting,
+            boolean postScript, String unusable) {
         this.file = file;
         this.data = data;
         this.index = index;
@@ -70,6 +80,7 @@ final class FontEntry {
         this.legacyFamilies = legacyFamilies;
         this.typographicFamilies = typographicFamilies;
         this.weight = weight;
+        this.widthPercent = widthPercent < 1 ? 100 : widthPercent;
         this.bold = bold;
         this.italic = italic;
         this.symbolCmap = symbolCmap;
@@ -120,6 +131,10 @@ final class FontEntry {
 
     int weight() {
         return weight;
+    }
+
+    int widthPercent() {
+        return widthPercent;
     }
 
     boolean bold() {

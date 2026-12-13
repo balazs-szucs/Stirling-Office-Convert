@@ -262,14 +262,17 @@ final class FontScanner {
         int macStyle = headTable.length() >= 46 ? headTable.u16(44) : 0;
         long[] os2 = tables.get("OS/2");
         int weight = 400;
+        int widthClass = 5;
         int fsType = 0;
         int fsSelection = -1;
         if (os2 != null && os2[1] >= 64) {
             Slice t = src.slice(os2[0], 64);
+            widthClass = t.u16(2);
             weight = t.u16(4);
             fsType = t.u16(8);
             fsSelection = t.u16(62);
         }
+        int widthPercent = Widths.percentOf(widthClass, names.family, names.subfamily, names.fullName);
         if (weight < 1 || weight > 1000) {
             weight = 400;
         }
@@ -298,8 +301,8 @@ final class FontScanner {
             unusable = "it has no Unicode character map";
         }
         return new FontEntry(file, data, index, offset, names.postScript, names.family, names.subfamily,
-                names.fullName, List.copyOf(names.legacy), List.copyOf(names.typographic), weight, bold, italic,
-                cmapKind == 2, (fsType & 0x0100) != 0, cff, unusable);
+                names.fullName, List.copyOf(names.legacy), List.copyOf(names.typographic), weight, widthPercent,
+                bold, italic, cmapKind == 2, (fsType & 0x0100) != 0, cff, unusable);
     }
 
     private static Map<String, long[]> tables(Source src, long offset) throws IOException {

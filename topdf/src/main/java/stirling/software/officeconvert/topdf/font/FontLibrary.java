@@ -318,23 +318,37 @@ public final class FontLibrary {
     }
 
     public FontFace find(String family, boolean bold, boolean italic) {
+        return find(family, bold, italic, 100);
+    }
+
+    /** As {@link #find(String, boolean, boolean)}, for a face drawn at {@code stretch} percent of its normal width. */
+    public FontFace find(String family, boolean bold, boolean italic, int stretch) {
         Objects.requireNonNull(family, "family");
-        String key = key(family, bold, italic);
+        int width = stretch < 1 ? 100 : stretch;
+        String key = width == 100 ? key(family, bold, italic)
+                : "f\u0000" + normalize(family) + '\u0000' + width + '\u0000' + (bold ? 1 : 0) + (italic ? 1 : 0);
         Optional<FontFace> known = faces.get(key);
         if (known == null) {
             long misses = Failures.misses();
-            known = remember(faces, key, Optional.of(resolve(family, bold, italic)), misses);
+            known = remember(faces, key, Optional.of(resolve(family, bold, italic, width)), misses);
         }
         return known.get();
     }
 
     public FontFace exact(String family, boolean bold, boolean italic) {
+        return exact(family, bold, italic, 100);
+    }
+
+    /** As {@link #exact(String, boolean, boolean)}, preferring a face at {@code stretch} percent of normal width. */
+    public FontFace exact(String family, boolean bold, boolean italic, int stretch) {
         Objects.requireNonNull(family, "family");
-        String key = "e\u0000" + normalize(family) + '\u0000' + (bold ? 1 : 0) + (italic ? 1 : 0);
+        int width = stretch < 1 ? 100 : stretch;
+        String key = "e\u0000" + normalize(family) + '\u0000' + (bold ? 1 : 0) + (italic ? 1 : 0)
+                + (width == 100 ? "" : '\u0000' + Integer.toString(width));
         Optional<FontFace> known = faces.get(key);
         if (known == null) {
             long misses = Failures.misses();
-            known = remember(faces, key, Optional.ofNullable(lookup(family, bold, italic)), misses);
+            known = remember(faces, key, Optional.ofNullable(lookup(family, bold, italic, width)), misses);
         }
         return known.orElse(null);
     }
@@ -597,12 +611,12 @@ public final class FontLibrary {
         return true;
     }
 
-    private FontFace resolve(String family, boolean bold, boolean italic) {
-        FontFace mapped = mapped(family, bold, italic);
+    private FontFace resolve(String family, boolean bold, boolean italic, int stretch) {
+        FontFace mapped = mapped(family, bold, italic, stretch);
         if (mapped != null) {
             return mapped;
         }
-        FontFace face = exact(family, bold, italic);
+        FontFace face = exact(family, bold, italic, stretch);
         if (face != null) {
             return Weights.emboldenedIfThin(face, family, bold);
         }
@@ -611,7 +625,7 @@ public final class FontLibrary {
         boolean b = bold || alias != null && alias.bold() || Weights.of(family) >= 600;
         boolean i = italic || alias != null && alias.italic();
         if (alias != null) {
-            FontFace f = exact(base, b, i);
+            FontFace f = exact(base, b, i, stretch);
             if (f != null) {
                 return Weights.emboldened(new FontFace(f.program(), family, f.syntheticBold(), f.syntheticItalic(),
                         null, SymbolFonts.remap(base, f.program()), null, 1), family, bold);
@@ -630,7 +644,7 @@ public final class FontLibrary {
             if (!tried.add(normalize(candidate))) {
                 continue;
             }
-            FontFace f = exact(candidate, b, i);
+            FontFace f = exact(candidate, b, i, stretch);
             if (f == null) {
                 continue;
             }
@@ -670,9 +684,9 @@ public final class FontLibrary {
         return substitutions.get(normalize(family));
     }
 
-    private FontFace mapped(String family, boolean bold, boolean italic) {
+    private FontFace mapped(String family, boolean bold, boolean italic, int stretch) {
         String target = substitutions.get(normalize(family));
-        FontFace f = target == null ? null : exact(target, bold, italic);
+        FontFace f = target == null ? null : exact(target, bold, italic, stretch);
         if (f == null) {
             return null;
         }
@@ -716,17 +730,46 @@ public final class FontLibrary {
         throw new IllegalStateException("The font bundled with PDFBox (" + Bundled.RESOURCE + ") cannot be read");
     }
 
-    private FontFace lookup(String family, boolean bold, boolean italic) {
+    private FontFace lookup(String family, boolean bold, boolean italic, int stretch) {
+        return lookup(family, bold, italic, stretch, true);
+    }
+
+    private FontFace lookup(String family, boolean bold, boolean italic, int stretch, boolean suffixed) {
         String n = normalize(family);
+        FontFace best = null;
         for (List<FontEntry> group : groups(n)) {
-            for (FontEntry e : ranked(group, bold, italic)) {
+            for (FontEntry e : ranked(group, bold, italic, stretch)) {
                 FontFace f = face(e, family, bold, italic, null);
                 if (f != null) {
-                    return f;
+                    best = f;
+                    break;
+                }
+            }
+            if (best != null) {
+                break;
+            }
+        }
+        // A width another family carries in its name ("Avenir Next Condensed" for Avenir Next at 75%)
+        if (suffixed && stretch != 100
+                && (best == null || Math.abs(best.widthPercent() - stretch) > 6)) {
+            for (String suffix : Widths.suffixesFor(stretch)) {
+                String named = family + " " + suffix;
+                if (n.endsWith(normalize(suffix))) {
+                    continue;
+                }
+                FontFace f = lookup(named, bold, italic, stretch, false);
+                if (f != null && (best == null
+                        || Math.abs(f.widthPercent() - stretch) < Math.abs(best.widthPercent() - stretch))) {
+                    FontFace wrapped = new FontFace(f.program(), family, f.syntheticBold(), f.syntheticItalic(),
+                            null);
+                    if (Math.abs(f.widthPercent() - stretch) <= 6) {
+                        return wrapped;
+                    }
+                    best = wrapped;
                 }
             }
         }
-        return null;
+        return best;
     }
 
     private List<FontEntry> candidates(String family, boolean bold, boolean italic) {
@@ -769,6 +812,10 @@ public final class FontLibrary {
     }
 
     private static List<FontEntry> ranked(List<FontEntry> group, boolean bold, boolean italic) {
+        return ranked(group, bold, italic, 100);
+    }
+
+    private static List<FontEntry> ranked(List<FontEntry> group, boolean bold, boolean italic, int stretch) {
         List<FontEntry> ok = new ArrayList<>();
         for (FontEntry e : group) {
             if (e.usable()) {
@@ -780,7 +827,8 @@ public final class FontLibrary {
         int target = bold ? 700 : 400;
         ok.sort(Comparator.comparingInt(e -> (e.italic() != italic ? 10_000 : 0)
                 + (bold && e.weight() < 600 ? 1_000 : 0) + (!bold && e.weight() >= 600 ? 1_000 : 0)
-                + Math.abs(e.weight() - target)));
+                + Math.abs(e.weight() - target)
+                + (stretch == 100 ? 0 : Math.abs(e.widthPercent() - stretch) * 4)));
         return ok;
     }
 

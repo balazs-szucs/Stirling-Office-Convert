@@ -30,7 +30,8 @@ final class Measure {
         } else {
             em = 0.52f;
         }
-        return em * s.size() * (s.bold() ? 1.07f : 1f) + s.spacing();
+        // A stretched run is drawn scaled, so its letters measure scaled; letter-spacing is not scaled
+        return em * s.size() * (s.bold() ? 1.07f : 1f) * (s.scale() / 100f) + s.spacing();
     }
 
     static float width(String text, RunStyle s) {
@@ -38,7 +39,7 @@ final class Measure {
         for (int i = 0; i < text.length(); i++) {
             w += advance(text.charAt(i), s);
         }
-        return Math.max(w, Glyphs.measured(text, s.size(), s.font(), s.bold(), s.italic())
+        return Math.max(w, Glyphs.measured(text, s.size(), s.font(), s.bold(), s.italic(), s.scale())
                 + text.codePointCount(0, text.length()) * s.spacing());
     }
 

@@ -27,12 +27,16 @@ final class Glyphs {
     }
 
     static float factor(String family, boolean bold) {
+        return factor(family, bold, 100);
+    }
+
+    static float factor(String family, boolean bold, int stretch) {
         FontLibrary fonts = FONTS.get();
         if (fonts == null || family == null) {
             return 1f;
         }
-        return FACTORS.get().computeIfAbsent(family + (bold ? "|b" : "|r"), k -> {
-            FontFace face = fonts.find(family, bold, false);
+        return FACTORS.get().computeIfAbsent(family + (bold ? "|b" : "|r") + "|" + stretch, k -> {
+            FontFace face = fonts.find(family, bold, false, stretch);
             if (face == null || face.unitsPerEm() <= 0) {
                 return 1f;
             }
@@ -49,14 +53,24 @@ final class Glyphs {
     }
 
     static float estimate(String text, float size, String family, boolean bold) {
-        return Math.max(estimate(text, size) * Math.max(1f, factor(family, bold)),
-                measured(text, size, family, bold, false));
+        return estimate(text, size, family, bold, 100);
+    }
+
+    static float estimate(String text, float size, String family, boolean bold, int stretch) {
+        return Math.max(estimate(text, size) * Math.max(1f, factor(family, bold, stretch))
+                        * (stretch == 100 ? 1f : stretch / 100f),
+                measured(text, size, family, bold, false, stretch));
     }
 
     static float word(String word, float size, boolean bold, String family) {
-        float estimate = word(word, size, bold) * Math.max(1f, factor(family, bold));
+        return word(word, size, bold, family, 100);
+    }
+
+    static float word(String word, float size, boolean bold, String family, int stretch) {
+        float estimate = word(word, size, bold) * Math.max(1f, factor(family, bold, stretch))
+                * (stretch == 100 ? 1f : stretch / 100f);
         FontLibrary fonts = FONTS.get();
-        FontFace face = fonts == null ? null : fonts.find(family, bold, false);
+        FontFace face = fonts == null ? null : fonts.find(family, bold, false, stretch);
         if (face == null) {
             return estimate;
         }
@@ -65,7 +79,7 @@ final class Glyphs {
         for (int i = 0; i < word.length();) {
             int cp = word.codePointAt(i);
             i += Character.charCount(cp);
-            float width = face.advance(cp, size);
+            float width = face.advance(cp, size) * stretchFactor(face, stretch);
             if (wide(cp)) {
                 widest = Math.max(widest, Math.max(run, width));
                 run = 0;
@@ -95,16 +109,34 @@ final class Glyphs {
     }
 
     static float drawn(int cp, float size, String family, boolean bold, boolean italic) {
+        return drawn(cp, size, family, bold, italic, 100);
+    }
+
+    static float drawn(int cp, float size, String family, boolean bold, boolean italic, int stretch) {
         FontLibrary fonts = FONTS.get();
-        FontFace face = fonts == null || family == null ? null : fonts.find(family, bold, italic);
+        FontFace face = fonts == null || family == null ? null : fonts.find(family, bold, italic, stretch);
         FontFace used = face == null || face.covers(cp) ? face : fonts.fallback(cp, face);
-        return used == null ? 0 : used.width(Character.toString(cp), size);
+        return used == null ? 0 : used.width(Character.toString(cp), size) * stretchFactor(face, stretch);
     }
 
     static float measured(String text, float size, String family, boolean bold, boolean italic) {
+        return measured(text, size, family, bold, italic, 100);
+    }
+
+    static float measured(String text, float size, String family, boolean bold, boolean italic, int stretch) {
         FontLibrary fonts = FONTS.get();
-        FontFace face = fonts == null || family == null ? null : fonts.find(family, bold, italic);
-        return face == null ? 0 : face.width(text, size);
+        FontFace face = fonts == null || family == null ? null : fonts.find(family, bold, italic, stretch);
+        return face == null ? 0 : face.width(text, size) * stretchFactor(face, stretch);
+    }
+
+    // What is left of a stretch once the face found already carries part of it: a true condensed face needs no
+    // scaling, a normal one drawn condensed or expanded is scaled by the whole stretch. 100 asks for nothing.
+    private static float stretchFactor(FontFace face, int stretch) {
+        if (stretch == 100 || face == null || face.widthPercent() <= 0) {
+            return 1f;
+        }
+        float k = stretch / (float) face.widthPercent();
+        return Math.max(0.1f, Math.min(4f, k));
     }
 
     static float estimate(String text, float size) {
