@@ -488,7 +488,16 @@ final class GlyphCollector extends PDFStreamEngine {
             return;
         }
         List<RawGlyph> span = current.subList(s.start, current.size());
-        if (s.partlyHidden || !merge(s, span)) {
+        String text = clean(s.actual);
+        if (text == null) {
+            // An empty replacement (<</ActualText ()>> or a BOM-only hex string) deletes
+            // the glyphs it covers, as MuPDF and Poppler both do; producers use it for
+            // silent glyphs that must not speak. A partly-hidden span's collected glyphs
+            // are visible ones, so they go too (hidden-layer glyphs were never collected).
+            span.clear();
+            return;
+        }
+        if (s.partlyHidden || !merge(s, span, text)) {
             span.removeIf(r -> r.glyph().text == HIDDEN);
         }
     }
@@ -499,14 +508,17 @@ final class GlyphCollector extends PDFStreamEngine {
         }
     }
 
-    private boolean merge(Span s, List<RawGlyph> span) {
-        String text = clean(s.actual);
-        if (text == null || text.isBlank()) {
-            return false;
-        }
+    private boolean merge(Span s, List<RawGlyph> span, String text) {
+        // The replacement stands for the whole marked sequence, including glyphs on
+        // other baselines (a word split across lines), in other directions, or shown
+        // invisibly among visible ones; MuPDF and Poppler replace in all those cases,
+        // so no uniformity guard applies. The merged glyph takes the widest visible
+        // glyph's placement where one exists, so a span mixing an invisible run into
+        // visible text still surfaces its replacement as visible text.
         RawGlyph main = span.getFirst();
         for (RawGlyph r : span) {
-            if (r.glyph().width > main.glyph().width) {
+            if (main.invisible() && !r.invisible()
+                    || main.invisible() == r.invisible() && r.glyph().width > main.glyph().width) {
                 main = r;
             }
         }
@@ -517,17 +529,19 @@ final class GlyphCollector extends PDFStreamEngine {
         float hi = upright ? s.hi : -Float.MAX_VALUE;
         for (RawGlyph r : span) {
             Glyph g = r.glyph();
-            if (r.direction() != main.direction() || r.invisible() != main.invisible()
-                    || Math.abs(g.baseline - m.baseline) > 0.9f * Math.max(g.size, m.size)) {
-                return false;
-            }
             if (g.text == HIDDEN) {
                 s.hiddenWidth = Math.max(s.hiddenWidth, Float.MIN_VALUE);
             } else {
                 drawn.append(g.text);
             }
-            lo = Math.min(lo, g.x);
-            hi = Math.max(hi, g.right());
+            // Bounds come only from glyphs sharing the main glyph's baseline and
+            // direction: a span split across lines would otherwise stretch the
+            // merged box over both lines and reorder it among neighbouring text.
+            if (r.direction() == main.direction()
+                    && Math.abs(g.baseline - m.baseline) <= 0.9f * Math.max(g.size, m.size)) {
+                lo = Math.min(lo, g.x);
+                hi = Math.max(hi, g.right());
+            }
         }
         if (joiners(text)) {
             hi = lo + 0.01f;
