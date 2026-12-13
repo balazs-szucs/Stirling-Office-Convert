@@ -19,6 +19,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -52,6 +53,11 @@ final class Svg {
     static final int MAX_LABELS = 400;
 
     private final Map<String, Element> ids;
+    private final Map<Element, Shape> shapes = new IdentityHashMap<>();
+    private final Map<Element, Map<String, String>> propsCache = new IdentityHashMap<>();
+    private final Map<List<Object>, Style> styleCache = new HashMap<>();
+    private final Map<String, Font> fontCache = new HashMap<>();
+    private final Map<List<Object>, Float> textWidths = new HashMap<>();
     private int elements;
     private int drawn;
     private long[] budget;
@@ -210,7 +216,7 @@ final class Svg {
         if ("none".equals(props.get("display")) || "hidden".equals(props.get("visibility"))) {
             return;
         }
-        Style style = style(parent, props);
+        Style style = cachedStyle(e, parent, props);
         AffineTransform saved = g.getTransform();
         java.awt.Composite composite = g.getComposite();
         try {
@@ -273,12 +279,11 @@ final class Svg {
         if (text.isEmpty() || style.fill() == null || spent()) {
             return;
         }
-        Font font = new Font(Look.family(style.fontFamily()) == null ? "SansSerif" : Look.family(style.fontFamily()),
-                style.bold() ? Font.BOLD : Font.PLAIN, 1).deriveFont(Math.max(1f, style.fontSize()));
+        Font font = fontFor(style);
         g.setFont(font);
         float x = first(e.attr("x"));
         float y = first(e.attr("y"));
-        float width = g.getFontMetrics().stringWidth(text);
+        float width = textWidth(e, text, style, g);
         if (style.anchor().equals("middle")) {
             x -= width / 2;
         } else if (style.anchor().equals("end")) {
@@ -291,6 +296,31 @@ final class Svg {
         }
         g.setColor(style.fill());
         g.drawString(text, x, y);
+    }
+
+    private Font fontFor(Style style) {
+        String key = style.fontFamily() + '|' + style.bold() + '|' + style.fontSize();
+        Font font = fontCache.get(key);
+        if (font == null) {
+            font = new Font(Look.family(style.fontFamily()) == null ? "SansSerif" : Look.family(style.fontFamily()),
+                    style.bold() ? Font.BOLD : Font.PLAIN, 1).deriveFont(Math.max(1f, style.fontSize()));
+            if (fontCache.size() < 1024) {
+                fontCache.put(key, font);
+            }
+        }
+        return font;
+    }
+
+    private float textWidth(Element e, String text, Style style, Graphics2D g) {
+        List<Object> key = List.of(e, style.fontSize(), style.fontFamily(), style.bold());
+        Float width = textWidths.get(key);
+        if (width == null) {
+            width = (float) g.getFontMetrics().stringWidth(text);
+            if (textWidths.size() < 4096) {
+                textWidths.put(key, width);
+            }
+        }
+        return width;
     }
 
     private static float anchorShare(String anchor) {
@@ -348,6 +378,8 @@ final class Svg {
         charge((long) Math.min(canvas, Math.max(1, box.getWidth() * box.getHeight())) / 16 + 1);
         drawn++;
         if (style.fill() != null) {
+            // Setting the rule on the shared shape is safe here: it is set on every fill, in this showing,
+            // immediately before the synchronous fill, and stroking does not read it.
             if (shape instanceof Path2D p) {
                 p.setWindingRule(style.evenOdd() ? Path2D.WIND_EVEN_ODD : Path2D.WIND_NON_ZERO);
             }
@@ -361,7 +393,20 @@ final class Svg {
         }
     }
 
-    private static Shape shape(String tag, Element e) {
+    /** The shape of an element, parsed once: a reused element is filled from it under each showing's
+     * transform (its path data is read and charged once per showing in {@code element}, as before). */
+    private Shape shape(String tag, Element e) {
+        if (shapes.containsKey(e)) {
+            return shapes.get(e);
+        }
+        Shape shape = shapeOf(tag, e);
+        if (shapes.size() < 4096) {
+            shapes.put(e, shape);
+        }
+        return shape;
+    }
+
+    private static Shape shapeOf(String tag, Element e) {
         return switch (tag) {
             case "path" -> e.attr("d").length() > MAX_PATH_CHARS ? null : SvgPath.parse(e.attr("d"));
             case "rect" -> {
@@ -405,8 +450,26 @@ final class Svg {
         return path;
     }
 
-    // Presentation attributes, then the style attribute over them
-    private static Map<String, String> props(Element e) {
+    private Style cachedStyle(Element e, Style parent, Map<String, String> props) {
+        List<Object> key = List.of(e, parent);
+        Style hit = styleCache.get(key);
+        if (hit != null) {
+            return hit;
+        }
+        Style style = style(parent, props);
+        if (styleCache.size() < 8192) {
+            styleCache.put(key, style);
+        }
+        return style;
+    }
+
+    // Presentation attributes, then the style attribute over them; the attributes of an element do not change
+    // while it is painted, so a reused element reads them once
+    private Map<String, String> props(Element e) {
+        Map<String, String> cached = propsCache.get(e);
+        if (cached != null) {
+            return cached;
+        }
         Map<String, String> out = new HashMap<>();
         for (String name : new String[] {"fill", "stroke", "stroke-width", "opacity", "fill-opacity", "stroke-opacity",
                 "fill-rule", "display", "visibility", "transform", "color", "font-size", "font-family", "font-weight",
@@ -418,6 +481,9 @@ final class Svg {
         if (e.hasAttr("style")) {
             out.putAll(Css.declarations(e.attr("style")));
             out.replaceAll((k, v) -> v.strip());
+        }
+        if (propsCache.size() < 8192) {
+            propsCache.put(e, out);
         }
         return out;
     }

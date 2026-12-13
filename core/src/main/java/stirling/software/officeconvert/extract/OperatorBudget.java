@@ -65,6 +65,18 @@ public final class OperatorBudget {
         return spent;
     }
 
+    public long operators() {
+        return operators;
+    }
+
+    /** Charges operators that were processed once but replayed {@code n} times in all, as a templated form is. */
+    public void addOperators(long n) {
+        operators += n;
+        if (operators > MAX_OPERATORS) {
+            spend("operators");
+        }
+    }
+
     private boolean spend(String what) {
         if (!spent) {
             spent = true;

@@ -18,6 +18,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -51,6 +52,7 @@ import org.apache.pdfbox.pdmodel.graphics.pattern.PDTilingPattern;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
 import org.apache.pdfbox.pdmodel.graphics.state.PDGraphicsState;
 import org.apache.pdfbox.pdmodel.graphics.state.PDSoftMask;
+import org.apache.pdfbox.pdmodel.graphics.state.PDTextState;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.action.PDAction;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
@@ -115,6 +117,11 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         static final Paint NONE = new Paint("none", 1, null, null);
     }
 
+    /** A form XObject built once in its own coordinates; {@code elements} and the glyph counts are what one
+     * showing charged when it was built, charged again on every replay so limits fall where they fell expanded. */
+    private record Template(String id, int elements, int textGlyphs, int pathGlyphs, int invisibleGlyphs,
+            int images, long operators) {}
+
     private final SvgFonts fonts;
     private final float width;
     private final float height;
@@ -124,6 +131,13 @@ final class PageSvg extends PDFGraphicsStreamEngine {
     private final Map<Object, String> maskIds = new HashMap<>();
     private final Map<Object, String> tileIds = new HashMap<>();
     private final Set<SvgFonts.Face> facesUsed = new LinkedHashSet<>();
+    private final Out pageOut;
+    private final Map<Object, Map<String, Template>> formTemplates = new IdentityHashMap<>();
+    private final Map<Object, Set<String>> formSeen = new IdentityHashMap<>();
+    private final Map<Object, Set<String>> formDead = new IdentityHashMap<>();
+    private int templates;
+    private boolean capturing;
+    private boolean tainted;
     private final StringBuilder links = new StringBuilder();
     private Out out;
     private final GeneralPath path = new GeneralPath();
@@ -153,6 +167,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         this.width = width;
         this.height = height;
         this.out = new Out(new StringBuilder(1 << 14), toSvg, new Rectangle2D.Double(0, 0, width, height), 1, 2);
+        this.pageOut = this.out;
     }
 
     static AffineTransform toSvg(PDRectangle box, int rotation) {
@@ -252,14 +267,228 @@ final class PageSvg extends PDFGraphicsStreamEngine {
 
     @Override
     public void showForm(PDFormXObject form) throws IOException {
-        if (budget.form() && !hidden.hidden(form) && depth < 64) {
-            depth++;
-            try {
-                super.showForm(form);
-            } finally {
-                depth--;
+        if (!budget.form() || hidden.hidden(form) || depth >= 64) {
+            return;
+        }
+        if (depth == 0 && out == pageOut && !capturing && !hidden.active()
+                && !(form instanceof PDTransparencyGroup)) {
+            PDGraphicsState gs = getGraphicsState();
+            if (gs.getSoftMask() == null
+                    && (gs.getBlendMode() == null || gs.getBlendMode() == BlendMode.NORMAL)
+                    && showTemplated(form, gs)) {
+                return;
             }
         }
+        depth++;
+        try {
+            super.showForm(form);
+        } finally {
+            depth--;
+        }
+    }
+
+    /** Shows a form that is drawn again by replaying the copy built the second time it was shown, or expanded
+     * when this showing is the first for its graphics-state key or its content will not replay (see capture). */
+    private boolean showTemplated(PDFormXObject form, PDGraphicsState gs) throws IOException {
+        Object formKey = form.getCOSObject();
+        String key = gsKey(gs);
+        Map<String, Template> byKey = formTemplates.get(formKey);
+        Template template = byKey == null ? null : byKey.get(key);
+        if (template != null) {
+            replay(template, instanceMatrix(form, gs));
+            return true;
+        }
+        Set<String> dead = formDead.get(formKey);
+        if (dead != null && dead.contains(key)) {
+            return false;
+        }
+        if (!formSeen.computeIfAbsent(formKey, k -> new HashSet<>()).add(key)) {
+            return capture(form, gs, formKey, key);
+        }
+        return false;
+    }
+
+    private AffineTransform instanceMatrix(PDFormXObject form, PDGraphicsState gs) {
+        AffineTransform m = new AffineTransform(out.toSvg);
+        m.concatenate(gs.getCurrentTransformationMatrix().createAffineTransform());
+        Matrix fm = form.getMatrix();
+        if (fm != null) {
+            m.concatenate(fm.createAffineTransform());
+        }
+        return m;
+    }
+
+    private void replay(Template template, AffineTransform instance) {
+        flushText();
+        if (elements + template.elements() > MAX_ELEMENTS) {
+            return;
+        }
+        elements += template.elements();
+        textGlyphs += template.textGlyphs();
+        pathGlyphs += template.pathGlyphs();
+        invisibleGlyphs += template.invisibleGlyphs();
+        images += template.images();
+        budget.addOperators(template.operators());
+        emitUse(template, instance);
+    }
+
+    private void emitUse(Template template, AffineTransform instance) {
+        StringBuilder sb = new StringBuilder(160);
+        sb.append("<use xlink:href=\"#").append(template.id()).append("\" transform=\"");
+        Num.matrix(sb, instance);
+        sb.append("\"/>");
+        emit(sb);
+    }
+
+    /** Builds the form once, in the coordinates its content stream sees, as a definition later showings
+     * reference with their own transform. What was drawn depends on the graphics state inherited at the
+     * showing, so the definition is stored per state; a showing whose content rasterises a shading, blends
+     * or masks (all baked at build device size) is left expanded, today and on later showings. */
+    private boolean capture(PDFormXObject form, PDGraphicsState gs, Object formKey, String key)
+            throws IOException {
+        if (templates >= 512) {
+            markDead(formKey, key);
+            return false;
+        }
+        AffineTransform instance = instanceMatrix(form, gs);
+        AffineTransform full = new AffineTransform(gs.getCurrentTransformationMatrix().createAffineTransform());
+        Matrix fm = form.getMatrix();
+        if (fm != null) {
+            full.concatenate(fm.createAffineTransform());
+        }
+        AffineTransform local;
+        try {
+            local = full.createInverse();
+        } catch (NoninvertibleTransformException e) {
+            return false;
+        }
+        int elements0 = elements;
+        int text0 = textGlyphs;
+        int path0 = pathGlyphs;
+        int invisible0 = invisibleGlyphs;
+        int images0 = images;
+        int raster0 = rasterShadings;
+        long operators0 = budget.operators();
+        Run savedRun = run;
+        PDRectangle bbox = form.getBBox();
+        Rectangle2D area = bbox == null ? null : new Rectangle2D.Double(bbox.getLowerLeftX(), bbox.getLowerLeftY(),
+                bbox.getWidth(), bbox.getHeight());
+        out = new Out(new StringBuilder(), local, area, gs.getCurrentClippingPaths().size(), 4);
+        run = null;
+        capturing = true;
+        tainted = false;
+        depth++;
+        boolean done = false;
+        StringBuilder content;
+        try {
+            nested(() -> super.showForm(form));
+            flushText();
+            closeAll(out);
+            content = out.sb;
+            done = true;
+        } finally {
+            depth--;
+            capturing = false;
+            out = pageOut;
+            run = savedRun;
+            if (hidden.active()) {
+                hidden.reset();
+            }
+            if (!done) {
+                elements = elements0;
+                textGlyphs = text0;
+                pathGlyphs = path0;
+                invisibleGlyphs = invisible0;
+                images = images0;
+                rasterShadings = raster0;
+            }
+        }
+        if (tainted || content.length() == 0 || elements > MAX_ELEMENTS || budget.spent()) {
+            elements = elements0;
+            textGlyphs = text0;
+            pathGlyphs = path0;
+            invisibleGlyphs = invisible0;
+            images = images0;
+            rasterShadings = raster0;
+            markDead(formKey, key);
+            return false;
+        }
+        String clipId = area == null ? null : define("c", clipBody(area));
+        String id = id("f");
+        defs.append("<g id=\"").append(id).append("\"");
+        if (clipId != null) {
+            defs.append(" clip-path=\"url(#").append(clipId).append(")\"");
+        }
+        defs.append(">\n").append(content).append("</g>\n");
+        Template template = new Template(id, elements - elements0, textGlyphs - text0, pathGlyphs - path0,
+                invisibleGlyphs - invisible0, images - images0, budget.operators() - operators0);
+        formTemplates.computeIfAbsent(formKey, k -> new HashMap<>()).put(key, template);
+        templates++;
+        flushText();
+        emitUse(template, instance);
+        return true;
+    }
+
+    private static String clipBody(Rectangle2D area) {
+        StringBuilder sb = new StringBuilder(160);
+        sb.append("<clipPath id=\"\u0001\" clipPathUnits=\"userSpaceOnUse\"><rect x=\"");
+        Num.append(sb, area.getX(), 4);
+        sb.append("\" y=\"");
+        Num.append(sb, area.getY(), 4);
+        sb.append("\" width=\"");
+        Num.append(sb, area.getWidth(), 4);
+        sb.append("\" height=\"");
+        Num.append(sb, area.getHeight(), 4);
+        sb.append("\"/></clipPath>");
+        return sb.toString();
+    }
+
+    private void markDead(Object formKey, String key) {
+        formDead.computeIfAbsent(formKey, k -> new HashSet<>()).add(key);
+    }
+
+    /** The inherited state a form's content can see without setting it itself: colours, alphas, stroke and
+     * text state. The current transform and clipping path are not part of it; the transform is the replayed
+     * reference's own and the clip wraps each showing. */
+    private static String gsKey(PDGraphicsState gs) {
+        StringBuilder sb = new StringBuilder(192);
+        colourKey(sb, gs.getNonStrokingColor());
+        colourKey(sb, gs.getStrokingColor());
+        sb.append(gs.getNonStrokeAlphaConstant()).append(',').append(gs.getAlphaConstant()).append(',')
+                .append(gs.getLineWidth()).append(',').append(gs.getLineCap()).append(',').append(gs.getLineJoin())
+                .append(',').append(gs.getMiterLimit()).append(',').append(gs.getFlatness()).append(',')
+                .append(gs.isStrokeAdjustment()).append(',');
+        var dash = gs.getLineDashPattern();
+        if (dash != null && dash.getDashArray() != null) {
+            for (float v : dash.getDashArray()) {
+                sb.append(v).append(',');
+            }
+            sb.append(dash.getPhase()).append(',');
+        }
+        sb.append('/');
+        PDTextState ts = gs.getTextState();
+        if (ts != null) {
+            sb.append(System.identityHashCode(ts.getFont())).append(',').append(ts.getFontSize()).append(',')
+                    .append(ts.getCharacterSpacing()).append(',').append(ts.getWordSpacing()).append(',')
+                    .append(ts.getHorizontalScaling()).append(',').append(ts.getLeading()).append(',')
+                    .append(ts.getRise()).append(',').append(ts.getRenderingMode()).append(',')
+                    .append(ts.getKnockoutFlag());
+        }
+        return sb.toString();
+    }
+
+    private static void colourKey(StringBuilder sb, PDColor colour) {
+        if (colour == null) {
+            sb.append("null;");
+            return;
+        }
+        sb.append(System.identityHashCode(colour.getColorSpace())).append(':');
+        COSName pattern = colour.getPatternName();
+        sb.append(pattern == null ? "-" : pattern.getName()).append(':');
+        for (float v : colour.getComponents()) {
+            sb.append(v).append(',');
+        }
+        sb.append(';');
     }
 
     @Override
@@ -272,6 +501,9 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         double alpha = gs.getNonStrokeAlphaConstant();
         String mask = gs.getSoftMask() == null ? null : softMask(gs.getSoftMask());
         String blend = blend(gs.getBlendMode());
+        if (capturing && blend != null) {
+            tainted = true;
+        }
         boolean isolated = group.getGroup() != null && group.getGroup().isIsolated();
         if (alpha >= 1 && mask == null && blend == null && !isolated) {
             depth++;
@@ -469,6 +701,9 @@ final class PageSvg extends PDFGraphicsStreamEngine {
     }
 
     private String softMask(PDSoftMask mask) {
+        if (capturing) {
+            tainted = true;
+        }
         Matrix initial = mask.getInitialTransformationMatrix();
         Object key = java.util.Arrays.asList(mask.getCOSObject(), initial == null ? "" : initial.toString(), out);
         if (maskIds.containsKey(key)) {
@@ -635,6 +870,9 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         String blend = blend(gs.getBlendMode());
         StringBuilder sb = out.sb;
         if (blend != null) {
+            if (capturing) {
+                tainted = true;
+            }
             String close = openBlend(blend, gs.getCurrentClippingPaths(), out);
             if (mask != null) {
                 sb.append("<g mask=\"url(#").append(mask).append(")\">").append(element).append("</g>");
@@ -1036,6 +1274,9 @@ final class PageSvg extends PDFGraphicsStreamEngine {
     }
 
     private String raster(PDShading shading, AffineTransform toSvg, Rectangle2D area, double opacity) {
+        if (capturing) {
+            tainted = true;
+        }
         if (area.getWidth() <= 0 || area.getHeight() <= 0) {
             return null;
         }
@@ -1453,6 +1694,9 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             String mask = r.maskId;
             String blend = blend(r.blend);
             if (blend != null) {
+                if (capturing) {
+                    tainted = true;
+                }
                 String close = openBlend(blend, r.clips, o);
                 if (mask != null) {
                     o.sb.append("<g mask=\"url(#").append(mask).append(")\">").append(sb).append("</g>");

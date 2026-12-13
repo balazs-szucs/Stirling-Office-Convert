@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="400pt" height="300pt" viewBox="0 0 400 300" xml:space="preserve">
+<defs>
+<clipPath id="c1" clipPathUnits="userSpaceOnUse"><rect x="20" y="30" width="40" height="30"/></clipPath>
+<clipPath id="c2" clipPathUnits="userSpaceOnUse"><rect x="0" y="0" width="40" height="30"/></clipPath>
+<g id="f3" clip-path="url(#c2)">
+<path d="M0 0L30 0L30 20L0 20Z" fill="#ff0000"/>
+<path d="M30 0L40 0L40 30L30 30Z" fill="none" stroke="#0000ff" stroke-width="2" stroke-miterlimit="10"/>
+<text xml:space="preserve" transform="matrix(1 0 0 -1 2 24)" font-size="10" x="0 7.22 13.89" font-family="'Helvetica',sans-serif" fill="#ff0000">USE</text>
+</g>
+<g id="f4" clip-path="url(#c2)">
+<path d="M0 0L30 0L30 20L0 20Z" fill="#00b300"/>
+<path d="M30 0L40 0L40 30L30 30Z" fill="none" stroke="#0000ff" stroke-width="2" stroke-miterlimit="10"/>
+<text xml:space="preserve" transform="matrix(1 0 0 -1 2 24)" font-size="10" x="0 7.22 13.89" font-family="'Helvetica',sans-serif" fill="#00b300">USE</text>
+</g>
+<g id="f5" clip-path="url(#c2)">
+<path d="M0 0L30 0L30 20L0 20Z" fill="#0000ff"/>
+<path d="M30 0L40 0L40 30L30 30Z" fill="none" stroke="#0000ff" stroke-width="2" stroke-miterlimit="10"/>
+<text xml:space="preserve" transform="matrix(1 0 0 -1 2 24)" font-size="10" x="0 7.22 13.89" font-family="'Helvetica',sans-serif" fill="#0000ff">USE</text>
+</g>
+<clipPath id="c6" clipPathUnits="userSpaceOnUse"><rect x="60" y="206" width="46" height="34"/></clipPath>
+<clipPath id="c7" clipPathUnits="userSpaceOnUse"><rect x="64" y="206" width="40" height="30"/></clipPath>
+<clipPath id="c8" clipPathUnits="userSpaceOnUse"><rect x="4" y="4" width="40" height="30"/></clipPath>
+<clipPath id="c9" clipPathUnits="userSpaceOnUse"><rect x="0" y="0" width="46" height="34"/></clipPath>
+<g id="f10" clip-path="url(#c9)">
+<path d="M32 22L38 22L38 28L32 28Z" fill="#0000ff"/>
+<g clip-path="url(#c8)">
+<path d="M4 4L34 4L34 24L4 24Z" fill="#0000ff"/>
+<path d="M34 4L44 4L44 34L34 34Z" fill="none" stroke="#0000ff" stroke-width="2" stroke-miterlimit="10"/>
+<text xml:space="preserve" transform="matrix(1 0 0 -1 6 28)" font-size="10" x="0 7.22 13.89" font-family="'Helvetica',sans-serif" fill="#0000ff">USE</text>
+</g>
+</g>
+</defs>
+<rect width="400" height="300" fill="#fff"/>
+<g clip-path="url(#c1)">
+<path d="M20 60L50 60L50 40L20 40Z" fill="#ff0000"/>
+<path d="M50 60L60 60L60 30L50 30Z" fill="none" stroke="#0000ff" stroke-width="2" stroke-miterlimit="10"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 22 36)" font-size="10" x="0 7.22 13.89" font-family="'Helvetica',sans-serif" fill="#ff0000">USE</text>
+</g>
+<use xlink:href="#f3" transform="matrix(0.5 0 0 -0.5 120 60)"/>
+<use xlink:href="#f3" transform="matrix(0.7 -0.7 -0.7 -0.7 260 100)"/>
+<g clip-path="url(#c1)">
+<path d="M20 60L50 60L50 40L20 40Z" fill="#00b300"/>
+<path d="M50 60L60 60L60 30L50 30Z" fill="none" stroke="#0000ff" stroke-width="2" stroke-miterlimit="10"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 22 36)" font-size="10" x="0 7.22 13.89" font-family="'Helvetica',sans-serif" fill="#00b300">USE</text>
+</g>
+<use xlink:href="#f4" transform="matrix(0.5 0 0 -0.5 120 60)"/>
+<use xlink:href="#f4" transform="matrix(0.7 -0.7 -0.7 -0.7 260 100)"/>
+<g clip-path="url(#c1)">
+<path d="M20 60L50 60L50 40L20 40Z" fill="#0000ff"/>
+<path d="M50 60L60 60L60 30L50 30Z" fill="none" stroke="#0000ff" stroke-width="2" stroke-miterlimit="10"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 22 36)" font-size="10" x="0 7.22 13.89" font-family="'Helvetica',sans-serif" fill="#0000ff">USE</text>
+</g>
+<use xlink:href="#f5" transform="matrix(0.5 0 0 -0.5 120 60)"/>
+<use xlink:href="#f5" transform="matrix(0.7 -0.7 -0.7 -0.7 260 100)"/>
+<g clip-path="url(#c6)">
+<path d="M92 218L98 218L98 212L92 212Z" fill="#0000ff"/>
+<g clip-path="url(#c7)">
+<path d="M64 236L94 236L94 216L64 216Z" fill="#0000ff"/>
+<path d="M94 236L104 236L104 206L94 206Z" fill="none" stroke="#0000ff" stroke-width="2" stroke-miterlimit="10"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 66 212)" font-size="10" x="0 7.22 13.89" font-family="'Helvetica',sans-serif" fill="#0000ff">USE</text>
+</g>
+</g>
+<use xlink:href="#f10" transform="matrix(1 0 0 -1 220 240)"/>
+</svg>

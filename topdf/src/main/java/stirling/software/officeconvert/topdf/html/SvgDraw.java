@@ -20,6 +20,7 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -94,6 +95,17 @@ final class SvgDraw {
             Set<Element> filters) {}
 
     private final Map<PatternCell, PDFormXObject> patternCells = new HashMap<>();
+
+    private record UseTemplate(PDFormXObject form, long elements, long work) {}
+
+    private final Map<List<Object>, UseTemplate> useTemplates = new HashMap<>();
+    private final Set<List<Object>> useTemplateDead = new HashSet<>();
+    private final Map<Element, Boolean> useScan = new IdentityHashMap<>();
+    private int useTemplateCount;
+
+    private record GeomKey(Element e, String tag, float fontSize, float vw, float vh, float diag) {}
+
+    private final Map<GeomKey, Shape> geometryCache = new HashMap<>();
 
     private Budget budget = new Budget();
     private int groups;
@@ -1285,7 +1297,36 @@ final class SvgDraw {
     }
 
 
+    /** The shape of an element, built once and shared: every caller copies it or only reads its bounds, and
+     * the lengths it was built from (font size and viewport) are part of the key, so a shape built under one
+     * viewport never serves under another. Work is charged per call exactly as when it was rebuilt. */
     Shape geometry(Element e, SvgStyle s, String tag) {
+        GeomKey key = new GeomKey(e, tag, s.fontSize, vw(), vh(), diagonal());
+        if (geometryCache.containsKey(key)) {
+            chargeGeometry(e, tag);
+            return geometryCache.get(key);
+        }
+        Shape shape = geometryBuilt(e, s, tag);
+        if (geometryCache.size() < 4096) {
+            geometryCache.put(key, shape);
+        }
+        return shape;
+    }
+
+    private void chargeGeometry(Element e, String tag) {
+        if (tag.equals("path")) {
+            String d = SvgDoc.attr(e, "d");
+            if (d.length() > MAX_PATH_CHARS) {
+                budget.cutShort = true;
+            } else {
+                charge(d.length());
+            }
+        } else if (tag.equals("polyline") || tag.equals("polygon")) {
+            charge(SvgDoc.attr(e, "points").length());
+        }
+    }
+
+    private Shape geometryBuilt(Element e, SvgStyle s, String tag) {
         switch (tag) {
             case "path": {
                 String d = SvgDoc.attr(e, "d");
@@ -2632,8 +2673,13 @@ final class SvgDraw {
                 contextFill = fill;
                 contextStroke = stroke;
             }
-            canvas.translate(x(e, "x", s, 0), y(e, "y", s, 0));
             String tag = SvgDoc.local(target);
+            UseTemplate template = useTemplate(s, target, tag, depth, useDepth);
+            canvas.translate(x(e, "x", s, 0), y(e, "y", s, 0));
+            if (template != null) {
+                replay(template);
+                return;
+            }
             if (tag.equals("symbol")) {
                 SvgStyle ts = s.child(doc.specified(target));
                 if (ts.own("display", "inline").equalsIgnoreCase("none")) {
@@ -2698,6 +2744,197 @@ final class SvgDraw {
             contextFill = savedFill;
             contextStroke = savedStroke;
             active.remove(target);
+        }
+    }
+
+    private static final List<String> INHERITED_SORTED = SvgStyle.INHERITED.stream().sorted().toList();
+
+    /** The form a repeated {@code <use>} replays, built once in the target's own coordinates, or null to draw
+     * the target where it stands. Symbol and nested-svg targets keep their viewport handling expanded, as do
+     * subtrees that paint through a server, a filter, a mask or a marker, or composite at a group opacity:
+     * those were baked in this showing's device space when built and would not follow the next transform. */
+    private UseTemplate useTemplate(SvgStyle s, Element target, String tag, int depth, int useDepth)
+            throws IOException {
+        if (tag.equals("symbol") || tag.equals("svg") || spent() || groups >= MAX_GROUP_DEPTH) {
+            return null;
+        }
+        if (recolour != null && !recolour.isEmpty()) {
+            return null;
+        }
+        if (contextFill != null && contextFill.server() != null
+                || contextStroke != null && contextStroke.server() != null) {
+            return null;
+        }
+        if (paint(s.get("fill"), s).server() != null || paint(s.get("stroke"), s).server() != null) {
+            return null;
+        }
+        if (!markerFree(s.get("marker-start")) || !markerFree(s.get("marker-mid"))
+                || !markerFree(s.get("marker-end"))) {
+            return null;
+        }
+        if (!useScan.computeIfAbsent(target, this::scanUse)) {
+            return null;
+        }
+        List<Object> key = useKey(s, target, depth, useDepth);
+        UseTemplate template = useTemplates.get(key);
+        if (template != null) {
+            if (budget.elements + template.elements() > MAX_ELEMENTS
+                    || budget.work + template.work() > MAX_WORK) {
+                return null;
+            }
+            budget.elements += template.elements();
+            budget.work += template.work();
+            return template;
+        }
+        if (useTemplateDead.contains(key) || useTemplateCount >= 512) {
+            return null;
+        }
+        template = captureUse(target, s, depth, useDepth);
+        if (template == null) {
+            useTemplateDead.add(key);
+            return null;
+        }
+        useTemplates.put(key, template);
+        useTemplateCount++;
+        return template;
+    }
+
+    private boolean scanUse(Element root) {
+        Deque<Element> stack = new ArrayDeque<>();
+        stack.push(root);
+        while (!stack.isEmpty()) {
+            Element e = stack.pop();
+            String tag = SvgDoc.local(e);
+            if (e != root && (tag.equals("title") || tag.equals("desc") || tag.equals("metadata"))) {
+                continue;
+            }
+            switch (tag) {
+                case "g", "a", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text",
+                        "image", "switch", "tspan", "textpath" -> { }
+                default -> {
+                    return false;
+                }
+            }
+            Map<String, String> sp = doc.specified(e);
+            if (urlPaint(sp.get("fill")) || urlPaint(sp.get("stroke"))) {
+                return false;
+            }
+            if (!markerFree(sp.get("marker-start")) || !markerFree(sp.get("marker-mid"))
+                    || !markerFree(sp.get("marker-end"))) {
+                return false;
+            }
+            if (notNone(sp.get("filter")) || notNone(sp.get("mask")) || notNone(sp.get("clip-path"))) {
+                return false;
+            }
+            String blend = sp.get("mix-blend-mode");
+            if (blend != null && !blend.strip().isEmpty() && !blend.strip().equalsIgnoreCase("normal")) {
+                return false;
+            }
+            String isolation = sp.get("isolation");
+            if (isolation != null && isolation.strip().equalsIgnoreCase("isolate")) {
+                return false;
+            }
+            String opacity = sp.get("opacity");
+            if (opacity != null && Css.opacity(opacity) < 1) {
+                return false;
+            }
+            for (Element c : e.children()) {
+                stack.push(c);
+            }
+        }
+        return true;
+    }
+
+    private static boolean urlPaint(String v) {
+        return v != null && v.toLowerCase(Locale.ROOT).contains("url(");
+    }
+
+    private static boolean notNone(String v) {
+        return v != null && !v.strip().isEmpty() && !v.strip().equalsIgnoreCase("none");
+    }
+
+    private static boolean markerFree(String v) {
+        return !notNone(v);
+    }
+
+    /** Everything a showing of the target can inherit from where the {@code <use>} stands, apart from the
+     * transform and group effects the element itself carries and that the drawing applies around the replay:
+     * inherited values, the context paints, the viewport lengths resolve against, and the use chain open. */
+    private List<Object> useKey(SvgStyle s, Element target, int depth, int useDepth) {
+        List<Object> key = new ArrayList<>(64);
+        key.add(target);
+        for (String name : INHERITED_SORTED) {
+            key.add(s.get(name));
+        }
+        key.add(s.fontSize);
+        key.add(s.color);
+        Map<String, String> own = new HashMap<>();
+        s.own.forEach((k, v) -> {
+            if (!k.equals("transform") && !k.equals("transform-origin")) {
+                own.put(k, v);
+            }
+        });
+        key.add(own.toString());
+        key.add(paintKey(contextFill));
+        key.add(paintKey(contextStroke));
+        key.add(vw());
+        key.add(vh());
+        key.add(depth);
+        key.add(useDepth);
+        key.add(groups);
+        List<Integer> chain = new ArrayList<>();
+        for (Element a : active) {
+            chain.add(System.identityHashCode(a));
+        }
+        Collections.sort(chain);
+        key.add(chain.toString());
+        return key;
+    }
+
+    private static String paintKey(Paint p) {
+        if (p == null) {
+            return "null";
+        }
+        return p.rgb() + "," + p.alpha() + "," + p.none() + ","
+                + (p.server() == null ? "-" : System.identityHashCode(p.server())) + "," + p.space() + "," + p.box();
+    }
+
+    /** Draws the target once into a form in its own coordinates. The form stream begins with the page flip, as
+     * every captured form's does, so the form matrix is that flip: invoking it under the showing's transform
+     * then lands its content exactly where drawing it there would. */
+    private UseTemplate captureUse(Element target, SvgStyle s, int depth, int useDepth) throws IOException {
+        long elements0 = budget.elements;
+        long work0 = budget.work;
+        float height = canvas.height();
+        Deque<float[]> savedViewports = new ArrayDeque<>(viewports);
+        float outerScale = dashScale;
+        double outerLength = dashedLength;
+        AffineTransform outerRaw = rawOverride;
+        dashScale = 1;
+        dashedLength = 0;
+        rawOverride = null;
+        PDFormXObject form;
+        try {
+            form = capture(() -> element(target, s, depth + 1, useDepth + 1), new AffineTransform());
+        } finally {
+            rawOverride = outerRaw;
+            dashScale = outerScale;
+            dashedLength = outerLength;
+            viewports.clear();
+            viewports.addAll(savedViewports);
+        }
+        form.setMatrix(new AffineTransform(1, 0, 0, -1, 0, height));
+        form.setBBox(new PDRectangle(-100000, -100000, 200000, 200000));
+        return new UseTemplate(form, budget.elements - elements0, budget.work - work0);
+    }
+
+    private void replay(UseTemplate template) throws IOException {
+        PDPageContentStream cs = canvas.stream();
+        cs.saveGraphicsState();
+        try {
+            cs.drawForm(template.form());
+        } finally {
+            cs.restoreGraphicsState();
         }
     }
 
