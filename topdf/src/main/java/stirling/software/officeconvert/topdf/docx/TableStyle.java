@@ -5,7 +5,8 @@ import java.util.Map;
 
 final class TableStyle {
 
-    static final String[] ORDER = {"wholeTable", "band1Vert", "band2Vert", "band1Horz", "band2Horz", "firstCol",
+    // Word applies row bands before column bands, so a column band wins where both reach a cell
+    static final String[] ORDER = {"wholeTable", "band1Horz", "band2Horz", "band1Vert", "band2Vert", "firstCol",
         "lastCol", "firstRow", "lastRow", "neCell", "nwCell", "seCell", "swCell"};
 
     static final class Part {

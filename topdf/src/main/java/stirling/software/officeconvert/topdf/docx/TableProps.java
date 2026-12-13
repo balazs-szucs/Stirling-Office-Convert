@@ -136,6 +136,19 @@ final class TableProps {
         }
     }
 
+    // Word reads a table with no tblLook anywhere as 04A0: header row and first column on, row banding on
+    void assumeLookWhenAbsent() {
+        if (firstRow == null && lastRow == null && firstCol == null && lastCol == null && noHBand == null
+                && noVBand == null) {
+            firstRow = true;
+            lastRow = false;
+            firstCol = true;
+            lastCol = false;
+            noHBand = false;
+            noVBand = true;
+        }
+    }
+
     private void look(XEl k) {
         String v = k.val();
         if (v != null && k.attr("firstRow") == null) {

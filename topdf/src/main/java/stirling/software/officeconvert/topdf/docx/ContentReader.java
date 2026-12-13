@@ -891,6 +891,7 @@ final class ContentReader {
         tp.mergeFrom(style.base.tblPr);
         tp.mergeFrom(direct);
         tp.styleId = direct.styleId;
+        tp.assumeLookWhenAbsent();
         List<Float> gridCols = new ArrayList<>();
         XEl grid = tbl.child("w:tblGrid");
         if (grid != null) {
@@ -909,8 +910,10 @@ final class ContentReader {
             return null;
         }
         int rowCount = rows.size();
-        int rowBand = tp.rowBand == null || tp.rowBand < 1 ? 1 : tp.rowBand;
-        int colBand = tp.colBand == null || tp.colBand < 1 ? 1 : tp.colBand;
+        // Word bands only where a band size is declared somewhere; an absent or zero size paints no bands
+        int rowBand = tp.rowBand == null ? 0 : tp.rowBand;
+        int colBand = tp.colBand == null ? 0 : tp.colBand;
+        int totalCols = tableColumns(rows, gridArr.length);
         int headingRows = Math.max(1, headingRows(rows, style));
         for (int ri = 0; ri < rowCount; ri++) {
             XEl tr = rows.get(ri);
@@ -930,8 +933,8 @@ final class ContentReader {
                 XEl tc = cells.get(ci);
                 CellProps directCell = CellProps.parse(tc.child("w:tcPr"), pkg.theme);
                 int span = directCell.gridSpan == null ? 1 : directCell.gridSpan;
-                List<String> conds = conditions(tp, ri, rowCount, col, span, gridArr.length, ci, cellCount,
-                        rp, rowBand, colBand, headingRows);
+                List<String> conds = conditions(tp, style, ri, rowCount, col, span, totalCols, rowBand, colBand,
+                        headingRows);
                 TableStyle.Part merged = new TableStyle.Part();
                 merged.mergeFrom(style.base);
                 for (String c : TableStyle.ORDER) {
@@ -988,23 +991,29 @@ final class ContentReader {
         return content;
     }
 
-    private static List<String> conditions(TableProps tp, int ri, int rows, int col, int span, int gridCols, int ci,
-            int cells, RowProps rp, int rowBand, int colBand, int headingRows) {
+    private static List<String> conditions(TableProps tp, TableStyle style, int ri, int rows, int col, int span,
+            int totalCols, int rowBand, int colBand, int headingRows) {
         List<String> out = new ArrayList<>();
         boolean firstRow = Boolean.TRUE.equals(tp.firstRow) && ri < headingRows;
         boolean lastRow = Boolean.TRUE.equals(tp.lastRow) && ri == rows - 1;
-        boolean firstCol = Boolean.TRUE.equals(tp.firstCol) && ci == 0;
-        boolean lastCol = Boolean.TRUE.equals(tp.lastCol) && ci == cells - 1;
+        boolean firstCol = Boolean.TRUE.equals(tp.firstCol) && col == 0;
+        boolean lastCol = Boolean.TRUE.equals(tp.lastCol) && totalCols > 0 && col + span >= totalCols;
+        // A special row or column takes its place out of the band sequence only when the style formats it
+        boolean liveFirstRow = Boolean.TRUE.equals(tp.firstRow) && style.conditional.containsKey("firstRow");
+        boolean liveLastRow = Boolean.TRUE.equals(tp.lastRow) && style.conditional.containsKey("lastRow");
+        boolean liveFirstCol = Boolean.TRUE.equals(tp.firstCol) && style.conditional.containsKey("firstCol");
+        boolean liveLastCol = Boolean.TRUE.equals(tp.lastCol) && style.conditional.containsKey("lastCol");
         out.add("wholeTable");
-        if (!Boolean.TRUE.equals(tp.noVBand)) {
-            int c = ci - (Boolean.TRUE.equals(tp.firstCol) ? 1 : 0);
-            if (!firstCol && !lastCol && c >= 0) {
+        if (!Boolean.TRUE.equals(tp.noVBand) && colBand >= 1) {
+            int c = col - (liveFirstCol ? 1 : 0);
+            if (!(liveFirstCol && col == 0) && !(liveLastCol && totalCols > 0 && col + span >= totalCols)
+                    && c >= 0) {
                 out.add((c / colBand) % 2 == 0 ? "band1Vert" : "band2Vert");
             }
         }
-        if (!Boolean.TRUE.equals(tp.noHBand)) {
-            int r = ri - (Boolean.TRUE.equals(tp.firstRow) ? headingRows : 0);
-            if (!firstRow && !lastRow && r >= 0) {
+        if (!Boolean.TRUE.equals(tp.noHBand) && rowBand >= 1) {
+            int r = ri - (liveFirstRow ? headingRows : 0);
+            if (!(liveFirstRow && ri < headingRows) && !(liveLastRow && ri == rows - 1) && r >= 0) {
                 out.add((r / rowBand) % 2 == 0 ? "band1Horz" : "band2Horz");
             }
         }
@@ -1033,6 +1042,28 @@ final class ContentReader {
             out.add("seCell");
         }
         return out;
+    }
+
+    private static int tableColumns(List<XEl> rows, int gridCols) {
+        if (gridCols > 0) {
+            return gridCols;
+        }
+        int max = 0;
+        for (XEl tr : rows) {
+            RowProps rp = RowProps.parse(tr.child("w:trPr"));
+            int c = rp.gridBefore == null ? 0 : Math.max(0, rp.gridBefore);
+            List<XEl> cells = new ArrayList<>();
+            collectCells(tr, cells);
+            for (XEl tc : cells) {
+                XEl tcPr = tc.child("w:tcPr");
+                XEl spanEl = tcPr == null ? null : tcPr.child("w:gridSpan");
+                Integer span = spanEl == null ? null : Ooxml.integer(spanEl.val());
+                c += span == null ? 1 : Math.max(1, Math.min(1000, span));
+            }
+            c += rp.gridAfter == null ? 0 : Math.max(0, rp.gridAfter);
+            max = Math.max(max, c);
+        }
+        return max;
     }
 
     private static int headingRows(List<XEl> rows, TableStyle style) {
