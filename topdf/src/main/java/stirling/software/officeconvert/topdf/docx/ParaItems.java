@@ -464,7 +464,7 @@ final class ParaItems {
         boolean cs = slot == Fonts.Slot.COMPLEX;
         boolean bold = cs ? Boolean.TRUE.equals(rp.boldCs != null ? rp.boldCs : rp.bold) : rp.isBold();
         boolean italic = cs ? Boolean.TRUE.equals(rp.italicCs != null ? rp.italicCs : rp.italic) : rp.isItalic();
-        return ctx.fonts.face(ctx.fonts.family(rp, slot), bold, italic);
+        return ctx.fonts.face(ctx.fonts.family(rp, slot), bold, italic, rp.variation);
     }
 
     private FontFace webComplex(RunProps rp, String piece) {
@@ -474,7 +474,7 @@ final class ParaItems {
             return complex;
         }
         FontFace own = ctx.fonts.face(family, Boolean.TRUE.equals(rp.boldCs != null ? rp.boldCs : rp.bold),
-                Boolean.TRUE.equals(rp.italicCs != null ? rp.italicCs : rp.italic));
+                Boolean.TRUE.equals(rp.italicCs != null ? rp.italicCs : rp.italic), rp.variation);
         for (int i = 0; i < piece.length(); ) {
             int cp = piece.codePointAt(i);
             if (Fonts.complexScript(cp) && !own.covers(cp)) {

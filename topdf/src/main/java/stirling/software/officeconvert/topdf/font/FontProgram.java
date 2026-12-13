@@ -91,6 +91,10 @@ final class FontProgram {
 
     private final Map<Integer, Font> pixelFonts = new ConcurrentHashMap<>();
 
+    private final FontVariation variation;
+
+    private final Map<String, int[]> variedCache = new ConcurrentHashMap<>();
+
     static final long MAX_WHOLE_BYTES = 64L << 20;
 
     private static final long GPOS_BYTES = 8L << 20;
@@ -162,6 +166,7 @@ final class FontProgram {
             punctuation[cp - PUNCTUATION] = search(cp);
         }
         kerning = kerning(ttf);
+        variation = variation(ttf, numGlyphs);
         notdefInk = notdefInk(ttf);
         gpos = kerning == null && GPOS_CLONES.contains(entry.family()) ? gpos(ttf) : null;
         int typoAsc = os2 == null ? hhea.getAscender() : os2.getTypoAscender();
@@ -583,6 +588,53 @@ final class FontProgram {
 
     int advanceOfGlyph(int glyph) {
         return glyph >= 0 && glyph < advances.length ? advances[glyph] : advances[0];
+    }
+
+    boolean variable() {
+        return variation != null;
+    }
+
+    List<FontVariation.Axis> variationAxes() {
+        return variation == null ? List.of() : variation.axes();
+    }
+
+    /** Advance of {@code glyph} at user axis values aligned with {@link #variationAxes()}, default instance else. */
+    int variedAdvanceOfGlyph(int glyph, float[] coords) {
+        if (variation == null || coords == null) {
+            return advanceOfGlyph(glyph);
+        }
+        if (glyph < 0 || glyph >= advances.length) {
+            return advances[0];
+        }
+        return variedAdvances(coords)[glyph];
+    }
+
+    private int[] variedAdvances(float[] coords) {
+        String key = Arrays.toString(coords);
+        int[] known = variedCache.get(key);
+        if (known != null) {
+            return known;
+        }
+        float[] scalars = variation.scalars(variation.normalized(coords));
+        int[] made = new int[advances.length];
+        for (int g = 0; g < advances.length; g++) {
+            made[g] = Math.max(0, advances[g] + variation.delta(g, scalars));
+        }
+        variedCache.put(key, made);
+        return made;
+    }
+
+    private static FontVariation variation(TrueTypeFont ttf, int numGlyphs) {
+        try {
+            TTFTable fvar = ttf.getTableMap().get("fvar");
+            TTFTable hvar = ttf.getTableMap().get("HVAR");
+            if (fvar == null || hvar == null) {
+                return null;
+            }
+            return FontVariation.parse(ttf.getTableBytes(fvar), ttf.getTableBytes(hvar), numGlyphs);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     int kerning(int leftGlyph, int rightGlyph) {

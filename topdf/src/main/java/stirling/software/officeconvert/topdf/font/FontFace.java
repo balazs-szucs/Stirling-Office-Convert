@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.topdf.font;
 
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Objects;
 
 public final class FontFace {
@@ -38,6 +39,9 @@ public final class FontFace {
 
     private final boolean evenStretch;
 
+    // User axis values aligned with the program's fvar axes, or null at the default instance
+    private final float[] variationCoords;
+
     private byte substitutedState;
 
     private byte eastAsianGlyphs;
@@ -54,12 +58,12 @@ public final class FontFace {
     FontFace(FontProgram program, String requestedFamily, boolean syntheticBold, boolean syntheticItalic, String note,
             SymbolFonts.Remap symbols, OfficeFonts.Style widths, float stretch, OfficeFonts.Style original) {
         this(program, requestedFamily, syntheticBold, syntheticItalic, note, symbols, widths, stretch, original, null,
-                0, false);
+                0, false, null);
     }
 
     private FontFace(FontProgram program, String requestedFamily, boolean syntheticBold, boolean syntheticItalic,
             String note, SymbolFonts.Remap symbols, OfficeFonts.Style widths, float stretch, OfficeFonts.Style original,
-            float[] scripts, float embolden, boolean evenStretch) {
+            float[] scripts, float embolden, boolean evenStretch, float[] variationCoords) {
         this.program = Objects.requireNonNull(program, "program");
         this.evenStretch = evenStretch;
         this.scripts = scripts;
@@ -74,6 +78,7 @@ public final class FontFace {
         this.calibriHints = HintedWidths.applies(this.requestedFamily, program.entry().family());
         this.eastAsianName = Substitutes.eastAsian(this.requestedFamily);
         this.original = original;
+        this.variationCoords = variationCoords;
         this.metrics = original == null ? program.metrics() : original.lines(program.metrics());
     }
 
@@ -176,17 +181,87 @@ public final class FontFace {
 
     FontFace withScripts(float[] scale) {
         return new FontFace(program, requestedFamily, syntheticBold, syntheticItalic, note, symbols, widths, stretch,
-                original, scale, embolden, evenStretch);
+                original, scale, embolden, evenStretch, variationCoords);
     }
 
     FontFace withWidths(OfficeFonts.Style table, float scale) {
         return new FontFace(program, requestedFamily, syntheticBold, syntheticItalic, note, symbols, table, scale,
-                original, scripts, embolden, true);
+                original, scripts, embolden, true, variationCoords);
     }
 
     FontFace withEmbolden(float stroke) {
         return new FontFace(program, requestedFamily, syntheticBold, syntheticItalic, note, symbols, widths, stretch,
-                original, scripts, stroke, evenStretch);
+                original, scripts, stroke, evenStretch, variationCoords);
+    }
+
+    /** This face at variable-font axis values ({@code wght}, {@code wdth}, ...); itself when the font is static. */
+    public FontFace withVariation(Map<String, Float> settings) {
+        if (settings == null || settings.isEmpty() || !program.variable()) {
+            return this;
+        }
+        var axes = program.variationAxes();
+        float[] coords = new float[axes.size()];
+        boolean differs = false;
+        for (int i = 0; i < axes.size(); i++) {
+            Float v = settings.get(axes.get(i).tag());
+            coords[i] = v == null ? axes.get(i).def() : v;
+            differs |= coords[i] != axes.get(i).def();
+        }
+        if (!differs || Arrays.equals(coords, variationCoords)) {
+            return this;
+        }
+        return new FontFace(program, requestedFamily, syntheticBold, syntheticItalic, note, symbols, widths, stretch,
+                original, scripts, embolden, evenStretch, coords);
+    }
+
+    /** Parses CSS {@code font-variation-settings} text ({@code "wght" 700, "wdth" 50}) into axis values. */
+    public static Map<String, Float> parseVariationSettings(String settings) {
+        return FontVariation.parseSettings(settings);
+    }
+
+    /** Axis values as {@code wght 700, wdth 50}, the form styles carry. */
+    public static String formatVariationSettings(Map<String, Float> settings) {
+        return FontVariation.formatSettings(settings);
+    }
+
+    /** The axis values this face is drawn at, only where they differ from the font's defaults. */
+    public Map<String, Float> variation() {
+        if (variationCoords == null) {
+            return Map.of();
+        }
+        var axes = program.variationAxes();
+        Map<String, Float> out = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < axes.size() && i < variationCoords.length; i++) {
+            if (variationCoords[i] != axes.get(i).def()) {
+                out.put(axes.get(i).tag(), variationCoords[i]);
+            }
+        }
+        return out;
+    }
+
+    public boolean varied() {
+        return variationCoords != null;
+    }
+
+    /** True when the underlying font is a variable font with axes this face can be set at. */
+    public boolean variableFont() {
+        return program.variable();
+    }
+
+    /** The axis tags of the underlying variable font, in fvar order; empty for a static font. */
+    public java.util.List<String> variationAxisTags() {
+        return program.variationAxes().stream().map(FontVariation.Axis::tag).toList();
+    }
+
+    /** Cache key part distinguishing one variation of a program from another. */
+    String variationKey() {
+        return variationCoords == null ? "" : Arrays.toString(variationCoords);
+    }
+
+    /** The program advance of a glyph, varied at this face's axis values (emulated widths aside). */
+    int variedAdvanceOfGlyph(int glyph) {
+        return variationCoords == null || widths != null ? program.advanceOfGlyph(glyph)
+                : program.variedAdvanceOfGlyph(glyph, variationCoords);
     }
 
     // A Symbol or Wingdings character drawn with a Unicode font takes its Unicode look-alike
@@ -321,7 +396,7 @@ public final class FontFace {
             return this;
         }
         return new FontFace(program, requestedFamily, bold, italic, note, symbols, widths, stretch, original, scripts,
-                embolden, evenStretch);
+                embolden, evenStretch, variationCoords);
     }
 
     public int unitsPerEm() {
@@ -359,7 +434,7 @@ public final class FontFace {
                 return Math.round(program.advanceOfGlyph(glyph) * script);
             }
             if (widths == null) {
-                int own = program.advanceOfGlyph(glyph);
+                int own = variedAdvanceOfGlyph(glyph);
                 return stretch == 1 ? own : Math.round(own * stretch);
             }
             int a = widths.advance(codePoint);
@@ -441,7 +516,7 @@ public final class FontFace {
     }
 
     public int glyphAdvance(int glyph) {
-        return glyph >= 0 && glyph < program.glyphCount() ? program.advanceOfGlyph(glyph) : 0;
+        return glyph >= 0 && glyph < program.glyphCount() ? variedAdvanceOfGlyph(glyph) : 0;
     }
 
     public float[] inkBounds(int codePoint) {
@@ -535,13 +610,15 @@ public final class FontFace {
         return o instanceof FontFace f && f.program == program && f.syntheticBold == syntheticBold
                 && f.syntheticItalic == syntheticItalic && f.symbols == symbols && f.widths == widths
                 && Float.compare(f.stretch, stretch) == 0 && f.original == original
-                && Arrays.equals(f.scripts, scripts) && Float.compare(f.embolden, embolden) == 0;
+                && Arrays.equals(f.scripts, scripts) && Arrays.equals(f.variationCoords, variationCoords)
+                && Float.compare(f.embolden, embolden) == 0;
     }
 
     @Override
     public int hashCode() {
         int extras = System.identityHashCode(symbols) + System.identityHashCode(widths) + Float.hashCode(stretch)
-                + System.identityHashCode(original) + Arrays.hashCode(scripts) + Float.hashCode(embolden);
+                + System.identityHashCode(original) + Arrays.hashCode(scripts) + Arrays.hashCode(variationCoords)
+                + Float.hashCode(embolden);
         return System.identityHashCode(program) * 31 + extras * 4 + (syntheticBold ? 2 : 0) + (syntheticItalic ? 1 : 0);
     }
 

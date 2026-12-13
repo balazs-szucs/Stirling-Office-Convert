@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.RunStyle;
+import stirling.software.officeconvert.topdf.font.FontFace;
 
 /** The inherited part of an element's computed style: what its text looks like and how its lines are set. */
 final class Look {
@@ -61,6 +62,8 @@ final class Look {
     String lang = "";
     int widows = 2;
     int orphans = 2;
+    // Variable-font axis values this text is set at (wght, wdth, opsz, ...), inherited like other font properties
+    java.util.Map<String, Float> variation = new java.util.LinkedHashMap<>();
 
     Look copy() {
         Look l = new Look();
@@ -84,6 +87,7 @@ final class Look {
         l.lang = lang;
         l.widows = widows;
         l.orphans = orphans;
+        l.variation = new java.util.LinkedHashMap<>(variation);
         l.linePoints = linePoints;
         l.textIndent = textIndent;
         l.whiteSpace = whiteSpace;
@@ -139,6 +143,26 @@ final class Look {
         }
         if ((v = d.get("font-weight")) != null) {
             l.bold = weight(v, bold);
+            String t = v.strip().toLowerCase(Locale.ROOT);
+            if (WEIGHT.matcher(t).matches()) {
+                l.variation.put("wght", Float.parseFloat(t));
+            }
+        }
+        Float stretch = stretchPercentage(d.get("font-stretch"));
+        if (stretch == null) {
+            stretch = stretchPercentage(d.get("font-width"));
+        }
+        if (stretch != null) {
+            l.variation.put("wdth", stretch);
+        }
+        if ((v = d.get("font-variation-settings")) != null) {
+            // the low-level settings override font-weight and font-stretch for the axes they name
+            String t = v.strip().toLowerCase(Locale.ROOT);
+            if (t.equals("normal") || t.equals("initial") || t.equals("unset")) {
+                l.variation.clear();
+            } else {
+                l.variation.putAll(FontFace.parseVariationSettings(v));
+            }
         }
         if ((v = d.get("font-style")) != null) {
             l.italic = !v.toLowerCase(Locale.ROOT).startsWith("normal");
@@ -236,6 +260,43 @@ final class Look {
             l.linePoints = pt;
             l.lineMultiple = 0;
         }
+    }
+
+    // font-stretch / font-width as a wdth percentage; keywords are the CSS named widths
+    private static Float stretchPercentage(String v) {
+        if (v == null) {
+            return null;
+        }
+        String t = v.strip().toLowerCase(Locale.ROOT);
+        Float named = switch (t) {
+            case "ultra-condensed" -> 50f;
+            case "extra-condensed" -> 62.5f;
+            case "condensed" -> 75f;
+            case "semi-condensed" -> 87.5f;
+            case "normal" -> 100f;
+            case "semi-expanded" -> 112.5f;
+            case "expanded" -> 125f;
+            case "extra-expanded" -> 150f;
+            case "ultra-expanded" -> 200f;
+            default -> null;
+        };
+        if (named != null) {
+            return named;
+        }
+        if (t.endsWith("%")) {
+            try {
+                float f = Float.parseFloat(t.substring(0, t.length() - 1));
+                return Float.isFinite(f) && f > 0 ? Math.min(500f, f) : null;
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /** The axis settings as carried on a run, or null when the text sits at every default. */
+    String variationSettings() {
+        return variation.isEmpty() ? null : FontFace.formatVariationSettings(variation);
     }
 
     private static boolean weight(String v, boolean parent) {
@@ -428,7 +489,7 @@ final class Look {
 
     RunStyle run() {
         return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false, spacing, 100,
-                smallCaps);
+                smallCaps).withVariation(variationSettings());
     }
 
     String transform(String text) {

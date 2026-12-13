@@ -304,7 +304,8 @@ final class Controls {
 
     private static void listLines(Paragraph p, FormField field, RunStyle style) {
         RunStyle chosen = new RunStyle(style.font(), style.size(), style.bold(), style.italic(), style.underline(),
-                style.strike(), style.rgb(), SELECTED_GREY, 0, false, style.spacing(), 100, style.smallCaps());
+                style.strike(), style.rgb(), SELECTED_GREY, 0, false, style.spacing(), 100, style.smallCaps())
+                .withVariation(style.variation());
         for (FormField.Choice c : field.choices()) {
             if (!p.inlines.isEmpty()) {
                 p.inlines.add(new Inline.Break());
@@ -317,7 +318,7 @@ final class Controls {
 
     private static RunStyle withColor(RunStyle s, int rgb) {
         return new RunStyle(s.font(), s.size(), s.bold(), s.italic(), s.underline(), s.strike(), rgb, s.highlight(),
-                s.vertAlign(), s.symbol(), s.spacing(), s.scale(), s.smallCaps());
+                s.vertAlign(), s.symbol(), s.spacing(), s.scale(), s.smallCaps()).withVariation(s.variation());
     }
 
     private static String typed(Element e, String kind) {
@@ -450,7 +451,7 @@ final class Controls {
     private static float labelWidth(String text, Look look) {
         float widest = 0;
         for (String line : text.split("\n")) {
-            float measured = Glyphs.measured(line, look.size, look.font, look.bold, look.italic);
+            float measured = Glyphs.measured(line, look.size, look.font, look.bold, look.italic, look.variationSettings());
             widest = Math.max(widest, measured > 0 ? measured + look.spacing * line.codePointCount(0, line.length())
                     : Math.max(textWidth(line, look.size), drawnWidth(line, look)));
         }

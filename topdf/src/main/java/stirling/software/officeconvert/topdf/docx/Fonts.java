@@ -56,13 +56,17 @@ final class Fonts {
     }
 
     FontFace face(String family, boolean bold, boolean italic) {
-        String key = family + "|" + bold + "|" + italic;
+        return face(family, bold, italic, null);
+    }
+
+    FontFace face(String family, boolean bold, boolean italic, String variation) {
+        String key = family + "|" + bold + "|" + italic + "|" + (variation == null ? "" : variation);
         FontFace f = cache.get(key);
         if (f == null) {
-            f = job.fonts().find(family, bold, italic);
+            f = job.fonts().find(family, bold, italic, variation);
             String alt = alternatives.get(FontLibrary.normalize(family));
             if (f.substituted() && alt != null && !windowsFont(family) && FontLibrary.officeFont(alt)) {
-                f = job.fonts().find(alt, bold, italic);
+                f = job.fonts().find(alt, bold, italic, variation);
             }
             f = cloud().withWidths(synthetic(f, bold, italic));
             cache.put(key, f);

@@ -41,6 +41,7 @@ final class RunProps {
     Integer scale;
     Float position;
     Float lineHeight;
+    String variation;
     Float kern;
     String vertAlign;
     Border border;
@@ -106,6 +107,7 @@ final class RunProps {
         scale = o.scale != null ? o.scale : scale;
         position = o.position != null ? o.position : position;
         lineHeight = o.lineHeight != null ? o.lineHeight : lineHeight;
+        variation = o.variation != null ? o.variation : variation;
         kern = o.kern != null ? o.kern : kern;
         vertAlign = o.vertAlign != null ? o.vertAlign : vertAlign;
         border = o.border != null ? o.border : border;
@@ -183,6 +185,7 @@ final class RunProps {
                 }
                 case "w:position" -> position = Ooxml.halfPoints(k.val());
                 case "so:lineHeight" -> lineHeight = Ooxml.twips(k.attr("so:val"));
+                case "so:variation" -> variation = k.attr("so:val");
                 case "so:size" -> {
                     Float exact = Ooxml.twips(k.attr("so:val"));
                     if (exact != null && exact > 0) {

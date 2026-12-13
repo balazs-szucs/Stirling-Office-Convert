@@ -710,11 +710,12 @@ final class Flow {
         }
         RunStyle s = look.run();
         RunStyle plain = new RunStyle(s.font(), s.size(), false, false, false, false, s.rgb(), -1, 0, false, 0,
-                s.scale(), false, -1);
-        float measured = Glyphs.drawn(0xA0, s.size(), s.font(), false, false);
+                s.scale(), false, -1).withVariation(s.variation());
+        float measured = Glyphs.drawn(0xA0, s.size(), s.font(), false, false, s.variation());
         float space = measured > 0 ? measured : Measure.width("\u00a0", plain);
         RunStyle g = new RunStyle(s.font(), s.size(), false, false, false, false, s.rgb(), -1, 0, false,
-                Math.max(-space + 0.1f, Math.min(MAX_INLINE_GAP, pt) - space), s.scale(), false, -1);
+                Math.max(-space + 0.1f, Math.min(MAX_INLINE_GAP, pt) - space), s.scale(), false, -1)
+                .withVariation(s.variation());
         return new Inline.Text("\u00a0", g, null, -1);
     }
 
@@ -2084,7 +2085,8 @@ final class Flow {
                 float size = e.hasAttr("alt") ? r.size() : Math.max(r.size(), BROKEN_PICTURE);
                 float box = e.hasAttr("alt") ? 0 : BROKEN_PICTURE;
                 inline(new Inline.Text("\u00a0", new RunStyle(r.font(), size, false, false, false, false, r.rgb(),
-                        box > 0 ? BROKEN_PICTURE_FILL : -1, 0, false, box - size * 0.25f, r.scale(), false, -1), link,
+                        box > 0 ? BROKEN_PICTURE_FILL : -1, 0, false, box - size * 0.25f, r.scale(), false, -1)
+                        .withVariation(r.variation()), link,
                         -1), look);
             }
             return;

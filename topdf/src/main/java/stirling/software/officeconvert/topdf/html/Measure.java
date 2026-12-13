@@ -38,7 +38,9 @@ final class Measure {
         for (int i = 0; i < text.length(); i++) {
             w += advance(text.charAt(i), s);
         }
-        return Math.max(w, Glyphs.measured(text, s.size(), s.font(), s.bold(), s.italic())
+        float factor = Glyphs.widthFactor(s.variation());
+        w = w * factor + text.length() * s.spacing() * (1 - factor);
+        return Math.max(w, Glyphs.measured(text, s.size(), s.font(), s.bold(), s.italic(), s.variation())
                 + text.codePointCount(0, text.length()) * s.spacing());
     }
 

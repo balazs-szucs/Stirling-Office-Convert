@@ -328,6 +328,22 @@ public final class FontLibrary {
         return known.get();
     }
 
+    /** The face at variable-font axis values; the plain face when the font is static or the settings are empty. */
+    public FontFace find(String family, boolean bold, boolean italic, String variation) {
+        FontFace plain = find(family, bold, italic);
+        if (variation == null || variation.isBlank() || !plain.program().variable()) {
+            return plain;
+        }
+        String key = key(family, bold, italic) + "\u0000v\u0000" + variation;
+        Optional<FontFace> known = faces.get(key);
+        if (known == null) {
+            long misses = Failures.misses();
+            FontFace varied = plain.withVariation(FontVariation.parseSettings(variation));
+            known = remember(faces, key, Optional.of(varied), misses);
+        }
+        return known.get();
+    }
+
     public FontFace exact(String family, boolean bold, boolean italic) {
         Objects.requireNonNull(family, "family");
         String key = "e\u0000" + normalize(family) + '\u0000' + (bold ? 1 : 0) + (italic ? 1 : 0);
@@ -426,7 +442,7 @@ public final class FontLibrary {
                 && ScriptWidths.average(like.requestedFamily(), sample) > 0;
         float stroke = Weights.thinStroke(like.requestedFamily(), like.boldStyle(), f);
         if (!scalable && stroke == 0) {
-            return f;
+            return like.varied() ? f.withVariation(like.variation()) : f;
         }
         String key = "s\u0000" + (scalable ? sample.length() : 0) + '\u0000' + normalize(like.requestedFamily())
                 + '\u0000' + f.program().entry().describe() + (f.syntheticBold() ? 2 : 0)
@@ -442,7 +458,8 @@ public final class FontLibrary {
             Optional<FontFace> raced = faces.putIfAbsent(key, known);
             known = raced == null ? known : raced;
         }
-        return known.get();
+        FontFace scaled = known.get();
+        return like.varied() ? scaled.withVariation(like.variation()) : scaled;
     }
 
     private FontFace symbolFallback(int codePoint, FontFace like) {

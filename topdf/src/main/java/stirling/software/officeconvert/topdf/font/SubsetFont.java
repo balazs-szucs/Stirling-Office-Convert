@@ -74,11 +74,19 @@ final class SubsetFont {
 
     private final FontEntry source;
 
+    // The face the subset is drawn for: its /W entries are that face's advances, varied ones included
+    private final FontFace face;
+
     SubsetFont(PDDocument document, TrueTypeFont ttf) throws IOException {
-        this(document, ttf, null);
+        this(document, ttf, null, null);
     }
 
     SubsetFont(PDDocument document, TrueTypeFont ttf, FontEntry source) throws IOException {
+        this(document, ttf, source, null);
+    }
+
+    SubsetFont(PDDocument document, TrueTypeFont ttf, FontEntry source, FontFace face) throws IOException {
+        this.face = face;
         this.document = document;
         this.ttf = ttf;
         this.source = source;
@@ -171,7 +179,7 @@ final class SubsetFont {
         dict.setName(COSName.BASE_FONT, name);
         descriptor.setFontName(name);
         cidFont.setName(COSName.BASE_FONT, name);
-        widths(embedded.getHorizontalMetrics(), embedded.getHeader().getUnitsPerEm(), cidToGid);
+        widths(embedded.getHorizontalMetrics(), embedded.getHeader().getUnitsPerEm(), cidToGid, true);
         cidToGidMap(cidToGid);
         cidSet(cidToGid);
     }
@@ -232,7 +240,7 @@ final class SubsetFont {
         dict.setName(COSName.BASE_FONT, name);
         descriptor.setFontName(name);
         cidFont.setName(COSName.BASE_FONT, name);
-        widths(ttf.getHorizontalMetrics(), ttf.getHeader().getUnitsPerEm(), cidToGid);
+        widths(ttf.getHorizontalMetrics(), ttf.getHeader().getUnitsPerEm(), cidToGid, false);
         byte[] bits = new byte[cids[cids.length - 1] / 8 + 1];
         for (int cid : cids) {
             bits[cid / 8] |= (byte) (1 << 7 - cid % 8);
@@ -330,14 +338,19 @@ final class SubsetFont {
                 && prev.codePointCount(0, prev.length()) == 1;
     }
 
-    private void widths(HorizontalMetricsTable hmtx, int unitsPerEm, TreeMap<Integer, Integer> cidToGid) {
+    // cidToGid maps a CID to a glyph index: in the subset font (TrueType subsetting, where the CID is
+    // the original glyph id) or in the original font (CFF subsetting, where CIDs are renumbered)
+    private void widths(HorizontalMetricsTable hmtx, int unitsPerEm, TreeMap<Integer, Integer> cidToGid,
+            boolean cidIsOriginal) {
         float scaling = 1000f / unitsPerEm;
         COSArray widths = new COSArray();
         COSArray run = new COSArray();
         int prev = Integer.MIN_VALUE;
         for (Map.Entry<Integer, Integer> e : cidToGid.entrySet()) {
             int cid = e.getKey();
-            long width = Math.round(hmtx.getAdvanceWidth(e.getValue()) * scaling);
+            int original = cidIsOriginal ? cid : e.getValue();
+            long width = Math.round((face != null && face.varied() ? face.glyphAdvance(original)
+                    : hmtx.getAdvanceWidth(e.getValue())) * scaling);
             if (width == 1000) {
                 continue;
             }

@@ -41,7 +41,24 @@ public final class PdfFonts implements Closeable {
 
     private final FontLibrary library;
 
-    private final Map<FontProgram, Embedded> loaded = new IdentityHashMap<>();
+    // One embedded font per program and variation: the widths in its /W array are the varied advances
+    private record LoadedKey(FontProgram program, String variation) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof LoadedKey k && k.program == program && k.variation.equals(variation);
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(program) * 31 + variation.hashCode();
+        }
+    }
+
+    private final Map<LoadedKey, Embedded> loaded = new HashMap<>();
+
+    private static LoadedKey loadedKey(FontFace face) {
+        return new LoadedKey(face.program(), face.variationKey());
+    }
 
     private final List<Closeable> open = new ArrayList<>();
 
@@ -81,6 +98,8 @@ public final class PdfFonts implements Closeable {
 
         final FontProgram program;
 
+        final FontFace face;
+
         final BitSet glyphs = new BitSet();
 
         // Registrations are append-only; the positive lookup cache relies on this.
@@ -106,8 +125,9 @@ public final class PdfFonts implements Closeable {
 
         boolean shaped;
 
-        Use(FontProgram program) {
+        Use(FontProgram program, FontFace face) {
             this.program = program;
+            this.face = face;
         }
 
         String assigned(int glyph) {
@@ -145,13 +165,13 @@ public final class PdfFonts implements Closeable {
         if (note != null && noted.add(note)) {
             substitutions.add(note);
         }
-        Embedded known = loaded.get(face.program());
+        Embedded known = loaded.get(loadedKey(face));
         if (known != null) {
             return known.face().program() == face.program() ? new Embedded(known.font(), face) : known;
         }
         Embedded made;
         try {
-            made = new Embedded(load(face.program()), face);
+            made = new Embedded(load(face), face);
         } catch (InterruptedIOException e) {
             throw e;
         } catch (IOException | RuntimeException e) {
@@ -161,14 +181,14 @@ public final class PdfFonts implements Closeable {
             }
             substitutions.add("The font " + face.program().entry().describe() + " could not be embedded ("
                     + e.getMessage() + "); its text uses " + stand.family());
-            Embedded standing = loaded.get(stand.program());
+            Embedded standing = loaded.get(loadedKey(stand));
             if (standing == null) {
-                standing = new Embedded(load(stand.program()), stand);
-                loaded.put(stand.program(), standing);
+                standing = new Embedded(load(stand), stand);
+                loaded.put(loadedKey(stand), standing);
             }
             made = new Embedded(standing.font(), stand);
         }
-        loaded.put(face.program(), made);
+        loaded.put(loadedKey(face), made);
         return made;
     }
 
@@ -420,7 +440,7 @@ public final class PdfFonts implements Closeable {
                 for (int cp : cps) {
                     letters += mark(cp) ? 0 : 1;
                 }
-                int width = Math.round(u.program.advanceOfGlyph(g) * 1000f / u.program.metrics().unitsPerEm()
+                int width = Math.round(u.face.glyphAdvance(g) * 1000f / u.program.metrics().unitsPerEm()
                         / Math.max(1, letters));
                 int[] parts = new int[cps.length];
                 boolean inked = false;
@@ -534,7 +554,7 @@ public final class PdfFonts implements Closeable {
             float scale = 1000f / u.program.metrics().unitsPerEm();
             for (int k = 0; k < u.aliasGlyphs.size(); k++) {
                 COSArray one = new COSArray();
-                one.add(COSInteger.get(Math.round(u.program.advanceOfGlyph(u.aliasGlyphs.get(k)) * scale)));
+                one.add(COSInteger.get(Math.round(u.face.glyphAdvance(u.aliasGlyphs.get(k)) * scale)));
                 widths.add(COSInteger.get(u.program.glyphCount() + k));
                 widths.add(one);
             }
@@ -564,7 +584,7 @@ public final class PdfFonts implements Closeable {
             COSArray one = new COSArray();
             float width = u.aliasWidths.get(k);
             if (width < 0) {
-                one.add(COSInteger.get(Math.round(u.program.advanceOfGlyph(glyph) * scale)));
+                one.add(COSInteger.get(Math.round(u.face.glyphAdvance(glyph) * scale)));
             } else if (width == Math.round(width)) {
                 one.add(COSInteger.get(Math.round(width)));
             } else {
@@ -648,7 +668,8 @@ public final class PdfFonts implements Closeable {
         }
     }
 
-    private COSDictionary load(FontProgram program) throws IOException {
+    private COSDictionary load(FontFace face) throws IOException {
+        FontProgram program = face.program();
         FontEntry entry = program.entry();
         if (!entry.usable()) {
             throw new IOException(entry.unusable() == null ? "the font is damaged" : entry.unusable());
@@ -665,14 +686,14 @@ public final class PdfFonts implements Closeable {
             }
             COSDictionary font;
             if (subset) {
-                SubsetFont s = new SubsetFont(document, opened.font(), entry.postScript() ? entry : null);
+                SubsetFont s = new SubsetFont(document, opened.font(), entry.postScript() ? entry : null, face);
                 font = s.dictionary();
                 subsets.put(font, s);
             } else {
                 font = PDType0Font.load(document, opened.font(), false).getCOSObject();
             }
             open.add(opened);
-            uses.put(font, new Use(program));
+            uses.put(font, new Use(program, face));
             return font;
         } catch (IOException | RuntimeException e) {
             opened.close();
@@ -720,7 +741,7 @@ public final class PdfFonts implements Closeable {
             COSArray run = new COSArray();
             int start = g;
             while (g >= 0 && g == start + run.size()) {
-                run.add(COSInteger.get(Math.round(u.program.advanceOfGlyph(g) * scale)));
+                run.add(COSInteger.get(Math.round(u.face.glyphAdvance(g) * scale)));
                 g = u.glyphs.nextSetBit(g + 1);
             }
             w.add(COSInteger.get(start));

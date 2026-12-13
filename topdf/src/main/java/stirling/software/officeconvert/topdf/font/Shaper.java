@@ -44,6 +44,7 @@ final class Shaper {
         float[] y = new float[n];
         int[] clusters = new int[n];
         int m = 0;
+        int[] at = new int[n];
         for (int i = 0; i < n; i++) {
             int code = codes[i];
             if (code >= INVISIBLE) {
@@ -56,10 +57,27 @@ final class Shaper {
             x[m] = pos[2 * i];
             y[m] = -pos[2 * i + 1];
             clusters[m] = Math.max(0, Math.min(chars.length - 1, chars2[i]));
+            at[m] = i;
             m++;
         }
+        float total = pos[2 * n];
+        if (face.varied() && m > 0) {
+            // AWT lays out the default instance; rescale each glyph's advance by its own varied ratio,
+            // keeping the shaped positions (kerning, marks at zero advance) AWT chose
+            float pen = x[0];
+            for (int k = 0; k < m; k++) {
+                int i = at[k];
+                float awtAdvance = k + 1 < m ? pos[2 * at[k + 1]] - pos[2 * i] : pos[2 * n] - pos[2 * i];
+                int own = face.program().advanceOfGlyph(glyphs[k]);
+                float ratio = own > 0
+                        ? Math.max(0.1f, Math.min(10f, face.glyphAdvance(glyphs[k]) / (float) own)) : 1f;
+                x[k] = pen;
+                pen += awtAdvance * ratio;
+            }
+            total = pen - x[0];
+        }
         return new GlyphRun(face, text, rightToLeft, true, Arrays.copyOf(glyphs, m), Arrays.copyOf(x, m),
-                Arrays.copyOf(y, m), Arrays.copyOf(clusters, m), pos[2 * n]);
+                Arrays.copyOf(y, m), Arrays.copyOf(clusters, m), total);
     }
 
     static GlyphRun simple(FontFace face, String text, boolean rightToLeft) {

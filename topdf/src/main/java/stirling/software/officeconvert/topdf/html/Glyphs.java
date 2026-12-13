@@ -49,14 +49,32 @@ final class Glyphs {
     }
 
     static float estimate(String text, float size, String family, boolean bold) {
-        return Math.max(estimate(text, size) * Math.max(1f, factor(family, bold)),
-                measured(text, size, family, bold, false));
+        return estimate(text, size, family, bold, null);
+    }
+
+    static float estimate(String text, float size, String family, boolean bold, String variation) {
+        return Math.max(estimate(text, size) * Math.max(1f, factor(family, bold)) * widthFactor(variation),
+                measured(text, size, family, bold, false, variation));
+    }
+
+    // How much narrower or wider than the default instance the wdth axis alone makes text: the scale
+    // the heuristic estimates above are corrected by when no face measures the text itself
+    static float widthFactor(String variation) {
+        if (variation == null || variation.isEmpty()) {
+            return 1f;
+        }
+        Float wdth = FontFace.parseVariationSettings(variation).get("wdth");
+        return wdth == null ? 1f : Math.max(0.25f, Math.min(4f, wdth / 100f));
     }
 
     static float word(String word, float size, boolean bold, String family) {
-        float estimate = word(word, size, bold) * Math.max(1f, factor(family, bold));
+        return word(word, size, bold, family, null);
+    }
+
+    static float word(String word, float size, boolean bold, String family, String variation) {
+        float estimate = word(word, size, bold) * Math.max(1f, factor(family, bold)) * widthFactor(variation);
         FontLibrary fonts = FONTS.get();
-        FontFace face = fonts == null ? null : fonts.find(family, bold, false);
+        FontFace face = fonts == null ? null : fonts.find(family, bold, false, variation);
         if (face == null) {
             return estimate;
         }
@@ -95,15 +113,23 @@ final class Glyphs {
     }
 
     static float drawn(int cp, float size, String family, boolean bold, boolean italic) {
+        return drawn(cp, size, family, bold, italic, null);
+    }
+
+    static float drawn(int cp, float size, String family, boolean bold, boolean italic, String variation) {
         FontLibrary fonts = FONTS.get();
-        FontFace face = fonts == null || family == null ? null : fonts.find(family, bold, italic);
+        FontFace face = fonts == null || family == null ? null : fonts.find(family, bold, italic, variation);
         FontFace used = face == null || face.covers(cp) ? face : fonts.fallback(cp, face);
         return used == null ? 0 : used.width(Character.toString(cp), size);
     }
 
     static float measured(String text, float size, String family, boolean bold, boolean italic) {
+        return measured(text, size, family, bold, italic, null);
+    }
+
+    static float measured(String text, float size, String family, boolean bold, boolean italic, String variation) {
         FontLibrary fonts = FONTS.get();
-        FontFace face = fonts == null || family == null ? null : fonts.find(family, bold, italic);
+        FontFace face = fonts == null || family == null ? null : fonts.find(family, bold, italic, variation);
         return face == null ? 0 : face.width(text, size);
     }
 
