@@ -105,10 +105,19 @@ public final class LineBuilder {
                 if (prev.vertAlign != g.vertAlign && gap > 0.05f * size) {
                     threshold = Math.min(threshold, 0.18f * size);
                 }
-                if (ideographic(prev) != ideographic(g)) {
-                    threshold = Math.max(threshold, 0.3f * size);
+                boolean split;
+                if (cjk(prev) && cjk(g)) {
+                    // Han and kana are unspaced scripts: a spacing gap between two CJK glyphs (a TJ
+                    // adjustment, absolute positioning, or justification glue) is not a word space.
+                    // Only a space glyph in the source separates CJK words. Hangul is excluded
+                    // because Korean is written with spaces between words.
+                    split = spaceBetween && gap > -0.05f * size;
+                } else {
+                    if (ideographic(prev) != ideographic(g)) {
+                        threshold = Math.max(threshold, 0.3f * size);
+                    }
+                    split = spaceBetween && gap > -0.05f * size || gap > threshold;
                 }
-                boolean split = spaceBetween && gap > -0.05f * size || gap > threshold;
                 if (split) {
                     words.add(new Word(current));
                     current = new ArrayList<>();
@@ -121,6 +130,24 @@ public final class LineBuilder {
             words.add(new Word(current));
         }
         return words;
+    }
+
+    // Unspaced CJK scripts (Han, hiragana, katakana) plus CJK punctuation, fullwidth and
+    // compatibility forms, whose Unicode script is COMMON rather than Han or kana.
+    private static boolean cjk(Glyph g) {
+        if (g.text.isEmpty() || g.text.charAt(0) < 0x1100) {
+            return false;
+        }
+        int cp = g.text.codePointAt(0);
+        Character.UnicodeScript script = Character.UnicodeScript.of(cp);
+        if (script == Character.UnicodeScript.HAN || script == Character.UnicodeScript.HIRAGANA
+                || script == Character.UnicodeScript.KATAKANA) {
+            return true;
+        }
+        Character.UnicodeBlock block = Character.UnicodeBlock.of(cp);
+        return block == Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION
+                || block == Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS
+                || block == Character.UnicodeBlock.CJK_COMPATIBILITY_FORMS;
     }
 
     private static boolean ideographic(Glyph g) {
