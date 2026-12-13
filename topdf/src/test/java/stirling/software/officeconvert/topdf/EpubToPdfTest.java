@@ -143,6 +143,38 @@ class EpubToPdfTest {
     }
 
     @Test
+    void theMainTitleWinsOverASubtitleListedFirst() throws IOException {
+        Map<String, byte[]> e = book();
+        String opf = new String(e.get("OEBPS/content.opf"), StandardCharsets.UTF_8).replace(
+                "<dc:title>The Test Book</dc:title>",
+                "<dc:title id=\"t-sub\">Subtitle Part</dc:title><dc:title id=\"t-main\">Main Title</dc:title>"
+                        + "<meta refines=\"#t-sub\" property=\"title-type\">subtitle</meta>"
+                        + "<meta refines=\"#t-main\" property=\"title-type\">main</meta>");
+        e.put("OEBPS/content.opf", utf8(opf));
+        Path out = dir.resolve("maintitle.pdf");
+        OfficeToPdf.convert(epub("maintitle.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals("Main Title: Subtitle Part", doc.getDocumentInformation().getTitle());
+        }
+    }
+
+    @Test
+    void anEmptyFirstTitleDoesNotHideTheRealOne() throws IOException {
+        Map<String, byte[]> e = book();
+        String opf = new String(e.get("OEBPS/content.opf"), StandardCharsets.UTF_8).replace(
+                "<dc:title>The Test Book</dc:title>",
+                "<dc:title></dc:title><dc:title>Real Title</dc:title>");
+        e.put("OEBPS/content.opf", utf8(opf));
+        Path out = dir.resolve("emptytitle.pdf");
+        OfficeToPdf.convert(epub("emptytitle.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals("Real Title", doc.getDocumentInformation().getTitle());
+        }
+    }
+
+    @Test
     void tableOfContentsFollowsTheBookWithPageNumbersAndLinks() throws IOException {
         Path in = epub("contents.epub", book());
         Path out = dir.resolve("contents.pdf");

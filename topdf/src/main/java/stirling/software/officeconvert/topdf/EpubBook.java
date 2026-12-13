@@ -121,7 +121,7 @@ final class EpubBook {
             throw new IOException("The EPUB's reading order (spine) lists no documents");
         }
         refuseDrm(pkg, opfPath, manifest.values(), chapters);
-        String title = text(opf, "dc|title, title");
+        String title = bookTitle(opf);
         String author = text(opf, "dc|creator, creator");
         String cover = cover(opf, manifest, opfPath);
         return assemble(pkg, chapters, title, author, cover);
@@ -493,6 +493,43 @@ final class EpubBook {
         }
         String t = e.text().strip();
         return t.isEmpty() ? null : t;
+    }
+
+    // The book's title is its main dc:title: an EPUB 3 package may list a subtitle first
+    // (refined by title-type), and an empty dc:title must not hide a later real one.
+    private static String bookTitle(Document opf) {
+        List<Element> titles = new ArrayList<>();
+        for (Element e : opf.select("dc|title, title")) {
+            if (!e.text().strip().isEmpty()) {
+                titles.add(e);
+            }
+        }
+        if (titles.isEmpty()) {
+            return null;
+        }
+        Element main = refinedByType(opf, titles, "main");
+        Element base = main != null ? main : titles.get(0);
+        String title = base.text().strip();
+        Element subtitle = refinedByType(opf, titles, "subtitle");
+        if (subtitle != null && subtitle != base) {
+            title += ": " + subtitle.text().strip();
+        }
+        return title;
+    }
+
+    private static Element refinedByType(Document opf, List<Element> titles, String type) {
+        Set<String> ids = new HashSet<>();
+        for (Element meta : opf.select("meta[refines]")) {
+            if (meta.attr("property").equalsIgnoreCase("title-type") && type.equalsIgnoreCase(meta.text().strip())) {
+                ids.add(meta.attr("refines"));
+            }
+        }
+        for (Element e : titles) {
+            if (ids.contains("#" + e.id())) {
+                return e;
+            }
+        }
+        return null;
     }
 
     private static final Pattern CSS_URL = Pattern.compile(
