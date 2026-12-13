@@ -34,10 +34,31 @@ final class ColumnWidths {
         if (tp.width != null && tp.width > 0) {
             target = "pct".equals(tp.widthType) ? pctBase(t, avail) * Math.min(tp.width, 1000) / 100f : tp.width;
         }
+        boolean arbitrated = false;
+        if (Boolean.TRUE.equals(tp.fixed) && sum > 0.5f) {
+            // Fixed layout: when every column declares a dxa preferred width and their total
+            // disagrees with the grid total beyond per-column rounding, the grid is stale and
+            // the cell widths set the columns (when the totals agree the grid is kept, even
+            // where individual cell widths differ from it)
+            float[] tcw = tcwWidths(t, maxCells);
+            if (tcw != null) {
+                float tcwSum = 0;
+                for (float w : tcw) {
+                    tcwSum += w;
+                }
+                float rounding = 0.05f * Math.max(ncols, tcw.length);
+                float spacingRoom = tp.cellSpacing == null ? 0 : 3 * Math.max(0, tp.cellSpacing) * ncols;
+                float excess = sum - tcwSum;
+                if (tcw.length != ncols || excess < -rounding || excess > rounding + spacingRoom) {
+                    grid = tcw;
+                    arbitrated = true;
+                }
+            }
+        }
         if (sum <= 0.5f) {
             float total = target > 0 ? target : avail;
             fromCells(t, grid, total);
-        } else if (grid.length > ncols) {
+        } else if (!arbitrated && grid.length > ncols) {
             float each = sum / ncols;
             for (int i = ncols; i < grid.length; i++) {
                 grid[i] = each;
@@ -47,7 +68,11 @@ final class ColumnWidths {
         for (float g : grid) {
             sum += g;
         }
-        if ("pct".equals(tp.widthType) && target > 0 && Math.abs(sum - target) > 1 && sum > 0) {
+        // A sized preferred table width (dxa or pct) defines the total: scale the preferred
+        // column widths proportionally to fit it, as the fixed-layout algorithm reduces
+        // grid columns that exceed the table width (and as a width below the preferred
+        // total stretches them to it)
+        if (target > 0 && Math.abs(sum - target) > 1 && sum > 0) {
             float scale = target / sum;
             for (int i = 0; i < grid.length; i++) {
                 grid[i] *= scale;
@@ -207,6 +232,43 @@ final class ColumnWidths {
         float ind = (pp.indLeft == null ? 0 : pp.indLeft) + (pp.indRight == null ? 0 : pp.indRight);
         float first = pp.indFirst == null ? 0 : Math.max(0, pp.indFirst);
         return new float[] {longest + ind + first, widest + ind + first};
+    }
+
+    // The widest dxa cell preferred width declared for each column, or null unless every
+    // column has one; a percentage preferred width cannot be resolved here, so it
+    // disqualifies the set rather than skewing it
+    private static float[] tcwWidths(TableBlock t, int ncols) {
+        if (ncols <= 0) {
+            return null;
+        }
+        float[] cols = new float[ncols];
+        for (TableBlock.Row row : t.rows) {
+            for (TableBlock.Cell cell : row.cells) {
+                if (cell.span != 1) {
+                    continue;
+                }
+                CellProps cp = cell.cp;
+                if (cp.width == null) {
+                    continue;
+                }
+                if ("pct".equals(cp.widthType)) {
+                    return null;
+                }
+                if (cp.width <= 0 || "auto".equals(cp.widthType) || "nil".equals(cp.widthType)) {
+                    continue;
+                }
+                if (cell.col < 0 || cell.col >= ncols) {
+                    return null;
+                }
+                cols[cell.col] = Math.max(cols[cell.col], cp.width);
+            }
+        }
+        for (float w : cols) {
+            if (w <= 0) {
+                return null;
+            }
+        }
+        return cols;
     }
 
     private static void fromCells(TableBlock t, float[] grid, float total) {
