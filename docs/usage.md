@@ -554,8 +554,8 @@ extension) are not read in their own format either: the preview picture of the f
 information (an EMF or WMF metafile, drawn as vectors, or a bitmap) becomes a single page, sized to the preview or to
 the paper its shape matches, with a warning. A file without a preview, with a blank one, or with only a bitmap thumbnail
 under 600 pixels on its longer side (what Publisher keeps) is refused with a plain reason. Formats that are not
-converted (WordPerfect, Works, Quattro Pro, StarOffice 5, Windows Write and others) fail with a
-reason naming the format, found by extension or by content.
+converted (WordPerfect, Works, Quattro Pro, StarOffice 5, Windows Write, DjVu and Compiled HTML Help and others)
+fail with a reason naming the format, found by extension or by content.
 
 PSD documents (`.psd`, and `.psb` for large documents; the file needs one of the two extensions, and which format
 it is comes from its content) become one page sized from their resolution, drawn from the merged picture the file

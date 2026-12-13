@@ -58,6 +58,8 @@ public final class UnsupportedFormats {
                     + " document";
             case "odb" -> "OpenDocument databases are not supported";
             case "odc", "odi", "otc", "oti" -> "OpenDocument charts and images on their own are not supported";
+            case "djvu", "djv" -> djvu();
+            case "chm" -> chm();
             default -> null;
         };
     }
@@ -70,6 +72,12 @@ public final class UnsupportedFormats {
             head = in.readNBytes(512);
         } catch (IOException e) {
             return null;
+        }
+        if (djvu(head)) {
+            return djvu();
+        }
+        if (head.length >= 4 && head[0] == 'I' && head[1] == 'T' && head[2] == 'S' && head[3] == 'F') {
+            return chm();
         }
         if (head.length >= 4 && (head[0] & 0xFF) == 0xFF && head[1] == 'W' && head[2] == 'P' && head[3] == 'C') {
             return wordPerfect();
@@ -151,6 +159,23 @@ public final class UnsupportedFormats {
     private static String works() {
         return "Microsoft Works documents and spreadsheets are not supported; save the file as .docx or .xlsx from"
                 + " Works";
+    }
+
+    private static boolean djvu(byte[] head) {
+        if (head.length < 16 || head[0] != 'A' || head[1] != 'T' || head[2] != '&' || head[3] != 'T'
+                || head[4] != 'F' || head[5] != 'O' || head[6] != 'R' || head[7] != 'M'
+                || head[12] != 'D' || head[13] != 'J' || head[14] != 'V') {
+            return false;
+        }
+        return head[15] == 'U' || head[15] == 'M' || head[15] == 'I';
+    }
+
+    private static String djvu() {
+        return "DjVu documents (.djvu, .djv) are not supported; save the document as PDF";
+    }
+
+    private static String chm() {
+        return "Microsoft Compiled HTML Help files (.chm) are not supported; save the help file as HTML or PDF";
     }
 
     private static String wordPerfect() {

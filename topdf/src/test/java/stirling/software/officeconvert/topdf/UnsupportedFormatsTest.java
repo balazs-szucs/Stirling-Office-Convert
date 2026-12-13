@@ -33,6 +33,28 @@ class UnsupportedFormatsTest {
     }
 
     @Test
+    void djvuAndChmAreNamedByExtension() throws IOException {
+        assertTrue(refusal("book.djvu", new byte[] {1, 2, 3}).contains("DjVu"));
+        assertTrue(refusal("book.djv", new byte[] {1, 2, 3}).contains("DjVu"));
+        assertTrue(refusal("help.chm", new byte[] {1, 2, 3}).contains("Compiled HTML Help"));
+    }
+
+    @Test
+    void aMisnamedDjvuIsNamedByItsContent() throws IOException {
+        byte[] djvu = {'A', 'T', '&', 'T', 'F', 'O', 'R', 'M', 0, 0, 0, 4, 'D', 'J', 'V', 'U',
+                'I', 'N', 'F', 'O', 0, 0, 0, 10, 0, 1, 0, 1, 0, 1, 44, 1, 22, 0};
+        assertTrue(refusal("book.docx", djvu).contains("DjVu"));
+        assertTrue(refusal("book.doc", djvu).contains("DjVu"));
+    }
+
+    @Test
+    void aMisnamedChmIsNamedByItsContent() throws IOException {
+        byte[] chm = {'I', 'T', 'S', 'F', 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        assertTrue(refusal("help.docx", chm).contains("Compiled HTML Help"));
+        assertTrue(refusal("help.doc", chm).contains("Compiled HTML Help"));
+    }
+
+    @Test
     void aMisnamedFileIsNamedByItsContent() throws IOException {
         assertTrue(refusal("letter.doc", new byte[] {(byte) 0xFF, 'W', 'P', 'C', 16, 0, 0, 0, 1, 10})
                 .contains("WordPerfect"));
