@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -41,6 +42,10 @@ final class Kf8Writer {
 
     private static final Pattern COVER = Pattern.compile(
             "<item id=\"[^\"]+\" href=\"([^\"]+)\" media-type=\"image/jpeg\" properties=\"cover-image\"");
+
+    private static final Pattern ROOTFILE = Pattern.compile("full-path=\"([^\"]+)\"");
+
+    private static final String DEFAULT_OPF = "OEBPS/content.opf";
 
     private static final Pattern BODY_MATTER = Pattern.compile("epub:type=\"bodymatter\" href=\"([^\"]*)\"");
 
@@ -83,6 +88,8 @@ final class Kf8Writer {
     private boolean rightToLeft;
     private String author;
     private int aid;
+    /** Zip prefix of the OPF directory ("" when the package document sits at the zip root). */
+    private String prefix = "OEBPS/";
 
     private Kf8Writer() {}
 
@@ -94,8 +101,30 @@ final class Kf8Writer {
         }
     }
 
+    /** The package document named by META-INF/container.xml, or the OEBPS layout this writer's own EPUB uses. */
+    private static String opfPath(ZipFile zip) throws IOException {
+        byte[] container = read(zip, "META-INF/container.xml");
+        if (container != null) {
+            Matcher root = ROOTFILE.matcher(new String(container, StandardCharsets.UTF_8));
+            if (root.find()) {
+                String path = unescape(root.group(1).strip());
+                while (path.startsWith("/")) {
+                    path = path.substring(1);
+                }
+                boolean safe = path.endsWith(".opf") && !path.contains("\\")
+                        && Arrays.stream(path.split("/")).noneMatch(".."::equals);
+                if (safe && !path.isEmpty()) {
+                    return path;
+                }
+            }
+        }
+        return DEFAULT_OPF;
+    }
+
     private void read(ZipFile zip) throws IOException {
-        String opf = text(zip, "OEBPS/content.opf");
+        String opfPath = opfPath(zip);
+        prefix = opfPath.contains("/") ? opfPath.substring(0, opfPath.lastIndexOf('/') + 1) : "";
+        String opf = text(zip, opfPath);
         Matcher t = TITLE.matcher(opf);
         if (t.find()) {
             title = unescape(t.group(1)).strip();
@@ -110,23 +139,27 @@ final class Kf8Writer {
             author = unescape(c.group(1)).strip();
         }
         Map<String, String> hrefs = new HashMap<>();
+        String css = null;
         Matcher items = ITEM.matcher(opf);
         while (items.find()) {
             hrefs.put(items.group(1), items.group(2));
+            if (css == null && "text/css".equalsIgnoreCase(items.group(3))) {
+                css = items.group(2);
+            }
         }
         flows.add(null);
-        flows.add(read(zip, "OEBPS/styles/book.css"));
+        flows.add(read(zip, prefix + (css == null ? "styles/book.css" : resolve("", unescape(css)))));
         Matcher refs = ITEMREF.matcher(opf);
         while (refs.find()) {
             String href = hrefs.get(refs.group(1));
             if (href != null) {
                 PdfFiles.stopIfInterrupted();
-                chapters.add(new Chapter(href, text(zip, "OEBPS/" + href)));
+                chapters.add(new Chapter(href, text(zip, prefix + href)));
             }
         }
-        ZipEntry ncx = zip.getEntry("OEBPS/toc.ncx");
+        ZipEntry ncx = zip.getEntry(prefix + "toc.ncx");
         if (ncx != null) {
-            Matcher m = NAV_POINT.matcher(text(zip, "OEBPS/toc.ncx"));
+            Matcher m = NAV_POINT.matcher(text(zip, prefix + "toc.ncx"));
             List<Integer> open = new ArrayList<>();
             while (m.find()) {
                 if (m.group().startsWith("<navPoint")) {
@@ -145,7 +178,7 @@ final class Kf8Writer {
                 }
             }
         }
-        byte[] nav = read(zip, "OEBPS/nav.xhtml");
+        byte[] nav = read(zip, prefix + "nav.xhtml");
         Matcher body = BODY_MATTER.matcher(nav == null ? "" : new String(nav, StandardCharsets.UTF_8));
         if (body.find()) {
             start = target("nav.xhtml", body.group(1));
@@ -160,7 +193,7 @@ final class Kf8Writer {
         if (coverItem.find()) {
             String path = resolve("", unescape(coverItem.group(1)));
             Integer known = resources.get(path);
-            ZipEntry bytes = known == null ? resource(zip, "OEBPS/" + path) : null;
+            ZipEntry bytes = known == null ? resource(zip, prefix + path) : null;
             if (bytes != null) {
                 resourceEntries.add(bytes);
                 resources.put(path, resourceEntries.size());
@@ -233,7 +266,7 @@ final class Kf8Writer {
         if (lower.endsWith(".svg")) {
             Integer flow = svgFlows.get(path);
             if (flow == null) {
-                byte[] svg = read(zip, "OEBPS/" + path);
+                byte[] svg = read(zip, prefix + path);
                 if (svg == null) {
                     return attrs;
                 }
@@ -245,7 +278,7 @@ final class Kf8Writer {
         } else {
             Integer index = resources.get(path);
             if (index == null) {
-                ZipEntry bytes = resource(zip, "OEBPS/" + path);
+                ZipEntry bytes = resource(zip, prefix + path);
                 if (bytes == null) {
                     return attrs;
                 }
