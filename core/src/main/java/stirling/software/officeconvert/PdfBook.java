@@ -42,7 +42,9 @@ final class PdfBook {
         } catch (RuntimeException e) {
             LOG.debug("No language for the book", e);
         }
-        return new EpubWriter.Book(cover(doc, options, paletteCover), language, book);
+        PdfFiles.Repairs repairs = PdfFiles.repairs(doc);
+        boolean requireContent = repairs.salvaged() != null || repairs.pageTree();
+        return new EpubWriter.Book(cover(doc, options, paletteCover), language, book, requireContent);
     }
 
     static byte[] cover(PDDocument doc, PdfToDocx.Options options, boolean palette) throws IOException {

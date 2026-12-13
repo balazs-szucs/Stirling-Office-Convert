@@ -91,16 +91,22 @@ public final class EpubWriter implements DocSink, Closeable {
     private int chapterChars;
     private int headings;
     private final byte[] cover;
+    private final boolean requireContent;
     private final EbookOptions options;
     private String language;
     private int paragraphs;
+    private int contentBlocks;
     private int rightToLeft;
     private int hebrew;
     private int arabic;
     private StyleSheet styles;
     private boolean started;
 
-    public record Book(byte[] cover, String language, EbookOptions options) {
+    public record Book(byte[] cover, String language, EbookOptions options, boolean requireContent) {
+
+        public Book(byte[] cover, String language, EbookOptions options) {
+            this(cover, language, options, false);
+        }
 
         public static final Book NONE = new Book(null, null, EbookOptions.defaults());
 
@@ -121,6 +127,7 @@ public final class EpubWriter implements DocSink, Closeable {
         this.media = new MediaStore(pictures);
         this.blocks = new HtmlBlocks(media);
         this.cover = book.cover();
+        this.requireContent = book.requireContent();
         this.language = book.language();
         this.options = book.options();
         blocks.relativeSizes(options.device() == EbookOptions.Device.KINDLE);
@@ -157,6 +164,9 @@ public final class EpubWriter implements DocSink, Closeable {
         StringBuilder sb = new StringBuilder(512);
         if (block instanceof Paragraph p) {
             blocks.paragraph(sb, p);
+            if (hasContent(p)) {
+                contentBlocks++;
+            }
             if (!p.inlines.isEmpty()) {
                 paragraphs++;
                 rightToLeft += p.bidi ? 1 : 0;
@@ -167,7 +177,11 @@ public final class EpubWriter implements DocSink, Closeable {
                 }
             }
         } else {
-            blocks.table(sb, (Table) block);
+            Table table = (Table) block;
+            if (table.flatParagraphs().stream().anyMatch(EpubWriter::hasContent)) {
+                contentBlocks++;
+            }
+            blocks.table(sb, table);
         }
         String html = xhtml(sb.toString());
         Matcher h = HEADING.matcher(html);
@@ -207,6 +221,26 @@ public final class EpubWriter implements DocSink, Closeable {
         chapterChars += html.length();
     }
 
+    private static boolean hasContent(Paragraph p) {
+        for (Inline in : p.inlines) {
+            if (in instanceof Inline.Text t && !t.text().isBlank()) {
+                return true;
+            }
+            if (in instanceof Inline.RunningText r && r.fallback() != null && !r.fallback().isBlank()) {
+                return true;
+            }
+            if (in instanceof Inline.TextBox t && t.paragraphs().stream().anyMatch(EpubWriter::hasContent)) {
+                return true;
+            }
+            if (in instanceof Inline.Image || in instanceof Inline.Shape || in instanceof Inline.FootnoteRef
+                    || in instanceof Inline.FootnoteMark || in instanceof Inline.PageNumber
+                    || in instanceof Inline.FormControl) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void script(int c) {
         Character.UnicodeScript script = Character.UnicodeScript.of(c);
         if (script == Character.UnicodeScript.HEBREW) {
@@ -233,6 +267,10 @@ public final class EpubWriter implements DocSink, Closeable {
     @Override
     public void finish(Section last, HeaderFooterSet runningSet, Numbering numbering, StyleSheet finalStyles,
             String title, String author) throws IOException {
+        // A recovered PDF whose pages yielded nothing must not ship as an empty book.
+        if (requireContent && contentBlocks == 0 && pictureFiles.isEmpty() && notes.isEmpty()) {
+            throw new IOException("The PDF has no readable content to convert to a book");
+        }
         start();
         if (finalStyles != null) {
             styles = finalStyles;
