@@ -174,7 +174,7 @@ final class Kf8Writer {
         currentChapter = ch.path();
         String s = ch.html().replaceFirst("<!DOCTYPE html>\\s*", "")
                 .replace(" xmlns:epub=\"http://www.idpf.org/2007/ops\"", "")
-                .replaceAll(" epub:type=\"[^\"]*\"", "")
+                .replaceAll(" epub:type=\"([^\"]*)\"", " type=\"$1\"")
                 .replace("<meta charset=\"utf-8\"/>",
                         "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"/>");
         s = s.replaceAll("<link rel=\"stylesheet\" type=\"text/css\" href=\"[^\"]*\"/>",
