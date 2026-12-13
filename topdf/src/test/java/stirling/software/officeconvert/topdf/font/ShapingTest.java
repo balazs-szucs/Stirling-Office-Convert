@@ -53,6 +53,30 @@ class ShapingTest {
     }
 
     @Test
+    void clustersAreNeverSplitBetweenTheirParts() {
+        // Devanagari conjunct: virama and the consonant it stacks are one cluster
+        assertTrue(Clusters.joined("\u0915\u094D\u0937", 2));
+        // Tibetan halanta stack, and subjoined consonants with their vowel sign
+        assertTrue(Clusters.joined("\u0F40\u0F84\u0F40", 2));
+        assertTrue(Clusters.joined("\u0F40\u0F90\u0F72", 1));
+        assertTrue(Clusters.joined("\u0F40\u0F90\u0F72", 2));
+        // Mongolian letters join cursively; splitting a word between them would strand isolated forms
+        assertTrue(Clusters.joined("\u182E\u1829\u1820", 1));
+        assertTrue(Clusters.joined("\u182E\u1829\u1820", 2));
+        // The vowel separator and variation selectors stay with the letters they stand between
+        assertTrue(Clusters.joined("\u182E\u180E\u1820", 1));
+        assertTrue(Clusters.joined("\u182E\u180E\u1820", 2));
+        assertTrue(Clusters.joined("\u182E\u180B\u1822", 2));
+        // Decomposed Hangul: a vowel or trailing jamo completes its leading jamo's syllable
+        assertTrue(Clusters.joined("\u1100\u1161\u11A8", 1));
+        assertTrue(Clusters.joined("\u1100\u1161\u11A8", 2));
+        // Genuine boundaries stay open
+        assertFalse(Clusters.joined("\u0F40\u0F0B\u0F56", 2));
+        assertFalse(Clusters.joined("\u182E \u1829", 2));
+        assertFalse(Clusters.joined("\u0915\u0937", 1));
+    }
+
+    @Test
     void shapesArabicIntoJoinedFormsInVisualOrder() {
         FontFace face = covering(0x0644);
         GlyphRun run = face.shape(ARABIC, true);

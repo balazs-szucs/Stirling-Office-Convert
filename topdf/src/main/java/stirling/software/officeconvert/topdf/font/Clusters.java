@@ -18,7 +18,8 @@ public final class Clusters {
         int prev = Character.codePointBefore(text, i);
         int type = Character.getType(cp);
         if (type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK
-                || type == Character.COMBINING_SPACING_MARK || cp == 0x200D || prev == 0x200D || stacker(prev)) {
+                || type == Character.COMBINING_SPACING_MARK || cp == 0x200D || prev == 0x200D || stacker(prev)
+                || mongolian(prev, cp) || jamo(cp)) {
             return true;
         }
         if (cp >= 0xFE00 && cp <= 0xFE0F || cp >= 0xE0000 && cp <= 0xE01EF || cp >= 0x1F3FB && cp <= 0x1F3FF) {
@@ -36,7 +37,23 @@ public final class Clusters {
 
     // A virama or coeng joins the next consonant to its syllable
     private static boolean stacker(int cp) {
-        return cp == 0x17D2 || cp == 0x1039 || cp == 0x0DCA || cp >= 0x0900 && cp <= 0x0D7F && (cp & 0x7F) == 0x4D;
+        return cp == 0x17D2 || cp == 0x1039 || cp == 0x0DCA || cp == 0x0F84 || cp == 0x1C37
+                || cp >= 0x0900 && cp <= 0x0D7F && (cp & 0x7F) == 0x4D;
+    }
+
+    // Mongolian letters join cursively, and a vowel separator or variation selector belongs to the letter it follows
+    private static boolean mongolian(int prev, int cp) {
+        return cp == 0x180E || prev == 0x180E || prev >= 0x180B && prev <= 0x180D
+                || mongolianLetter(prev) && mongolianLetter(cp);
+    }
+
+    private static boolean mongolianLetter(int cp) {
+        return cp >= 0x1820 && cp <= 0x1877 || cp >= 0x1880 && cp <= 0x18A8;
+    }
+
+    // A jungseong or jongseong jamo completes the syllable its choseong began
+    private static boolean jamo(int cp) {
+        return cp >= 0x1160 && cp <= 0x11FF || cp >= 0xD7B0 && cp <= 0xD7FF;
     }
 
     private static boolean regional(int cp) {
