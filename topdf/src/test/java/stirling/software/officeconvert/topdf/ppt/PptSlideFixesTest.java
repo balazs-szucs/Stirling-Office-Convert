@@ -78,6 +78,7 @@ class PptSlideFixesTest {
 
     private static HSLFTextBox text(HSLFSlide slide, String text, double x, double y, double w, double h) {
         HSLFTextBox box = slide.createTextBox();
+        box.setHorizontalCentered(false);
         box.setText(text);
         box.setAnchor(new Rectangle2D.Double(x, y, w, h));
         return box;

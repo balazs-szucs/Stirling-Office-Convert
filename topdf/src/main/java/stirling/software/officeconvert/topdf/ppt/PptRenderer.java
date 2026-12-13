@@ -59,8 +59,9 @@ public final class PptRenderer {
             info(job, ppt);
             boundPictures(job, ppt);
             Map<HSLFSlide, List<WordArt.Hidden>> wordArt = wordArt(job, ppt);
+            Map<String, String> families = fonts(job, ppt);
             fixUp(ppt);
-            SlideText text = new SlideText(job, fonts(job, ppt));
+            SlideText text = new SlideText(job, families);
             Dimension size = ppt.getPageSize();
             float w = clamp(size == null ? 0 : size.width, DEFAULT_WIDTH);
             float h = clamp(size == null ? 0 : size.height, DEFAULT_HEIGHT);
@@ -118,6 +119,7 @@ public final class PptRenderer {
             TitleFooters.apply(ppt);
             SavedDates.apply(ppt);
             RtlParagraphs.apply(ppt);
+            CenteredText.apply(ppt);
         } catch (RuntimeException e) {
             return;
         } finally {
