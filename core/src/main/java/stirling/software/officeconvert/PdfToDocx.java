@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 
 import org.apache.commons.logging.Log;
@@ -43,9 +44,17 @@ public final class PdfToDocx {
 
     private static final Log LOG = LogFactory.getLog(PdfToDocx.class);
 
-    private static final int SAMPLE_ALL_BELOW = 40;
-
     private static final int CACHE_BUDGET = 60_000;
+
+    // Page-walk probes for tests: pages read from the PDF (both passes), pages the statistics pass
+    // read, pages kept from that pass, and pages of the second pass served from the kept pages.
+    static final AtomicLong PAGES_READ = new AtomicLong();
+
+    static final AtomicLong SAMPLED_READ = new AtomicLong();
+
+    static final AtomicLong SAMPLED_CACHED = new AtomicLong();
+
+    static final AtomicLong CACHED_REUSED = new AtomicLong();
 
     public record Options(int firstPage, int lastPage, boolean tables, float figureDpi, String password,
             boolean pictureFallback, Pictures pictures) {
@@ -184,13 +193,17 @@ public final class PdfToDocx {
         }
 
         DocStats stats = new DocStats();
+        // Sampled pages are kept (within a bounded weight) and serve the second pass, so a page the
+        // statistics pass already read is not read, parsed and built a second time. A short
+        // document sampled every page; a long one samples a bounded set, kept under the same budget.
         Map<Integer, PageData> cache = new HashMap<>();
         int count = last - first + 1;
-        boolean cacheAll = count <= SAMPLE_ALL_BELOW;
         int[] cacheWeight = {0};
         boolean fallback = options.pictureFallback();
         for (int[] run : sampleRuns(first, last)) {
             readPages(reader, run[0], run[1], page -> {
+                PAGES_READ.incrementAndGet();
+                SAMPLED_READ.incrementAndGet();
                 stopIfInterrupted();
                 try {
                     stats.add(page, LineBuilder.build(OcrText.pageGlyphs(page)));
@@ -200,9 +213,10 @@ public final class PdfToDocx {
                     }
                     Warnings.note(LOG, "Page " + (page.index() + 1) + " left out of the document statistics", e);
                 }
-                if (cacheAll && cacheWeight[0] + weight(page) <= CACHE_BUDGET) {
+                if (cacheWeight[0] + weight(page) <= CACHE_BUDGET) {
                     cache.put(page.index(), page);
                     cacheWeight[0] += weight(page);
+                    SAMPLED_CACHED.incrementAndGet();
                 }
             }, fallback ? page -> { } : null);
         }
@@ -234,17 +248,25 @@ public final class PdfToDocx {
             PageReader.PageConsumer unreadable =
                     fallback ? page -> builder.page(FallbackPage.of(page), PageReader.displayTransform(
                             reader.cropBox(page.index()), 0)) : null;
-            if (cacheAll) {
-                for (int i = first; i <= last; i++) {
-                    PageData cached = cache.remove(i);
-                    if (cached != null) {
-                        consume.accept(cached);
-                    } else {
-                        readPages(reader, i, i, consume, unreadable);
+            PageReader.PageConsumer read = page -> {
+                PAGES_READ.incrementAndGet();
+                consume.accept(page);
+            };
+            int pageAt = first;
+            while (pageAt <= last) {
+                PageData cached = cache.remove(pageAt);
+                if (cached != null) {
+                    CACHED_REUSED.incrementAndGet();
+                    consume.accept(cached);
+                    pageAt++;
+                } else {
+                    int runEnd = pageAt;
+                    while (runEnd < last && !cache.containsKey(runEnd + 1)) {
+                        runEnd++;
                     }
+                    readPages(reader, pageAt, runEnd, read, unreadable);
+                    pageAt = runEnd + 1;
                 }
-            } else {
-                readPages(reader, first, last, consume, unreadable);
             }
             PDDocumentInformation info = doc.getDocumentInformation();
             builder.finish(info == null ? null : PdfFiles.property(info.getTitle()), info == null ? null : PdfFiles.property(info.getAuthor()));
