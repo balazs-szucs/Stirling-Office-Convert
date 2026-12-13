@@ -1,0 +1,6 @@
+Alpha
+Bravo after break spaces.
+Charlie
+Delta after newline spaces.
+Echo
+   Foxtrot kept pre spaces.

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -907,6 +908,22 @@ class HtmlLayoutTest {
                 <div style="font:13px Arial">Four<br>Five</div></body></html>""");
         assertEquals(13.5f, l.word("Two").top() - l.word("One").top(), 0.1f, l.words().toString());
         assertEquals(11.25f, l.word("Five").top() - l.word("Four").top(), 0.1f, l.words().toString());
+    }
+
+    @Test
+    void spacesAfterABreakAreDroppedButPreKeepsThem() throws IOException {
+        String html;
+        try (var in = getClass().getResourceAsStream("/synth/br-leading-space/input.html")) {
+            html = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        Laid l = lay(html);
+        // collapsible spaces at the start of the line after <br> / a pre-line newline are dropped
+        assertEquals(l.word("Alpha").left(), l.word("Bravo").left(), 1f, l.words().toString());
+        assertEquals(l.word("Charlie").left(), l.word("Delta").left(), 1f, l.words().toString());
+        // pre keeps its three spaces
+        assertTrue(l.word("Foxtrot").left() > l.word("Echo").left() + 5f, l.words().toString());
+        assertTrue(l.text().contains("Bravo after break spaces."), l.text());
+        assertTrue(l.text().contains("Delta after newline spaces."), l.text());
     }
 
     @Test

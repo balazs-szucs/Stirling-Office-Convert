@@ -613,7 +613,10 @@ final class Flow {
             return;
         }
         switch (tag) {
-            case "br" -> inline(new Inline.Break(), look);
+            case "br" -> {
+                inline(new Inline.Break(), look);
+                lastSpace = true;
+            }
             case "img" -> image(e, d, look, frame);
             case "svg" -> {
                 if (onOwnLine(e, d, look) && Transform.of(d.get("transform"), look.size, 0, 0).shiftOnly()) {
@@ -1875,6 +1878,9 @@ final class Flow {
                     inline(new Inline.Tab(style), look);
                 }
                 from = i + 1;
+                if (lineEnd && !keepSpaces && from < text.length() && text.charAt(from) == ' ') {
+                    from++;
+                }
             }
         }
         if (!text.isEmpty()) {
