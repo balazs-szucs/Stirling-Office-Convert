@@ -224,10 +224,28 @@ final class ContentTokens {
             cache.changed(stream);
         }
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        new ContentStreamWriter(buf).writeTokens(tokens);
+        new ContentStreamWriter(buf).writeTokens(writable(tokens));
         stream.removeItem(COSName.DECODE_PARMS);
         try (OutputStream out = stream.createOutputStream(COSName.FLATE_DECODE)) {
             buf.writeTo(out);
         }
+    }
+
+    // PDFBox cannot write an inline image it could not read (its data or parameters are null), so drop it here;
+    // later passes drop such images as unreadable too, and dropping it keeps the tokens after it.
+    private static List<?> writable(List<?> tokens) {
+        List<Object> kept = null;
+        for (int i = 0; i < tokens.size(); i++) {
+            Object token = tokens.get(i);
+            if (token instanceof Operator op && "BI".equals(op.getName())
+                    && (op.getImageData() == null || op.getImageParameters() == null)) {
+                if (kept == null) {
+                    kept = new ArrayList<>(tokens.subList(0, i));
+                }
+            } else if (kept != null) {
+                kept.add(token);
+            }
+        }
+        return kept == null ? tokens : kept;
     }
 }
