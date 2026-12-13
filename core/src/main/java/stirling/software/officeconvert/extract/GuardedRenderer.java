@@ -7,6 +7,7 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,12 +15,15 @@ import java.util.Set;
 
 import org.apache.fontbox.FontBoxFont;
 import org.apache.pdfbox.contentstream.operator.Operator;
+import org.apache.pdfbox.contentstream.operator.OperatorName;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.pdfparser.PDFStreamParser;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.PDType3CharProc;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
@@ -27,6 +31,7 @@ import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.state.PDGraphicsState;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -76,9 +81,23 @@ public class GuardedRenderer extends PDFRenderer {
 
         private static final Set<String> PAINTS = Set.of("sh", "f", "F", "f*", "B", "B*", "b", "b*", "S", "s");
 
+        // Device colour operators the stock engine ignores inside a d1 glyph (its colour flag is
+        // false there); sc/scn/SC/SCN are not ignored by the stock processors and keep that behaviour
+        private static final Set<String> IGNORED_IN_D1 = Set.of("g", "G", "rg", "RG", "k", "K");
+
+        // Operators that look names up in the glyph's resources or start a nested stream or text;
+        // glyphs using them are drawn by the stock engine, which handles their resources natively
+        private static final Set<String> STOCK_TYPE3 = Set.of("Tf", "Do", "gs", "sh", "cs", "CS", "BI", "sc", "scn",
+                "SC", "SCN", "Tj", "TJ", "'", "\"", "BDC", "DP", "MP");
+
+        private static final Object[] NO_TYPE3 = new Object[0];
+
         private final OperatorBudget budget;
         private int annotations;
         private int type3;
+        private int type3Parses;
+        private int colourless;
+        private final ParsedStreams type3Tokens = new ParsedStreams();
         private int patterns;
         private boolean left;
         private final Map<COSDictionary, String[]> builtIn = new HashMap<>();
@@ -176,6 +195,9 @@ public class GuardedRenderer extends PDFRenderer {
             }
             if (!budget.run(operator)) {
                 left = true;
+                return;
+            }
+            if (colourless > 0 && IGNORED_IN_D1.contains(operator.getName())) {
                 return;
             }
             if (!PAINTS.contains(operator.getName())) {
@@ -284,6 +306,98 @@ public class GuardedRenderer extends PDFRenderer {
             } finally {
                 type3--;
             }
+        }
+
+        int type3Parses() {
+            return type3Parses;
+        }
+
+        // The stock engine parses the CharProc afresh for every instance of a glyph; parse it once
+        // and replay the tokens through this drawer, exactly as PageTokens replays a page. Glyphs
+        // that need their own resources, a nested stream or nested text keep the stock path, as do
+        // calls made while the stock colour flag is already off (inside a stock d1 glyph)
+        @Override
+        protected void processType3Stream(PDType3CharProc charProc, Matrix textRenderingMatrix) throws IOException {
+            Object[] tokens = charProcTokens(charProc);
+            if (tokens == NO_TYPE3 || getCurrentPage() == null || !isShouldProcessColorOperators()
+                    || getGraphicsState().getNonStrokingColorSpace() instanceof PDPattern
+                    || getGraphicsState().getStrokingColorSpace() instanceof PDPattern) {
+                super.processType3Stream(charProc, textRenderingMatrix);
+                return;
+            }
+            Deque<PDGraphicsState> saved = saveGraphicsStack();
+            PDGraphicsState state = getGraphicsState();
+            state.setCurrentTransformationMatrix(textRenderingMatrix);
+            textRenderingMatrix.concatenate(charProc.getMatrix());
+            state.setTextMatrix(new Matrix());
+            state.setTextLineMatrix(new Matrix());
+            boolean d1 = d1(tokens);
+            if (d1) {
+                colourless++;
+            }
+            try {
+                List<COSBase> arguments = new ArrayList<>();
+                for (Object token : tokens) {
+                    if (token instanceof Operator operator) {
+                        processOperator(operator, arguments);
+                        arguments.clear();
+                    } else {
+                        arguments.add((COSBase) token);
+                    }
+                }
+            } finally {
+                if (d1) {
+                    colourless--;
+                }
+                restoreGraphicsStack(saved);
+            }
+        }
+
+        private static boolean d1(Object[] tokens) {
+            for (Object token : tokens) {
+                if (token instanceof Operator operator) {
+                    return OperatorName.TYPE3_D1.equals(operator.getName());
+                }
+            }
+            return false;
+        }
+
+        private Object[] charProcTokens(PDType3CharProc charProc) {
+            COSBase key = charProc.getCOSObject();
+            Object[] kept = type3Tokens.take(key);
+            if (kept != null) {
+                return kept;
+            }
+            type3Parses++;
+            List<Object> tokens = new ArrayList<>();
+            long bytes = 0;
+            boolean parseable = true;
+            PDFStreamParser parser = null;
+            try {
+                parser = new PDFStreamParser(charProc);
+                for (Object token = parser.parseNextToken(); token != null; token = parser.parseNextToken()) {
+                    bytes += ParsedStreams.weight(token);
+                    if (token instanceof Operator operator && STOCK_TYPE3.contains(operator.getName())
+                            || tokens.size() >= ParsedStreams.MAX_TOKENS || bytes > ParsedStreams.MAX_BYTES) {
+                        parseable = false;
+                        break;
+                    }
+                    tokens.add(token);
+                }
+            } catch (IOException | RuntimeException e) {
+                parseable = false;
+            } finally {
+                if (parser != null) {
+                    try {
+                        parser.close();
+                    } catch (IOException e) {
+                        // the stock engine leaves the parser to EOF; a close failure changes nothing
+                    }
+                }
+            }
+            Object[] parsed = parseable && !tokens.isEmpty() ? tokens.toArray() : NO_TYPE3;
+            type3Tokens.put(key, parsed, true);
+            return parsed;
         }
     }
 }
