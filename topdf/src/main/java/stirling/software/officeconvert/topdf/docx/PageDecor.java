@@ -32,12 +32,12 @@ final class PageDecor {
         for (Map.Entry<Integer, float[]> e : regions.entrySet()) {
             SectionProps s = pkg.sections.get(Math.min(e.getKey(), pkg.sections.size() - 1)).props();
             float[] r = e.getValue();
-            if (!s.colSeparator || s.cols < 2 || r[2] < 1) {
+            if (!s.colSeparator || s.cols < 2) {
                 continue;
             }
             float[] lefts = s.columnLefts();
             float[] widths = s.columnWidths();
-            for (int i = 0; i + 1 < s.cols && i < r[2]; i++) {
+            for (int i = 0; i + 1 < s.cols; i++) {
                 float x = (lefts[i] + widths[i] + lefts[i + 1]) / 2 + p.shift;
                 p.decor.add(new Op.Line(x, r[0], x, r[1], stirling.software.officeconvert.topdf.pdf.Stroke.solid(0.75f,
                         java.awt.Color.BLACK)));

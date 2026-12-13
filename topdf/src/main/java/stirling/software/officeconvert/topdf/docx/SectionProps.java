@@ -157,15 +157,37 @@ final class SectionProps {
         return left + gutter;
     }
 
+    // Writer keeps the authored gaps and scales the unequal widths in proportion so that
+    // widths plus gaps fill the text width, whether the authored total is short or long
+    private float unequalScale(float total) {
+        float sumW = 0;
+        float sumS = 0;
+        for (int i = 0; i < cols; i++) {
+            sumW += colWidths[i];
+            if (i < cols - 1) {
+                sumS += colSpaces[i];
+            }
+        }
+        if (sumW <= 0) {
+            return 1;
+        }
+        float avail = total - sumS;
+        return avail > 0 ? avail / sumW : total / sumW;
+    }
+
+    private boolean unequalSpacesFit(float total) {
+        float sumS = 0;
+        for (int i = 0; i < cols - 1; i++) {
+            sumS += colSpaces[i];
+        }
+        return sumS < total;
+    }
+
     float[] columnWidths() {
         float total = textWidth();
         float[] w = new float[cols];
         if (!colsEqual && colWidths != null) {
-            float sum = 0;
-            for (int i = 0; i < cols; i++) {
-                sum += colWidths[i] + (i < cols - 1 ? colSpaces[i] : 0);
-            }
-            float scale = sum > total ? total / sum : 1;
+            float scale = unequalScale(total);
             for (int i = 0; i < cols; i++) {
                 w[i] = colWidths[i] * scale;
             }
@@ -188,9 +210,10 @@ final class SectionProps {
         float total = textWidth();
         float each = (total - colSpace * (cols - 1)) / cols;
         float space = each < 18 ? 0 : colSpace;
+        boolean spacesFit = colsEqual || colSpaces == null || unequalSpacesFit(total);
         for (int i = 0; i < cols; i++) {
             x[i] = at;
-            float gap = !colsEqual && colSpaces != null ? colSpaces[i] : space;
+            float gap = !colsEqual && colSpaces != null ? (spacesFit ? colSpaces[i] : 0) : space;
             at += widths[i] + gap;
         }
         return x;
