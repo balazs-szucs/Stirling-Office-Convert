@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -229,6 +230,7 @@ final class ChartReader {
         float size = size(t.child("c:txPr"), defaultSize);
         Color color = color(t.child("c:txPr"), Color.BLACK);
         boolean bold = bold(t.child("c:txPr"), defaultBold);
+        String font = ownFont(t.child("c:txPr"));
         XEl rich = t.path("c:tx", "c:rich");
         String text = null;
         if (rich != null) {
@@ -258,6 +260,10 @@ final class ChartReader {
                 }
             }
             text = sb.toString();
+            String richFont = ownFont(rich);
+            if (richFont != null) {
+                font = richFont;
+            }
         } else {
             XEl ref = t.path("c:tx", "c:strRef");
             if (ref != null) {
@@ -278,7 +284,7 @@ final class ChartReader {
             }
             text = series == 1 && name != null ? name : "Chart Title";
         }
-        return new Chart.Text(text, size, bold, color);
+        return new Chart.Text(text, size, bold, color, font);
     }
 
     private Chart.Group group(XEl g, List<String> categories) {
@@ -779,6 +785,10 @@ final class ChartReader {
         Float size = parent.size();
         Boolean bold = parent.bold();
         Color color = parent.color();
+        String font = ownFont(txBody);
+        if (font == null) {
+            font = parent.font();
+        }
         XEl p = txBody.child("a:p");
         if (p != null) {
             for (XEl rpr : new XEl[] {p.path("a:pPr", "a:defRPr"), p.path("a:r", "a:rPr")}) {
@@ -792,7 +802,7 @@ final class ChartReader {
                 color = c == null ? color : c;
             }
         }
-        return new Chart.Look(size, bold, color);
+        return new Chart.Look(size, bold, color, font);
     }
 
     private static boolean on(XEl d, String name) {
@@ -949,24 +959,78 @@ final class ChartReader {
         return face == null ? theme.font("minorHAnsi") : face;
     }
 
-    // The typeface an element's own text properties set, or null when it inherits the chart's
+    // The typeface an element's own text properties set, or null when it inherits the chart's.
+    // A text body sets its font in the paragraph defaults, in a run's properties, at the end of a
+    // paragraph, or in the list style levels; the latin slot wins, then east Asia, then complex scripts
     private String ownFont(XEl txPr) {
-        String face = null;
-        if (txPr != null) {
-            for (XEl p : txPr.children("a:p")) {
-                XEl latin = p.path("a:pPr", "a:defRPr", "a:latin");
-                if (latin != null) {
-                    face = latin.attr("typeface");
-                    break;
+        String face = slotFace(txPr, "a:latin");
+        if (face == null) {
+            face = slotFace(txPr, "a:ea");
+        }
+        if (face == null) {
+            face = slotFace(txPr, "a:cs");
+        }
+        return face;
+    }
+
+    private String slotFace(XEl txPr, String slot) {
+        if (txPr == null) {
+            return null;
+        }
+        for (XEl p : txPr.children("a:p")) {
+            String face = faceIn(p.path("a:pPr", "a:defRPr"), slot);
+            if (face != null) {
+                return face;
+            }
+            face = faceIn(p.path("a:r", "a:rPr"), slot);
+            if (face != null) {
+                return face;
+            }
+            face = faceIn(p.child("a:endParaRPr"), slot);
+            if (face != null) {
+                return face;
+            }
+        }
+        XEl lst = txPr.child("a:lstStyle");
+        if (lst != null) {
+            for (int lvl = 1; lvl <= 9; lvl++) {
+                String face = faceIn(lst.path("a:lvl" + lvl + "pPr", "a:defRPr"), slot);
+                if (face != null) {
+                    return face;
                 }
             }
         }
+        return null;
+    }
+
+    private String faceIn(XEl rPr, String slot) {
+        if (rPr == null) {
+            return null;
+        }
+        XEl el = rPr.child(slot);
+        return el == null ? null : resolveFace(el.attr("typeface"));
+    }
+
+    // A theme typeface (+mj-lt and so on, in any slot) resolves through the theme; a plain name stands
+    private String resolveFace(String face) {
         if (face == null || face.isBlank()) {
             return null;
         }
-        if (face.equals("+mn-lt")) {
-            return theme.font("minorHAnsi");
+        String t = face.strip();
+        String lower = t.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("+mj-") || lower.startsWith("+mn-")) {
+            boolean major = lower.charAt(2) == 'j';
+            String suffix = lower.substring(4);
+            String word = suffix.equals("ea") ? major ? "majorEastAsia" : "minorEastAsia"
+                    : suffix.equals("cs") ? major ? "majorBidi" : "minorBidi"
+                    : major ? "majorHAnsi" : "minorHAnsi";
+            return theme.font(word);
         }
-        return face.equals("+mj-lt") ? theme.font("majorHAnsi") : face;
+        if ((lower.startsWith("major") || lower.startsWith("minor"))
+                && (lower.endsWith("hansi") || lower.endsWith("ascii") || lower.endsWith("eastasia")
+                        || lower.endsWith("bidi"))) {
+            return theme.font(t);
+        }
+        return t;
     }
 }

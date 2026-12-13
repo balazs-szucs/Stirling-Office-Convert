@@ -169,7 +169,7 @@ final class ChartPainter {
                 || chart.groups().get(0).kind() == Chart.Kind.DOUGHNUT);
         Chart.Text title = chart.title();
         if (title != null) {
-            TextStyle ts = style(title.size(), title.bold(), title.color());
+            TextStyle ts = titleStyle(title);
             for (String line : title.text().split("\n")) {
                 float baseline = top + ascent(ts);
                 center(line, x + w / 2, baseline, ts);
@@ -576,7 +576,7 @@ final class ChartPainter {
     private TextStyle labelStyle(Chart.Labels l) {
         Chart.Look k = l.look();
         return style(k.size() != null ? k.size() : chart.textSize(), k.bold() != null && k.bold(),
-                k.color() != null ? k.color() : chart.textColor());
+                k.color() != null ? k.color() : chart.textColor(), k.font());
     }
 
     private void labelLines(String text, float x, float baseline, TextStyle s, int align) {
@@ -1073,7 +1073,7 @@ final class ChartPainter {
     }
 
     private TextStyle titleStyle(Chart.Text t) {
-        return style(t.size(), t.bold(), t.color());
+        return style(t.size(), t.bold(), t.color(), t.font());
     }
 
     private float widest(List<String> ticks, TextStyle s) {

@@ -35,7 +35,12 @@ record Chart(Text title, List<Group> groups, List<String> categories, Legend leg
         RADAR
     }
 
-    record Text(String text, float size, boolean bold, Color color) {}
+    record Text(String text, float size, boolean bold, Color color, String font) {
+
+        Text(String text, float size, boolean bold, Color color) {
+            this(text, size, bold, color, null);
+        }
+    }
 
     record Point(Color fill) {}
 
@@ -60,9 +65,13 @@ record Chart(Text title, List<Group> groups, List<String> categories, Legend leg
     // An outer shadow: offset in points, blur radius in points and a colour carrying its alpha
     record Shadow(float dx, float dy, float blur, Color color) {}
 
-    record Look(Float size, Boolean bold, Color color) {
+    record Look(Float size, Boolean bold, Color color, String font) {
 
-        static final Look NONE = new Look(null, null, null);
+        static final Look NONE = new Look(null, null, null, null);
+
+        Look(Float size, Boolean bold, Color color) {
+            this(size, bold, color, null);
+        }
     }
 
     record Labels(boolean value, boolean percent, boolean category, boolean series, String position, String format,
