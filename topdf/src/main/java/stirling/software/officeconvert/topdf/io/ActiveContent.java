@@ -33,7 +33,8 @@ public final class ActiveContent {
         EXTERNAL_TARGET
     }
 
-    public static final Set<String> COMPUTED_FIELDS = Set.of("PAGE", "NUMPAGES", "SECTIONPAGES", "OCSTRING");
+    public static final Set<String> COMPUTED_FIELDS = Set.of("PAGE", "NUMPAGES", "SECTIONPAGES", "SECTION",
+            "PAGEREF", "OCSTRING");
 
     private static final Map<String, Kind> RELATIONSHIPS = new HashMap<>();
 

@@ -25,10 +25,17 @@ final class Ctx {
 
         String sectionPages();
 
+        default int sectionNumber() {
+            return 1;
+        }
+
         default String running(String name) {
             return null;
         }
     }
+
+    // The displayed number of the page a bookmark starts on, for PAGEREF fields
+    record BookmarkPage(int number, String display) {}
 
     private static final int MAX_EMOJI = 1_000;
 
@@ -94,6 +101,10 @@ final class Ctx {
     float charGrid;
 
     boolean bodyTotals;
+
+    boolean bodyPagerefs;
+
+    Map<String, BookmarkPage> knownBookmarks = Map.of();
 
     int knownPages;
 

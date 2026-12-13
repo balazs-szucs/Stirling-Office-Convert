@@ -491,10 +491,12 @@ final class ContentReader {
         if (ActiveContent.computedField(instr)) {
             XEl firstRun = k.child("w:r");
             RunProps rp = runProps(firstRun == null ? null : firstRun.child("w:rPr"), paraRun);
-            out.add(new Inline.Field(name, rp, collectText(k), link, fieldFormat(instr), fieldArgument(instr)));
+            Inline.Link ref = referenceLink(instr);
+            out.add(new Inline.Field(name, rp, collectText(k), ref != null ? ref : link, fieldFormat(instr),
+                    fieldArgument(instr)));
             return;
         }
-        Inline.Link inner = name.equals("HYPERLINK") ? fieldLink(instr) : null;
+        Inline.Link inner = name.equals("HYPERLINK") ? fieldLink(instr) : referenceLink(instr);
         if (k.child("w:r") == null && !inInstruction() && computedParentAllowsOutput()) {
             String value = storedValue(instr);
             if (value != null) {
@@ -524,10 +526,68 @@ final class ContentReader {
         return pkg == null ? null : pkg.fieldValues().text(tokens(instr));
     }
 
-    // A page field's format switch picks its number format; applying it is formatting, not execution
+    // A page field's format switch picks its number format; applying it is formatting, not execution.
+    // The argument is the first item after the field name: a quoted name may hold spaces (a
+    // PAGEREF to "Chapter One"), an unquoted one ends at whitespace or at a switch backslash.
     static String fieldArgument(String instr) {
-        List<String> tokens = tokens(instr);
-        return tokens.size() > 1 && !tokens.get(1).startsWith("\\") ? tokens.get(1) : null;
+        String s = instr == null ? "" : instr.strip();
+        int end = 0;
+        while (end < s.length() && !Character.isWhitespace(s.charAt(end)) && s.charAt(end) != '\\'
+                && s.charAt(end) != '"') {
+            end++;
+        }
+        String rest = s.substring(end).strip();
+        if (rest.isEmpty() || rest.startsWith("\\")) {
+            return null;
+        }
+        if (rest.startsWith("\"")) {
+            int close = rest.indexOf('"', 1);
+            String arg = close < 0 ? rest.substring(1) : rest.substring(1, close);
+            return arg.isEmpty() ? null : arg;
+        }
+        int stop = rest.length();
+        for (int i = 0; i < rest.length(); i++) {
+            char c = rest.charAt(i);
+            if (Character.isWhitespace(c) || c == '\\') {
+                stop = i;
+                break;
+            }
+        }
+        String arg = rest.substring(0, stop);
+        return arg.isEmpty() ? null : arg;
+    }
+
+    // Whether an instruction carries the \h hyperlink switch outside quotes
+    static boolean hyperlinkSwitch(String instr) {
+        boolean quoted = false;
+        for (int i = 0; i + 1 < instr.length(); i++) {
+            char c = instr.charAt(i);
+            if (quoted && c == '\\') {
+                i++;
+                continue;
+            }
+            if (c == '"') {
+                quoted = !quoted;
+                continue;
+            }
+            if (!quoted && c == '\\' && (instr.charAt(i + 1) == 'h' || instr.charAt(i + 1) == 'H')) {
+                int after = i + 2;
+                if (after >= instr.length() || !Character.isLetterOrDigit(instr.charAt(after))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // A REF or PAGEREF with \h links its shown text to the bookmark it names
+    private static Inline.Link referenceLink(String instr) {
+        String name = ActiveContent.fieldName(instr);
+        if (!name.equals("PAGEREF") && !name.equals("REF")) {
+            return null;
+        }
+        String arg = fieldArgument(instr);
+        return arg != null && hyperlinkSwitch(instr) ? new Inline.Link(null, arg) : null;
     }
 
     static String fieldFormat(String instr) {
@@ -699,7 +759,8 @@ final class ContentReader {
                         }
                     }
                     if (f.computed && !inInstruction() && computedParentAllowsOutput()) {
-                        out.add(new Inline.Field(f.name, f.rp, f.cached.toString(), fieldLinkInScope(link),
+                        Inline.Link fl = f.link != null ? f.link : fieldLinkInScope(link);
+                        out.add(new Inline.Field(f.name, f.rp, f.cached.toString(), fl,
                                 fieldFormat(f.instr.toString()), fieldArgument(f.instr.toString())));
                     }
                 }
@@ -725,6 +786,8 @@ final class ContentReader {
         f.computed = ActiveContent.computedField(instr);
         if (f.name.equals("HYPERLINK")) {
             f.link = fieldLink(instr);
+        } else {
+            f.link = referenceLink(instr);
         }
     }
 

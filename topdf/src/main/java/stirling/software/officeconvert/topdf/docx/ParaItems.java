@@ -166,11 +166,20 @@ final class ParaItems {
                     if (ctx.headerDepth == 0 && (f.name().equals("NUMPAGES") || f.name().equals("SECTIONPAGES"))) {
                         ctx.bodyTotals = true;
                     }
+                    if (ctx.headerDepth == 0 && f.name().equals("PAGEREF")) {
+                        ctx.bodyPagerefs = true;
+                    }
                     String value = switch (f.name()) {
                         case "PAGE" -> f.format() == null ? ctx.numbers.page()
                                 : NumberFormat.format(ctx.numbers.pageNumber(), f.format());
                         case "NUMPAGES" -> formatted(ctx.numbers.pages(), f.format());
                         case "SECTIONPAGES" -> formatted(ctx.numbers.sectionPages(), f.format());
+                        case "SECTION" -> NumberFormat.format(ctx.numbers.sectionNumber(), f.format());
+                        case "PAGEREF" -> {
+                            Ctx.BookmarkPage bp = f.argument() == null ? null : ctx.knownBookmarks.get(f.argument());
+                            yield bp != null ? f.format() == null ? bp.display()
+                                    : NumberFormat.format(bp.number(), f.format()) : f.cached();
+                        }
                         case "OCSTRING" -> {
                             String running = f.argument() == null ? null : ctx.numbers.running(f.argument());
                             yield running != null ? running : f.cached();

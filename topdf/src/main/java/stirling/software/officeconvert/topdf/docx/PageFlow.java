@@ -125,9 +125,10 @@ final class PageFlow extends Region {
             flow = new PageFlow(ctx, next, breaks);
             flow.run();
         }
-        if (ctx.bodyTotals && !flow.stopped) {
+        if ((ctx.bodyTotals || ctx.bodyPagerefs) && !flow.stopped) {
             ctx.knownPages = flow.pages.size();
             ctx.knownSectionPages = sectionCounts(flow.pages);
+            ctx.knownBookmarks = bookmarkPages(flow.pages);
             PageFlow again = new PageFlow(ctx, flow.seeds, flow.breakBefore);
             again.run();
             flow = again;
@@ -447,6 +448,12 @@ final class PageFlow extends Region {
             }
 
             @Override
+            public int sectionNumber() {
+                numbered = true;
+                return p.section + 1;
+            }
+
+            @Override
             public String running(String name) {
                 numbered = true;
                 return runningValue(p, name);
@@ -590,7 +597,20 @@ final class PageFlow extends Region {
         }
     }
 
+    // Where each bookmark starts, by displayed page number, for PAGEREF fields (first start wins)
+    private static Map<String, Ctx.BookmarkPage> bookmarkPages(List<PageBox> pages) {
+        Map<String, Ctx.BookmarkPage> out = new HashMap<>();
+        for (PageBox p : pages) {
+            Ctx.BookmarkPage bp = new Ctx.BookmarkPage(p.number, p.display());
+            for (Placed pl : p.placed) {
+                dests(pl.strip.ops, name -> out.putIfAbsent(name, bp));
+            }
+        }
+        return out;
+    }
+
     private void finishHeaders() {
+        ctx.knownBookmarks = bookmarkPages(pages);
         runningStrings();
         int total = pages.size();
         Map<Integer, Integer> perSection = sectionCounts(pages);

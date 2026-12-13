@@ -364,6 +364,32 @@ class DocxPaginationTest {
         assertTrue(r.text(3).contains("R III A 3"), r.text(3));
     }
 
+    @Test
+    void sectionFieldShowsTheSectionNumber() throws IOException {
+        String body = "<w:p><w:pPr>" + letter("<w:type w:val=\"nextPage\"/>") + "</w:pPr><w:r><w:t xml:space=\"preserve\">S "
+                + "</w:t></w:r>" + field("SECTION", "99") + "<w:r><w:t xml:space=\"preserve\"> R </w:t></w:r>"
+                + field("SECTION \\* ROMAN", "99") + "</w:p>" + DocxDoc.p("second section starts") + "<w:p><w:r><w:t xml:space=\"preserve\">S "
+                + "</w:t></w:r>" + field("SECTION", "99") + "</w:p>";
+        DocxDoc.Rendered r = DocxDoc.render(dir, "sectionfield", new DocxDoc().body(body).bytes());
+        assertEquals(2, r.pages());
+        assertTrue(r.text(1).contains("S 1 R I"), r.text(1));
+        assertTrue(r.text(2).contains("S 2"), r.text(2));
+    }
+
+    @Test
+    void pagerefFieldShowsTheBookmarksPage() throws IOException {
+        String body = "<w:p><w:r><w:t xml:space=\"preserve\">Ref </w:t></w:r>" + field("PAGEREF _Tgt \\h", "9")
+                + "<w:r><w:t xml:space=\"preserve\"> Roman </w:t></w:r>" + field("PAGEREF _Tgt \\* roman", "9")
+                + "<w:r><w:t xml:space=\"preserve\"> Missing </w:t></w:r>" + field("PAGEREF _Nope \\h", "8") + "</w:p>"
+                + BREAK
+                + "<w:p><w:bookmarkStart w:id=\"1\" w:name=\"_Tgt\"/><w:r><w:t>target</w:t></w:r>"
+                + "<w:bookmarkEnd w:id=\"1\"/></w:p>";
+        DocxDoc.Rendered r = DocxDoc.render(dir, "pageref", new DocxDoc().body(body).bytes());
+        assertEquals(2, r.pages());
+        assertTrue(r.text(1).contains("Ref 2 Roman ii Missing 8"), r.text(1));
+        assertTrue(r.text(2).contains("target"), r.text(2));
+    }
+
     private static String letter(String extra) {
         return "<w:sectPr><w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\""
                 + " w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>" + extra
