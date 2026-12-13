@@ -1,0 +1,162 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 640 880] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R 18 0 R 19 0 R 20 0 R 21 0 R 22 0 R 23 0 R] >>
+endobj
+4 0 obj
+<< /Length 1356 >>
+stream
+0.92 g
+20 800 140 50 re f
+230 800 140 50 re f
+440 800 140 50 re f
+20 710 140 50 re f
+230 710 140 50 re f
+440 710 140 50 re f
+20 620 140 50 re f
+230 620 140 50 re f
+440 620 140 50 re f
+20 530 140 50 re f
+230 530 140 50 re f
+440 530 140 50 re f
+20 440 140 50 re f
+230 440 140 50 re f
+440 440 140 50 re f
+20 350 140 50 re f
+230 350 140 50 re f
+440 350 140 50 re f
+0 g 0.5 w
+20 800 140 50 re S
+230 800 140 50 re S
+440 800 140 50 re S
+20 710 140 50 re S
+230 710 140 50 re S
+440 710 140 50 re S
+20 620 140 50 re S
+230 620 140 50 re S
+440 620 140 50 re S
+20 530 140 50 re S
+230 530 140 50 re S
+440 530 140 50 re S
+20 440 140 50 re S
+230 440 140 50 re S
+440 440 140 50 re S
+20 350 140 50 re S
+230 350 140 50 re S
+440 350 140 50 re S
+BT /F1 9 Tf 0 g
+1 0 0 1 23 838 Tm (SQ solid) Tj
+1 0 0 1 233 838 Tm (SQ BSdash) Tj
+1 0 0 1 443 838 Tm (SQ bevel+D) Tj
+1 0 0 1 23 748 Tm (SQ solid+Bdash) Tj
+1 0 0 1 233 748 Tm (SQ BorderDash) Tj
+1 0 0 1 443 748 Tm (SQ dash[0]) Tj
+1 0 0 1 23 658 Tm (FT BSdash) Tj
+1 0 0 1 233 658 Tm (LN BSdash) Tj
+1 0 0 1 443 658 Tm (PG BSdash) Tj
+1 0 0 1 23 568 Tm (PL BSdash) Tj
+1 0 0 1 233 568 Tm (SQ BEshadow) Tj
+1 0 0 1 443 568 Tm (SQ BEcloudy) Tj
+1 0 0 1 23 478 Tm (LK H/I) Tj
+1 0 0 1 233 478 Tm (LK H/P) Tj
+1 0 0 1 443 478 Tm (LK H/O) Tj
+1 0 0 1 23 388 Tm (LK H/N dash) Tj
+1 0 0 1 233 388 Tm (LK BEshadow) Tj
+1 0 0 1 443 388 Tm (LK H/T) Tj
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Square /Rect [20 800 160 850] /C [1 0 0] /IC [0.8 0.9 1] /Border [0 0 2] >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Square /Rect [230 800 370 850] /C [1 0 0] /IC [0.8 0.9 1] /BS << /W 3 /S /D /D [10 5] >> >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Square /Rect [440 800 580 850] /C [1 0 0] /IC [0.8 0.9 1] /BS << /W 4 /S /B /D [8 4] >> >>
+endobj
+9 0 obj
+<< /Type /Annot /Subtype /Square /Rect [20 710 160 760] /C [1 0 0] /IC [0.8 0.9 1] /BS << /W 3 /S /S >> /Border [0 0 3 [8 4]] >>
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Square /Rect [230 710 370 760] /C [1 0 0] /IC [0.8 0.9 1] /Border [0 0 3 [8 4]] >>
+endobj
+11 0 obj
+<< /Type /Annot /Subtype /Square /Rect [440 710 580 760] /C [1 0 0] /IC [0.8 0.9 1] /BS << /W 3 /S /D /D [0] >> >>
+endobj
+12 0 obj
+<< /Type /Annot /Subtype /FreeText /Rect [20 620 160 670] /C [1 0 0] /BS << /W 2 /S /D /D [8 4] >> /DA (0 0 1 rg /Helv 12 Tf) /Contents (Hello FT) /Q 0 >>
+endobj
+13 0 obj
+<< /Type /Annot /Subtype /Line /Rect [230 620 370 670] /C [1 0 0] /BS << /W 3 /S /D /D [8 4] >> /L [230 620 370 670] /Contents (ln) >>
+endobj
+14 0 obj
+<< /Type /Annot /Subtype /Polygon /Rect [440 620 580 670] /C [0 0.6 0] /IC [0.8 0.9 1] /BS << /W 3 /S /D /D [8 4] >> /Vertices [440 620 580 620 580 670 440 645] /Contents (pg) >>
+endobj
+15 0 obj
+<< /Type /Annot /Subtype /PolyLine /Rect [20 530 160 580] /C [0 0 1] /BS << /W 3 /S /D /D [8 4] >> /Vertices [20 530 90 580 160 530] /Contents (pl) >>
+endobj
+16 0 obj
+<< /Type /Annot /Subtype /Square /Rect [230 530 370 580] /C [1 0 0] /IC [0.8 0.9 1] /Border [0 0 3] /BE << /S /S /D 1 >> >>
+endobj
+17 0 obj
+<< /Type /Annot /Subtype /Square /Rect [440 530 580 580] /C [1 0 0] /IC [0.8 0.9 1] /Border [0 0 3] /BE << /S /C /I 1 >> >>
+endobj
+18 0 obj
+<< /Type /Annot /Subtype /Link /Rect [20 440 160 490] /A << /S /URI /URI (https://example.com/) >> /Border [0 0 3] /C [0 0 1] /H /I >>
+endobj
+19 0 obj
+<< /Type /Annot /Subtype /Link /Rect [230 440 370 490] /A << /S /URI /URI (https://example.com/) >> /Border [0 0 3] /C [0 0 1] /H /P >>
+endobj
+20 0 obj
+<< /Type /Annot /Subtype /Link /Rect [440 440 580 490] /A << /S /URI /URI (https://example.com/) >> /Border [0 0 3] /C [0 0 1] /H /O >>
+endobj
+21 0 obj
+<< /Type /Annot /Subtype /Link /Rect [20 350 160 400] /A << /S /URI /URI (https://example.com/) >> /BS << /W 3 /S /D /D [8 4] >> /C [0 0 1] /H /N >>
+endobj
+22 0 obj
+<< /Type /Annot /Subtype /Link /Rect [230 350 370 400] /A << /S /URI /URI (https://example.com/) >> /Border [0 0 2] /C [1 0 0] /BE << /S /S /D 1 >> >>
+endobj
+23 0 obj
+<< /Type /Annot /Subtype /Link /Rect [440 350 580 400] /A << /S /URI /URI (https://example.com/) >> /Border [0 0 3] /C [0 0 1] /H /T >>
+endobj
+xref
+0 24
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000379 00000 n 
+0000001786 00000 n 
+0000001883 00000 n 
+0000002000 00000 n 
+0000002133 00000 n 
+0000002265 00000 n 
+0000002409 00000 n 
+0000002534 00000 n 
+0000002665 00000 n 
+0000002836 00000 n 
+0000002987 00000 n 
+0000003182 00000 n 
+0000003349 00000 n 
+0000003489 00000 n 
+0000003629 00000 n 
+0000003780 00000 n 
+0000003932 00000 n 
+0000004084 00000 n 
+0000004249 00000 n 
+0000004416 00000 n 
+trailer
+<< /Size 24 /Root 1 0 R >>
+startxref
+4568
+%%EOF

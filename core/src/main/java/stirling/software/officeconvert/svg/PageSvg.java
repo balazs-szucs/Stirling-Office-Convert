@@ -28,6 +28,7 @@ import org.apache.pdfbox.contentstream.PDFGraphicsStreamEngine;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.pdmodel.common.function.PDFunction;
@@ -78,8 +79,12 @@ final class PageSvg extends PDFGraphicsStreamEngine {
 
     static final int MAX_PATH_SEGMENTS = 2_000_000;
 
-    private static final Set<String> GENERATED = Set.of("Circle", "Highlight", "Ink", "Popup", "Square",
-            "Squiggly", "StrikeOut", "Text", "Underline");
+    private static final Set<String> GENERATED = Set.of("Circle", "FreeText", "Highlight", "Ink", "Line",
+            "Polygon", "PolyLine", "Popup", "Square", "Squiggly", "StrikeOut", "Text", "Underline");
+    // Subtypes whose generated appearance takes a border style (/BS, /Border dash):
+    // MuPDF's border-style subtypes, widget annotations aside.
+    private static final Set<String> BORDER_DASH_SUBTYPES = Set.of("Circle", "FreeText", "Ink", "Line",
+            "Polygon", "PolyLine", "Square");
     private static final COSName MATTE = COSName.getPDFName("Matte");
     private static final AffineTransform FLIP = new AffineTransform(1, 0, 0, -1, 0, 0);
 
@@ -994,6 +999,12 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                     Num.append(sb, dash.getPhase() * scale, 3);
                     sb.append('"');
                 }
+            } else if (d.length <= 64) {
+                // An all-zero dash paints nothing in PDF (zero-length dashes with
+                // butt caps); omitting the attribute would stroke it solid.
+                sb.append(" stroke-dasharray=\"0 ");
+                Num.append(sb, scale, 3);
+                sb.append('"');
             }
         }
     }
@@ -1760,7 +1771,12 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                         }
                         continue;
                     }
-                    a.constructAppearances(document);
+                    Runnable restoreDash = dashForGeneratedAppearance(a);
+                    try {
+                        a.constructAppearances(document);
+                    } finally {
+                        restoreDash.run();
+                    }
                 }
                 int rotation = page.getRotation();
                 PDRectangle rect = a.getRectangle();
@@ -1785,6 +1801,54 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             if (a instanceof PDAnnotationLink link) {
                 link(link);
             }
+        }
+    }
+
+    /**
+     * Point /BS at the effective border dash for one generated appearance, then restore it.
+     *
+     * <p>PDFBox's appearance handlers honour a border dash only when /BS /S is /D - and only
+     * when there is a /BS at all do they look at the legacy /Border dash array. MuPDF dashes
+     * whenever an effective dash array is present (/BS /D if it is an array, otherwise
+     * /Border[3]), whatever the border style (/S, /B, /I or /U all dash a square with
+     * /D [8 4] in MuPDF). The generated stream carries the dash operator, so the dictionary
+     * entries are put back untouched afterwards.
+     */
+    private static Runnable dashForGeneratedAppearance(PDAnnotation annotation) {
+        try {
+            if (!BORDER_DASH_SUBTYPES.contains(annotation.getSubtype())) {
+                return () -> { };
+            }
+            COSDictionary dict = annotation.getCOSObject();
+            if (!(dict.getDictionaryObject(COSName.BS) instanceof COSDictionary bs)) {
+                return () -> { };
+            }
+            COSBase dashBase = bs.getDictionaryObject(COSName.D);
+            COSArray dash = dashBase instanceof COSArray array ? array : null;
+            if (dash == null || dash.size() == 0) {
+                dash = null;
+                if (dict.getDictionaryObject(COSName.BORDER) instanceof COSArray border && border.size() > 3
+                        && border.getObject(3) instanceof COSArray legacy && legacy.size() > 0) {
+                    dash = legacy;
+                }
+                if (dash == null) {
+                    return () -> { };
+                }
+            }
+            if ("D".equals(bs.getNameAsString(COSName.S, "S")) && dashBase == dash) {
+                return () -> { };
+            }
+            COSBase originalStyle = bs.getDictionaryObject(COSName.S);
+            COSBase originalDash = dashBase;
+            COSDictionary style = bs;
+            bs.setItem(COSName.S, COSName.getPDFName("D"));
+            bs.setItem(COSName.D, dash);
+            return () -> {
+                style.setItem(COSName.S, originalStyle);
+                style.setItem(COSName.D, originalDash);
+            };
+        } catch (RuntimeException e) {
+            return () -> { };
         }
     }
 
