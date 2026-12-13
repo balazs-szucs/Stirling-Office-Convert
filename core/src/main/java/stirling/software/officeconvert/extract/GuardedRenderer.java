@@ -27,6 +27,7 @@ import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.state.PDGraphicsState;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -153,6 +154,17 @@ public class GuardedRenderer extends PDFRenderer {
 
         protected boolean inPattern() {
             return patterns > 0;
+        }
+
+        @Override
+        public void saveGraphicsState() {
+            PDGraphicsState state = getGraphicsState();
+            if (state != null && !state.getCurrentClippingPaths().isEmpty()) {
+                // Collapse the parent clip once so the clone shares its list and cached area;
+                // otherwise each q scope re-intersects the paths and re-sets the device clip.
+                state.getCurrentClippingPath();
+            }
+            super.saveGraphicsState();
         }
 
         @Override
