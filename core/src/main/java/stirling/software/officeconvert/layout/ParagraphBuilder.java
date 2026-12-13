@@ -6,12 +6,10 @@ import static stirling.software.officeconvert.layout.LineTraits.continuesLineNum
 import static stirling.software.officeconvert.layout.LineTraits.continuesNumbering;
 import static stirling.software.officeconvert.layout.LineTraits.endsWithHyphen;
 import static stirling.software.officeconvert.layout.LineTraits.isFillLine;
-import static stirling.software.officeconvert.layout.LineTraits.noneBold;
-import static stirling.software.officeconvert.layout.LineTraits.rtl;
 import static stirling.software.officeconvert.layout.LineTraits.spaceWidth;
-import static stirling.software.officeconvert.layout.LineTraits.startsListItem;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import stirling.software.officeconvert.extract.Glyph;
@@ -43,15 +41,29 @@ public final class ParagraphBuilder {
         }
         LineRoom room = new LineRoom(lines, colLeft, colRight, obstacles);
         ParaDraft para = null;
+        Traits prevTraits = null;
+        Traits openingTraits = null;
+        float[] sortedPitches = new float[4];
+        int pitchCount = 0;
         for (Line line : lines) {
             line.narrowed = room.narrowed(line);
-            if (para == null || breaksBefore(room, para, line, pitch)) {
+            Traits curTraits = new Traits(line);
+            if (para == null
+                    || breaksBefore(room, para, prevTraits, curTraits, openingTraits,
+                            para.lines.size() >= 2 ? sortedPitches[pitchCount / 2] : 0f, pitch)) {
                 para = new ParaDraft(colLeft, colRight);
                 out.add(para);
-            } else if (isHardBreak(room, para.last(), line)) {
-                para.hardBreaks.set(para.lines.size());
+                openingTraits = curTraits;
+                pitchCount = 0;
+            } else {
+                if (isHardBreak(room, para.last(), line)) {
+                    para.hardBreaks.set(para.lines.size());
+                }
+                sortedPitches = insertPitch(sortedPitches, pitchCount, line.baseline - para.last().baseline);
+                pitchCount++;
             }
             para.lines.add(line);
+            prevTraits = curTraits;
         }
         for (ParaDraft p : out) {
             if (block(p)) {
@@ -63,23 +75,26 @@ public final class ParagraphBuilder {
         return out;
     }
 
-    private boolean breaksBefore(LineRoom room, ParaDraft para, Line cur, float ownPitch) {
+    private boolean breaksBefore(LineRoom room, ParaDraft para, Traits prevTraits, Traits curTraits,
+            Traits openingTraits, float medianPitch, float ownPitch) {
         Line prev = para.last();
+        Line cur = curTraits.line;
         float size = Math.max(prev.size, cur.size);
 
         float pitch = cur.baseline - prev.baseline;
-        float expected = para.lines.size() >= 2 ? para.medianPitch() : ownPitch > 0 ? ownPitch : stats.pitchFor(prev.size);
+        float expected = para.lines.size() >= 2 ? medianPitch : ownPitch > 0 ? ownPitch : stats.pitchFor(prev.size);
         if (pitch > expected * 1.28f + 0.8f || pitch < prev.size * 0.5f) {
             return true;
         }
-        if (changesLook(prev, cur, size) || startsListItem(cur) || isFillLine(cur) || isFillLine(prev)
-                || continuesNumbering(para.lines.getFirst(), cur) || continuesLineNumbers(prev, cur)) {
+        if (changesLook(prev, cur, size, prevTraits, curTraits) || curTraits.startsList() || curTraits.fill()
+                || prevTraits.fill() || continuesNumbering(openingTraits.marker(), curTraits.marker())
+                || continuesLineNumbers(prev, cur)) {
             return true;
         }
 
         boolean hyphenated = endsWithHyphen(prev);
-        boolean centred = !room.narrowed(prev) && !room.narrowed(cur) && room.centred(prev) && room.centred(cur);
-        boolean rtl = rtl(prev) && rtl(cur);
+        boolean centred = !prev.narrowed && !cur.narrowed && room.centred(prev) && room.centred(cur);
+        boolean rtl = prevTraits.rtl() && curTraits.rtl();
         float prevRel = startRel(room, prev, rtl);
         float curRel = startRel(room, cur, rtl);
         float bodyRel = para.lines.size() >= 2 ? startRel(room, para.lines.get(1), rtl) : prevRel;
@@ -91,7 +106,7 @@ public final class ParagraphBuilder {
             if (curRel < bodyRel - EDGE && !centred) {
                 return true;
             }
-        } else if (curRel > prevRel + EDGE && !centred && !prev.hasTabs() && !startsListItem(prev)) {
+        } else if (curRel > prevRel + EDGE && !centred && !prev.hasTabs() && !prevTraits.startsList()) {
             if (rtl) {
                 if (prev.x - spaceWidth(prev) - cur.words.getLast().width() > room.left(prev) + EDGE) {
                     return true;
@@ -106,8 +121,8 @@ public final class ParagraphBuilder {
         if (centred || hyphenated) {
             return false;
         }
-        if (rtl(prev) && rtl(cur)) {
-            return rtlBreak(room, prev, cur);
+        if (rtl) {
+            return rtlBreak(room, prev, cur, curTraits.startsList());
         }
         float right = room.narrowed(prev) ? room.wrap(prev) : Math.max(room.wrap(prev), Math.max(prev.right, cur.right));
         Word firstWord = cur.words.getFirst();
@@ -121,16 +136,103 @@ public final class ParagraphBuilder {
         return prev.hasTabs() != cur.hasTabs() && prev.hasTabs();
     }
 
-    private static boolean changesLook(Line prev, Line cur, float size) {
+    private static boolean changesLook(Line prev, Line cur, float size, Traits prevTraits, Traits curTraits) {
         if (Math.abs(cur.size - prev.size) > 0.12f * size) {
             return true;
         }
-        boolean prevAllBold = allBold(prev);
-        boolean curAllBold = allBold(cur);
-        if (prevAllBold != curAllBold && (prevAllBold ? noneBold(cur) : noneBold(prev))) {
+        if (prevTraits.allBold() != curTraits.allBold()
+                && (prevTraits.allBold() ? curTraits.noneBold() : prevTraits.noneBold())) {
             return true;
         }
         return prev.font.mono() != cur.font.mono();
+    }
+
+    private static float[] insertPitch(float[] sorted, int count, float pitch) {
+        if (count == sorted.length) {
+            sorted = Arrays.copyOf(sorted, count == 0 ? 1 : count * 2);
+        }
+        int lo = 0;
+        int hi = count;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (Float.compare(sorted[mid], pitch) < 0) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        System.arraycopy(sorted, lo, sorted, lo + 1, count - lo);
+        sorted[lo] = pitch;
+        return sorted;
+    }
+
+    private static final class Traits {
+
+        final Line line;
+        boolean rtlBase;
+        boolean rtlDone;
+        int startIndex = -1;
+        Marker marker;
+        boolean markerDone;
+        Boolean startsList;
+        Boolean allBold;
+        Boolean fill;
+        Boolean noneBold;
+
+        Traits(Line line) {
+            this.line = line;
+        }
+
+        boolean rtl() {
+            if (!rtlDone) {
+                rtlBase = LineTraits.rtl(line);
+                rtlDone = true;
+            }
+            return rtlBase;
+        }
+
+        int startIndex() {
+            if (startIndex < 0) {
+                startIndex = Marker.startIndex(line, rtl());
+            }
+            return startIndex;
+        }
+
+        Marker marker() {
+            if (!markerDone) {
+                marker = Marker.leading(line, startIndex());
+                markerDone = true;
+            }
+            return marker;
+        }
+
+        boolean startsList() {
+            if (startsList == null) {
+                startsList = LineTraits.startsListItem(line, marker(), startIndex());
+            }
+            return startsList;
+        }
+
+        boolean allBold() {
+            if (allBold == null) {
+                allBold = LineTraits.allBold(line);
+            }
+            return allBold;
+        }
+
+        boolean fill() {
+            if (fill == null) {
+                fill = LineTraits.isFillLine(line);
+            }
+            return fill;
+        }
+
+        boolean noneBold() {
+            if (noneBold == null) {
+                noneBold = LineTraits.noneBold(line);
+            }
+            return noneBold;
+        }
     }
 
     private static float leadingUnit(Word w) {
@@ -142,8 +244,8 @@ public final class ParagraphBuilder {
         return rtl ? room.right(l) - l.right : room.rel(l);
     }
 
-    private static boolean rtlBreak(LineRoom room, Line prev, Line cur) {
-        if (startsListItem(cur)) {
+    private static boolean rtlBreak(LineRoom room, Line prev, Line cur, boolean curStartsList) {
+        if (curStartsList) {
             return true;
         }
         return prev.x - spaceWidth(prev) - cur.words.getLast().width() > room.left(prev) + EDGE;

@@ -86,6 +86,9 @@ public final class ParaDraft {
     }
 
     public float medianPitch() {
+        if (lines.size() == 2) {
+            return lines.get(1).baseline - lines.get(0).baseline;
+        }
         float[] d = new float[lines.size() - 1];
         for (int i = 1; i < lines.size(); i++) {
             d[i - 1] = lines.get(i).baseline - lines.get(i - 1).baseline;
@@ -95,6 +98,19 @@ public final class ParaDraft {
     }
 
     public float size() {
+        if (!lines.isEmpty()) {
+            float first = lines.getFirst().size;
+            boolean uniform = true;
+            for (Line l : lines) {
+                if (Float.compare(l.size, first) != 0) {
+                    uniform = false;
+                    break;
+                }
+            }
+            if (uniform) {
+                return first;
+            }
+        }
         Map<Float, Integer> sizes = new HashMap<>();
         for (Line l : lines) {
             sizes.merge(l.size, l.chars, Integer::sum);

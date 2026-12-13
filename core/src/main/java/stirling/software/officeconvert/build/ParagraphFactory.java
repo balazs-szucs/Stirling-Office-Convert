@@ -38,7 +38,10 @@ final class ParagraphFactory {
     }
 
     float lineHeight(ParaDraft d) {
-        float size = d.size();
+        return lineHeight(d, d.size());
+    }
+
+    float lineHeight(ParaDraft d, float size) {
         if (d.lines.size() >= 2 && d.pitch > 0) {
             return Math.max(d.pitch, size * 0.95f);
         }
@@ -46,11 +49,19 @@ final class ParagraphFactory {
     }
 
     float wordTop(ParaDraft d) {
-        return d.first().baseline - DocStats.WORD_BASELINE * lineHeight(d);
+        return wordTop(d, d.size());
+    }
+
+    float wordTop(ParaDraft d, float size) {
+        return d.first().baseline - DocStats.WORD_BASELINE * lineHeight(d, size);
     }
 
     float wordBottom(ParaDraft d) {
-        return d.last().baseline + (1 - DocStats.WORD_BASELINE) * lineHeight(d);
+        return wordBottom(d, d.size());
+    }
+
+    float wordBottom(ParaDraft d, float size) {
+        return d.last().baseline + (1 - DocStats.WORD_BASELINE) * lineHeight(d, size);
     }
 
     Paragraph paragraph(ParaDraft d, float colLeft, float colRight, float spaceBefore, boolean pageBreak) {
@@ -68,21 +79,22 @@ final class ParagraphFactory {
 
     private Paragraph paragraph(ParaDraft d, float colLeft, float colRight, float spaceBefore, boolean pageBreak,
             boolean flow, boolean markers) {
+        float hostSize = d.size();
+        Marker firstMarker = d.role == ParaDraft.Role.BODY && (flow || markers) ? Marker.leading(d.first()) : null;
         if (flow) {
-            classify(d);
+            classify(d, firstMarker, hostSize);
         }
         Paragraph p = new Paragraph();
         p.pageBreakBefore = pageBreak;
         p.spaceBefore = spaceBefore;
         p.align = d.align;
-        p.sourceTop = wordTop(d);
-        p.sourceBottom = wordBottom(d);
+        p.sourceTop = wordTop(d, hostSize);
+        p.sourceBottom = wordBottom(d, hostSize);
         p.indentLeft = d.left;
         p.indentFirst = d.first;
         p.indentRight = d.right;
-        p.lineHeight = lineHeight(d);
+        p.lineHeight = lineHeight(d, hostSize);
         p.lineRule = LineRule.EXACT;
-        float hostSize = d.size();
         int skip = 0;
         switch (d.role) {
             case TITLE -> p.style = "Title";
@@ -90,7 +102,7 @@ final class ParagraphFactory {
             case LIST -> {
                 skip = 1;
                 p.style = "ListParagraph";
-                applyList(p, d, colLeft);
+                applyList(p, d, colLeft, hostSize);
             }
             default -> p.style = "Normal";
         }
@@ -111,11 +123,13 @@ final class ParagraphFactory {
             if (LogicalOrder.rtlBase(l)) {
                 rtlLines++;
             }
-            anyRtl |= LogicalOrder.hasRtl(l);
+            if (!anyRtl) {
+                anyRtl = LogicalOrder.hasRtl(l);
+            }
         }
         p.bidi = d.rtl || rtlLines * 2 > d.lines.size() || anyRtl && d.align == Align.RIGHT && stats.scripts.rightToLeft();
         boolean markerTab = markers && d.role == ParaDraft.Role.BODY && (d.align == Align.LEFT || d.align == Align.JUSTIFY)
-                && literalMarker(d);
+                && literalMarker(d, firstMarker);
         if (markerTab) {
             hangFromMarker(p, d, colLeft);
         }
@@ -132,12 +146,12 @@ final class ParagraphFactory {
         }
         boolean startSet = p.align == (p.bidi ? Align.RIGHT : Align.LEFT) || p.align == Align.JUSTIFY;
         float slack = fitted ? 0f : standInSlack(d);
+        float widest = 0;
+        for (Line l : d.lines) {
+            widest = Math.max(widest, l.width());
+        }
         if (flow && (d.lines.size() >= 2 || startSet) && slack > 0 && !d.first().unspaced()
                 && !(p.bidi && p.list != null)) {
-            float widest = 0;
-            for (Line l : d.lines) {
-                widest = Math.max(widest, l.width());
-            }
             if (p.bidi) {
                 p.indentLeft -= Math.min(5f, slack * widest);
             } else {
@@ -151,10 +165,6 @@ final class ParagraphFactory {
         }
         p.markStyle = lastStyle(p);
         p.sourceLines = d.lines.size();
-        float widest = 0;
-        for (Line l : d.lines) {
-            widest = Math.max(widest, l.width());
-        }
         p.textWidth = widest;
         return p;
     }
@@ -215,6 +225,9 @@ final class ParagraphFactory {
                     if (g.vertAlign == 0) {
                         min = Math.min(min, g.size);
                         max = Math.max(max, g.size);
+                        if (max > min * 1.25f) {
+                            return true;
+                        }
                     }
                 }
             }
@@ -256,26 +269,22 @@ final class ParagraphFactory {
         return best;
     }
 
-    private void classify(ParaDraft d) {
+    private void classify(ParaDraft d, Marker firstMarker, float size) {
         if (d.role != ParaDraft.Role.BODY) {
             return;
         }
         Line first = d.first();
-        if (first.words.size() >= 2 && startsWithMarker(first)) {
-            Marker m = Marker.leading(first);
-            if (m != null) {
-                d.role = ParaDraft.Role.LIST;
-                d.marker = m;
-                Word next = first.words.get(Marker.nextIndex(first));
-                d.markerTextX = Marker.startIndex(first) > 0 ? d.colRight - next.right : next.x - d.colLeft;
-                return;
-            }
+        if (firstMarker != null && startsWithMarker(first, firstMarker)) {
+            d.role = ParaDraft.Role.LIST;
+            d.marker = firstMarker;
+            Word next = first.words.get(Marker.nextIndex(first));
+            d.markerTextX = Marker.startIndex(first) > 0 ? d.colRight - next.right : next.x - d.colLeft;
+            return;
         }
         int chars = d.chars();
         if (d.lines.size() > 3 || chars > 220) {
             return;
         }
-        float size = d.size();
         boolean bold = d.allBold();
         int level = stats.headingLevel(size, bold);
         if (level == 0) {
@@ -303,8 +312,7 @@ final class ParagraphFactory {
         d.headingLevel = Math.max(1, Math.min(6, hasTitle ? level - 1 : level));
     }
 
-    private static boolean startsWithMarker(Line line) {
-        Marker m = Marker.leading(line);
+    private static boolean startsWithMarker(Line line, Marker m) {
         if (m == null) {
             return false;
         }
@@ -315,9 +323,9 @@ final class ParagraphFactory {
         return m.isBullet() ? gap > 0.15f * line.size : gap > 0.35f * line.size;
     }
 
-    private static boolean literalMarker(ParaDraft d) {
+    private static boolean literalMarker(ParaDraft d, Marker firstMarker) {
         Line first = d.first();
-        return first.words.size() >= 2 && startsWithMarker(first) && !LogicalOrder.rtlBase(first);
+        return firstMarker != null && startsWithMarker(first, firstMarker) && !LogicalOrder.rtlBase(first);
     }
 
     private static void hangFromMarker(Paragraph p, ParaDraft d, float colLeft) {
@@ -335,12 +343,13 @@ final class ParagraphFactory {
         }
     }
 
-    private void applyList(Paragraph p, ParaDraft d, float colLeft) {
-        boolean rtl = Marker.startIndex(d.first()) > 0;
+    private void applyList(Paragraph p, ParaDraft d, float colLeft, float hostSize) {
+        int startIndex = Marker.startIndex(d.first());
+        boolean rtl = startIndex > 0;
         float markerX = rtl ? d.colRight - d.first().right : d.first().x - colLeft;
         float textX = d.markerTextX;
-        Glyph mg = d.first().words.get(Marker.startIndex(d.first())).first();
-        RunStyle markerStyle = RunBuilder.styleOf(mg, d.size());
+        Glyph mg = d.first().words.get(startIndex).first();
+        RunStyle markerStyle = RunBuilder.styleOf(mg, hostSize);
         ListTracker.Slot slot = lists.place(d.marker, markerX, numbering, markerStyle, textX, markerX);
         if (slot == null) {
             return;

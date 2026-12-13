@@ -99,8 +99,10 @@ final class LineTraits {
     }
 
     static boolean continuesNumbering(Line opening, Line cur) {
-        Marker a = leadingMarker(opening);
-        Marker b = leadingMarker(cur);
+        return continuesNumbering(leadingMarker(opening), leadingMarker(cur));
+    }
+
+    static boolean continuesNumbering(Marker a, Marker b) {
         return a != null && b != null && !a.isBullet() && a.kind() == b.kind() && b.value() == a.value() + 1
                 && a.prefix().equals(b.prefix()) && a.suffix().equals(b.suffix()) && !a.suffix().isEmpty();
     }
@@ -139,24 +141,31 @@ final class LineTraits {
     }
 
     static boolean startsListItem(Line line) {
-        Marker m = Marker.leading(line);
+        return startsListItem(line, Marker.leading(line), Marker.startIndex(line));
+    }
+
+    static boolean startsListItem(Line line, Marker m, int startIndex) {
         if (m == null) {
             return false;
         }
-        float gap = Marker.gapAfter(line);
+        float gap = Marker.gapAfter(line, startIndex);
         float size = line.size;
-        boolean tab = Marker.tabAfter(line);
+        boolean tab = Marker.tabAfter(line, startIndex);
         if (m.isBullet()) {
             return gap > 0.15f * size || tab;
         }
-        return tab || gap > 0.35f * size && gap > 1.3f * medianWordGap(line);
+        return tab || gap > 0.35f * size && gap > 1.3f * medianWordGap(line, startIndex);
     }
 
     private static float medianWordGap(Line line) {
+        return medianWordGap(line, Marker.startIndex(line));
+    }
+
+    private static float medianWordGap(Line line, int startIndex) {
         if (line.words.size() < 5) {
             return 0f;
         }
-        int from = Marker.startIndex(line) == 0 ? 2 : 1;
+        int from = startIndex == 0 ? 2 : 1;
         float[] gaps = new float[line.words.size() - 2];
         for (int i = from; i < from + gaps.length; i++) {
             gaps[i - from] = line.words.get(i).x - line.words.get(i - 1).right;

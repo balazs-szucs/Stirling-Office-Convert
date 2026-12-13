@@ -70,7 +70,11 @@ public record Marker(Kind kind, String text, int value, String prefix, String su
     }
 
     public static int startIndex(Line line) {
-        return line.words.size() >= 2 && LogicalOrder.rtlBase(line) ? line.words.size() - 1 : 0;
+        return startIndex(line, LogicalOrder.rtlBase(line));
+    }
+
+    public static int startIndex(Line line, boolean rtlBase) {
+        return line.words.size() >= 2 && rtlBase ? line.words.size() - 1 : 0;
     }
 
     public static int nextIndex(Line line) {
@@ -82,7 +86,13 @@ public record Marker(Kind kind, String text, int value, String prefix, String su
         if (line.words.size() < 2) {
             return null;
         }
-        int s = startIndex(line);
+        return leading(line, startIndex(line));
+    }
+
+    public static Marker leading(Line line, int s) {
+        if (line.words.size() < 2) {
+            return null;
+        }
         Word w = line.words.get(s);
         if (s == 0) {
             return parse(w.text, w.first().font);
@@ -97,13 +107,19 @@ public record Marker(Kind kind, String text, int value, String prefix, String su
     }
 
     public static float gapAfter(Line line) {
-        int s = startIndex(line);
-        int n = nextIndex(line);
+        return gapAfter(line, startIndex(line));
+    }
+
+    public static float gapAfter(Line line, int s) {
+        int n = s == 0 ? 1 : s - 1;
         return s == 0 ? line.words.get(n).x - line.words.get(s).right : line.words.get(s).x - line.words.get(n).right;
     }
 
     public static boolean tabAfter(Line line) {
-        int s = startIndex(line);
+        return tabAfter(line, startIndex(line));
+    }
+
+    public static boolean tabAfter(Line line, int s) {
         return line.gaps[s == 0 ? 1 : s] != Line.SPACE;
     }
 
