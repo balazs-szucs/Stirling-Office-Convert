@@ -91,6 +91,14 @@ final class Rewrite {
 
     private BrotliBudget brotliBudget;
 
+    private record ContentCapture(COSStream stream, Map<COSName, COSBase> replace, byte[] decodedDigest) {}
+
+    private final Map<Integer, ContentCapture> contentCaptures = new LinkedHashMap<>();
+
+    // Dict entries that only describe how a stream is encoded; the writer recomputes them
+    private static final Set<COSName> ENCODING_KEYS = Set.of(COSName.LENGTH, COSName.FILTER,
+            COSName.DECODE_PARMS, COSName.getPDFName("DP"), COSName.getPDFName("DL"));
+
     private Rewrite(Index index, Source source, PdfOptimizer.Options options, Spill spill, boolean encrypted) {
         this.index = index;
         this.source = source;
@@ -186,6 +194,7 @@ final class Rewrite {
             float version = Math.max(cos.getVersion(), objectStreams ? 1.5f : 1.0f);
             COSBase id = trailer.getItem(COSName.ID) instanceof COSObject o ? o.getObject() : trailer.getItem(COSName.ID);
             r.plan(order, roles, new int[] {root, info});
+            r.dedupeContent(roles);
             r.merge(root, info);
             int rootNode = r.rep[root];
             int infoNode = info < 0 ? -1 : r.rep[info];
@@ -489,6 +498,9 @@ final class Rewrite {
             spilled[i] = big.spilled();
             digests[i] = big.digest();
             recorder.record(i, s, big.replace());
+            if (big.decodedDigest() != null) {
+                contentCaptures.put(i, new ContentCapture(s, big.replace(), big.decodedDigest()));
+            }
             recoded++;
             return true;
         }
@@ -509,6 +521,9 @@ final class Rewrite {
         }
         spilled[i] = spill.put(p.data());
         digests[i] = sha.digest(p.data());
+        if (p.decodedDigest() != null) {
+            contentCaptures.put(i, new ContentCapture(s, p.replace(), p.decodedDigest()));
+        }
         boolean wasBrotli = p.recoded() && Filters.brotli(s.getItem(COSName.FILTER))
                 && !Filters.brotli(p.replace().get(COSName.FILTER));
         recorder.record(i, s, p.replace());
@@ -518,6 +533,67 @@ final class Rewrite {
         if (wasBrotli) {
             brotli++;
         }
+    }
+
+    // Content streams in the same role (page-start or other) whose fully decoded bytes and
+    // dictionaries agree apart from encoding entries share the smallest encoded form, so the
+    // merge below can fold them into one object; the merge still decides dict compatibility.
+    private void dedupeContent(Roles roles) throws IOException {
+        try {
+            if (contentCaptures.size() < 2) {
+                return;
+            }
+            Map<String, List<Integer>> groups = new LinkedHashMap<>();
+            for (Map.Entry<Integer, ContentCapture> e : contentCaptures.entrySet()) {
+                int node = e.getKey();
+                Recoder.Kind kind = kind(node, roles);
+                if (kind != Recoder.Kind.CONTENT && kind != Recoder.Kind.PAGE_CONTENT) {
+                    continue;
+                }
+                if (spilled[node] < 0) {
+                    continue;
+                }
+                String key = kind.name() + ':' + java.util.HexFormat.of().formatHex(e.getValue().decodedDigest())
+                        + ':' + contentDictKey(e.getValue().stream());
+                groups.computeIfAbsent(key, k -> new ArrayList<>()).add(node);
+            }
+            for (List<Integer> group : groups.values()) {
+                if (group.size() < 2) {
+                    continue;
+                }
+                group.sort(Comparator.comparingInt((Integer node) -> spill.length(spilled[node]))
+                        .thenComparingInt(Integer::intValue));
+                int repNode = group.get(0);
+                ContentCapture repCapture = contentCaptures.get(repNode);
+                for (int dup : group.subList(1, group.size())) {
+                    PdfFiles.stopIfInterrupted();
+                    spilled[dup] = spilled[repNode];
+                    digests[dup] = digests[repNode] == null ? null : digests[repNode].clone();
+                    recorder.record(dup, contentCaptures.get(dup).stream(), repCapture.replace());
+                }
+            }
+        } finally {
+            contentCaptures.clear();
+        }
+    }
+
+    private String contentDictKey(COSStream s) throws IOException {
+        Bytes out = new Bytes(256);
+        Syntax syntax = new Syntax((ref, sx) -> {
+            sx.out().ascii("<" + index.id(ref.getKey()) + ">");
+            sx.hole();
+        });
+        syntax.into(out);
+        List<Map.Entry<COSName, COSBase>> entries = new ArrayList<>(s.entrySet());
+        entries.sort(Comparator.comparing(e -> e.getKey().getName()));
+        for (Map.Entry<COSName, COSBase> e : entries) {
+            if (ENCODING_KEYS.contains(e.getKey())) {
+                continue;
+            }
+            syntax.name(e.getKey());
+            syntax.value(e.getValue());
+        }
+        return new String(out.toByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1);
     }
 
     private void merge(int root, int info) throws IOException {

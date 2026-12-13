@@ -34,7 +34,9 @@ final class Recoder {
         CONTENT, PAGE_CONTENT, IMAGE, KEEP, TRUETYPE, OTHER
     }
 
-    record Plan(byte[] data, Map<COSName, COSBase> replace, boolean recoded) {}
+    // decodedDigest is the SHA-256 of the fully decoded (pre-rewrite) bytes, for content streams
+    // whose whole filter chain was peeled; null when that is not known.
+    record Plan(byte[] data, Map<COSName, COSBase> replace, boolean recoded, byte[] decodedDigest) {}
 
     private record Candidate(byte[] data, List<COSName> filters, List<COSBase> parms, long cost) {}
 
@@ -87,11 +89,11 @@ final class Recoder {
                 Map<COSName, COSBase> replace = new LinkedHashMap<>();
                 replace.put(DL, null);
                 replace.put(COSName.LENGTH, COSInteger.get(trimmed.length));
-                return new Plan(trimmed, replace, true);
+                return new Plan(trimmed, replace, true, null);
             }
         }
         if (!job.chained || kind == Kind.KEEP && !filters.contains(Filters.BROTLI_DECODE)) {
-            return original(raw);
+            return original(raw, null);
         }
         byte[] data = raw;
         int peeled = 0;
@@ -103,12 +105,15 @@ final class Recoder {
                 peeled++;
             }
         } catch (Filters.TooLarge e) {
-            return new Plan(null, null, false);
+            return new Plan(null, null, false, null);
         } catch (Filters.Undecodable e) {
-            return original(raw);
+            return original(raw, null);
         }
         List<COSName> rest = filters.subList(peeled, filters.size());
         List<COSBase> restParms = parms.subList(peeled, parms.size());
+        // Fully decoded bytes before any rewrite, when every filter was peeled
+        byte[] decodedDigest = (kind == Kind.CONTENT || kind == Kind.PAGE_CONTENT) && rest.isEmpty()
+                ? sha256(data) : null;
         boolean tidied = false;
         if (kind == Kind.TRUETYPE && rest.isEmpty()) {
             byte[] tidy = Sfnt.tidy(data);
@@ -180,7 +185,7 @@ final class Recoder {
         byte[] flated = rest.isEmpty() ? Deflate.best(flateInput, quick, effort) : quick;
         best = better(best, candidate(flated, flateFilters, flateParms));
         if (best.data == raw) {
-            return original(raw);
+            return original(raw, decodedDigest);
         }
         Map<COSName, COSBase> replace = new LinkedHashMap<>();
         replace.put(COSName.FILTER, filterValue(best.filters));
@@ -190,7 +195,15 @@ final class Recoder {
             replace.put(LENGTH1, COSInteger.get(decodedLength));
         }
         replace.put(COSName.LENGTH, COSInteger.get(best.data.length));
-        return new Plan(best.data, replace, true);
+        return new Plan(best.data, replace, true, decodedDigest);
+    }
+
+    static byte[] sha256(byte[] data) {
+        try {
+            return java.security.MessageDigest.getInstance("SHA-256").digest(data);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     // Same bytes as readNBytes(limit), but one buffer sized from the declared length instead of 16 KB chunks
@@ -246,10 +259,10 @@ final class Recoder {
         return data;
     }
 
-    private static Plan original(byte[] raw) {
+    private static Plan original(byte[] raw, byte[] decodedDigest) {
         Map<COSName, COSBase> replace = new LinkedHashMap<>();
         replace.put(COSName.LENGTH, COSInteger.get(raw.length));
-        return new Plan(raw, replace, false);
+        return new Plan(raw, replace, false, decodedDigest);
     }
 
     private static int imageRows(COSStream s) {

@@ -23,7 +23,8 @@ import stirling.software.officeconvert.extract.PdfFiles;
 
 final class Streamed {
 
-    record Result(int spilled, byte[] digest, Map<COSName, COSBase> replace) {}
+    // decodedDigest is the SHA-256 of the fully decoded bytes, before any predictor re-encoding
+    record Result(int spilled, byte[] digest, Map<COSName, COSBase> replace, byte[] decodedDigest) {}
 
     private static final int MAX_ROW_BYTES = (int) Math.max(1024,
             Math.min(8 << 20, Runtime.getRuntime().maxMemory() / (Rewrite.MAX_THREADS * 64L)));
@@ -31,6 +32,14 @@ final class Streamed {
     private static final long MAX_DECODED_BYTES = Math.min(512L << 20, 4 * Recoder.MAX_DECODED_BYTES);
 
     private Streamed() {}
+
+    private static MessageDigest newSha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     static Result recode(COSStream s, Recoder.Kind kind, Predictors.Layout image, int rows, Spill spill,
             MessageDigest sha, PdfOptimizer.Effort effort) throws IOException {
@@ -76,9 +85,11 @@ final class Streamed {
         Deflater deflater = new Deflater(6);
         Inflater inflater = filters.isEmpty() ? null : new Inflater();
         boolean clean;
+        Rows rowsOut = null;
         try (InputStream in = s.createRawInputStream();
                 OutputStream z = new DeflaterOutputStream(w, deflater, 1 << 16)) {
             Rows out = new Rows(z, target, maxDecodedBytes);
+            rowsOut = out;
             byte[] buf = new byte[1 << 16];
             byte[] chunk = new byte[1 << 16];
             RowsIn rowsIn = given == null ? null : new RowsIn(given);
@@ -128,7 +139,8 @@ final class Streamed {
         replace.put(COSName.DECODE_PARMS, target == null ? null : Recoder.predictorParms(target));
         replace.put(COSName.getPDFName("DL"), null);
         replace.put(COSName.LENGTH, COSInteger.get(w.length()));
-        return new Result(index, sha.digest(), replace);
+        return new Result(index, sha.digest(), replace,
+                rowsOut == null ? null : rowsOut.decodedDigest());
     }
 
     private static final class RowsIn {
@@ -208,12 +220,19 @@ final class Streamed {
 
         private long written;
 
+        private final MessageDigest decodedSha;
+
         Rows(OutputStream out, Predictors.Layout layout, long limit) {
             this.out = out;
             this.layout = layout;
             this.limit = limit;
             this.row = layout == null ? null : new byte[layout.rowBytes()];
             this.prev = layout == null ? null : new byte[layout.rowBytes()];
+            this.decodedSha = newSha256();
+        }
+
+        byte[] decodedDigest() {
+            return decodedSha.digest();
         }
 
         void write(byte[] data, int off, int len) throws IOException {
@@ -222,6 +241,7 @@ final class Streamed {
                 throw new IOException("The decoded stream exceeds the streaming rewrite limit");
             }
             written += len;
+            decodedSha.update(data, off, len);
             if (layout == null) {
                 out.write(data, off, len);
                 return;
