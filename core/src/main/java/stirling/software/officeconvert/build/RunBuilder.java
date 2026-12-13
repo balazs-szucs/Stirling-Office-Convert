@@ -602,7 +602,14 @@ final class RunBuilder {
                 boolean fromRight = start > 0 && Marker.startIndex(line) > 0;
                 int from = fromRight ? 0 : start;
                 int to = fromRight ? line.words.size() - start : line.words.size();
-                appendLogical(sink, line, from, to, hostSize, p.bidi || LogicalOrder.rtlBase(line));
+                boolean rtlBase = p.bidi || LogicalOrder.rtlBase(line);
+                if (!p.bidi && p.align == Paragraph.Align.LEFT && line.x - colLeft <= 1.8f
+                        && line.right < colRight - 1.8f) {
+                    // Flush with the left edge and short of the right: the line starts at the left, so its base
+                    // is left to right even when a right-to-left word in it has more glyphs than the Latin before it
+                    rtlBase = false;
+                }
+                appendLogical(sink, line, from, to, hostSize, rtlBase);
                 continue;
             }
             for (int wi = start; wi < line.words.size(); wi++) {

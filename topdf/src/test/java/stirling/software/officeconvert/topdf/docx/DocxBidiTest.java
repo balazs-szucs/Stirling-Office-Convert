@@ -6,17 +6,22 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.text.Bidi;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import stirling.software.officeconvert.topdf.font.FontFace;
 import stirling.software.officeconvert.topdf.font.FontLibrary;
 
 class DocxBidiTest {
@@ -25,6 +30,8 @@ class DocxBidiTest {
     Path dir;
 
     private record Glyph(String text, float x, float right, float y) {}
+
+    private record PlacedBracket(String unicode, float x, float y, int code, PDType0Font font) {}
 
     private static String rtlParagraph(String jc, String text) {
         String align = jc == null ? "" : "<w:jc w:val=\"" + jc + "\"/>";
@@ -297,5 +304,118 @@ class DocxBidiTest {
         }
         assertEquals(1, fonts.size(), fonts.toString());
         return fonts.get(0);
+    }
+
+    private record NeutralCase(String logical, boolean rtl) {}
+
+    // Spaces, brackets, punctuation and numbers between Hebrew, Arabic and Latin runs, set in a
+    // right-to-left or a left-to-right paragraph: the glyphs must stand in the visual order the
+    // Unicode algorithm gives the logical text. Extracted text keeps the logical character of each
+    // glyph, so brackets are compared by position here and by glyph shape in the next test.
+    @Test
+    void neutralsBetweenScriptsTakeTheirVisualOrder() throws IOException {
+        String hebrew1 = "\u05E9\u05DC\u05D5\u05DD";
+        String hebrew2 = "\u05E2\u05D5\u05DC\u05DD";
+        String arabic1 = "\u0645\u0631\u062D\u0628\u0627";
+        String arabic2 = "\u0628\u0627\u0644\u0639\u0627\u0644\u0645";
+        List<NeutralCase> cases = List.of(
+                new NeutralCase(hebrew1 + " 123", true),
+                new NeutralCase(hebrew1 + " 123 " + hebrew2, true),
+                new NeutralCase(hebrew1 + " 12.5% " + hebrew2, true),
+                new NeutralCase("\u05DE\u05D7\u05D9\u05E8 50% \u05D4\u05D5\u05D0", true),
+                new NeutralCase(hebrew1 + " 1,234.56 " + hebrew2, true),
+                new NeutralCase("\u05D8\u05DC\u05E4\u05D5\u05DF +972-3-555", true),
+                new NeutralCase(hebrew1 + " " + hebrew2 + ".", true),
+                new NeutralCase("(" + hebrew1 + " " + hebrew2, true),
+                new NeutralCase(hebrew1 + " (abc) " + hebrew2, true),
+                new NeutralCase(hebrew1 + " (123) " + hebrew2, true),
+                new NeutralCase(arabic1 + " (abc) " + arabic2, true),
+                new NeutralCase(arabic1 + " (\u0645\u062B\u0627\u0644) " + arabic2, true),
+                new NeutralCase(arabic1 + " \u0661\u0662\u0663 " + arabic2, true),
+                new NeutralCase("\u0631\u0642\u0645:12345", true),
+                new NeutralCase("abc (" + hebrew1 + ") def", false),
+                new NeutralCase("abc: " + hebrew1, false),
+                new NeutralCase("abc " + hebrew1 + " 456 def", false));
+        List<String> wrong = new ArrayList<>();
+        for (NeutralCase c : cases) {
+            String body = c.rtl() ? rtlParagraph(null, c.logical())
+                    : "<w:p><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/></w:rPr>"
+                            + "<w:t xml:space=\"preserve\">" + DocxDoc.escape(c.logical()) + "</w:t></w:r></w:p>";
+            List<Glyph> glyphs = glyphs("neutrals", body);
+            glyphs.sort(Comparator.comparingDouble(Glyph::x));
+            StringBuilder got = new StringBuilder();
+            for (Glyph g : glyphs) {
+                if (!g.text().isBlank()) {
+                    got.append(g.text());
+                }
+            }
+            String want = visualOrder(c.logical(), c.rtl());
+            if (!want.contentEquals(got)) {
+                wrong.add("rtl=" + c.rtl() + " logical=" + c.logical() + " want=" + want + " got=" + got);
+            }
+        }
+        assertEquals(List.of(), wrong);
+    }
+
+    private static String visualOrder(String text, boolean rtl) {
+        Bidi bidi = new Bidi(text, rtl ? Bidi.DIRECTION_RIGHT_TO_LEFT : Bidi.DIRECTION_LEFT_TO_RIGHT);
+        int n = text.length();
+        byte[] levels = new byte[n];
+        Integer[] order = new Integer[n];
+        for (int i = 0; i < n; i++) {
+            levels[i] = (byte) bidi.getLevelAt(i);
+            order[i] = i;
+        }
+        Bidi.reorderVisually(levels, 0, order, 0, n);
+        StringBuilder out = new StringBuilder();
+        for (int i : order) {
+            if (text.charAt(i) != ' ') {
+                out.append(text.charAt(i));
+            }
+        }
+        return out.toString();
+    }
+
+    @Test
+    void bracketsAtOddLevelsAreDrawnMirrored() throws IOException {
+        FontFace face = FontLibrary.system().find("Arial", false, false);
+        assumeTrue(face != null && face.shapeable() && face.covers('(') && face.covers(')'), "no shapeable Arial here");
+        String rtl = rtlParagraph(null, "\u05E9\u05DC\u05D5\u05DD (abc) \u05E2\u05D5\u05DC\u05DD");
+        String ltr = "<w:p><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/></w:rPr>"
+                + "<w:t>(abc)</w:t></w:r></w:p>";
+        DocxDoc.Rendered r = DocxDoc.render(dir, "bracketmirror", new DocxDoc().body(rtl + ltr).bytes());
+        List<PlacedBracket> brackets = new ArrayList<>();
+        try (PDDocument d = r.open()) {
+            new PDFTextStripper() {
+                @Override
+                protected void writeString(String text, List<TextPosition> positions) {
+                    for (TextPosition p : positions) {
+                        if (p.getUnicode().equals("(") || p.getUnicode().equals(")")) {
+                            brackets.add(new PlacedBracket(p.getUnicode(), p.getXDirAdj(), p.getYDirAdj(),
+                                    p.getCharacterCodes()[0], (PDType0Font) p.getFont()));
+                        }
+                    }
+                }
+            }.getText(d);
+        }
+        assertEquals(4, brackets.size(), brackets.toString());
+        brackets.sort(Comparator.comparingDouble(PlacedBracket::y).thenComparingDouble(PlacedBracket::x));
+        List<PlacedBracket> rtlBrackets = new ArrayList<>(brackets.subList(0, 2));
+        List<PlacedBracket> ltrBrackets = new ArrayList<>(brackets.subList(2, 4));
+        rtlBrackets.sort(Comparator.comparingDouble(PlacedBracket::x));
+        ltrBrackets.sort(Comparator.comparingDouble(PlacedBracket::x));
+        assertEquals("(", ltrBrackets.get(0).unicode());
+        assertEquals(")", ltrBrackets.get(1).unicode());
+        // The bracket drawn left of abc in the right-to-left line is the logical closing bracket; at an
+        // odd level it takes the opening bracket's glyph, and the other way round on its right. The
+        // left-to-right line below sets the same font's unmirrored glyphs for comparison.
+        assertEquals(")", rtlBrackets.get(0).unicode());
+        assertEquals(gid(ltrBrackets.get(0)), gid(rtlBrackets.get(0)), brackets.toString());
+        assertEquals("(", rtlBrackets.get(1).unicode());
+        assertEquals(gid(ltrBrackets.get(1)), gid(rtlBrackets.get(1)), brackets.toString());
+    }
+
+    private static int gid(PlacedBracket p) throws IOException {
+        return ((PDCIDFontType2) p.font().getDescendantFont()).codeToGID(p.code());
     }
 }

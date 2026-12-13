@@ -113,7 +113,11 @@ final class ParagraphFactory {
             }
             anyRtl |= LogicalOrder.hasRtl(l);
         }
-        p.bidi = d.rtl || rtlLines * 2 > d.lines.size() || anyRtl && d.align == Align.RIGHT && stats.scripts.rightToLeft();
+        // A paragraph flush with the left edge is left aligned: a longer right-to-left word in it does not
+        // turn its base direction, however many of its lines the glyph count alone would call right-to-left
+        boolean flushLeft = d.align == Align.LEFT && d.left <= 1.8f;
+        p.bidi = d.rtl || !flushLeft && rtlLines * 2 > d.lines.size()
+                || anyRtl && d.align == Align.RIGHT && stats.scripts.rightToLeft();
         boolean markerTab = markers && d.role == ParaDraft.Role.BODY && (d.align == Align.LEFT || d.align == Align.JUSTIFY)
                 && literalMarker(d);
         if (markerTab) {
