@@ -56,6 +56,17 @@ final class Cleanup {
                 scanned.put(streams, usage);
             }
             Resolver.Found r = c.resources() == null ? null : resolver.find(c.resources());
+            if ((r == null || !(r.value() instanceof COSDictionary)) && c.widget() && dr != null
+                    && usage.complete() && usage.any()) {
+                // A widget appearance without its own Resources draws through the form defaults,
+                // but only when every name it uses is actually defined there; otherwise keep the
+                // old bail-out below rather than prune resources it may resolve through the page.
+                Resolver.Found fallback = resolver.find(dr);
+                if (fallback != null && fallback.value() instanceof COSDictionary fallbackRes
+                        && resolves(resolver, index, fallback, fallbackRes, usage)) {
+                    r = fallback;
+                }
+            }
             if (r == null || !(r.value() instanceof COSDictionary res)) {
                 if (!usage.complete() || usage.any()) {
                     return Map.of();
@@ -112,6 +123,21 @@ final class Cleanup {
             }
         }
         return removals;
+    }
+
+    private static boolean resolves(Resolver resolver, Index index, Resolver.Found found,
+            COSDictionary res, Content.Usage usage) throws IOException {
+        for (Content.Category category : Content.Category.values()) {
+            Set<COSName> used = usage.names().getOrDefault(category, Set.of());
+            if (used.isEmpty()) {
+                continue;
+            }
+            Sub sub = sub(resolver, index, found.loc(), res, category.key);
+            if (sub == null || !sub.dict().keySet().containsAll(used)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     static Sub sub(Resolver resolver, Index index, Roles.Loc at, COSDictionary res, COSName key)

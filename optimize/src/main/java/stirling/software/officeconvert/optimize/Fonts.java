@@ -143,6 +143,19 @@ final class Fonts {
     private Map<Integer, Integer> usage(Roles roles, Resolver resolver, Roles.Loc dr) throws IOException {
         Map<Roles.Loc, Map<COSName, Integer>> subs = new HashMap<>();
         Set<Roles.Loc> known = new HashSet<>();
+        // Widget appearances without their own Resources resolve font names through the
+        // AcroForm default resources, as viewers do when they draw a field.
+        Map<COSName, Integer> drNames = Map.of();
+        if (dr != null) {
+            Resolver.Found found = resolver.find(dr);
+            if (found != null && found.value() instanceof COSDictionary d) {
+                Cleanup.Sub sub = Cleanup.sub(resolver, index, found.loc(), d, COSName.FONT);
+                if (sub != null) {
+                    drNames = names(sub);
+                }
+            }
+        }
+        Set<Integer> widgetFonts = new HashSet<>();
         int count = 0;
         for (Roles.Context c : roles.contexts) {
             if ((++count & 63) == 0) {
@@ -156,6 +169,7 @@ final class Fonts {
                 sub = Cleanup.sub(resolver, index, r.loc(), res, COSName.FONT);
             }
             Map<COSName, Integer> names = sub == null ? Map.of() : names(sub);
+            Map<COSName, Integer> drForWidget = drNames;
             byte[] data = Cleanup.content(source, index, c.streams(), budget);
             if (data == null) {
                 return null;
@@ -163,7 +177,16 @@ final class Fonts {
             Set<COSName> states = new HashSet<>();
             boolean read = Content.text(data, (name, text) -> {
                 Integer id = names.get(name);
-                return id != null && record(id, text);
+                if (id == null && c.widget()) {
+                    id = drForWidget.get(name);
+                }
+                if (id == null) {
+                    return false;
+                }
+                if (c.widget()) {
+                    widgetFonts.add(id);
+                }
+                return record(id, text);
             }, states);
             if (!read || setsFont(res, states)) {
                 return null;
@@ -191,6 +214,21 @@ final class Fonts {
         for (Map<COSName, Integer> names : subs.values()) {
             for (int id : names.values()) {
                 accounted.merge(id, 1, Integer::sum);
+            }
+        }
+        // The DR entry above is removed from subs like any outside reference. When a widget
+        // appearance actually shows glyphs of that font, the DR reference is accounted for by
+        // those glyphs, so count it back; fonts the form defaults merely name stay unaccounted
+        // and are left whole for text a user has yet to enter.
+        for (int id : widgetFonts) {
+            int drCount = 0;
+            for (int value : drNames.values()) {
+                if (value == id) {
+                    drCount++;
+                }
+            }
+            if (drCount > 0) {
+                accounted.merge(id, drCount, Integer::sum);
             }
         }
         return accounted;

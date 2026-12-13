@@ -44,7 +44,9 @@ final class Roles {
         }
     }
 
-    record Context(int[] streams, Loc resources) {}
+    record Context(int[] streams, Loc resources, boolean widget) {}
+
+    private record Appearance(Loc ap, boolean widget) {}
 
     private record Page(Loc kids, Loc contents, Loc resources, boolean leaf, boolean typed) {}
 
@@ -89,7 +91,9 @@ final class Roles {
 
     private final List<Type3> type3 = new ArrayList<>();
 
-    private final List<Loc> appearances = new ArrayList<>();
+    private final List<Appearance> appearances = new ArrayList<>();
+
+    private final Set<Integer> widgetAppearances = new HashSet<>();
 
     final Set<Integer> indirect = new HashSet<>();
 
@@ -240,7 +244,8 @@ final class Roles {
             if (ap.path.length == 0) {
                 indirect.add(ap.holder);
             }
-            appearances.add(ap);
+            boolean widget = COSName.WIDGET.equals(d.getCOSName(COSName.SUBTYPE)) || d.containsKey(FT);
+            appearances.add(new Appearance(ap, widget));
         }
     }
 
@@ -250,21 +255,8 @@ final class Roles {
         if (top != null && top.loc().path.length == 0) {
             walkPages(r, top.loc().holder);
         }
-        for (int f : forms) {
-            context(f, streamResources.get(f));
-        }
-        for (Type3 t : type3) {
-            Resolver.Found procs = t.charProcs == null ? null : r.find(t.charProcs);
-            if (procs != null && procs.value() instanceof COSDictionary d) {
-                for (COSBase v : d.getValues()) {
-                    if (v instanceof COSObject o && o.getKey() != null) {
-                        context(index.id(o.getKey()), t.resources);
-                    }
-                }
-            }
-        }
-        for (Loc ap : appearances) {
-            Resolver.Found found = r.find(ap);
+        for (Appearance entry : appearances) {
+            Resolver.Found found = r.find(entry.ap());
             if (found == null || !(found.value() instanceof COSDictionary d)) {
                 continue;
             }
@@ -273,7 +265,7 @@ final class Roles {
                 if (v instanceof COSObject o && o.getKey() != null) {
                     int id = index.id(o.getKey());
                     if (index.kind(id) == Index.STREAM) {
-                        appearance(id);
+                        appearance(id, entry.widget());
                         continue;
                     }
                     indirect.add(id);
@@ -284,37 +276,53 @@ final class Roles {
                         if (state instanceof COSObject so && so.getKey() != null) {
                             int sid = index.id(so.getKey());
                             if (index.kind(sid) == Index.STREAM) {
-                                appearance(sid);
+                                appearance(sid, entry.widget());
                             }
                         }
                     }
                 }
             }
         }
-    }
-
-    private void appearance(int stream) {
-        drawnElsewhere.add(stream);
-        if (!content.contains(stream)) {
-            context(stream, streamResources.get(stream));
+        for (int f : forms) {
+            context(f, streamResources.get(f), widgetAppearances.contains(f));
+        }
+        for (Type3 t : type3) {
+            Resolver.Found procs = t.charProcs == null ? null : r.find(t.charProcs);
+            if (procs != null && procs.value() instanceof COSDictionary d) {
+                for (COSBase v : d.getValues()) {
+                    if (v instanceof COSObject o && o.getKey() != null) {
+                        context(index.id(o.getKey()), t.resources, false);
+                    }
+                }
+            }
         }
     }
 
-    private void context(int stream, Loc resources) {
+    private void appearance(int stream, boolean widget) {
         drawnElsewhere.add(stream);
-        pageContext(stream, resources);
+        if (widget) {
+            widgetAppearances.add(stream);
+        }
+        if (!content.contains(stream)) {
+            context(stream, streamResources.get(stream), widget);
+        }
+    }
+
+    private void context(int stream, Loc resources, boolean widget) {
+        drawnElsewhere.add(stream);
+        pageContext(stream, resources, widget);
     }
 
     boolean startsInDefaultState(int stream) {
         return pageFirst.contains(stream) && !drawnElsewhere.contains(stream);
     }
 
-    private void pageContext(int stream, Loc resources) {
+    private void pageContext(int stream, Loc resources, boolean widget) {
         if (index.kind(stream) != Index.STREAM) {
             return;
         }
         content.add(stream);
-        contexts.add(new Context(new int[] {stream}, resources));
+        contexts.add(new Context(new int[] {stream}, resources, widget));
     }
 
     private void walkPages(Resolver r, int top) throws IOException {
@@ -351,7 +359,7 @@ final class Roles {
             }
             if (contents.loc().path.length == 0 && index.kind(contents.loc().holder) == Index.STREAM) {
                 pageFirst.add(contents.loc().holder);
-                pageContext(contents.loc().holder, pageRes);
+                pageContext(contents.loc().holder, pageRes, false);
             } else if (contents.value() instanceof COSArray a) {
                 int[] streams = new int[a.size()];
                 boolean whole = true;
@@ -366,7 +374,7 @@ final class Roles {
                     }
                 }
                 if (whole && streams.length > 0) {
-                    contexts.add(new Context(streams, pageRes));
+                    contexts.add(new Context(streams, pageRes, false));
                 }
             }
         }
