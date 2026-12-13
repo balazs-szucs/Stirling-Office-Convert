@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.zip.ZipOutputStream;
 
+import stirling.software.officeconvert.topdf.pdf.PageSize;
+
 final class SheetXml {
 
     static final String MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -59,15 +61,47 @@ final class SheetXml {
             + "<oddFooter>&amp;C&amp;\"" + ColumnWidths.FONT + ",Regular\"&amp;10Page &amp;P</oddFooter>"
             + "</headerFooter>";
 
+    // The page the sheet prints on: the default above, or the caller's paper and margin where given (margins in
+    // inches, the paper's sides in points, so the size lands exactly); each part falls back on its own
+    static String page(PageSize paper, Float marginPt) {
+        if (paper == null && marginPt == null) {
+            return PAGE;
+        }
+        PageSize p = paper == null ? PageSize.A4 : paper;
+        double side = marginPt == null ? Double.NaN : marginPt / 72.0;
+        double hf = marginPt == null ? Double.NaN : Math.min(56.69, marginPt * 0.75) / 72.0;
+        return "<pageMargins left=\"" + inches(marginPt == null ? 0.77768 : side)
+                + "\" right=\"" + inches(marginPt == null ? 0.787401574803 : side)
+                + "\" top=\"" + inches(marginPt == null ? 0.787401574803 : side)
+                + "\" bottom=\"" + inches(marginPt == null ? 1.082677165354 : side)
+                + "\" header=\"" + inches(marginPt == null ? 0.787401574803 : hf)
+                + "\" footer=\"" + inches(marginPt == null ? 0.787401574803 : hf) + "\"/>"
+                + "<pageSetup paperWidth=\"" + format(p.width()) + "pt\" paperHeight=\"" + format(p.height())
+                + "pt\" orientation=\"portrait\"/><headerFooter>"
+                + "<oddFooter>&amp;C&amp;\"" + ColumnWidths.FONT + ",Regular\"&amp;10Page &amp;P</oddFooter>"
+                + "</headerFooter>";
+    }
+
+    private static String inches(double v) {
+        return String.format(Locale.ROOT, "%.6f", v);
+    }
+
     private final Writer out;
 
     private final ColumnWidths widths;
 
+    private final String page;
+
     private final StringBuilder buf = new StringBuilder(1 << 12);
 
     SheetXml(Writer out, ColumnWidths widths) {
+        this(out, widths, null, null);
+    }
+
+    SheetXml(Writer out, ColumnWidths widths, PageSize paper, Float marginPt) {
         this.out = out;
         this.widths = widths;
+        this.page = page(paper, marginPt);
     }
 
     static void packageParts(ZipOutputStream zip, String sheetName) throws IOException {
@@ -91,7 +125,7 @@ final class SheetXml {
         double used = 0;
         for (int c = 0; c <= last; c++) {
             double w = widths.points(c);
-            if (used > 0 && used + w > ColumnWidths.PRINTABLE_WIDTH) {
+            if (used > 0 && used + w > widths.printableWidth()) {
                 bands++;
                 used = 0;
             }
@@ -157,7 +191,7 @@ final class SheetXml {
     }
 
     void end() throws IOException {
-        buf.append("</sheetData>").append(PAGE).append("</worksheet>");
+        buf.append("</sheetData>").append(page).append("</worksheet>");
         flush();
     }
 
@@ -165,10 +199,11 @@ final class SheetXml {
         double[] chars = new double[widths.columns()];
         double target = 0;
         long drawn = 0;
+        long maxPixels = (long) Math.floor(widths.printableWidth() / ColumnWidths.OUR_PIXEL);
         for (int c = 0; c < chars.length; c++) {
             target += widths.points(c);
             long edge = Math.round(target / ColumnWidths.OUR_PIXEL);
-            long px = Math.max(1, Math.min(MAX_COLUMN_PIXELS, edge - drawn));
+            long px = Math.max(1, Math.min(maxPixels, edge - drawn));
             drawn += px;
             chars[c] = Math.floor(px * 256.0 / 7) / 256;
         }

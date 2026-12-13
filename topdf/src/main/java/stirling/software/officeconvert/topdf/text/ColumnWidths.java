@@ -31,6 +31,8 @@ final class ColumnWidths {
 
     private final FontFace face;
 
+    private final double printableWidth;
+
     private final int[] cache = new int[CACHED];
 
     private int[] longest = new int[16];
@@ -44,9 +46,19 @@ final class ColumnWidths {
     private int columns;
 
     ColumnWidths(FontLibrary fonts) {
+        this(fonts, PRINTABLE_WIDTH);
+    }
+
+    ColumnWidths(FontLibrary fonts, double printableWidth) {
         this.fonts = fonts;
         this.face = fonts.find(FONT, false, false);
+        this.printableWidth = printableWidth;
         Arrays.fill(cache, -1);
+    }
+
+    /** How wide a printed column may be on this caller's page, in points. */
+    double printableWidth() {
+        return printableWidth;
     }
 
     void add(int col, String shown) {
@@ -87,12 +99,12 @@ final class ColumnWidths {
             return DEFAULT_WIDTH;
         }
         int px = multiline[col] ? widest[col] : longestPixels[col];
-        return Math.min(PRINTABLE_WIDTH, loPoints(px));
+        return Math.min(printableWidth, loPoints(px));
     }
 
     boolean overflows(String text) {
-        return text.indexOf('\n') >= 0 || loPoints(pixels(text)) > PRINTABLE_WIDTH
-                && printedPoints(text) + CELL_PADDING > PRINTABLE_WIDTH;
+        return text.indexOf('\n') >= 0 || loPoints(pixels(text)) > printableWidth
+                && printedPoints(text) + CELL_PADDING > printableWidth;
     }
 
     double printedPoints(String text) {

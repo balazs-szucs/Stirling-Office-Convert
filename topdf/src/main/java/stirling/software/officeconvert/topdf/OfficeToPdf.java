@@ -158,14 +158,20 @@ public final class OfficeToPdf {
     }
 
     /** {@code password} opens a password protected document; it is never written anywhere, nor printed by
-     * {@link #toString()}. A null {@code locale}, {@code zone} or {@code clock} means the host's. */
+     * {@link #toString()}. A null {@code locale}, {@code zone} or {@code clock} means the host's. A null
+     * {@code paperSize} or {@code marginPt} leaves each path's own page in place; given, they fill in only the
+     * geometry a source does not state itself (see {@link #paperSize(PageSize)}). */
     public record Options(Duration timeout, List<Path> fontDirs, int maxPages, long maxScratchBytes, FontSet fonts,
             String displayName, String password, HtmlAssets htmlAssets, boolean allowPackages, boolean tableOfContents,
-            boolean pageNumbers, float zoom, Locale locale, ZoneId zone, Clock clock, MailAttachments mailAttachments) {
+            boolean pageNumbers, float zoom, Locale locale, ZoneId zone, Clock clock, MailAttachments mailAttachments,
+            PageSize paperSize, Float marginPt) {
 
         public static final float MIN_ZOOM = 0.1f;
 
         public static final float MAX_ZOOM = 8f;
+
+        /** The widest margin a caller may ask for, in points (20 inches); paths clamp it to the page it lands on. */
+        public static final float MAX_MARGIN_PT = 1440f;
 
         public static final int DEFAULT_MAX_PAGES = 10_000;
 
@@ -196,13 +202,21 @@ public final class OfficeToPdf {
             if (!(zoom >= MIN_ZOOM && zoom <= MAX_ZOOM)) {
                 throw new IllegalArgumentException("The zoom must be " + MIN_ZOOM + " to " + MAX_ZOOM + ", was " + zoom);
             }
+            if (marginPt != null && !(marginPt >= 0 && marginPt <= MAX_MARGIN_PT)) {
+                throw new IllegalArgumentException("The margin must be 0 to " + MAX_MARGIN_PT + " pt, was " + marginPt);
+            }
+            if (paperSize != null && marginPt != null
+                    && 2 * marginPt > Math.min(paperSize.width(), paperSize.height()) - 18) {
+                throw new IllegalArgumentException("A margin of " + marginPt + " pt leaves no room on a page of "
+                        + paperSize.width() + "x" + paperSize.height() + " pt");
+            }
         }
 
         public Options(Duration timeout, List<Path> fontDirs, int maxPages, long maxScratchBytes, FontSet fonts,
                 String displayName, String password, HtmlAssets htmlAssets, boolean allowPackages,
                 boolean tableOfContents, boolean pageNumbers, float zoom) {
             this(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets, allowPackages,
-                    tableOfContents, pageNumbers, zoom, null, null, null, null);
+                    tableOfContents, pageNumbers, zoom, null, null, null, null, null, null);
         }
 
         public Options(Duration timeout, List<Path> fontDirs, int maxPages, long maxScratchBytes, FontSet fonts,
@@ -247,87 +261,132 @@ public final class OfficeToPdf {
 
         public Options timeout(Duration limit) {
             return new Options(limit, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock,
+                    mailAttachments, paperSize, marginPt);
         }
 
         public Options fontDirs(List<Path> dirs) {
             return new Options(timeout, dirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock,
+                    mailAttachments, paperSize, marginPt);
         }
 
         public Options fonts(FontSet set) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, set, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock,
+                    mailAttachments, paperSize, marginPt);
         }
 
         public Options maxPages(int pages) {
             return new Options(timeout, fontDirs, pages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock,
+                    mailAttachments, paperSize, marginPt);
         }
 
         /** Bounds the PDF being written; temporary copies of the input are not counted. */
         public Options maxScratchBytes(long bytes) {
             return new Options(timeout, fontDirs, maxPages, bytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock,
+                    mailAttachments, paperSize, marginPt);
         }
 
         public Options displayName(String name) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, name, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock,
+                    mailAttachments, paperSize, marginPt);
         }
 
         public Options password(String secret) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, secret, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock,
+                    mailAttachments, paperSize, marginPt);
         }
 
         public Options htmlAssets(HtmlAssets assets) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, assets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock,
+                    mailAttachments, paperSize, marginPt);
         }
 
         /** Gates a plain .zip of a page; .htmlz, .fbz and .epub are their own formats and need no flag. */
         public Options allowPackages(boolean allow) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allow, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allow, tableOfContents, pageNumbers, zoom, locale, zone, clock,
+                    mailAttachments, paperSize, marginPt);
         }
 
         public Options tableOfContents(boolean add) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, add, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, add, pageNumbers, zoom, locale, zone, clock,
+                    mailAttachments, paperSize, marginPt);
         }
 
         public Options pageNumbers(boolean add) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, add, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, add, zoom, locale, zone, clock,
+                    mailAttachments, paperSize, marginPt);
         }
 
         public Options zoom(float scale) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, scale, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, scale, locale, zone, clock,
+                    mailAttachments, paperSize, marginPt);
         }
 
         public Options mailAttachments(MailAttachments limits) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, limits);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock,
+                    limits, paperSize, marginPt);
         }
 
         /** The short date order of built-in spreadsheet date formats. */
         public Options locale(Locale formats) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, formats, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, formats, zone, clock,
+                    mailAttachments, paperSize, marginPt);
         }
 
         /** The time zone of header dates and the PDF's creation date. */
         public Options zone(ZoneId id) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, id, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, id, clock,
+                    mailAttachments, paperSize, marginPt);
         }
 
         /** The conversion's time; a given clock also fixes the PDF's /ID, so the same input gives the same bytes. */
         public Options clock(Clock time) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, time, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, time,
+                    mailAttachments, paperSize, marginPt);
+        }
+
+        /** The page size for a source that states none of its own: plain text, HTML and Markdown without an
+         * {@code @page} size, CSV/TSV tables and a JSON page's missing fields. A size the document itself states
+         * (a DOCX section, an {@code @page} rule, a sheet's page setup) always wins over this one, and without it
+         * each path keeps its usual page. Null clears it. */
+        public Options paperSize(PageSize paper) {
+            return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock,
+                    mailAttachments, paper, marginPt);
+        }
+
+        /** The margin, in points on every side, for a source that states none of its own, as
+         * {@link #paperSize(PageSize)} describes. A margin the document itself states wins over this one on the
+         * side it states. Null clears it. */
+        public Options marginPt(float margin) {
+            return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock,
+                    mailAttachments, paperSize, margin);
+        }
+
+        /** {@code paperSize}, or {@code fallback} when none was asked for: the page a path uses by default. */
+        public PageSize paperOr(PageSize fallback) {
+            return paperSize != null ? paperSize : fallback;
+        }
+
+        /** {@code marginPt}, or {@code fallback} when none was asked for: the margin a path uses by default. */
+        public float marginOr(float fallback) {
+            return marginPt != null ? marginPt : fallback;
         }
 
         /** The locale whose short date order built-in spreadsheet formats follow: {@code locale}, else the host's. */
@@ -353,7 +412,8 @@ public final class OfficeToPdf {
                     + (htmlAssets == HtmlAssets.NONE ? "none" : "given") + ", allowPackages=" + allowPackages
                     + ", tableOfContents=" + tableOfContents + ", pageNumbers=" + pageNumbers + ", zoom=" + zoom
                     + ", locale=" + locale + ", zone=" + zone + ", clock=" + clock
-                    + ", mailAttachments=" + mailAttachments + "]";
+                    + ", mailAttachments=" + mailAttachments + ", paperSize=" + paperSize + ", marginPt=" + marginPt
+                    + "]";
         }
     }
 
@@ -948,7 +1008,7 @@ public final class OfficeToPdf {
                 }
                 stopIfInterrupted();
                 if (output.pageCount() == 0) {
-                    output.newPage(PageSize.LETTER).close();
+                    output.newPage(options.paperOr(PageSize.LETTER)).close();
                 }
                 attempts.saving = true;
                 int pages = output.pageCount();
@@ -1035,7 +1095,7 @@ public final class OfficeToPdf {
             }
             stopIfInterrupted();
             if (output.pageCount() == 0) {
-                output.newPage(PageSize.LETTER).close();
+                output.newPage(options.paperOr(PageSize.LETTER)).close();
             }
             int pages = output.pageCount();
             try {

@@ -15,6 +15,7 @@ import stirling.software.officeconvert.model.Numbering;
 import stirling.software.officeconvert.model.RunStyle;
 import stirling.software.officeconvert.model.Section;
 import stirling.software.officeconvert.model.StyleSheet;
+import stirling.software.officeconvert.topdf.pdf.PageSize;
 
 /** What every part of one HTML conversion shares. */
 final class HtmlContext {
@@ -27,6 +28,8 @@ final class HtmlContext {
     private final HtmlTables tables;
     private final float pageRoom;
     private final Section page;
+    private final PageSize paper;
+    private final Float marginPt;
     private int blocks;
     // how far right of the text area's left edge any content wanted to reach, in points
     private float wanted;
@@ -95,12 +98,19 @@ final class HtmlContext {
     }
 
     HtmlContext(Cascade cascade, StyleSheet styles, DocSink sink, List<String> warnings, Section page, Linked linked) {
+        this(cascade, styles, sink, warnings, page, linked, null, null);
+    }
+
+    HtmlContext(Cascade cascade, StyleSheet styles, DocSink sink, List<String> warnings, Section page, Linked linked,
+            PageSize paper, Float marginPt) {
         this.cascade = cascade;
         this.styles = styles;
         this.warnings = warnings;
         this.images = new HtmlImages(sink, warnings, linked);
         this.tables = new HtmlTables(this);
         this.page = page;
+        this.paper = paper;
+        this.marginPt = marginPt;
         this.pageRoom = page.pageHeight - page.marginTop - page.marginBottom;
     }
 
@@ -284,7 +294,7 @@ final class HtmlContext {
             return cover;
         }
         Map<String, String> d = cascade.page(name);
-        return d == null ? null : HtmlDocument.page(d);
+        return d == null ? null : HtmlDocument.page(d, paper, marginPt);
     }
 
     Section defaultSection() {

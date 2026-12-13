@@ -38,6 +38,7 @@ public final class JsonModel {
 
     private final DocSink sink;
     private final List<String> warnings;
+    private final Section fallback;
     private int nesting;
     private final Map<String, Picture.MediaRef> media = new HashMap<>();
     private final Map<Integer, Integer> listIds = new HashMap<>();
@@ -47,13 +48,29 @@ public final class JsonModel {
     private int blocks;
 
     private JsonModel(DocSink sink, List<String> warnings) {
+        this(sink, warnings, null);
+    }
+
+    private JsonModel(DocSink sink, List<String> warnings, Section fallback) {
         this.sink = sink;
         this.warnings = warnings;
+        this.fallback = fallback;
     }
 
     /** Replays the parsed document into {@code sink}: begin, blocks, footnotes, finish. */
     public static void replay(Object root, DocSink sink, List<String> warnings) throws IOException {
-        new JsonModel(sink, warnings).read(new JsonIn(root, "the document"));
+        replay(root, sink, warnings, null);
+    }
+
+    /** As {@link #replay(Object, DocSink, List)}, with {@code fallback} for a page the document does not state:
+     * each field the document's page omits (its size and margins) takes the fallback's, and a document with no page
+     * at all takes it whole. A null fallback is {@link #defaultPage()}. */
+    public static void replay(Object root, DocSink sink, List<String> warnings, Section fallback) throws IOException {
+        new JsonModel(sink, warnings, fallback).read(new JsonIn(root, "the document"));
+    }
+
+    private Section fallbackPage() {
+        return fallback == null ? defaultPage() : fallback.copy();
     }
 
     private void read(JsonIn doc) throws IOException {
@@ -91,7 +108,7 @@ public final class JsonModel {
             sink.footnote(note.integer("id", 1, 1, 1_000_000), paragraphs(note.list("paragraphs")));
         }
         JsonIn page = doc.obj("page");
-        sink.finish(page == null ? defaultPage() : section(page), null, numbering, styles, doc.str("title", null),
+        sink.finish(page == null ? fallbackPage() : section(page), null, numbering, styles, doc.str("title", null),
                 doc.str("author", null));
     }
 
@@ -457,7 +474,7 @@ public final class JsonModel {
     }
 
     private Section section(JsonIn in) throws IOException {
-        Section s = defaultPage();
+        Section s = fallbackPage();
         s.pageWidth = in.num("width", s.pageWidth, 36, JsonIn.MAX_LENGTH);
         s.pageHeight = in.num("height", s.pageHeight, 36, JsonIn.MAX_LENGTH);
         // Each pair of margins leaves at least a little room for text

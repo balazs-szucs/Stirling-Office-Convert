@@ -74,9 +74,10 @@ final class TextInput {
             Admission.Ticket ticket = Admission.jvm().enter(plain ? TextPackage.estimate(bytes)
                     : CsvPackage.estimate(bytes));
             try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(pkg), 1 << 16)) {
-                outcome = plain ? TextPackage.write(source, os, options.maxPages())
+                outcome = plain ? TextPackage.write(source, os, options.maxPages(), options.paperSize(),
+                        options.marginPt())
                         : CsvPackage.write(source, os, kind == TextFormats.Kind.CSV ? ',' : '	', sheetName(options),
-                                options.maxPages(), options.fontLibrary());
+                                options.maxPages(), options.fontLibrary(), options.paperSize(), options.marginPt());
             } finally {
                 ticket.close();
             }

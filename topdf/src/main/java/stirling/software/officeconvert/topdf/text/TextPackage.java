@@ -12,6 +12,7 @@ import java.util.zip.Deflater;
 import java.util.zip.ZipOutputStream;
 
 import stirling.software.officeconvert.memory.Admission;
+import stirling.software.officeconvert.topdf.pdf.PageSize;
 
 public final class TextPackage {
 
@@ -55,6 +56,21 @@ public final class TextPackage {
             + " w:right=\"1134\" w:bottom=\"1134\" w:left=\"1134\" w:header=\"0\" w:footer=\"0\" w:gutter=\"0\"/>"
             + "</w:sectPr>";
 
+    // The section the text is drawn on: A4 with 56pt top and 56.7pt side margins, or the caller's page and margin
+    // where given (points to twips, 20 per point); each part falls back on its own
+    static String section(PageSize paper, Float marginPt) {
+        if (paper == null && marginPt == null) {
+            return SECTION;
+        }
+        long w = Math.round((paper == null ? 595.3f : paper.width()) * 20);
+        long h = Math.round((paper == null ? 841.9f : paper.height()) * 20);
+        long top = Math.round((marginPt == null ? 56f : marginPt) * 20);
+        long side = Math.round((marginPt == null ? 56.7f : marginPt) * 20);
+        return "<w:sectPr><w:pgSz w:w=\"" + w + "\" w:h=\"" + h + "\"/><w:pgMar w:top=\"" + top + "\" w:right=\""
+                + side + "\" w:bottom=\"" + side + "\" w:left=\"" + side
+                + "\" w:header=\"0\" w:footer=\"0\" w:gutter=\"0\"/></w:sectPr>";
+    }
+
     private TextPackage() {}
 
     public static long estimate(long bytes) {
@@ -63,6 +79,12 @@ public final class TextPackage {
     }
 
     public static Converted write(Path source, OutputStream out, int maxPages) throws IOException {
+        return write(source, out, maxPages, null, null);
+    }
+
+    /** As {@link #write(Path, OutputStream, int)}, on the caller's page and margin where given. */
+    public static Converted write(Path source, OutputStream out, int maxPages, PageSize paper, Float marginPt)
+            throws IOException {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(out, "out");
         TextEncoding encoding = TextEncoding.detect(source);
@@ -80,7 +102,7 @@ public final class TextPackage {
             w.write("<w:document xmlns:w=\"" + W + "\"><w:body>");
             body = new TextBody(w, budget, BODY_LIMIT);
             body.read(new TextScanner(in));
-            w.write(SECTION + "</w:body></w:document>");
+            w.write(section(paper, marginPt) + "</w:body></w:document>");
             w.flush();
         }
         zip.closeEntry();

@@ -21,6 +21,7 @@ import stirling.software.officeconvert.optimize.PdfOptimizer;
 import stirling.software.officeconvert.pdfa.PdfALevel;
 import stirling.software.officeconvert.topdf.OfficeToPdf;
 import stirling.software.officeconvert.topdf.WebAssets;
+import stirling.software.officeconvert.topdf.pdf.PageSize;
 import stirling.software.officeconvert.topdf.font.FontSet;
 
 record Args(
@@ -179,6 +180,20 @@ record Args(
                 case "--allow-packages" -> office = office.allowPackages(true);
                 case "--toc" -> office = office.tableOfContents(true);
                 case "--page-numbers" -> office = office.pageNumbers(true);
+                case "--paper-size" -> {
+                    try {
+                        office = office.paperSize(paperSize(value(args, ++i, a)));
+                    } catch (IllegalArgumentException e) {
+                        throw new Usage(e.getMessage());
+                    }
+                }
+                case "--margin" -> {
+                    try {
+                        office = office.marginPt(margin(value(args, ++i, a), a));
+                    } catch (IllegalArgumentException e) {
+                        throw new Usage(e.getMessage());
+                    }
+                }
                 case "--attach-files" -> attachFiles = true;
                 case "--attachment-limit" -> attachLimits = attachmentLimit(value(args, ++i, a), a);
                 case "--zoom" -> {
@@ -236,6 +251,23 @@ record Args(
         int first = ab[0].isBlank() ? 0 : Integer.parseInt(ab[0].strip());
         int last = ab.length < 2 ? first : ab[1].isBlank() ? 0 : Integer.parseInt(ab[1].strip());
         return new int[] {first, last};
+    }
+
+    private static PageSize paperSize(String s) throws Usage {
+        try {
+            return PageSize.parse(s);
+        } catch (IllegalArgumentException e) {
+            throw new Usage("--paper-size is a4, letter, a5 or <width>x<height> in pt, mm, cm or in, not '" + s + "'");
+        }
+    }
+
+    private static float margin(String s, String option) throws Usage {
+        float v = number(s, option);
+        if (!(v >= 0 && v <= OfficeToPdf.Options.MAX_MARGIN_PT)) {
+            throw new Usage(option + " is a margin in points from 0 to " + (int) OfficeToPdf.Options.MAX_MARGIN_PT
+                    + ", not '" + s + "'");
+        }
+        return v;
     }
 
     private static float seconds(String s, String option) throws Usage {

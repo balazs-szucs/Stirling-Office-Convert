@@ -372,6 +372,16 @@ r.truncated();                                 // something is missing: the page
 r.warnings();                                  // substituted fonts, skipped active content, pictures left out
 ```
 
+The page a conversion prints on is the document's own where it states one (a Word section, a PowerPoint slide size,
+a sheet's page setup, an `@page` rule). Where a source states none — plain text, HTML and Markdown without an
+`@page` size or margins, CSV/TSV tables, and the missing fields of a JSON page — `Options.paperSize(PageSize)` and
+`Options.marginPt(float)` (points, every side) supply it, e.g. `.paperSize(PageSize.A5).marginPt(36)`; a stated size
+or margin still wins on the part it states. `PageSize.parse` reads `a4`, `letter`, `a5` or `<width>x<height>` with
+each side in pt unless it ends in `mm`, `cm` or `in` (`210x297mm` is A4). The CLI spells these `--paper-size` and
+`--margin`. Unset, each path keeps its usual page, unchanged: text is A4 with 56pt margins, HTML and Markdown A4
+with 27.75pt page margins, CSV/TSV A4 with about 56.7pt margins, a JSON page A4 with 72pt margins, and a document
+that draws no page at all gets a blank Letter page.
+
 The API is `OfficeToPdf`, `FontSet` and the types they name. Apache POI and pdfbox-graphics2d are runtime
 dependencies only: the few other public classes that show their types (`Word6Upgrade`, `LegacyOffice`, `PoiPackages`,
 `SafeImageRenderer`) are shared between the converter's own packages and are not for callers.

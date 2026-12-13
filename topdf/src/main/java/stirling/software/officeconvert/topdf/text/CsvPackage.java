@@ -14,6 +14,7 @@ import java.util.zip.ZipOutputStream;
 
 import stirling.software.officeconvert.memory.Admission;
 import stirling.software.officeconvert.topdf.font.FontLibrary;
+import stirling.software.officeconvert.topdf.pdf.PageSize;
 
 public final class CsvPackage {
 
@@ -32,16 +33,23 @@ public final class CsvPackage {
 
     public static Converted write(Path source, OutputStream out, char separator, String sheetName, int maxPages,
             FontLibrary fonts) throws IOException {
+        return write(source, out, separator, sheetName, maxPages, fonts, null, null);
+    }
+
+    /** As {@link #write(Path, OutputStream, char, String, int, FontLibrary)}, printing on the caller's page and
+     * margin where given, so columns and the page-limit estimate follow the page it lands on. */
+    public static Converted write(Path source, OutputStream out, char separator, String sheetName, int maxPages,
+            FontLibrary fonts, PageSize paper, Float marginPt) throws IOException {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(out, "out");
         Objects.requireNonNull(fonts, "fonts");
         TextEncoding encoding = TextEncoding.detect(source);
-        Scan scan = scan(source, encoding, separator, new ColumnWidths(fonts));
+        Scan scan = scan(source, encoding, separator, new ColumnWidths(fonts, printableWidth(paper, marginPt)));
         int bands = SheetXml.bands(scan.widths());
         int rows = scan.rows();
         boolean cutAtPages = false;
         if (maxPages > 0) {
-            long cap = (Math.ceilDiv((long) maxPages, bands) + 1) * ROWS_PER_PAGE;
+            long cap = (Math.ceilDiv((long) maxPages, bands) + 1) * rowsPerPage(paper, marginPt);
             if (cap < rows) {
                 rows = (int) cap;
                 cutAtPages = true;
@@ -52,7 +60,7 @@ public final class CsvPackage {
         SheetXml.packageParts(zip, sheetName == null || sheetName.isBlank() ? "Sheet1" : sheetName);
         try (Reader in = encoding.open(source)) {
             Writer w = Parts.open(zip, "xl/worksheets/sheet1.xml");
-            SheetXml sheet = new SheetXml(w, scan.widths());
+            SheetXml sheet = new SheetXml(w, scan.widths(), paper, marginPt);
             sheet.start();
             CsvReader csv = new CsvReader(in, separator);
             List<String> row = new ArrayList<>();
@@ -80,6 +88,27 @@ public final class CsvPackage {
                     + " characters and a row " + CsvReader.MAX_COLUMNS + " columns");
         }
         return new Converted(warnings, cutAtPages || scan.more() || scan.clipped());
+    }
+
+    // The printable width of the default page (A4 less its 56.69pt sides), or of the caller's page and margin
+    static double printableWidth(PageSize paper, Float marginPt) {
+        if (paper == null && marginPt == null) {
+            return ColumnWidths.PRINTABLE_WIDTH;
+        }
+        double w = paper == null ? PageSize.A4.width() : paper.width();
+        double side = marginPt == null ? 56.69 : marginPt;
+        return Math.max(36, w - 2 * side);
+    }
+
+    // Rows a page holds for the page-limit estimate: 53 on the default page, else the printed height at the row pitch
+    static int rowsPerPage(PageSize paper, Float marginPt) {
+        if (paper == null && marginPt == null) {
+            return ROWS_PER_PAGE;
+        }
+        double h = paper == null ? PageSize.A4.height() : paper.height();
+        double top = marginPt == null ? 56.69 : marginPt;
+        double bottom = marginPt == null ? 77.95 : marginPt;
+        return Math.max(1, (int) Math.floor((h - top - bottom) / SheetXml.ROW_PITCH));
     }
 
     private static Scan scan(Path source, TextEncoding encoding, char separator, ColumnWidths widths)

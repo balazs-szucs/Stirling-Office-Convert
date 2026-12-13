@@ -379,7 +379,8 @@ final class HtmlInput {
             HtmlAssets assets, Map<String, Integer> targetPages) throws IOException {
         Admission.Ticket ticket = Admission.jvm().enter(HtmlDocument.estimate(bytes));
         try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(pkg), 1 << 16)) {
-            return HtmlDocument.lay(source, os, options.fontLibrary(), zoom, scale, assets, targetPages);
+            return HtmlDocument.lay(source, os, options.fontLibrary(), zoom, scale, assets, targetPages,
+                    options.paperSize(), options.marginPt());
         } finally {
             ticket.close();
         }

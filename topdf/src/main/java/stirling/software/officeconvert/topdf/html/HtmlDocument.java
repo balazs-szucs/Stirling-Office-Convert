@@ -30,6 +30,7 @@ import stirling.software.officeconvert.model.StyleSheet;
 import stirling.software.officeconvert.memory.Admission;
 import stirling.software.officeconvert.topdf.HtmlAssets;
 import stirling.software.officeconvert.topdf.font.FontLibrary;
+import stirling.software.officeconvert.topdf.pdf.PageSize;
 import stirling.software.officeconvert.topdf.text.Converted;
 
 /** An HTML file as a Word package, for the Word renderer to draw. No script is run and nothing is fetched: links stay
@@ -85,7 +86,7 @@ public final class HtmlDocument {
     /** {@code fonts} decides which family of each CSS font stack is used; null takes the first named. */
     public static Converted write(Path source, OutputStream out, FontLibrary fonts) throws IOException {
         try (DocxWriter writer = new DocxWriter(out)) {
-            return lay(source, writer, fonts, 1f, 1f, HtmlAssets.NONE, Map.of()).converted();
+            return lay(source, writer, fonts, 1f, 1f, HtmlAssets.NONE, Map.of(), null, null).converted();
         }
     }
 
@@ -111,8 +112,16 @@ public final class HtmlDocument {
 
     public static Laid lay(Path source, OutputStream out, FontLibrary fonts, float zoom, float scale,
             HtmlAssets assets, Map<String, Integer> targetPages) throws IOException {
+        return lay(source, out, fonts, zoom, scale, assets, targetPages, null, null);
+    }
+
+    /** As {@link #lay(Path, OutputStream, FontLibrary, float, float, HtmlAssets, Map)}, with the page size and
+     * margin (points) for a page that states neither itself; a declared {@code @page} size or margin wins on the
+     * side it states. Either may be null, keeping the usual page and margin. */
+    public static Laid lay(Path source, OutputStream out, FontLibrary fonts, float zoom, float scale,
+            HtmlAssets assets, Map<String, Integer> targetPages, PageSize paper, Float marginPt) throws IOException {
         try (DocxWriter writer = new DocxWriter(out).exactSizes()) {
-            return lay(source, writer, fonts, zoom, scale, assets, targetPages);
+            return lay(source, writer, fonts, zoom, scale, assets, targetPages, paper, marginPt);
         }
     }
 
@@ -122,15 +131,15 @@ public final class HtmlDocument {
     }
 
     public static Converted write(Path source, DocSink sink, FontLibrary fonts) throws IOException {
-        return lay(source, sink, fonts, 1f, 1f, HtmlAssets.NONE, Map.of()).converted();
+        return lay(source, sink, fonts, 1f, 1f, HtmlAssets.NONE, Map.of(), null, null).converted();
     }
 
     public static Converted write(Path source, DocSink sink, FontLibrary fonts, HtmlAssets assets) throws IOException {
-        return lay(source, sink, fonts, 1f, 1f, assets, Map.of()).converted();
+        return lay(source, sink, fonts, 1f, 1f, assets, Map.of(), null, null).converted();
     }
 
     private static Laid lay(Path source, DocSink sink, FontLibrary fonts, float zoom, float scale,
-            HtmlAssets assets, Map<String, Integer> targetPages) throws IOException {
+            HtmlAssets assets, Map<String, Integer> targetPages, PageSize paper, Float marginPt) throws IOException {
         try {
             if (fonts != null) {
                 Map<String, Boolean> known = new HashMap<>();
@@ -141,7 +150,7 @@ public final class HtmlDocument {
                 Glyphs.fonts(fonts);
             }
             return convert(source, sink, Math.max(LEAST_FIT, Math.min(1f, zoom)), scale, (Linked) readOnce(assets),
-                    targetPages);
+                    targetPages, paper, marginPt);
         } finally {
             Css.clearRootSize();
             Look.clearDrawable();
@@ -214,7 +223,7 @@ public final class HtmlDocument {
     }
 
     private static Laid convert(Path source, DocSink writer, float zoom, float scale, Linked linked,
-            Map<String, Integer> targetPages) throws IOException {
+            Map<String, Integer> targetPages, PageSize paper, Float marginPt) throws IOException {
         // One bulk read: the parser's small reads are slow on network and container file systems
         byte[] bytes = Files.readAllBytes(source);
         Document doc = Jsoup.parse(new ByteArrayInputStream(bytes), null, "");
@@ -224,8 +233,20 @@ public final class HtmlDocument {
         }
         Element baseTag = doc.selectFirst("base[href]");
         linked.rebase(baseTag == null ? null : baseTag.attr("href"));
-        Map<String, String> declared = new Cascade(doc, viewportPx(JsonModel.defaultPage()), linked).page();
-        Section page = page(declared);
+        Section viewport = JsonModel.defaultPage();
+        if (paper != null) {
+            viewport.pageWidth = paper.width();
+            viewport.pageHeight = paper.height();
+        }
+        if (marginPt != null) {
+            float m = Math.min(marginPt, Math.max(0, Math.min(viewport.pageWidth, viewport.pageHeight) / 2 - 36));
+            viewport.marginTop = m;
+            viewport.marginBottom = m;
+            viewport.marginLeft = m;
+            viewport.marginRight = m;
+        }
+        Map<String, String> declared = new Cascade(doc, viewportPx(viewport), linked).page();
+        Section page = page(declared, paper, marginPt);
         float[] widened = null;
         if (declared.containsKey(BOOK_PAGE)) {
             Map<String, String> own = new HashMap<>(declared);
@@ -305,7 +326,7 @@ public final class HtmlDocument {
             page.headerDistance = Math.max(6, page.marginTop / 2 - 6);
             page.footerDistance = Math.max(6, page.marginBottom / 2 - 6);
         }
-        HtmlContext ctx = new HtmlContext(cascade, styles, writer, warnings, page, linked);
+        HtmlContext ctx = new HtmlContext(cascade, styles, writer, warnings, page, linked, paper, marginPt);
         if (widened != null && (widened[0] != 0 || widened[1] != 0 || widened[2] != 0 || widened[3] != 0)) {
             Section cover = page.copy();
             cover.marginTop -= widened[0] / enlarged;
@@ -499,30 +520,51 @@ public final class HtmlDocument {
         return page(d, PAGE_MARGIN);
     }
 
+    /** The page {@code d} declares, with {@code paper} and {@code marginPt} (points) filling in only what it does
+     * not state: a declared size wins over {@code paper}, a declared margin over {@code marginPt} on its side. */
+    static Section page(Map<String, String> d, PageSize paper, Float marginPt) {
+        return page(d, PAGE_MARGIN, paper, marginPt);
+    }
+
     private static Section page(Map<String, String> d, float plain) {
+        return page(d, plain, null, null);
+    }
+
+    private static Section page(Map<String, String> d, float plain, PageSize paper, Float marginPt) {
         Section s = JsonModel.defaultPage();
         String size = d.get("size");
-        float fallback = !d.containsKey(BOOK_PAGE) ? plain : size == null ? BOOK_MARGIN : COVER_MARGIN;
+        boolean book = d.containsKey(BOOK_PAGE);
+        if (size != null) {
+            size(s, size.toLowerCase(Locale.ROOT));
+        } else if (paper != null) {
+            set(s, paper.width(), paper.height());
+        }
+        float half = Math.min(s.pageWidth, s.pageHeight) / 2 - 36;
+        float fallback = !book ? plain : size == null ? BOOK_MARGIN : COVER_MARGIN;
+        if (marginPt != null) {
+            fallback = Math.min(marginPt, Math.max(0, half));
+        }
         s.marginTop = fallback;
         s.marginBottom = fallback;
         s.marginLeft = fallback;
         s.marginRight = fallback;
-        if (size != null) {
-            size(s, size.toLowerCase(Locale.ROOT));
-        }
-        float half = Math.min(s.pageWidth, s.pageHeight) / 2 - 36;
         s.marginTop = margin(d.get("margin-top"), s.marginTop, half);
         s.marginBottom = margin(d.get("margin-bottom"), s.marginBottom, half);
         s.marginLeft = margin(d.get("margin-left"), s.marginLeft, half);
         s.marginRight = margin(d.get("margin-right"), s.marginRight, half);
-        if (d.containsKey(BOOK_PAGE) && size == null) {
-            s.marginTop = bookMargin(s.marginTop, half);
-            s.marginBottom = bookMargin(s.marginBottom, half);
-            s.marginLeft = bookMargin(s.marginLeft, half);
-            s.marginRight = bookMargin(s.marginRight, half);
+        if (book && size == null) {
+            s.marginTop = bookMargin(d, "margin-top", s.marginTop, half, marginPt);
+            s.marginBottom = bookMargin(d, "margin-bottom", s.marginBottom, half, marginPt);
+            s.marginLeft = bookMargin(d, "margin-left", s.marginLeft, half, marginPt);
+            s.marginRight = bookMargin(d, "margin-right", s.marginRight, half, marginPt);
             s.tailStretch = Math.max(0, Math.min(s.marginBottom - BOOK_TAIL_MARGIN, BOOK_MARGIN - BOOK_TAIL_MARGIN));
         }
         return s;
+    }
+
+    // A book page keeps a readable margin, unless the caller asked for this side's margin itself
+    private static float bookMargin(Map<String, String> d, String key, float margin, float max, Float marginPt) {
+        return marginPt != null && !d.containsKey(key) ? margin : bookMargin(margin, max);
     }
 
     private static float bookMargin(float margin, float max) {

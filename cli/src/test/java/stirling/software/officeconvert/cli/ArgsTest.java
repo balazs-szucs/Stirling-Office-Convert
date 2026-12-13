@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import stirling.software.officeconvert.PdfToXlsx;
 import stirling.software.officeconvert.lineart.LineArt;
+import stirling.software.officeconvert.topdf.pdf.PageSize;
 
 class ArgsTest {
 
@@ -112,6 +113,52 @@ class ArgsTest {
         assertEquals(LineArt.Method.OTSU, a.lineArt().method());
         assertTrue(Args.parse(new String[] {"in.pdf", "--ink-color"}).lineArtTuned());
         assertTrue(Args.parse(new String[] {"in.pdf"}).rewrites().isEmpty());
+    }
+
+    @Test
+    void paperSizeAndMarginAreUnsetByDefault() throws Usage {
+        Args a = Args.parse(new String[] {"in.html"});
+        assertNull(a.office().paperSize());
+        assertNull(a.office().marginPt());
+    }
+
+    @Test
+    void paperSizeAndMarginAreRead() throws Usage {
+        Args a = Args.parse(new String[] {"in.html", "--paper-size", "Letter", "--margin", "36"});
+        assertEquals(PageSize.LETTER, a.office().paperSize());
+        assertEquals(36f, a.office().marginPt());
+        assertEquals(PageSize.A5, Args.parse(new String[] {"in.txt", "--paper-size", "a5"}).office().paperSize());
+        Args custom = Args.parse(new String[] {"in.csv", "--paper-size", "210x297mm", "--margin", "0"});
+        assertEquals(PageSize.A4.width(), custom.office().paperSize().width(), 0.1f);
+        assertEquals(PageSize.A4.height(), custom.office().paperSize().height(), 0.1f);
+        assertEquals(0f, custom.office().marginPt());
+        assertEquals(new PageSize(400, 600),
+                Args.parse(new String[] {"in.html", "--paper-size", "400x600pt"}).office().paperSize());
+        assertEquals(new PageSize(612, 792),
+                Args.parse(new String[] {"in.html", "--paper-size", "8.5x11in"}).office().paperSize());
+    }
+
+    @Test
+    void badPaperSizesAndMargins() {
+        for (String bad : List.of("a3", "210x", "0x10mm", "10x10x10", "wide", "14401x10")) {
+            assertEquals("--paper-size is a4, letter, a5 or <width>x<height> in pt, mm, cm or in, not '" + bad + "'",
+                    assertThrows(Usage.class, () -> Args.parse(new String[] {"in.html", "--paper-size", bad}))
+                            .getMessage(), bad);
+        }
+        assertEquals("--paper-size needs a value",
+                assertThrows(Usage.class, () -> Args.parse(new String[] {"in.html", "--paper-size"})).getMessage());
+        assertEquals("--margin is a margin in points from 0 to 1440, not '-1'",
+                assertThrows(Usage.class, () -> Args.parse(new String[] {"in.html", "--margin", "-1"})).getMessage());
+        assertEquals("--margin is a margin in points from 0 to 1440, not '1441'",
+                assertThrows(Usage.class, () -> Args.parse(new String[] {"in.html", "--margin", "1441"})).getMessage());
+        assertEquals("--margin needs a number, not 'wide'",
+                assertThrows(Usage.class, () -> Args.parse(new String[] {"in.html", "--margin", "wide"})).getMessage());
+        Usage combo = assertThrows(Usage.class,
+                () -> Args.parse(new String[] {"in.html", "--paper-size", "a5", "--margin", "300"}));
+        assertEquals("A margin of 300.0 pt leaves no room on a page of 419.53x595.28 pt", combo.getMessage());
+        Usage reversed = assertThrows(Usage.class,
+                () -> Args.parse(new String[] {"in.html", "--margin", "300", "--paper-size", "a5"}));
+        assertEquals(combo.getMessage(), reversed.getMessage());
     }
 
     @Test

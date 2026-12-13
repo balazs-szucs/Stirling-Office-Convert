@@ -17,6 +17,7 @@ import stirling.software.officeconvert.docx.DocxWriter;
 import stirling.software.officeconvert.json.Json;
 import stirling.software.officeconvert.json.JsonModel;
 import stirling.software.officeconvert.memory.Admission;
+import stirling.software.officeconvert.model.Section;
 import stirling.software.officeconvert.topdf.OfficeToPdf.Format;
 import stirling.software.officeconvert.topdf.OfficeToPdf.Options;
 import stirling.software.officeconvert.topdf.OfficeToPdf.Result;
@@ -64,7 +65,7 @@ final class JsonInput {
                     1 << 20);
                     OutputStream os = new BufferedOutputStream(Files.newOutputStream(pkg), 1 << 16);
                     DocxWriter writer = new DocxWriter(os)) {
-                JsonModel.replay(Json.parse(in, bytes), writer, warnings);
+                JsonModel.replay(Json.parse(in, bytes), writer, warnings, fallback(options));
             } finally {
                 ticket.close();
             }
@@ -73,5 +74,24 @@ final class JsonInput {
         } finally {
             OfficeToPdf.deleteQuietly(pkg);
         }
+    }
+
+    // The page for fields the JSON page omits: the usual one, with the caller's paper and margin where given
+    private static Section fallback(Options options) {
+        if (options.paperSize() == null && options.marginPt() == null) {
+            return null;
+        }
+        Section s = JsonModel.defaultPage();
+        if (options.paperSize() != null) {
+            s.pageWidth = options.paperSize().width();
+            s.pageHeight = options.paperSize().height();
+        }
+        if (options.marginPt() != null) {
+            s.marginTop = options.marginPt();
+            s.marginBottom = options.marginPt();
+            s.marginLeft = options.marginPt();
+            s.marginRight = options.marginPt();
+        }
+        return s;
     }
 }
