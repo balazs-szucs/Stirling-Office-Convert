@@ -18,12 +18,15 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.apache.pdfbox.contentstream.PDFGraphicsStreamEngine;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSArray;
@@ -62,11 +65,15 @@ import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.extract.HiddenContent;
 import stirling.software.officeconvert.extract.ImageBudget;
+import stirling.software.officeconvert.extract.MediaAnnotations;
 import stirling.software.officeconvert.extract.OperatorBudget;
 import stirling.software.officeconvert.extract.PdfColours;
+import stirling.software.officeconvert.extract.Warnings;
 import stirling.software.officeconvert.sink.Links;
 
 final class PageSvg extends PDFGraphicsStreamEngine {
+
+    private static final Log LOG = LogFactory.getLog(PageSvg.class);
 
     static final int MAX_DEPTH = 10;
 
@@ -144,10 +151,15 @@ final class PageSvg extends PDFGraphicsStreamEngine {
 
     private final org.apache.pdfbox.pdmodel.PDDocument document;
 
+    private final int pageNumber;
+
+    private final Set<String> mediaWarned = new HashSet<>();
+
     PageSvg(org.apache.pdfbox.pdmodel.PDDocument document, PDPage page, SvgFonts fonts, HiddenContent hidden,
-            float width, float height, AffineTransform toSvg) {
+            float width, float height, AffineTransform toSvg, int pageNumber) {
         super(page);
         this.document = document;
+        this.pageNumber = pageNumber;
         this.fonts = fonts;
         this.hidden = hidden;
         this.width = width;
@@ -1736,6 +1748,24 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         run.add(unicode, local.getX(), local.getY(), false, displacement.getX() * size);
     }
 
+    private void mediaNotCarried(PDAnnotation annotation) {
+        String subtype = annotation.getSubtype();
+        if (!MediaAnnotations.carriesMedia(subtype)) {
+            return;
+        }
+        boolean shown;
+        try {
+            var appearance = annotation.getAppearance();
+            shown = appearance != null && appearance.getNormalAppearance() != null;
+        } catch (RuntimeException e) {
+            shown = false;
+        }
+        String message = MediaAnnotations.notCarried(subtype, pageNumber, shown);
+        if (mediaWarned.add(message)) {
+            Warnings.leftOut(LOG, message);
+        }
+    }
+
     private void annotations(PDPage page) throws IOException {
         List<PDAnnotation> list;
         try {
@@ -1751,6 +1781,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             if (a instanceof PDAnnotationPopup || a.isHidden() || a.isNoView() || a.isInvisible()) {
                 continue;
             }
+            mediaNotCarried(a);
             try {
                 var appearance = a.getAppearance();
                 if (appearance == null || appearance.getNormalAppearance() == null) {

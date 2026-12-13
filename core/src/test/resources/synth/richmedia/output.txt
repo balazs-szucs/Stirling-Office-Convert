@@ -1,0 +1,13 @@
+Rich media probe page
+
+Four media annotations follow, each with a coloured poster.
+
+RichMedia poster above this line is red.
+
+Sound poster is green.
+
+Movie poster is blue.
+
+3D poster is orange.
+
+A second RichMedia annotation has no poster.

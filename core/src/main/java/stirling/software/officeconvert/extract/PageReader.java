@@ -49,6 +49,8 @@ public final class PageReader {
     private final OptionalContent layers;
     private final Map<Integer, Integer> annotationSeqs = new HashMap<>();
 
+    private final Set<String> mediaWarned = new HashSet<>();
+
     private boolean slantAsArt = true;
 
     private boolean reading;
@@ -146,6 +148,7 @@ public final class PageReader {
                         ? GraphicsCollector.read(page, toDisplay, width, height, parsed, layers, slantAsArt)
                         : new PageGraphics(List.of(), List.of(), List.of(), List.of());
         List<PageData.Link> links = withGraphics ? links(page, toDisplay, width, height) : List.of();
+        mediaNotCarried(index, page);
         return new PageData(
                 index, width, height, direction, glyphs, hidden, rotated, graphics, links,
                 withGraphics && Annotations.any(page) ? widgets(page, toDisplay, content(glyphs, annotationSeq)) : List.of());
@@ -173,6 +176,7 @@ public final class PageReader {
         AffineTransform toDisplay = displayTransform(page.getCropBox(), glyphsOnly.direction());
         PageGraphics graphics =
                 GraphicsCollector.read(page, toDisplay, glyphsOnly.width(), glyphsOnly.height(), parsed, layers, slantAsArt);
+        mediaNotCarried(glyphsOnly.index(), page);
         return new PageData(
                 glyphsOnly.index(),
                 glyphsOnly.width(),
@@ -428,6 +432,32 @@ public final class PageReader {
             }
         }
         return false;
+    }
+
+    private void mediaNotCarried(int index, PDPage page) {
+        List<PDAnnotation> annotations;
+        try {
+            annotations = page.getAnnotations();
+        } catch (IOException | RuntimeException e) {
+            return;
+        }
+        for (PDAnnotation a : annotations) {
+            String subtype = a.getSubtype();
+            if (!MediaAnnotations.carriesMedia(subtype)) {
+                continue;
+            }
+            try {
+                if (a.isHidden() || a.isNoView() || layers.hidden(a.getCOSObject().getDictionaryObject(COSName.OC))) {
+                    continue;
+                }
+                String message = MediaAnnotations.notCarried(subtype, index + 1, drawn(a));
+                if (mediaWarned.add(message)) {
+                    Warnings.leftOut(LOG, message);
+                }
+            } catch (RuntimeException e) {
+                // An annotation that cannot be inspected is left alone, as everywhere else it is read.
+            }
+        }
     }
 
     private static boolean drawn(PDAnnotation a) {

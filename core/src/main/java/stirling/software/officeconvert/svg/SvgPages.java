@@ -40,7 +40,7 @@ public final class SvgPages {
         float h = turned ? box.getWidth() : box.getHeight();
         hidden.reset();
         fonts.clearUsed();
-        PageSvg svg = new PageSvg(doc, page, fonts, hidden, w, h, PageSvg.toSvg(box, rotation));
+        PageSvg svg = new PageSvg(doc, page, fonts, hidden, w, h, PageSvg.toSvg(box, rotation), index + 1);
         Writer w2 = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8), 1 << 16);
         try (Admission.Ticket _ = Admission.jvm().enter(96L << 20)) {
             svg.write(page, w2);
