@@ -54,13 +54,39 @@ public final class CidLookup {
             }
         } else {
             try {
-                t = font.getCMapUCS2() != null ? font.getCMapUCS2().toUnicode(cid(font, code))
-                        : font.toUnicode(code);
+                CMap ucs2 = ucs2(font);
+                t = ucs2 != null ? ucs2.toUnicode(cid(font, code)) : font.toUnicode(code);
             } catch (RuntimeException e) {
                 return null;
             }
         }
         return t == null || t.indexOf('\uFFFD') >= 0 || !pairedSurrogates(t) ? null : t;
+    }
+
+    private static final Map<String, Optional<CMap>> UCS2_ENTRIES = new ConcurrentHashMap<>();
+
+    /**
+     * The collection's UCS2 map. PDFBox only resolves it when its ROS-supplement
+     * name is one of its predefined CMaps; a newer supplement (Adobe-GB1-6)
+     * leaves it null although the ordering's UCS2 map exists and is the spec's
+     * own answer for every CID in the collection.
+     */
+    private static CMap ucs2(PDType0Font font) {
+        CMap cmap = font.getCMapUCS2();
+        if (cmap != null || !adobe(font)) {
+            return cmap;
+        }
+        PDCIDSystemInfo info = font.getDescendantFont().getCIDSystemInfo();
+        String name = "Adobe-" + info.getOrdering() + "-UCS2";
+        return UCS2_ENTRIES.computeIfAbsent(name, CidLookup::predefined).orElse(null);
+    }
+
+    private static Optional<CMap> predefined(String name) {
+        try {
+            return Optional.ofNullable(new CMapParser().parsePredefined(name));
+        } catch (IOException | RuntimeException e) {
+            return Optional.empty();
+        }
     }
 
     private static boolean privateUse(String t) {

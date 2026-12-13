@@ -20,6 +20,7 @@ import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
+import org.apache.pdfbox.pdmodel.font.PDCIDFontType0;
 import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDSimpleFont;
@@ -194,6 +195,8 @@ final class UnicodeGuess {
         } else if (font instanceof PDType0Font t0 && t0.getDescendantFont() instanceof PDCIDFontType2 c2) {
             ttf = c2.getTrueTypeFont();
             gid = c2.codeToGID(code);
+        } else if (font instanceof PDType0Font t0 && t0.getDescendantFont() instanceof PDCIDFontType0 c0) {
+            return fromCff(c0, code);
         } else if (font instanceof PDType1Font t1) {
             return glyphName(t1.codeToName(code));
         } else if (font instanceof PDType1CFont c) {
@@ -238,6 +241,20 @@ final class UnicodeGuess {
         return ToUnicodeWriter.valid(t) ? t : null;
     }
 
+    /**
+     * A CID-keyed CFF program carries no Unicode cmap; only its charset names
+     * can speak, and a name-keyed charset spells uniXXXX-style names that the
+     * glyph list reads. CID-keyed charsets name their glyphs cidNNNNN, which
+     * says nothing, so those codes stay unknown rather than guessed.
+     */
+    private static String fromCff(PDCIDFontType0 c0, int code) throws IOException {
+        if (!c0.isEmbedded() || c0.getCFFFont() == null) {
+            return null;
+        }
+        int gid = c0.codeToGID(code);
+        return gid <= 0 ? null : glyphName(c0.getCFFFont().getCharset().getNameForGID(gid));
+    }
+
     static boolean standIn(PDFont font) {
         return font instanceof PDType0Font t0 && t0.getDescendantFont() instanceof PDCIDFontType2 c2
                 && !c2.isEmbedded() && !unreadableMap(font);
@@ -252,6 +269,16 @@ final class UnicodeGuess {
                 : t0.getDescendantFont().getCIDSystemInfo().getOrdering();
         if (ordering != null && !"Identity".equals(ordering) && !"UCS".equals(ordering)
                 || t0.getCOSObject().getDictionaryObject(COSName.TO_UNICODE) instanceof COSStream) {
+            return null;
+        }
+        // An embedded Identity font's CIDs are its own glyph numbers (subset
+        // CIDs, or GIDs through an identity CIDToGIDMap), not Unicode points:
+        // reading them as text invents characters the page does not show.
+        // Unembedded Identity fonts keep the viewer reading, as their codes
+        // are all a viewer has and producers write them as code points.
+        COSBase encoding = t0.getCOSObject().getDictionaryObject(COSName.ENCODING);
+        if (t0.isEmbedded() && encoding instanceof COSName name
+                && (COSName.IDENTITY_H.equals(name) || COSName.IDENTITY_V.equals(name))) {
             return null;
         }
         return cid > 0 && cid <= Character.MAX_CODE_POINT ? new String(Character.toChars(cid)) : null;
