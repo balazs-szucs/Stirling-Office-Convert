@@ -81,46 +81,118 @@ public final class LineBuilder {
         return Leaders.isLeader(words.get(i - 1).text) || Leaders.isLeader(words.get(i).text);
     }
 
+    // A separator-less gap wider than the word threshold is letter tracking, not a word
+    // break, when the gaps beside it are themselves wide and of a similar size: TJ/Tc
+    // spacing inside a word, or a whole letterspaced word too short for a row-wide
+    // tracking estimate. A word gap at the edge of such a run still breaks, because the
+    // gap on its other side is an ordinary intra-word gap. Real space glyphs always break.
+    private static final float TRACK_SIMILARITY = 0.6f;
+
     private static List<Word> words(GlyphRows.Row row, float tracking) {
         List<Glyph> glyphs = row.glyphs;
         List<Glyph> spaces = row.spaces;
         spaces.sort(BY_X);
-        List<Word> words = new ArrayList<>();
-        List<Glyph> current = new ArrayList<>();
+        int n = glyphs.size();
+        float[] gap = new float[n];
+        float[] size = new float[n];
+        float[] baseThreshold = new float[n];
+        float[] trackedThreshold = new float[n];
+        boolean[] spaceBetween = new boolean[n];
         int si = 0;
-        Glyph prev = null;
-        for (Glyph g : glyphs) {
-            if (prev != null) {
-                boolean spaceBetween = false;
-                while (si < spaces.size() && spaces.get(si).x < g.x - 0.1f) {
-                    Glyph sp = spaces.get(si++);
-                    if (sp.x >= prev.x + prev.width * 0.5f) {
-                        spaceBetween = true;
-                    }
-                }
-                float gap = g.x - prev.right();
-                float size = Math.max(Math.min(prev.size, g.size), 1f);
-                float threshold = Math.max(0.1f * size, 0.4f * Math.min(prev.spaceWidth, g.spaceWidth));
-                threshold = Math.max(threshold, tracking + 0.1f * size);
-                if (prev.vertAlign != g.vertAlign && gap > 0.05f * size) {
-                    threshold = Math.min(threshold, 0.18f * size);
-                }
-                if (ideographic(prev) != ideographic(g)) {
-                    threshold = Math.max(threshold, 0.3f * size);
-                }
-                boolean split = spaceBetween && gap > -0.05f * size || gap > threshold;
-                if (split) {
-                    words.add(new Word(current));
-                    current = new ArrayList<>();
+        for (int i = 1; i < n; i++) {
+            Glyph prev = glyphs.get(i - 1);
+            Glyph g = glyphs.get(i);
+            while (si < spaces.size() && spaces.get(si).x < g.x - 0.1f) {
+                Glyph sp = spaces.get(si++);
+                if (sp.x >= prev.x + prev.width * 0.5f) {
+                    spaceBetween[i] = true;
                 }
             }
-            current.add(g);
-            prev = g;
+            gap[i] = g.x - prev.right();
+            size[i] = Math.max(Math.min(prev.size, g.size), 1f);
+            baseThreshold[i] = threshold(prev, g, gap[i], 0f);
+            trackedThreshold[i] = threshold(prev, g, gap[i], tracking);
+        }
+        List<Word> words = new ArrayList<>();
+        List<Glyph> current = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            if (i > 0 && splitAt(i, glyphs, gap, size, baseThreshold, trackedThreshold, spaceBetween, tracking)) {
+                words.add(new Word(current));
+                current = new ArrayList<>();
+            }
+            current.add(glyphs.get(i));
         }
         if (!current.isEmpty()) {
             words.add(new Word(current));
         }
         return words;
+    }
+
+    private static float threshold(Glyph prev, Glyph g, float gap, float tracking) {
+        float size = Math.max(Math.min(prev.size, g.size), 1f);
+        float threshold = Math.max(0.1f * size, 0.4f * Math.min(prev.spaceWidth, g.spaceWidth));
+        threshold = Math.max(threshold, tracking + 0.1f * size);
+        if (prev.vertAlign != g.vertAlign && gap > 0.05f * size) {
+            threshold = Math.min(threshold, 0.18f * size);
+        }
+        if (ideographic(prev) != ideographic(g)) {
+            threshold = Math.max(threshold, 0.3f * size);
+        }
+        return threshold;
+    }
+
+    private static boolean splitAt(int i, List<Glyph> glyphs, float[] gap, float[] size, float[] baseThreshold,
+            float[] trackedThreshold, boolean[] spaceBetween, float tracking) {
+        if (spaceBetween[i]) {
+            return gap[i] > -0.05f * size[i];
+        }
+        if (gap[i] <= baseThreshold[i]) {
+            return false;
+        }
+        return !trackingGap(i, glyphs, gap, size, baseThreshold, trackedThreshold, tracking);
+    }
+
+    private static boolean trackingGap(int i, List<Glyph> glyphs, float[] gap, float[] size, float[] baseThreshold,
+            float[] trackedThreshold, float tracking) {
+        // Gaps between symbols, punctuation or leader dots are word or token breaks, not
+        // tracking: a run of single-character tokens ("x + y = 10", dot leaders) has the
+        // same uniform wide gaps as a letterspaced word, but only letters and digits glue.
+        if (!wordGlyph(glyphs.get(i - 1)) || !wordGlyph(glyphs.get(i))) {
+            return false;
+        }
+        if (gap[i] > MAX_TRACKING_EM * size[i]) {
+            return false;
+        }
+        int n = gap.length;
+        boolean hasLeft = i >= 2;
+        boolean hasRight = i + 1 < n;
+        boolean leftLarge = hasLeft && gap[i - 1] > baseThreshold[i - 1];
+        boolean rightLarge = hasRight && gap[i + 1] > baseThreshold[i + 1];
+        boolean leftSimilar = leftLarge && gap[i - 1] >= TRACK_SIMILARITY * gap[i]
+                && gap[i - 1] <= MAX_TRACKING_EM * size[i - 1];
+        boolean rightSimilar = rightLarge && gap[i + 1] >= TRACK_SIMILARITY * gap[i]
+                && gap[i + 1] <= MAX_TRACKING_EM * size[i + 1];
+        boolean neighbour;
+        if (!hasLeft && !hasRight) {
+            neighbour = false;
+        } else if (!hasLeft) {
+            neighbour = rightSimilar;
+        } else if (!hasRight) {
+            neighbour = leftSimilar;
+        } else {
+            neighbour = leftLarge && rightLarge && (leftSimilar || rightSimilar);
+        }
+        if (neighbour) {
+            return true;
+        }
+        // Row-wide tracking keeps irregular tracked gaps whole, but not a word gap at the
+        // edge of a tracked run, whose ordinary neighbour on one side gives it away.
+        return tracking > 0 && gap[i] <= trackedThreshold[i]
+                && (!hasLeft || !hasRight || leftLarge && rightLarge);
+    }
+
+    private static boolean wordGlyph(Glyph glyph) {
+        return !glyph.text.isEmpty() && Character.isLetterOrDigit(glyph.text.codePointAt(0));
     }
 
     private static boolean ideographic(Glyph g) {
