@@ -345,6 +345,20 @@ class HtmlToPdfTest {
     }
 
     @Test
+    void aRubyAnnotationIsKeptWithoutItsParentheses() throws IOException {
+        // rp is display:none (not merely invisible), so its parentheses take no space either
+        var rpStyle = new java.util.HashMap<String, String>();
+        Presentation.apply(org.jsoup.Jsoup.parseBodyFragment("<rp>(</rp>").body().child(0), rpStyle);
+        assertEquals("none", rpStyle.get("display"), rpStyle.toString());
+        assertFalse(rpStyle.containsKey("visibility"), rpStyle.toString());
+        Pdf pdf = convert("ruby.html", "<p><ruby>\u6f22\u5b57<rp>(</rp><rt>\u304b\u3093\u3058</rt><rp>)</rp></ruby></p>");
+        assertTrue(pdf.text().contains("\u6f22\u5b57"), pdf.text());
+        assertTrue(pdf.text().contains("\u304b\u3093\u3058"), pdf.text());
+        assertFalse(pdf.text().contains("("), pdf.text());
+        assertFalse(pdf.text().contains(")"), pdf.text());
+    }
+
+    @Test
     void notHtmlIsRefused() {
         assertThrows(IOException.class, () -> convert("binary.html", new byte[] {'P', 'K', 3, 4, 0, 0}));
     }

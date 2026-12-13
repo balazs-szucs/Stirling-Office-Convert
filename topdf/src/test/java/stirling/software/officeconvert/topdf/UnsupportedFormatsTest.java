@@ -6,8 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.apache.poi.poifs.filesystem.POIFSFileSystem;
 import org.junit.jupiter.api.Test;
@@ -44,4 +47,29 @@ class UnsupportedFormatsTest {
         }
         assertTrue(refusal("flyer.doc", ole.toByteArray()).contains("Publisher"));
     }
+
+    @Test
+    void hangulDocumentsAreNamedByTheirContent() throws IOException {
+        ByteArrayOutputStream zip = new ByteArrayOutputStream();
+        try (ZipOutputStream z = new ZipOutputStream(zip)) {
+            z.putNextEntry(new ZipEntry("Contents/content.hpf"));
+            z.write(new byte[16]);
+            z.closeEntry();
+            z.putNextEntry(new ZipEntry("Contents/section0.xml"));
+            z.write(new byte[16]);
+            z.closeEntry();
+        }
+        assertTrue(refusal("letter.docx", zip.toByteArray()).contains("Hangul"));
+        assertTrue(refusal("letter.zip", zip.toByteArray()).contains("Hangul"));
+        ByteArrayOutputStream ole = new ByteArrayOutputStream();
+        try (POIFSFileSystem fs = new POIFSFileSystem()) {
+            fs.createDocument(new ByteArrayInputStream(new byte[64]), "FileHeader");
+            fs.createDocument(new ByteArrayInputStream(new byte[64]), "DocInfo");
+            fs.writeFilesystem(ole);
+        }
+        assertTrue(refusal("letter.doc", ole.toByteArray()).contains("Hangul"));
+        assertTrue(refusal("letter3.doc", "HWP Document File V3.00 \u001a\u0001\u0002\u0003\u0004\u0005"
+                .getBytes(StandardCharsets.ISO_8859_1)).contains("Hangul"));
+    }
 }
+

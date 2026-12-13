@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import org.apache.poi.poifs.filesystem.DirectoryNode;
 import org.apache.poi.poifs.filesystem.POIFSFileSystem;
@@ -90,6 +91,12 @@ public final class UnsupportedFormats {
             return "The file is a UOF 2.0 package, which is not supported yet; save it as UOF 1.0 (.uot, .uos or .uop)"
                     + " or as .docx, .xlsx or .pptx";
         }
+        if (head.length >= 17 && new String(head, 0, 17, StandardCharsets.ISO_8859_1).equalsIgnoreCase("hwp document file")) {
+            return byExtension("hwp");
+        }
+        if (head.length >= 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4 && hwpx(file)) {
+            return byExtension("hwpx");
+        }
         try {
             if (!LegacyOffice.ole2(file)) {
                 return null;
@@ -107,6 +114,9 @@ public final class UnsupportedFormats {
                     || root.hasEntryCaseInsensitive("StarDrawDocument3")
                     || root.hasEntryCaseInsensitive("StarImpressDocument")) {
                 return starOffice();
+            }
+            if (root.hasEntryCaseInsensitive("FileHeader") && root.hasEntryCaseInsensitive("DocInfo")) {
+                return byExtension("hwp");
             }
             return null;
         } catch (IOException | RuntimeException e) {
@@ -146,6 +156,24 @@ public final class UnsupportedFormats {
         }
         return "The file is in an older WPS Office or Microsoft Works format that is not supported; WPS Office files"
                 + " saved in the Word, Excel or PowerPoint formats convert, so save it as .docx, .xlsx or .pptx";
+    }
+
+    // An HWPX package announces itself with its package part, whatever name the file carries
+    private static boolean hwpx(Path file) {
+        try (ZipFile zip = new ZipFile(file.toFile())) {
+            if (zip.getEntry("Contents/content.hpf") != null) {
+                return true;
+            }
+            var entries = zip.entries();
+            for (int scanned = 0; scanned < 1024 && entries.hasMoreElements(); scanned++) {
+                if ("Contents/content.hpf".equalsIgnoreCase(entries.nextElement().getName())) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
     }
 
     private static String works() {

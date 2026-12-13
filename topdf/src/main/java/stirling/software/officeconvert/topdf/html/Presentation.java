@@ -79,6 +79,12 @@ final class Presentation {
             case "big" -> out.put("font-size", "larger");
             case "sub" -> out.put("vertical-align", "sub");
             case "sup" -> out.put("vertical-align", "super");
+            // A ruby annotation is half-size raised text; its parentheses show only without ruby support
+            case "rt" -> {
+                out.put("font-size", "50%");
+                out.put("vertical-align", "super");
+            }
+            case "rp" -> out.put("display", "none");
             case "mark" -> out.put("background-color", "yellow");
             case "th" -> {
                 out.put("font-weight", "bold");
