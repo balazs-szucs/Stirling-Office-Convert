@@ -2231,9 +2231,18 @@ final class Flow {
     private void table(Element e, Map<String, String> d, Look look, Frame frame, Paragraph.Align legacy, int depth)
             throws IOException {
         flush();
+        // a caption is not a row: the table grid never reads it, so it flows as its own block, below only where asked
+        Element caption = e.selectFirst("> caption");
+        boolean below = caption != null && captionSide(caption, look);
+        if (caption != null && !below) {
+            caption(caption, look, frame, depth);
+        }
         if (inCell && (paragraphsOnly || e.parents().stream().filter(p -> p.normalName().equals("table")).count() >= Table.MAX_NESTING
                 || HtmlTables.least(e, look) > frame.width())) {
             nestedTable(e, look, frame, depth);
+            if (below) {
+                caption(caption, look, frame, depth);
+            }
             return;
         }
         if (HtmlTables.layoutOnly(e, d, ctx, look)) {
@@ -2253,6 +2262,9 @@ final class Flow {
                 }
             }
             flush();
+            if (below) {
+                caption(caption, look, frame, depth);
+            }
             return;
         }
         float em = look.size;
@@ -2262,6 +2274,9 @@ final class Flow {
         }
         Table t = ctx.tables().table(e, d, look, frame, legacy, depth);
         if (t == null) {
+            if (below) {
+                caption(caption, look, frame, depth);
+            }
             return;
         }
         boolean newPage = pendingBreak && !sectionStarted && !inCell;
@@ -2274,6 +2289,19 @@ final class Flow {
         breakBefore(t, newPage, frame);
         ctx.count();
         emit(t);
+        if (below) {
+            caption(caption, look, frame, depth);
+        }
+    }
+
+    private boolean captionSide(Element caption, Look look) {
+        String side = ctx.declared(caption, look).getOrDefault("caption-side", "").strip();
+        return side.equalsIgnoreCase("bottom") || side.equalsIgnoreCase("block-end");
+    }
+
+    private void caption(Element caption, Look look, Frame frame, int depth) throws IOException {
+        element(caption, look, frame, depth + 1);
+        flush();
     }
 
     // A table nested past the limit: each row becomes a line, its cells side by side with their own formatting

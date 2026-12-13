@@ -10,6 +10,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -647,6 +648,26 @@ class EpubToPdfTest {
         try (PDDocument doc = Loader.loadPDF(out.toFile())) {
             assertFalse(pageText(doc, 2).contains("Chapter Two"));
             assertTrue(pageText(doc, 3).contains("Chapter Two"));
+        }
+    }
+
+    @Test
+    void tableCaptionsSurviveFromTheSynthBook() throws IOException {
+        Path in = dir.resolve("caption.epub");
+        try (InputStream book = getClass().getResourceAsStream("/synth/epub-table-caption/input.epub")) {
+            assertTrue(book != null, "synth/epub-table-caption/input.epub");
+            Files.copy(book, in);
+        }
+        Path out = dir.resolve("caption.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            int top = text.indexOf("Table One Caption");
+            int alpha = text.indexOf("alpha");
+            int delta = text.indexOf("delta");
+            int below = text.indexOf("Caption Below Table");
+            assertTrue(top >= 0 && top < alpha, text);
+            assertTrue(delta >= 0 && delta < below, text);
         }
     }
 

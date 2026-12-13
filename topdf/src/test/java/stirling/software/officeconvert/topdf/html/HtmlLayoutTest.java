@@ -411,6 +411,26 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void aTableCaptionStandsAboveItsTableUnlessItAskedToStandBelow() throws IOException {
+        Laid l = lay("""
+                <html><body><p>Before</p>
+                <table border=1><caption>Top Caption</caption><tr><td>Alpha</td><td>One</td></tr></table>
+                <table border=1><caption style="caption-side:bottom">Bottom Caption</caption><tr><td>Beta</td><td>Two</td></tr></table>
+                <table border=1><caption style="display:none">Hidden Caption</caption><tr><td>Gamma</td><td>Three</td></tr></table>
+                <p>After</p></body></html>""");
+        String t = l.text();
+        int before = t.indexOf("Before");
+        int top = t.indexOf("Top Caption");
+        int alpha = t.indexOf("Alpha");
+        int beta = t.indexOf("Beta");
+        int bottom = t.indexOf("Bottom Caption");
+        int after = t.indexOf("After");
+        assertTrue(before >= 0 && before < top && top < alpha, t);
+        assertTrue(alpha < beta && beta < bottom && bottom < after, t);
+        assertFalse(t.contains("Hidden Caption"), t);
+    }
+
+    @Test
     void aBulletListInsideANumberedOneKeepsItsBullets() throws IOException {
         Laid l = lay("<html><body><ol><li>Prepare<ol><li>Merge</li><li>Changelog</li></ol></li>"
                 + "<li>Build<ul><li>Linux</li><li>macOS</li></ul></li></ol></body></html>");
