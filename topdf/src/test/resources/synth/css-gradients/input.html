@@ -1,0 +1,19 @@
+<html><head><style>
+body{margin:0}
+.lin{height:48px;padding:8px;background:linear-gradient(to right,#ff0000,#8000ff)}
+.rad{height:48px;padding:8px;background:radial-gradient(circle,#201030,#e04080 60%,#402060)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cell{background:linear-gradient(90deg,#ff0000,#0000ff);border-radius:10px;padding:10px}
+</style></head><body>
+<div class=lin>Lin1</div>
+<div class=lin>Lin2</div>
+<div class=lin>Lin3</div>
+<div class=rad>Rad1</div>
+<div class=rad>Rad2</div>
+<div style="height:30px;padding:6px;background:linear-gradient(to bottom,#ff0000,#0000ff)">Short</div>
+<div style="height:90px;padding:6px;background:linear-gradient(to bottom,#ff0000,#0000ff)">Tall</div>
+<div class=grid><div class=cell>Grid1</div><div class=cell>Grid2</div></div>
+<div style="height:32px;padding:6px;background:conic-gradient(from 45deg,#ff0000,#ffff00,#00ff00,#0000ff)">Conic</div>
+<div style="height:40px;padding:6px;background:linear-gradient(90deg,#200000,#0000ff)">Distinct1</div>
+<div style="height:40px;padding:6px;background:linear-gradient(90deg,#a00000,#0000ff)">Distinct2</div>
+</body></html>

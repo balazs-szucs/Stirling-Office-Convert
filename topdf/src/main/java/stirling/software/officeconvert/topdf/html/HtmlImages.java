@@ -35,13 +35,16 @@ final class HtmlImages {
     private static final int MAX_SVG_CHARS = 2 << 20;
     private static final long SVG_WORK = 600_000_000L;
     private static final long MAX_GRADIENT_PIXELS = 300_000_000L;
+    private static final int MAX_GRADIENT_DEFINITIONS = 4_096;
 
     private final DocSink sink;
     private final List<String> warnings;
     private final Map<String, Picture.MediaRef> seen = new HashMap<>();
     private final Map<String, Svg.Painted> painted = new HashMap<>();
     private final Map<String, Picture.MediaRef> gradients = new HashMap<>();
+    private final Map<String, Gradient> gradientDefinitions = new HashMap<>();
     private long gradientPixels;
+    private int gradientParses;
     private long dataChars;
     private int added;
     private int svgs;
@@ -99,6 +102,27 @@ final class HtmlImages {
         List<Svg.Label> labels = new ArrayList<>();
         Picture p = painted(svg, ids(svg.ownerDocument()), svgBox(svg, d, look, maxWidth, maxHeight), look, null, labels);
         return p == null ? null : new Labelled(p, labels);
+    }
+
+    // Normalised stops do not depend on box size (size-dependent geometry is derived per paint), so one
+    // parsed definition serves every box that declares it; invalid definitions are cached as null too.
+    Gradient gradientDefinition(String css) {
+        if (css == null) {
+            return null;
+        }
+        if (gradientDefinitions.containsKey(css)) {
+            return gradientDefinitions.get(css);
+        }
+        gradientParses++;
+        Gradient parsed = Gradient.parse(css);
+        if (gradientDefinitions.size() < MAX_GRADIENT_DEFINITIONS) {
+            gradientDefinitions.put(css, parsed);
+        }
+        return parsed;
+    }
+
+    int gradientParses() {
+        return gradientParses;
     }
 
     Picture gradient(Gradient g, float width, float height, float corner) throws IOException {
