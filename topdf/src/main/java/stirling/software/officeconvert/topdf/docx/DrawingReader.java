@@ -351,9 +351,30 @@ final class DrawingReader {
             }
         }
         XEl tc = wsp.path("wps:txbx", "w:txbxContent");
-        List<Block> blocks = tc == null ? null : content.blocks(tc, null);
+        List<Block> blocks = tc != null ? content.blocks(tc, null) : txBodyBlocks(wsp, style);
         Drawing.Graphic art = wordArt(wsp, spPr, blocks);
         return art != null ? art : styledShape(spPr, style, textBox(wsp, blocks));
+    }
+
+    // Some generators put DrawingML paragraphs (a:txBody) in a wordprocessing shape instead of w:txbxContent
+    private List<Block> txBodyBlocks(XEl wsp, XEl style) {
+        XEl txBody = wsp.child("a:txBody");
+        if (txBody == null) {
+            return null;
+        }
+        Color color = Color.BLACK;
+        String font = "minorHAnsi";
+        XEl ref = style == null ? null : style.child("a:fontRef");
+        if (ref != null) {
+            Color c = Colors.drawing(ref, pkg.theme, null);
+            if (c != null) {
+                color = c;
+            }
+            if ("major".equals(ref.attr("idx"))) {
+                font = "majorHAnsi";
+            }
+        }
+        return ShapeParagraphs.read(txBody, pkg.theme, color, font);
     }
 
     // Plain-warped text (WordArt) is stretched like a VML text path; other warps keep their wrapped lines
@@ -643,7 +664,11 @@ final class DrawingReader {
 
     private Drawing.TextBox textBox(XEl wsp, List<Block> blocks) {
         XEl body = wsp.child("wps:bodyPr");
-        if (wsp.child("wps:txbx") == null || blocks == null) {
+        XEl txBody = wsp.child("a:txBody");
+        if (body == null && txBody != null) {
+            body = txBody.child("a:bodyPr");
+        }
+        if ((wsp.child("wps:txbx") == null && txBody == null) || blocks == null) {
             return null;
         }
         float l = 7.2f;
