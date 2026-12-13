@@ -1,11 +1,14 @@
 package stirling.software.officeconvert.topdf;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.PushbackInputStream;
 import java.io.Reader;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
@@ -78,20 +81,314 @@ final class Fb2Book {
     static boolean root(InputStream in) {
         try {
             XmlInput xml = xml(in);
-            XMLStreamReader r = xml.reader() == null ? SecureXml.reader(xml.stream()) : SecureXml.reader(xml.reader());
+            // The streaming probe stops at a bare DOCTYPE (its external DTD must not be read), so everything it
+            // pulls is recorded and, on that failure alone, replayed into the tolerant DOM parse instead
+            if (xml.reader() == null) {
+                Recording recording = new Recording(xml.stream());
+                try {
+                    return firstElement(SecureXml.readerAllowingDoctype(recording));
+                } catch (IOException | XMLStreamException | RuntimeException e) {
+                    return recording.replayable() && domRoot(recording.replay());
+                }
+            }
+            RecordingReader recording = new RecordingReader(xml.reader());
             try {
-                while (r.hasNext()) {
-                    if (r.next() == XMLStreamConstants.START_ELEMENT) {
-                        return ROOT.equals(r.getLocalName());
+                return firstElement(SecureXml.readerAllowingDoctype(recording));
+            } catch (IOException | XMLStreamException | RuntimeException e) {
+                return recording.replayable() && domRoot(recording.replay());
+            }
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static boolean firstElement(XMLStreamReader r) throws XMLStreamException {
+        try {
+            while (r.hasNext()) {
+                if (r.next() == XMLStreamConstants.START_ELEMENT) {
+                    return ROOT.equals(r.getLocalName());
+                }
+            }
+            return false;
+        } finally {
+            r.close();
+        }
+    }
+
+    private static boolean domRoot(InputStream in) {
+        try {
+            byte[] bytes = in.readAllBytes();
+            if (hasInternalSubset(bytes)) {
+                return false;
+            }
+            Document doc = SecureXml.parseAllowingDoctype(new ByteArrayInputStream(bytes));
+            return ROOT.equals(Dom.local(doc.getDocumentElement())) && !internalSubset(doc.getDoctype());
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static boolean domRoot(Reader in) {
+        try {
+            String text = readAll(in);
+            if (hasInternalSubset(text)) {
+                return false;
+            }
+            Document doc = SecureXml.parseAllowingDoctype(new StringReader(text));
+            return ROOT.equals(Dom.local(doc.getDocumentElement())) && !internalSubset(doc.getDoctype());
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static String readAll(Reader in) throws IOException {
+        StringWriter out = new StringWriter();
+        in.transferTo(out);
+        return out.toString();
+    }
+
+    // Whether the DOCTYPE in the prolog carries an internal subset: a '[' outside any quoted
+    // identifier before the declaration's closing '>'. Scanned in the raw prolog BEFORE any
+    // DOM parse, so a subset's entity declarations are never handed to a parser at all;
+    // the internalSubset(DocumentType) check after a parse stays as a backstop.
+    private static boolean hasInternalSubset(String s) {
+        int i = s.startsWith("\uFEFF") ? 1 : 0;
+        while (i < s.length()) {
+            while (i < s.length() && Character.isWhitespace(s.charAt(i))) {
+                i++;
+            }
+            if (i >= s.length()) {
+                return false;
+            }
+            if (s.startsWith("<?", i)) {
+                int end = s.indexOf("?>", i + 2);
+                if (end < 0) {
+                    return false;
+                }
+                i = end + 2;
+                continue;
+            }
+            if (s.startsWith("<!--", i)) {
+                int end = s.indexOf("-->", i + 4);
+                if (end < 0) {
+                    return false;
+                }
+                i = end + 3;
+                continue;
+            }
+            if (s.startsWith("<!DOCTYPE", i) && (i + 9 == s.length()
+                    || Character.isWhitespace(s.charAt(i + 9)))) {
+                char quote = 0;
+                for (i += 9; i < s.length(); i++) {
+                    char c = s.charAt(i);
+                    if (quote != 0) {
+                        if (c == quote) {
+                            quote = 0;
+                        }
+                    } else if (c == '"' || c == '\'') {
+                        quote = c;
+                    } else if (c == '[') {
+                        return true;
+                    } else if (c == '>') {
+                        break;
                     }
                 }
-            } finally {
-                r.close();
             }
-        } catch (IOException | XMLStreamException | RuntimeException e) {
             return false;
         }
         return false;
+    }
+
+    private static boolean hasInternalSubset(byte[] bytes) {
+        // UTF-16 and UTF-32 interleave NULs between ASCII chars; dropping them leaves the
+        // prolog text for those encodings and is a no-op for ASCII-compatible ones. Only the
+        // head can hold a prolog; anything longer falls back to the after-parse check.
+        int start = 0;
+        if (bytes.length >= 4 && (bytes[0] == 0 && bytes[1] == 0 && (bytes[2] & 0xFF) == 0xFE
+                && (bytes[3] & 0xFF) == 0xFF || (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xFE
+                && bytes[2] == 0 && bytes[3] == 0)) {
+            start = 4;
+        } else if (bytes.length >= 3 && (bytes[0] & 0xFF) == 0xEF && (bytes[1] & 0xFF) == 0xBB
+                && (bytes[2] & 0xFF) == 0xBF) {
+            start = 3;
+        } else if (bytes.length >= 2 && ((bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xFE
+                || (bytes[0] & 0xFF) == 0xFE && (bytes[1] & 0xFF) == 0xFF)) {
+            start = 2;
+        }
+        int limit = Math.min(bytes.length, start + (1 << 20));
+        StringBuilder sb = new StringBuilder(limit - start);
+        for (int i = start; i < limit; i++) {
+            if (bytes[i] != 0) {
+                sb.append((char) (bytes[i] & 0xFF));
+            }
+        }
+        return hasInternalSubset(sb.toString());
+    }
+
+    private static boolean internalSubset(org.w3c.dom.DocumentType type) {
+        return type != null && type.getInternalSubset() != null && !type.getInternalSubset().isBlank();
+    }
+
+    private static boolean entityReference(Node node) {
+        for (Node n = node.getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (n.getNodeType() == Node.ENTITY_REFERENCE_NODE || entityReference(n)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Records what the streaming probe reads (at most a megabyte, far past any DOCTYPE) so a failure there can
+    // replay the same bytes into the DOM parse; close never reaches the real source, which the replay still needs
+    private static final int MAX_RECORDED = 1 << 20;
+
+    private static final class Recording extends InputStream {
+
+        private final InputStream in;
+
+        private final ByteArrayOutputStream recorded = new ByteArrayOutputStream();
+
+        private boolean overflow;
+
+        Recording(InputStream in) {
+            this.in = in;
+        }
+
+        boolean replayable() {
+            return !overflow;
+        }
+
+        InputStream replay() {
+            return new java.io.SequenceInputStream(new ByteArrayInputStream(recorded.toByteArray()), in);
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = in.read();
+            if (b >= 0) {
+                record(b);
+            }
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            int n = in.read(b, off, len);
+            if (n > 0 && !overflow) {
+                if (recorded.size() + n > MAX_RECORDED) {
+                    overflow = true;
+                } else {
+                    recorded.write(b, off, n);
+                }
+            }
+            return n;
+        }
+
+        private void record(int b) {
+            if (!overflow) {
+                if (recorded.size() >= MAX_RECORDED) {
+                    overflow = true;
+                } else {
+                    recorded.write(b);
+                }
+            }
+        }
+
+        @Override
+        public void close() {}
+    }
+
+    private static final class RecordingReader extends Reader {
+
+        private final Reader in;
+
+        private final StringBuilder recorded = new StringBuilder();
+
+        private boolean overflow;
+
+        RecordingReader(Reader in) {
+            this.in = in;
+        }
+
+        boolean replayable() {
+            return !overflow;
+        }
+
+        Reader replay() {
+            return new Replay(new StringReader(recorded.toString()), in);
+        }
+
+        @Override
+        public int read() throws IOException {
+            int c = in.read();
+            if (c >= 0) {
+                record((char) c);
+            }
+            return c;
+        }
+
+        @Override
+        public int read(char[] b, int off, int len) throws IOException {
+            int n = in.read(b, off, len);
+            if (n > 0 && !overflow) {
+                if (recorded.length() + n > MAX_RECORDED) {
+                    overflow = true;
+                } else {
+                    recorded.append(b, off, n);
+                }
+            }
+            return n;
+        }
+
+        private void record(char c) {
+            if (!overflow) {
+                if (recorded.length() >= MAX_RECORDED) {
+                    overflow = true;
+                } else {
+                    recorded.append(c);
+                }
+            }
+        }
+
+        @Override
+        public void close() {}
+    }
+
+    private static final class Replay extends Reader {
+
+        private Reader current;
+
+        private final Reader rest;
+
+        Replay(Reader first, Reader rest) {
+            this.current = first;
+            this.rest = rest;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int c = current.read();
+            if (c < 0 && current != rest) {
+                current = rest;
+                c = current.read();
+            }
+            return c;
+        }
+
+        @Override
+        public int read(char[] b, int off, int len) throws IOException {
+            int n = current.read(b, off, len);
+            if (n < 0 && current != rest) {
+                current = rest;
+                n = current.read(b, off, len);
+            }
+            return n;
+        }
+
+        @Override
+        public void close() throws IOException {
+            current.close();
+        }
     }
 
     private record XmlInput(InputStream stream, Reader reader) {}
@@ -152,8 +449,38 @@ final class Fb2Book {
 
     private static Ebook read(InputStream in) throws IOException {
         XmlInput xml = xml(in);
-        Document doc = xml.reader() == null ? SecureXml.parse(xml.stream()) : SecureXml.parse(xml.reader());
+        // Materialise the (already size-bounded) input and pre-scan its prolog for a DOCTYPE
+        // internal subset BEFORE any DOM parse, so entity declarations in a subset are never
+        // handed to the parser; the after-parse check below stays as a backstop.
+        Document doc;
+        if (xml.reader() == null) {
+            byte[] bytes = xml.stream().readAllBytes();
+            if (hasInternalSubset(bytes)) {
+                throw new IOException("The document has a DOCTYPE with an internal subset declaring entities,"
+                        + " so it was not read");
+            }
+            doc = SecureXml.parseAllowingDoctype(new ByteArrayInputStream(bytes));
+        } else {
+            String text = readAll(xml.reader());
+            if (hasInternalSubset(text)) {
+                throw new IOException("The document has a DOCTYPE with an internal subset declaring entities,"
+                        + " so it was not read");
+            }
+            doc = SecureXml.parseAllowingDoctype(new StringReader(text));
+        }
+        // A bare DOCTYPE (FictionBook files often name their DTD) is fine and the DTD is never read, but an
+        // internal subset declares entities, which stays refused exactly as a DOCTYPE was before
+        if (internalSubset(doc.getDoctype())) {
+            throw new IOException("The document has a DOCTYPE with an internal subset declaring entities,"
+                    + " so it was not read");
+        }
         Element root = doc.getDocumentElement();
+        // An entity reference still standing after the parse was never declared (the subset is refused above and
+        // the external DTD is not read), and a non-validating parser leaves it instead of failing: refuse it
+        // rather than dropping the text it stood for
+        if (root != null && entityReference(root)) {
+            throw new IOException("The document uses an entity that is not declared, so it was not read");
+        }
         if (root == null || !ROOT.equals(Dom.local(root))) {
             throw new UnsupportedFormatException("The file is not a FictionBook (FB2) book: its root element is not FictionBook");
         }

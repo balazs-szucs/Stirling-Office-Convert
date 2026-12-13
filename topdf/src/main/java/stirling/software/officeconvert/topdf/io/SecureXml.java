@@ -43,12 +43,20 @@ public final class SecureXml {
         {ORACLE + "elementAttributeLimit", "10000"},
     };
 
-    private static final DocumentBuilderFactory DOM = domFactory();
+    private static final DocumentBuilderFactory DOM = domFactory(true);
 
-    private static final XMLInputFactory STAX = staxFactory();
+    // The second pair allows a bare DOCTYPE (no internal subset) for formats whose files carry one, such as
+    // FictionBook's SYSTEM identifier; the external DTD is still never read and entities stay refused
+    private static final DocumentBuilderFactory DOM_DOCTYPE = domFactory(false);
+
+    private static final XMLInputFactory STAX = staxFactory(false);
+
+    private static final XMLInputFactory STAX_DOCTYPE = staxFactory(true);
 
     // Conversions use fresh threads; an exclusive, bounded pool avoids rebuilding parsers for each request.
     private static final ArrayBlockingQueue<DocumentBuilder> REUSED = new ArrayBlockingQueue<>(8);
+
+    private static final ArrayBlockingQueue<DocumentBuilder> REUSED_DOCTYPE = new ArrayBlockingQueue<>(8);
 
     private static final EntityResolver NO_ENTITIES = (publicId, systemId) -> {
         throw new SAXException("External entities are not allowed: " + systemId);
@@ -106,10 +114,14 @@ public final class SecureXml {
     }
 
     public static DocumentBuilder documentBuilder() {
+        return documentBuilder(DOM);
+    }
+
+    private static DocumentBuilder documentBuilder(DocumentBuilderFactory factory) {
         DocumentBuilder builder;
         try {
-            synchronized (DOM) {
-                builder = DOM.newDocumentBuilder();
+            synchronized (factory) {
+                builder = factory.newDocumentBuilder();
             }
         } catch (ParserConfigurationException e) {
             throw new IllegalStateException("The XML parser cannot be made safe", e);
@@ -139,6 +151,18 @@ public final class SecureXml {
 
     public static Document parse(Reader in) throws IOException {
         return parse(new InputSource(new CountedReader(in, XmlElements.domElements())));
+    }
+
+    // As {@link #parse(InputStream)} but a DOCTYPE without an internal subset is allowed (the external DTD is never
+    // read); deciding whether any subset present is acceptable is the caller's, after the parse
+    public static Document parseAllowingDoctype(InputStream in) throws IOException {
+        String part = in instanceof XmlElements ? null : OfficeZip.partName(in);
+        InputStream counted = in instanceof XmlElements ? in : XmlElements.dom(in, part == null ? "XML" : part);
+        return parse(new InputSource(counted), REUSED_DOCTYPE, DOM_DOCTYPE);
+    }
+
+    public static Document parseAllowingDoctype(Reader in) throws IOException {
+        return parse(new InputSource(new CountedReader(in, XmlElements.domElements())), REUSED_DOCTYPE, DOM_DOCTYPE);
     }
 
     // The character twin of XmlElements for text already decoded: '<' not followed by '/', '?' or '!' opens one
@@ -200,9 +224,14 @@ public final class SecureXml {
     }
 
     private static Document parse(InputSource source) throws IOException {
-        DocumentBuilder builder = REUSED.poll();
+        return parse(source, REUSED, DOM);
+    }
+
+    private static Document parse(InputSource source, ArrayBlockingQueue<DocumentBuilder> pool,
+            DocumentBuilderFactory factory) throws IOException {
+        DocumentBuilder builder = pool.poll();
         if (builder == null) {
-            builder = documentBuilder();
+            builder = documentBuilder(factory);
         }
         boolean clean = false;
         try {
@@ -218,7 +247,7 @@ public final class SecureXml {
                 builder.reset();
                 builder.setEntityResolver(NO_ENTITIES);
                 builder.setErrorHandler(STRICT);
-                REUSED.offer(builder);
+                pool.offer(builder);
             }
         }
     }
@@ -248,8 +277,40 @@ public final class SecureXml {
         return checked(raw, null);
     }
 
+    // As {@link #reader(InputStream)} but a DTD event whose declaration holds no internal subset is passed over;
+    // any entity declaration or reference is still refused
+    public static XMLStreamReader readerAllowingDoctype(InputStream in) throws IOException {
+        String part = OfficeZip.partName(in);
+        XMLStreamReader raw;
+        try {
+            synchronized (STAX_DOCTYPE) {
+                raw = STAX_DOCTYPE.createXMLStreamReader(in);
+            }
+        } catch (XMLStreamException e) {
+            throw new IOException("Malformed XML: " + e.getMessage(), damaged(part, e));
+        }
+        return checked(raw, part, true);
+    }
+
+    public static XMLStreamReader readerAllowingDoctype(Reader in) throws IOException {
+        XMLStreamReader raw;
+        try {
+            synchronized (STAX_DOCTYPE) {
+                raw = STAX_DOCTYPE.createXMLStreamReader(in);
+            }
+        } catch (XMLStreamException e) {
+            throw new IOException("Malformed XML: " + e.getMessage(), e);
+        }
+        return checked(raw, null, true);
+    }
+
     private static XMLStreamReader checked(XMLStreamReader raw, String part) throws IOException {
-        NoDoctype reader = new NoDoctype(raw, part);
+        return checked(raw, part, false);
+    }
+
+    private static XMLStreamReader checked(XMLStreamReader raw, String part, boolean tolerateDoctype)
+            throws IOException {
+        NoDoctype reader = new NoDoctype(raw, part, tolerateDoctype);
         try {
             reader.refuse(raw.getEventType());
         } catch (XMLStreamException e) {
@@ -282,13 +343,27 @@ public final class SecureXml {
 
         private final String part;
 
+        private final boolean tolerateDoctype;
+
         NoDoctype(XMLStreamReader reader, String part) {
+            this(reader, part, false);
+        }
+
+        NoDoctype(XMLStreamReader reader, String part, boolean tolerateDoctype) {
             super(reader);
             this.part = part;
+            this.tolerateDoctype = tolerateDoctype;
         }
 
         void refuse(int event) throws XMLStreamException {
-            if (event == XMLStreamConstants.DTD || event == XMLStreamConstants.ENTITY_REFERENCE
+            if (event == XMLStreamConstants.DTD) {
+                // a '[' can only open the internal subset here (a quoted literal holding one merely refuses too)
+                if (!tolerateDoctype || getText().contains("[")) {
+                    throw new DoctypeRefused();
+                }
+                return;
+            }
+            if (event == XMLStreamConstants.ENTITY_REFERENCE
                     || event == XMLStreamConstants.ENTITY_DECLARATION) {
                 throw new DoctypeRefused();
             }
@@ -342,7 +417,7 @@ public final class SecureXml {
         }
     }
 
-    private static DocumentBuilderFactory domFactory() {
+    private static DocumentBuilderFactory domFactory(boolean disallowDoctype) {
         DocumentBuilderFactory f = DocumentBuilderFactory.newDefaultInstance();
         f.setNamespaceAware(true);
         f.setValidating(false);
@@ -351,7 +426,7 @@ public final class SecureXml {
         f.setCoalescing(false);
         try {
             f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            f.setFeature(DISALLOW_DOCTYPE, true);
+            f.setFeature(DISALLOW_DOCTYPE, disallowDoctype);
             f.setFeature("http://xml.org/sax/features/external-general-entities", false);
             f.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
             f.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
@@ -366,9 +441,9 @@ public final class SecureXml {
         return f;
     }
 
-    private static XMLInputFactory staxFactory() {
+    private static XMLInputFactory staxFactory(boolean supportDoctype) {
         XMLInputFactory f = XMLInputFactory.newDefaultFactory();
-        f.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+        f.setProperty(XMLInputFactory.SUPPORT_DTD, supportDoctype);
         f.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
         f.setProperty(XMLInputFactory.IS_REPLACING_ENTITY_REFERENCES, false);
         f.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, true);
