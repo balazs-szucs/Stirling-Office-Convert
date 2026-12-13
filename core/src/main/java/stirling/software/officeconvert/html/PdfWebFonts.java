@@ -346,7 +346,10 @@ public final class PdfWebFonts implements FixedHtml.FontSource {
             if (ttf == null) {
                 return null;
             }
-            if (codePoints == null) {
+            // TTFSubsetter below drops the SVG table and renumbers glyphs, which would
+            // lose SVG-drawn glyphs (colour emoji, some CJK faces) in browser-rendered
+            // output. A font with an SVG table is passed through whole (pattern).
+            if (codePoints == null || ttf.getTableMap().containsKey("SVG ")) {
                 return Unhinted.strip(bytes(fd.getFontFile2()), font.getName(), fd.getFontName(), fd.getFontFamily());
             }
             TTFSubsetter subset = new TTFSubsetter(ttf, KEEP_TABLES);

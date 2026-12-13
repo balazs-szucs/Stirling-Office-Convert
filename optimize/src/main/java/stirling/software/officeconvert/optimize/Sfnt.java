@@ -98,7 +98,10 @@ final class Sfnt {
 
     static byte[] subset(byte[] font, BitSet used, boolean simple) {
         List<Table> tables = tables(font);
-        if (tables == null || !glyphsInside(font, tables)) {
+        // An SVG table carries glyph drawings the glyf outlines do not (colour emoji and
+        // some CJK fonts); subsetting drops the table and blanks those glyphs, and the
+        // glyf-only verification below cannot tell. Leave such programs whole.
+        if (tables == null || !glyphsInside(font, tables) || find(tables, "SVG ") != null) {
             return null;
         }
         Table head = find(tables, "head");

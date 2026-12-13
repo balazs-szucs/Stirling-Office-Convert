@@ -140,6 +140,12 @@ final class FontCompaction {
         if (ttf == null || ttf.getTableMap().get("glyf") == null || ttf.getIndexToLocation() == null) {
             return;
         }
+        // Compaction renumbers glyphs and rebuilds a fixed table set, so an SVG table's
+        // documents (colour emoji and some CJK glyphs drawn outside glyf) would be lost
+        // or misaddressed. Leave such programs whole (refusal pattern).
+        if (ttf.getTableMap().containsKey("SVG ")) {
+            return;
+        }
         TreeSet<Integer> keep = new TreeSet<>();
         Map<Integer, Integer> unicode = new TreeMap<>();
         Map<Integer, Integer> macRoman = new TreeMap<>();

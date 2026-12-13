@@ -446,7 +446,10 @@ final class XpsFonts {
         boolean embedded = false;
         String tag = tag();
         if (!f.cff) {
-            if (!(f.noSubsetting && !f.collection && f.hasData)) {
+            // TTFSubsetter below drops the SVG table and renumbers glyphs, which would
+            // blank SVG-drawn glyphs; such fonts fall through to the whole embed.
+            boolean svg = f.ttf != null && f.ttf.getTableMap().containsKey("SVG ");
+            if (!svg && !(f.noSubsetting && !f.collection && f.hasData)) {
                 try {
                     Set<Integer> gids = new HashSet<>();
                     for (int g = f.used.nextSetBit(0); g >= 0; g = f.used.nextSetBit(g + 1)) {

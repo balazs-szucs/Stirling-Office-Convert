@@ -137,6 +137,11 @@ final class SvgFonts {
             if (used.isEmpty()) {
                 return null;
             }
+            // TTFSubsetter drops the SVG table and renumbers glyphs; keep the whole
+            // program for SVG-drawn glyphs (colour emoji, some CJK faces) (pattern).
+            if (web != null && web.getTableMap().containsKey("SVG ")) {
+                return program;
+            }
             try {
                 TTFSubsetter subsetter = new TTFSubsetter(web, KEEP_TABLES);
                 subsetter.addAll(used);

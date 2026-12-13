@@ -141,6 +141,12 @@ final class SubsetFont {
             subsetCff();
             return;
         }
+        // TTFSubsetter writes only TABLES and renumbers glyphs, so an SVG table's
+        // documents (colour emoji and some CJK glyphs drawn outside glyf) would be
+        // dropped. Refuse; PdfFonts embeds the whole program instead (pattern).
+        if (ttf.getTableMap().containsKey("SVG ")) {
+            throw new IOException("This font has SVG glyphs and cannot be subset");
+        }
         TTFSubsetter subsetter = new TTFSubsetter(ttf, TABLES);
         subsetter.addAll(codePoints);
         subsetter.forceInvisible('​');
