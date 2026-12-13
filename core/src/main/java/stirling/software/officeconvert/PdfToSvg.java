@@ -14,9 +14,12 @@ import java.util.function.Predicate;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.apache.pdfbox.pdmodel.PDDocument;
 
 import stirling.software.officeconvert.extract.FontGuard;
+import stirling.software.officeconvert.extract.JavaScriptActions;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.html.FixedHtml;
 import stirling.software.officeconvert.jpx.JpxImageIO;
@@ -24,6 +27,8 @@ import stirling.software.officeconvert.sink.KeepOpen;
 import stirling.software.officeconvert.svg.SvgPages;
 
 public final class PdfToSvg {
+
+    private static final Log LOG = LogFactory.getLog(PdfToSvg.class);
 
     public record Options(int firstPage, int lastPage, String password, FixedHtml.FontSource fonts,
             Predicate<Path> writable) {
@@ -150,6 +155,7 @@ public final class PdfToSvg {
         PdfFiles.checkOpen(doc);
         JpxImageIO.install();
         FontGuard.check(doc);
+        JavaScriptActions.warnLeftOut(doc, LOG);
         return new SvgPages(doc, options.fonts());
     }
 

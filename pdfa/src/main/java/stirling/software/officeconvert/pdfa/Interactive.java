@@ -15,6 +15,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDDocumentCatalog;
 import org.apache.pdfbox.pdmodel.PDPage;
 
+import stirling.software.officeconvert.extract.JavaScriptActions;
 import stirling.software.officeconvert.extract.PdfFiles;
 
 final class Interactive {
@@ -42,8 +43,10 @@ final class Interactive {
             PdfFiles.stopIfInterrupted();
             COSDictionary p = page.getCOSObject();
             if (p.containsKey(COSName.AA)) {
+                boolean js = JavaScriptActions.containsJavaScript(p.getDictionaryObject(COSName.AA));
                 p.removeItem(COSName.AA);
-                report.warn("Removed page actions, which PDF/A does not allow");
+                report.warn(js ? "Removed page JavaScript triggers, which PDF/A does not allow"
+                        : "Removed page actions, which PDF/A does not allow");
             }
             p.removeItem(COSName.getPDFName("PresSteps"));
             Annotations.run(doc, page, level, report);
@@ -54,8 +57,10 @@ final class Interactive {
         PDDocumentCatalog cat = doc.getDocumentCatalog();
         COSDictionary c = cat.getCOSObject();
         if (c.containsKey(COSName.AA)) {
+            boolean js = JavaScriptActions.containsJavaScript(c.getDictionaryObject(COSName.AA));
             c.removeItem(COSName.AA);
-            report.warn("Removed document actions, which PDF/A does not allow");
+            report.warn(js ? "Removed document JavaScript triggers, which PDF/A does not allow"
+                    : "Removed document actions, which PDF/A does not allow");
         }
         Actions.filterKey(c, COSName.OPEN_ACTION, level, report);
         c.removeItem(COSName.getPDFName("Requirements"));
@@ -152,9 +157,12 @@ final class Interactive {
                     Actions.filterKey(f, COSName.A, level, report);
                 }
             } else if (f.containsKey(COSName.AA) || f.containsKey(COSName.A)) {
+                boolean js = JavaScriptActions.containsJavaScript(f.getDictionaryObject(COSName.AA))
+                        || JavaScriptActions.containsJavaScript(f.getDictionaryObject(COSName.A));
                 f.removeItem(COSName.AA);
                 f.removeItem(COSName.A);
-                report.warn("Removed form field actions, which PDF/A does not allow");
+                report.warn(js ? "Removed form field JavaScript actions, which PDF/A does not allow"
+                        : "Removed form field actions, which PDF/A does not allow");
             }
             COSArray kids = ContentGraph.array(f.getDictionaryObject(COSName.KIDS));
             if (kids != null) {

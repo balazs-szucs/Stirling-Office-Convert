@@ -17,6 +17,7 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 
 import stirling.software.officeconvert.extract.GuardedRenderer;
+import stirling.software.officeconvert.extract.JavaScriptActions;
 import stirling.software.officeconvert.extract.PdfFiles;
 
 final class Annotations {
@@ -112,15 +113,19 @@ final class Annotations {
             if (level.part() == 4) {
                 Actions.filterAdditional(a, "Widget".equals(type) ? null : ANNOTATION_TRIGGERS, level, report);
             } else if (a.containsKey(COSName.AA)) {
+                boolean js = JavaScriptActions.containsJavaScript(a.getDictionaryObject(COSName.AA));
                 a.removeItem(COSName.AA);
-                report.warn("Removed annotation actions, which PDF/A does not allow");
+                report.warn(js ? "Removed annotation JavaScript actions, which PDF/A does not allow"
+                        : "Removed annotation actions, which PDF/A does not allow");
             }
             if (level.part() > 1) {
                 StreamFixer.blendMode(a);
             }
             if ("Widget".equals(type) && a.containsKey(COSName.A)) {
+                boolean js = JavaScriptActions.containsJavaScript(a.getDictionaryObject(COSName.A));
                 a.removeItem(COSName.A);
-                report.warn("Removed form field actions, which PDF/A does not allow");
+                report.warn(js ? "Removed form field JavaScript actions, which PDF/A does not allow"
+                        : "Removed form field actions, which PDF/A does not allow");
             }
             Actions.filterKey(a, COSName.A, level, report);
             if (a.getDictionaryObject(COSName.CA) instanceof COSBase ca

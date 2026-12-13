@@ -32,6 +32,7 @@ import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.color.PDSeparation;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 
+import stirling.software.officeconvert.extract.JavaScriptActions;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.extract.StrictFilters;
 import stirling.software.officeconvert.jpx.JpxImageIO;
@@ -264,6 +265,9 @@ public final class LineArt {
         List<ImageWalk.Found> found = walk.images();
         Map<Codec, Integer> codecs = new EnumMap<>(Codec.class);
         List<String> warnings = new ArrayList<>();
+        if (JavaScriptActions.hasJavaScript(document)) {
+            warnings.add("JavaScript actions were kept as they are; they were not run");
+        }
         long before = 0;
         long after = 0;
         int converted = 0;

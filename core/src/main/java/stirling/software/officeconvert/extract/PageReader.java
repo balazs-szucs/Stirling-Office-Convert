@@ -64,6 +64,7 @@ public final class PageReader {
 
     public PageReader(PDDocument document) throws IOException {
         FontGuard.check(document);
+        JavaScriptActions.warnLeftOut(document, LOG);
         this.document = document;
         this.pages = new PageIndex(document);
         this.layers = OptionalContent.of(document);

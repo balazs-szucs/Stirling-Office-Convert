@@ -17,6 +17,7 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.pdmodel.PDDocument;
 
+import stirling.software.officeconvert.extract.JavaScriptActions;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.extract.Salvage;
 import stirling.software.officeconvert.memory.Admission;
@@ -167,6 +168,7 @@ public final class PdfOptimizer {
                         warnings);
             }
             if (run.repaired() && result.rewritten()) {
+                result = jsNote(result, in, part, options.password());
                 PdfFiles.moveIntoPlace(part, out);
                 return result;
             }
@@ -175,6 +177,8 @@ public final class PdfOptimizer {
                 Files.copy(in, part, StandardCopyOption.REPLACE_EXISTING);
                 result = new Result(size, size, false, result.objects(), result.mergedObjects(),
                         result.recodedStreams(), result.warnings());
+            } else {
+                result = jsNote(result, in, part, options.password());
             }
             PdfFiles.moveIntoPlace(part, out);
             return result;
@@ -229,6 +233,27 @@ public final class PdfOptimizer {
         }
     }
 
+    // The rewrite prunes objects nothing live references, JavaScript actions among them; say what it did with any
+    private static Result jsNote(Result result, Path in, Path rewritten, String password) {
+        if (!hasJavaScript(in, password)) {
+            return result;
+        }
+        List<String> warnings = new ArrayList<>(result.warnings());
+        warnings.add(hasJavaScript(rewritten, password)
+                ? "JavaScript actions were kept in the rewritten PDF; they were not run"
+                : "JavaScript actions were left out of the rewritten PDF; they were not run");
+        return new Result(result.inputBytes(), result.outputBytes(), result.rewritten(), result.objects(),
+                result.mergedObjects(), result.recodedStreams(), warnings);
+    }
+
+    private static boolean hasJavaScript(Path pdf, String password) {
+        try (PDDocument doc = PdfFiles.openAsStored(pdf, password)) {
+            return JavaScriptActions.hasJavaScript(doc);
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
     static int check(Path pdf, String password, int pages) throws IOException {
         try (PDDocument doc = PdfFiles.openUnrepaired(pdf, password)) {
             int found = PageTree.census(doc.getDocument(), true);
@@ -280,6 +305,12 @@ public final class PdfOptimizer {
                         r = Rewrite.run(doc, out, options, size).result();
                     }
                     if (r.rewritten()) {
+                        if (hasJavaScript(saved, options.password())) {
+                            List<String> warnings = new ArrayList<>(r.warnings());
+                            warnings.add("JavaScript actions are present in this PDF; they were not run");
+                            r = new Result(r.inputBytes(), r.outputBytes(), true, r.objects(), r.mergedObjects(),
+                                    r.recodedStreams(), warnings);
+                        }
                         return r;
                     }
                     Files.copy(saved, out);

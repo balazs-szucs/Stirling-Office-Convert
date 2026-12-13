@@ -51,6 +51,7 @@ import stirling.software.officeconvert.PdfToText;
 import stirling.software.officeconvert.PdfToXlsx;
 import stirling.software.officeconvert.Pictures;
 import stirling.software.officeconvert.extract.PdfFiles;
+import stirling.software.officeconvert.extract.Warnings;
 import stirling.software.officeconvert.legacy.PdfToPpt;
 import stirling.software.officeconvert.memory.Admission;
 import stirling.software.officeconvert.topdf.OfficeToPdf;
@@ -469,10 +470,12 @@ final class ConvertHandler implements HttpHandler, AutoCloseable {
         PdfToXlsx.Sheets sheets = sheets(q.getOrDefault("sheets", "page"));
         if (office) {
             convertWithLibreOffice(job, out, format, options);
-        } else {
-            TARGETS.get(format).converter().convert(job.input, out, new Choices(options, sheets));
+            return new Done(note[0], 0, List.of());
         }
-        return new Done(note[0], 0, List.of());
+        try (Warnings.Sink sink = Warnings.open()) {
+            TARGETS.get(format).converter().convert(job.input, out, new Choices(options, sheets));
+            return new Done(note[0], 0, sink.messages());
+        }
     }
 
     private Done toPdf(Job job, Path out, boolean office, String password) throws IOException, Refusal {

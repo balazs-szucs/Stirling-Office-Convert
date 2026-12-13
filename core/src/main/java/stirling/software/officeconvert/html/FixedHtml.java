@@ -24,6 +24,8 @@ import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingColor;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingColorN;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingColorSpace;
@@ -50,6 +52,7 @@ import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.build.RgbPixels;
 import stirling.software.officeconvert.extract.GuardedRenderer;
+import stirling.software.officeconvert.extract.JavaScriptActions;
 import stirling.software.officeconvert.extract.PdfColours;
 import stirling.software.officeconvert.memory.Admission;
 import stirling.software.officeconvert.sink.KeepOpen;
@@ -149,7 +152,10 @@ public final class FixedHtml {
 
     private FixedHtml() {}
 
+    private static final Log LOG = LogFactory.getLog(FixedHtml.class);
+
     public static void write(PDDocument doc, OutputStream target, Options options) throws IOException {
+        JavaScriptActions.warnLeftOut(doc, LOG);
         int pages = doc.getNumberOfPages();
         int first = Math.max(1, options.firstPage());
         int last = Math.min(pages, options.lastPage());

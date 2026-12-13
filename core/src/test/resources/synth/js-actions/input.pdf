@@ -1,0 +1,55 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /JavaScript /JS (app.alert('FD452_OPENACTION')) >> /AA << /O << /S /JavaScript /JS (app.alert('FD452_DOC_AA')) >> >> /Names << /JavaScript << /Names [(init) 9 0 R] >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R 7 0 R 8 0 R 10 0 R] /AA << /O << /S /JavaScript /JS (app.alert('FD452_PAGE_AA')) >> >> >>
+endobj
+4 0 obj
+<< /Length 98 >>
+stream
+BT /F1 14 Tf 72 720 Td (Visible text FD452) Tj ET
+BT /F1 12 Tf 72 692 Td (Second line here) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Link /Rect [72 716 220 738] /Border [0 0 0] /A << /S /JavaScript /JS (app.alert('FD452_LINK')) >> >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Link /Rect [72 688 220 706] /Border [0 0 0] /A << /S /URI /URI (https://example.invalid/fd452) >> >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Text /Rect [300 700 320 720] /Contents (a sticky note) /Open false /AA << /Fo << /S /JavaScript /JS (app.alert('FD452_ANNOT_AA')) >> >> >>
+endobj
+9 0 obj
+<< /S /JavaScript /JS (app.alert('FD452_NAME_TREE')) >>
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Link /Rect [230 716 340 738] /Border [0 0 0] /A << /S /JavaScript /JS (app.alert('FD452_CHAIN')) /Next << /S /URI /URI (https://example.invalid/chain) >> >> >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000015 00000 n 
+0000000252 00000 n 
+0000000309 00000 n 
+0000000537 00000 n 
+0000000685 00000 n 
+0000000782 00000 n 
+0000000924 00000 n 
+0000001066 00000 n 
+0000001246 00000 n 
+0000001317 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+1519
+%%EOF
