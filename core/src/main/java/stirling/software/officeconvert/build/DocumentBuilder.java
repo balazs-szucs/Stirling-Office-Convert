@@ -130,6 +130,7 @@ public final class DocumentBuilder {
     private void placePage(PageLayout layout, AffineTransform toDisplay) throws IOException {
         PageData page = layout.page();
         pageLayout = layout;
+        paragraphs.page(page.index());
         if (pageCount == 0) {
             DocSink.HeaderFooterSet set = running.runningContent(page.width(), page.height());
             sink.begin(styles, set);

@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import stirling.software.officeconvert.extract.PageData;
+import stirling.software.officeconvert.extract.PdfOutline;
 
 public final class HeaderFooter {
 
@@ -33,6 +34,9 @@ public final class HeaderFooter {
     private record Seen(String signature, float top, float bottom, Line line) {}
     private final List<RunningLine> accepted = new ArrayList<>();
     private final Set<String> furniture = new HashSet<>();
+    // Page+text keys of outline entries: a line the outline names is a heading on that page,
+    // even when it sits in the top zone or repeats like a running head, so it is never furniture.
+    private Set<String> outlined = Set.of();
     private final Map<Integer, Integer> numberOffsets = new HashMap<>();
     private final Map<Integer, int[]> numberZones = new HashMap<>();
     private Boolean numbersOnTop;
@@ -57,7 +61,7 @@ public final class HeaderFooter {
             Line seg = segments.get(i);
             boolean top = seg.bottom < h * ZONE;
             boolean bottom = seg.top > h * (1 - ZONE);
-            if (!top && !bottom || marksText(seg, segments)) {
+            if (!top && !bottom || marksText(seg, segments) || isOutline(page.index(), seg)) {
                 onPage.add(new Seen(null, seg.top, seg.bottom, seg));
                 continue;
             }
@@ -72,6 +76,30 @@ public final class HeaderFooter {
                 numberZones.computeIfAbsent(n - page.index(), k -> new int[2])[top ? 0 : 1]++;
             }
         }
+    }
+
+    void outlined(List<PdfOutline.Entry> entries) {
+        if (entries == null || entries.isEmpty()) {
+            outlined = Set.of();
+            return;
+        }
+        Set<String> keys = new HashSet<>();
+        for (PdfOutline.Entry entry : entries) {
+            keys.addAll(PdfOutline.keys(entry));
+        }
+        outlined = keys;
+    }
+
+    private boolean isOutline(int page, Line seg) {
+        if (outlined.isEmpty()) {
+            return false;
+        }
+        for (String key : PdfOutline.queryKeys(page, seg.text())) {
+            if (outlined.contains(key)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean marksText(Line seg, List<Line> segments) {
@@ -244,7 +272,7 @@ public final class HeaderFooter {
         List<Float> numberRows = new ArrayList<>();
         for (Line seg : segments) {
             boolean top = seg.bottom < h * ZONE;
-            if (!top && seg.top <= h * (1 - ZONE) || marksText(seg, segments)) {
+            if (!top && seg.top <= h * (1 - ZONE) || marksText(seg, segments) || isOutline(page.index(), seg)) {
                 continue;
             }
             if (carriesPageNumber(seg, page.index()) && (numbersOnTop == null || numbersOnTop == top)) {
@@ -255,7 +283,8 @@ public final class HeaderFooter {
             }
         }
         for (Line seg : segments) {
-            if (!out.contains(seg) && numberRows.stream().anyMatch(b -> Math.abs(b - seg.baseline) < 2f)) {
+            if (!out.contains(seg) && !isOutline(page.index(), seg)
+                    && numberRows.stream().anyMatch(b -> Math.abs(b - seg.baseline) < 2f)) {
                 out.add(seg);
             }
         }
@@ -314,6 +343,9 @@ public final class HeaderFooter {
     }
 
     public RunningLine match(PageData page, Line seg) {
+        if (isOutline(page.index(), seg)) {
+            return null;
+        }
         return match(page.width(), page.height(), seg);
     }
 

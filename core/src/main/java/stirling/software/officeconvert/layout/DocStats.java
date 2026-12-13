@@ -13,6 +13,7 @@ import java.util.TreeMap;
 
 import stirling.software.officeconvert.extract.FontInfo;
 import stirling.software.officeconvert.extract.PageData;
+import stirling.software.officeconvert.extract.PdfOutline;
 import stirling.software.officeconvert.model.Scripts;
 
 public final class DocStats {
@@ -37,6 +38,7 @@ public final class DocStats {
     private final Map<String, Integer> tierLabels = new HashMap<>();
     private final Map<String, Set<String>> tierTexts = new HashMap<>();
     private final Map<String, Integer> tierChars = new HashMap<>();
+    private Map<String, Integer> outlineLevels = Map.of();
     private final PageFrames frames = new PageFrames();
     final HeaderFooter headerFooter = new HeaderFooter();
     private int totalChars;
@@ -106,6 +108,37 @@ public final class DocStats {
     public List<Tier> tiers = List.of();
 
     private final Map<String, int[]> fontUse = new HashMap<>();
+
+    /** Seeds heading detection from the PDF outline; must be set before the pages are sampled. */
+    public void outline(List<PdfOutline.Entry> entries) {
+        if (entries == null || entries.isEmpty()) {
+            outlineLevels = Map.of();
+            headerFooter.outlined(List.of());
+            return;
+        }
+        Map<String, Integer> byKey = new HashMap<>();
+        for (PdfOutline.Entry entry : entries) {
+            for (String key : PdfOutline.keys(entry)) {
+                byKey.merge(key, entry.level(), Math::min);
+            }
+        }
+        outlineLevels = byKey;
+        headerFooter.outlined(entries);
+    }
+
+    /** The outline level (1-6) of an entry whose title matches this text on this page, or 0. */
+    public int outlineLevel(int page, CharSequence text) {
+        if (page < 0 || outlineLevels.isEmpty() || text == null) {
+            return 0;
+        }
+        for (String key : PdfOutline.queryKeys(page, text)) {
+            Integer level = outlineLevels.get(key);
+            if (level != null) {
+                return level;
+            }
+        }
+        return 0;
+    }
 
     public boolean usedOnlyAlone(FontInfo font) {
         int[] u = fontUse.get(font.postScriptName());

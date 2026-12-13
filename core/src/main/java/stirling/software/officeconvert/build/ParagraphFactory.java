@@ -29,6 +29,7 @@ final class ParagraphFactory {
     private int misses;
     private boolean fitting;
     private boolean innerColumn;
+    private int page = -1;
 
     ParagraphFactory(DocStats stats, RunBuilder runs, StyleSheet styles, Numbering numbering) {
         this.stats = stats;
@@ -159,6 +160,10 @@ final class ParagraphFactory {
         return p;
     }
 
+    void page(int index) {
+        page = index;
+    }
+
     void innerColumn(boolean inner) {
         innerColumn = inner;
     }
@@ -275,14 +280,22 @@ final class ParagraphFactory {
         if (d.lines.size() > 3 || chars > 220) {
             return;
         }
+        String text = d.text().strip();
+        if (text.isEmpty() || !Character.isLetterOrDigit(text.codePointAt(0)) && !Character.isLetter(text.codePointAt(0))) {
+            return;
+        }
+        // The outline names this paragraph as a heading on this page, whatever its size or face;
+        // the font-size heuristic below remains the fallback for headings it does not name.
+        int outlineLevel = page < 0 ? 0 : stats.outlineLevel(page, text);
+        if (outlineLevel > 0) {
+            d.role = ParaDraft.Role.HEADING;
+            d.headingLevel = Math.max(1, Math.min(6, outlineLevel));
+            return;
+        }
         float size = d.size();
         boolean bold = d.allBold();
         int level = stats.headingLevel(size, bold);
         if (level == 0) {
-            return;
-        }
-        String text = d.text().strip();
-        if (text.isEmpty() || !Character.isLetterOrDigit(text.codePointAt(0)) && !Character.isLetter(text.codePointAt(0))) {
             return;
         }
         boolean bodySized = Math.abs(size - stats.bodySize) < 0.6f;

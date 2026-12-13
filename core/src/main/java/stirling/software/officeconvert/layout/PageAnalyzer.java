@@ -100,6 +100,8 @@ public final class PageAnalyzer {
         List<Line> furnitureLines = new ArrayList<>(stats.headerFooter.furniture(page, segments));
         float flowBottom = stats.frame(page.width(), page.height()).flowBottom(page.height());
         furnitureLines.addAll(PlacedText.belowFlow(segments, furnitureLines, flowBottom));
+        // A line the outline names on this page is a heading, never furniture.
+        furnitureLines.removeIf(s -> stats.outlineLevel(page.index(), s.text()) > 0);
         segments.removeAll(furnitureLines);
 
         List<Rule> rules = new ArrayList<>(gfx.rules());

@@ -27,6 +27,7 @@ import stirling.software.officeconvert.extract.PageReader;
 import stirling.software.officeconvert.extract.PageSamples;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.extract.PdfFootprint;
+import stirling.software.officeconvert.extract.PdfOutline;
 import stirling.software.officeconvert.extract.StreamGuard;
 import stirling.software.officeconvert.extract.Warnings;
 import stirling.software.officeconvert.jpx.JpxImageIO;
@@ -184,6 +185,7 @@ public final class PdfToDocx {
         }
 
         DocStats stats = new DocStats();
+        stats.outline(PdfOutline.read(doc));
         Map<Integer, PageData> cache = new HashMap<>();
         int count = last - first + 1;
         boolean cacheAll = count <= SAMPLE_ALL_BELOW;
