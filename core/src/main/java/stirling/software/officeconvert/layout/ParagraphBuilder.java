@@ -106,6 +106,9 @@ public final class ParagraphBuilder {
         if (centred || hyphenated) {
             return false;
         }
+        if (hangingContinuation(para.lines.getFirst(), cur)) {
+            return false;
+        }
         if (rtl(prev) && rtl(cur)) {
             return rtlBreak(room, prev, cur);
         }
@@ -119,6 +122,25 @@ public final class ParagraphBuilder {
             return true;
         }
         return prev.hasTabs() != cur.hasTabs() && prev.hasTabs();
+    }
+
+    // A continuation line aligned under a list item's text (not its marker)
+    // belongs to that item even when the item's first line is short.
+    private static boolean hangingContinuation(Line first, Line cur) {
+        if (first.words.size() < 2 || startsListItem(cur)) {
+            return false;
+        }
+        Marker m = Marker.leading(first);
+        if (m == null) {
+            return false;
+        }
+        float tol = Math.max(2f, 0.25f * first.size);
+        if (Marker.startIndex(first) == 0) {
+            Word text = first.words.get(1);
+            return Math.abs(cur.x - text.x) <= tol && cur.x > first.x;
+        }
+        Word text = first.words.get(Marker.nextIndex(first));
+        return Math.abs(cur.right - text.right) <= tol && cur.right < first.right;
     }
 
     private static boolean changesLook(Line prev, Line cur, float size) {

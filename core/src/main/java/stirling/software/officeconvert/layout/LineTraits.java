@@ -149,6 +149,9 @@ final class LineTraits {
         if (m.isBullet()) {
             return gap > 0.15f * size || tab;
         }
+        if (m.kind() == Marker.Kind.DECIMAL) {
+            return gap > 0.15f * size || tab;
+        }
         return tab || gap > 0.35f * size && gap > 1.3f * medianWordGap(line);
     }
 

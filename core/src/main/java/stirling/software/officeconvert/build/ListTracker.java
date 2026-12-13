@@ -16,13 +16,16 @@ final class ListTracker {
 
     private Numbering.Instance current;
     private final List<Float> levelX = new ArrayList<>();
+    private final List<Float> levelTextX = new ArrayList<>();
     private final List<Marker.Kind> levelKind = new ArrayList<>();
     private final List<String> levelBullet = new ArrayList<>();
     private final List<Integer> levelValue = new ArrayList<>();
 
     Slot place(Marker m, float markerX, Numbering numbering, RunStyle markerStyle, float textX, float unused) {
-        int level = current == null ? -1 : levelFor(markerX);
-        if (level < 0 && current != null && markerX > levelX.getLast() + LEVEL_TOLERANCE && levelX.size() < 9) {
+        int level = current == null ? -1 : levelFor(markerX, textX);
+        if (level < 0 && current != null && levelX.size() < 9
+                && (markerX > levelX.getLast() + LEVEL_TOLERANCE
+                        || textX > levelTextX.getLast() + LEVEL_TOLERANCE)) {
             level = levelX.size();
         }
         if (current == null || level < 0) {
@@ -31,25 +34,27 @@ final class ListTracker {
         }
         Marker.Kind kind = m.kind();
         int value = m.value();
+        Marker effective = m;
         if (level < levelKind.size()) {
             Marker.Kind defined = levelKind.get(level);
             if (defined != kind) {
                 Marker re = reinterpret(m, defined);
                 if (re == null) {
-                    return restartWith(m, markerX, numbering, markerStyle, textX);
+                    return restartAt(m, level, markerX, numbering, markerStyle, textX);
                 }
+                effective = re;
                 kind = re.kind();
                 value = re.value();
             }
             if (kind == Marker.Kind.BULLET) {
                 if (!levelBullet.get(level).equals(m.text())) {
-                    return restartWith(m, markerX, numbering, markerStyle, textX);
+                    return restartAt(m, level, markerX, numbering, markerStyle, textX);
                 }
             } else {
                 int last = levelValue.get(level);
                 int expected = last == 0 ? current.starts[level] : last + 1;
                 if (value != expected || last == 0 && !sameAffixes(level, m)) {
-                    return restartWith(m, markerX, numbering, markerStyle, textX);
+                    return restartAt(effective, level, markerX, numbering, markerStyle, textX);
                 }
             }
         } else {
@@ -79,20 +84,39 @@ final class ListTracker {
         return def == null || def.text().equals(m.prefix() + "%" + (level + 1) + m.suffix());
     }
 
-    private Slot restartWith(Marker m, float markerX, Numbering numbering, RunStyle style, float textX) {
+    // A sibling sublist that restarts at a new start value or format is a new
+    // numbering instance at the same level, not a new top-level list. Ancestor
+    // levels are copied with their next values so the DOCX counters continue
+    // the parent sequence while the restarted level starts fresh.
+    private Slot restartAt(Marker m, int level, float markerX, Numbering numbering, RunStyle style, float textX) {
+        List<Float> oldX = new ArrayList<>(levelX);
+        List<Float> oldTextX = new ArrayList<>(levelTextX);
+        List<Marker.Kind> oldKind = new ArrayList<>(levelKind);
+        List<String> oldBullet = new ArrayList<>(levelBullet);
+        List<Integer> oldValue = new ArrayList<>(levelValue);
+        int[] oldStarts = current.starts.clone();
+        Numbering.Level[] oldDefs = current.definition.levels.clone();
         start(numbering);
-        Marker fresh = firstOfLevel(m);
-        if (fresh.kind() != Marker.Kind.BULLET) {
-            current.starts[0] = fresh.value();
+        for (int l = 0; l < level; l++) {
+            levelX.add(oldX.get(l));
+            levelTextX.add(oldTextX.get(l));
+            levelKind.add(oldKind.get(l));
+            levelBullet.add(oldBullet.get(l));
+            levelValue.add(oldValue.get(l));
+            current.definition.levels[l] = oldDefs[l];
+            int last = oldValue.get(l);
+            current.starts[l] = last == 0 ? oldStarts[l] : last + 1;
         }
-        define(0, fresh, markerX, style, textX);
-        levelValue.set(0, fresh.value());
-        return new Slot(current.numId, 0);
+        Marker fresh = firstOfLevel(m);
+        define(level, fresh, markerX, style, textX);
+        levelValue.set(level, fresh.value());
+        return new Slot(current.numId, level);
     }
 
     private void start(Numbering numbering) {
         current = numbering.create();
         levelX.clear();
+        levelTextX.clear();
         levelKind.clear();
         levelBullet.clear();
         levelValue.clear();
@@ -101,11 +125,13 @@ final class ListTracker {
     private void define(int level, Marker m, float markerX, RunStyle style, float textX) {
         while (levelX.size() <= level) {
             levelX.add(markerX);
+            levelTextX.add(textX);
             levelKind.add(m.kind());
             levelBullet.add(m.text());
             levelValue.add(0);
         }
         levelX.set(level, markerX);
+        levelTextX.set(level, textX);
         levelKind.set(level, m.kind());
         levelBullet.set(level, m.text());
         String format = m.wordFormat();
@@ -120,9 +146,17 @@ final class ListTracker {
                 new Numbering.Level(format, text, style, textX, Math.max(0, textX - markerX));
     }
 
-    private int levelFor(float markerX) {
+    // Right-aligned numbers shift markerX by a digit width (10. vs 1.) while
+    // the text column stays fixed, so match the text column when the marker
+    // column does not identify a known level.
+    private int levelFor(float markerX, float textX) {
         for (int i = 0; i < levelX.size(); i++) {
             if (Math.abs(levelX.get(i) - markerX) <= LEVEL_TOLERANCE) {
+                return i;
+            }
+        }
+        for (int i = 0; i < levelTextX.size(); i++) {
+            if (Math.abs(levelTextX.get(i) - textX) <= LEVEL_TOLERANCE) {
                 return i;
             }
         }

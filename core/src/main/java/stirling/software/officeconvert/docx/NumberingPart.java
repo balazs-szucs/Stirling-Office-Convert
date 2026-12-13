@@ -22,9 +22,13 @@ final class NumberingPart {
                 String text = l != null ? l.text() : "%" + (lvl + 1) + ".";
                 float left = l != null ? l.indentLeft() : 36f * (lvl + 1);
                 float hanging = l != null ? l.hanging() : 18f;
+                // Explicit restart-after-parent: a level restarts when its parent
+                // level is used (val is the one-based parent index, 0 at level 0).
+                // Sibling restarts with a new start or format use new instances.
                 sb.append("<w:lvl w:ilvl=\"").append(lvl).append("\">")
                         .append("<w:start w:val=\"").append(Math.max(0, inst.starts[lvl])).append("\"/>")
                         .append("<w:numFmt w:val=\"").append(format).append("\"/>")
+                        .append("<w:lvlRestart w:val=\"").append(lvl).append("\"/>")
                         .append("<w:lvlText w:val=\"").append(Xml.esc(text)).append("\"/>")
                         .append("<w:lvlJc w:val=\"left\"/>")
                         .append("<w:pPr><w:ind w:left=\"").append(Xml.twips(left)).append("\" w:hanging=\"")
