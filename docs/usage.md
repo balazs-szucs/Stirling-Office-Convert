@@ -433,6 +433,8 @@ A Word field saved without a result (DATE, TIME, CREATEDATE, SAVEDATE, PRINTDATE
 COMMENTS, LASTSAVEDBY, REVNUM, TEMPLATE, NUMWORDS, NUMCHARS, EDITTIME, FILENAME, DOCPROPERTY) shows the document's
 stored properties with its `\@` date picture and `\*` case switches: dates come from the saved metadata in UTC, never
 the clock, and FILENAME is `Options.displayName`.
+A MACROBUTTON field shows the display text after its macro name (it has no separator), and a FORMCHECKBOX form field
+shows a ballot box, ticked when its saved state says so, in place of its cached glyph.
 
 Excel 97-2003 workbooks (`.xls`, `.xlt`, found by their content whatever the extension) are read with Apache POI
 HSSF and rewritten as a SpreadsheetML package that the XLSX renderer draws: cells with their cached values (formulas

@@ -275,6 +275,98 @@ class DocxRendererTest {
     }
 
     @Test
+    void macrobuttonFieldsShowTheirDisplayText() throws IOException {
+        String begin = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>";
+        String end = "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+        String body = "<w:p>" + begin
+                + "<w:r><w:instrText xml:space=\"preserve\"> MACROBUTTON NoMacro [ClickHere] </w:instrText></w:r>" + end
+                + "</w:p><w:p>" + begin
+                + "<w:r><w:instrText xml:space=\"preserve\"> MACROBUTTON NoMacro [Cli</w:instrText></w:r>"
+                + "<w:r><w:instrText xml:space=\"preserve\">ck] </w:instrText></w:r>" + end
+                + "</w:p><w:p>" + begin
+                + "<w:r><w:instrText xml:space=\"preserve\"> MACROBUTTON MyMacro DisplayText </w:instrText></w:r>"
+                + "<w:r><w:t>RUNAFTER</w:t></w:r>" + end + "</w:p>";
+        String text = DocxDoc.render(dir, "macrobutton", new DocxDoc().body(body).bytes()).text();
+        assertTrue(text.contains("[ClickHere]"), text);
+        assertTrue(text.contains("[Click]"), text);
+        assertTrue(text.contains("DisplayText"), text);
+        assertTrue(text.contains("RUNAFTER"), text);
+        assertFalse(text.contains("MACROBUTTON"), text);
+    }
+
+    @Test
+    void formCheckboxFieldsShowTheirSavedState() throws IOException {
+        String checked = "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"><w:ffData><w:checkBox><w:sizeAuto/>"
+                + "<w:default w:val=\"0\"/><w:checked w:val=\"1\"/></w:checkBox></w:ffData></w:fldChar></w:r>"
+                + "<w:r><w:instrText xml:space=\"preserve\"> FORMCHECKBOX </w:instrText></w:r>"
+                + "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>"
+                + "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>";
+        String unchecked = "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"><w:ffData><w:checkBox><w:sizeAuto/>"
+                + "<w:default w:val=\"1\"/><w:checked w:val=\"0\"/></w:checkBox></w:ffData></w:fldChar></w:r>"
+                + "<w:r><w:instrText xml:space=\"preserve\"> FORMCHECKBOX </w:instrText></w:r>"
+                + "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>☐</w:t></w:r>"
+                + "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>";
+        String text = DocxDoc.render(dir, "checkbox", new DocxDoc().body(checked + unchecked).bytes()).text();
+        assertTrue(text.contains("☑"), text);
+        assertTrue(text.contains("☐"), text);
+        assertFalse(text.contains("FORMCHECKBOX"), text);
+    }
+
+    @Test
+    void automaticTextOnMidGreyShadingStaysBlack() throws IOException {
+        String body = "<w:p><w:pPr><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"404040\"/></w:pPr>"
+                + "<w:r><w:t>AutoGreyWord</w:t></w:r></w:p>"
+                + "<w:p><w:pPr><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"17365D\"/></w:pPr>"
+                + "<w:r><w:t>AutoDarkWord</w:t></w:r></w:p>";
+        DocxDoc.Rendered r = DocxDoc.render(dir, "autodark", new DocxDoc().body(body).bytes());
+        try (PDDocument d = r.open()) {
+            java.awt.image.BufferedImage page = new org.apache.pdfbox.rendering.PDFRenderer(d).renderImageWithDPI(0, 300);
+            int greyBlack = inkNear(page, r.word("AutoGreyWord"), 0x404040, true);
+            int greyWhite = inkNear(page, r.word("AutoGreyWord"), 0x404040, false);
+            int darkWhite = inkNear(page, r.word("AutoDarkWord"), 0x17365D, false);
+            int darkBlack = inkNear(page, r.word("AutoDarkWord"), 0x17365D, true);
+            assertTrue(greyBlack > 80, "mid grey 404040 keeps black text, black=" + greyBlack);
+            assertTrue(greyWhite < 20, "mid grey 404040 keeps black text, white=" + greyWhite);
+            assertTrue(darkWhite > 80, "dark 17365D turns text white, white=" + darkWhite);
+            assertTrue(darkBlack < 20, "dark 17365D turns text white, black=" + darkBlack);
+        }
+    }
+
+    // Ink of the given kind inside the shaded band the word sits on, located by the band's fill colour
+    private static int inkNear(java.awt.image.BufferedImage page, DocxDoc.Word word, int fill, boolean black) {
+        int fr = (fill >> 16) & 0xFF;
+        int fg = (fill >> 8) & 0xFF;
+        int fb = fill & 0xFF;
+        float scale = 300f / 72f;
+        int x0 = Math.round(word.x() * scale);
+        int count = 0;
+        for (int y = 0; y < page.getHeight(); y++) {
+            if (!fillAt(page, x0 + 8, y, fr, fg, fb) || !fillAt(page, x0 + Math.round(350 * scale), y, fr, fg, fb)) {
+                continue;
+            }
+            for (int x = x0; x < Math.min(page.getWidth(), x0 + Math.round(220 * scale)); x++) {
+                int rgb = page.getRGB(x, y);
+                int r = (rgb >> 16) & 0xFF;
+                int g = (rgb >> 8) & 0xFF;
+                int b = rgb & 0xFF;
+                if (black ? r < 40 && g < 40 && b < 40 : r > 240 && g > 240 && b > 240) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    private static boolean fillAt(java.awt.image.BufferedImage page, int x, int y, int fr, int fg, int fb) {
+        if (x < 0 || x >= page.getWidth()) {
+            return false;
+        }
+        int rgb = page.getRGB(x, y);
+        return Math.abs(((rgb >> 16) & 0xFF) - fr) <= 6 && Math.abs(((rgb >> 8) & 0xFF) - fg) <= 6
+                && Math.abs((rgb & 0xFF) - fb) <= 6;
+    }
+
+    @Test
     void aListThatLinksToANumberingStyleTakesThatStylesLevels() throws IOException {
         String numbering = "<w:abstractNum w:abstractNumId=\"0\"><w:styleLink w:val=\"HouseList\"/><w:lvl w:ilvl=\"0\">"
                 + "<w:start w:val=\"7\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1)\"/><w:lvlJc w:val=\"left\"/>"

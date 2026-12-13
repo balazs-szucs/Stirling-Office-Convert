@@ -205,7 +205,9 @@ final class Colors {
         return out;
     }
 
+    // Word turns automatic-coloured text white only on a fill whose Rec. 601 luma is
+    // under 59.5: 3B3B3B and C40000 go white, 3C3C3C, C80000 and 404040 stay black.
     static boolean dark(Color c) {
-        return c != null && (c.getRed() * 0.299 + c.getGreen() * 0.587 + c.getBlue() * 0.114) < 96;
+        return c != null && (c.getRed() * 0.299 + c.getGreen() * 0.587 + c.getBlue() * 0.114) < 59.5;
     }
 }

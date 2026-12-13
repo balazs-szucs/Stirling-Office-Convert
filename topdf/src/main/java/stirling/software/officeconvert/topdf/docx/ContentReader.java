@@ -20,6 +20,9 @@ final class ContentReader {
         String name = "";
         Inline.Link link;
         boolean computed;
+        boolean macrobutton;
+        boolean checkbox;
+        boolean checkboxChecked;
         RunProps rp;
         final StringBuilder cached = new StringBuilder();
         List<Inline> resultOut;
@@ -494,8 +497,18 @@ final class ContentReader {
             out.add(new Inline.Field(name, rp, collectText(k), link, fieldFormat(instr), fieldArgument(instr)));
             return;
         }
+        Boolean checked = checkboxState(k);
+        if (checked != null && !inInstruction() && computedParentAllowsOutput()) {
+            text(checked ? "☑" : "☐", runProps(null, paraRun), out, link);
+            return;
+        }
         Inline.Link inner = name.equals("HYPERLINK") ? fieldLink(instr) : null;
         if (k.child("w:r") == null && !inInstruction() && computedParentAllowsOutput()) {
+            String display = name.equals("MACROBUTTON") ? macrobuttonDisplay(instr) : null;
+            if (display != null && !display.isEmpty()) {
+                text(display, runProps(null, paraRun), out, link);
+                return;
+            }
             String value = storedValue(instr);
             if (value != null) {
                 text(value, runProps(null, paraRun), out, link);
@@ -522,6 +535,50 @@ final class ContentReader {
 
     private String storedValue(String instr) {
         return pkg == null ? null : pkg.fieldValues().text(tokens(instr));
+    }
+
+    // A legacy check box form field: the checked state on its begin fldChar, if any.
+    private static Boolean checkboxState(XEl holder) {
+        XEl box = holder.path("w:ffData", "w:checkBox");
+        if (box == null) {
+            return null;
+        }
+        XEl checked = box.child("w:checked");
+        if (checked != null) {
+            return Ooxml.flag(checked.attr("val"), false);
+        }
+        XEl saved = box.child("w:default");
+        return saved != null && Ooxml.flag(saved.attr("val"), false);
+    }
+
+    // A MACROBUTTON field has no separator: everything after the macro name in its
+    // instruction is its display text, and runs after the instruction are its value
+    // too. Null while the macro name may still grow (no whitespace after it yet).
+    private static String macrobuttonDisplay(String instr) {
+        String s = instr.stripLeading();
+        int end = 0;
+        while (end < s.length() && !Character.isWhitespace(s.charAt(end))) {
+            end++;
+        }
+        if (end == 0 || end >= s.length() || !s.substring(0, end).equalsIgnoreCase("MACROBUTTON")) {
+            return null;
+        }
+        int name = end;
+        while (name < s.length() && Character.isWhitespace(s.charAt(name))) {
+            name++;
+        }
+        int nameEnd = name;
+        while (nameEnd < s.length() && !Character.isWhitespace(s.charAt(nameEnd))) {
+            nameEnd++;
+        }
+        if (name >= s.length() || nameEnd >= s.length()) {
+            return null;
+        }
+        int display = nameEnd;
+        while (display < s.length() && Character.isWhitespace(s.charAt(display))) {
+            display++;
+        }
+        return s.substring(display);
     }
 
     // A page field's format switch picks its number format; applying it is formatting, not execution
@@ -635,6 +692,15 @@ final class ContentReader {
         return false;
     }
 
+    private boolean blockedByOuterField(FieldState inner) {
+        for (FieldState f : fields) {
+            if (f != inner && !f.separated) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Inline.Link fieldLinkInScope(Inline.Link link) {
         for (FieldState f : fields) {
             if (f.link != null) {
@@ -650,10 +716,31 @@ final class ContentReader {
             switch (k.name) {
                 case "w:fldChar" -> fieldChar(k, rp, out, link);
                 case "w:instrText" -> {
-                    if (!fields.isEmpty() && !fields.peek().separated) {
+                    if (!fields.isEmpty()) {
                         FieldState f = fields.peek();
-                        if (f.instr.length() < 4096) {
-                            f.instr.append(k.text());
+                        String chunk = k.text();
+                        if (f.macrobutton) {
+                            if (f.instr.length() < 4096) {
+                                f.instr.append(chunk);
+                            }
+                            if (!chunk.isEmpty() && computedParentAllowsOutput()) {
+                                text(chunk, rp, out, fieldLinkInScope(link));
+                            }
+                        } else if (!f.separated) {
+                            if (f.instr.length() < 4096) {
+                                f.instr.append(chunk);
+                            }
+                            String display = macrobuttonDisplay(f.instr.toString());
+                            if (display != null && computedParentAllowsOutput() && !blockedByOuterField(f)) {
+                                f.macrobutton = true;
+                                f.name = "MACROBUTTON";
+                                f.separated = true;
+                                f.resultOut = out;
+                                f.resultSize = out.size();
+                                if (!display.isEmpty()) {
+                                    text(display, rp, out, fieldLinkInScope(link));
+                                }
+                            }
                         }
                     }
                 }
@@ -669,6 +756,9 @@ final class ContentReader {
                 if (fields.size() < 32) {
                     FieldState f = new FieldState();
                     f.rp = rp;
+                    Boolean checked = checkboxState(k);
+                    f.checkbox = checked != null;
+                    f.checkboxChecked = checked != null && checked;
                     fields.push(f);
                 }
             }
@@ -688,7 +778,9 @@ final class ContentReader {
                         separate(f);
                     }
                     boolean empty = !result || f.resultOut == out && out.size() == f.resultSize;
-                    if (empty && "EQ".equals(f.name) && !inInstruction() && computedParentAllowsOutput()) {
+                    if (f.checkbox && !inInstruction() && computedParentAllowsOutput()) {
+                        text(f.checkboxChecked ? "☑" : "☐", f.rp, out, fieldLinkInScope(link));
+                    } else if (empty && "EQ".equals(f.name) && !inInstruction() && computedParentAllowsOutput()) {
                         equation(f, out, fieldLinkInScope(link));
                     } else if (!result && "AUTONUM".equals(f.name) && !inInstruction() && computedParentAllowsOutput()) {
                         text(++autonum + autonumSeparator(f.instr.toString()), f.rp, out, fieldLinkInScope(link));
@@ -736,7 +828,7 @@ final class ContentReader {
             return true;
         }
         for (FieldState f : fields) {
-            if (f.computed) {
+            if (f.computed || f.checkbox) {
                 return true;
             }
         }
