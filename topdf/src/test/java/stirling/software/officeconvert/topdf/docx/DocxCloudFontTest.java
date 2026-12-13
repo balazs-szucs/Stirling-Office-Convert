@@ -65,6 +65,33 @@ class DocxCloudFontTest {
     }
 
     @Test
+    void figuresExtensionDrawsTabularDigitsAtTabularWidths() throws Exception {
+        Path fontsDir = Files.createDirectories(dir.resolve("figures"));
+        Files.write(fontsDir.resolve("FigureFont.ttf"), TestFonts.withFigures("Figure Font"));
+        FontLibrary fonts = FontLibrary.of(List.of(fontsDir));
+        String run = "<w:r><w:rPr><w:rFonts w:ascii=\"Figure Font\" w:hAnsi=\"Figure Font\"/>"
+                + "<w:sz w:val=\"30\"/>%s</w:rPr><w:t>1111</w:t></w:r>";
+        String body = "<w:p>" + run.formatted("") + "</w:p><w:p>"
+                + run.formatted("<so:figures so:val=\"tnum\"/>") + "</w:p>";
+        List<TextPosition> pos = convert(new DocxDoc().body(body).bytes(), fonts);
+        List<Float> widths = new ArrayList<>();
+        for (TextPosition p : pos) {
+            if ("1".equals(p.getUnicode())) {
+                widths.add(p.getWidthDirAdj());
+            }
+        }
+        assertEquals(8, widths.size(), "eight ones drawn: " + widths);
+        float plain = widths.get(0);
+        float tabular = widths.get(4);
+        for (int i = 0; i < 4; i++) {
+            assertEquals(plain, widths.get(i), 0.05f);
+            assertEquals(tabular, widths.get(i + 4), 0.05f);
+        }
+        assertTrue(Math.abs(tabular - plain) > 0.1f,
+                "tabular ones are not drawn at the font's own figure width: " + widths);
+    }
+
+    @Test
     void aMissingSymbolFontKeepsTheLineHeightOfItsBullets() throws Exception {
         String styles = "<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/>"
                 + "<w:sz w:val=\"24\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after=\"0\""

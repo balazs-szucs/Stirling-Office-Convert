@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import stirling.software.officeconvert.model.Figures;
 import stirling.software.officeconvert.model.RunStyle;
 import stirling.software.officeconvert.model.Scripts;
 
@@ -210,6 +211,9 @@ final class RunXml {
         }
         if (Math.abs(s.size() - base.size()) > 0.01f && Math.abs(s.size() * 2 - Xml.halfPoints(s.size())) > 0.02f) {
             sb.append("<so:size so:val=\"").append(Xml.twips(s.size())).append("\"/>");
+        }
+        if (s.figures() != base.figures()) {
+            sb.append("<so:figures so:val=\"").append(Figures.tag(s.figures())).append("\"/>");
         }
     }
 }

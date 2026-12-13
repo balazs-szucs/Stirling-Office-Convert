@@ -3,6 +3,8 @@ package stirling.software.officeconvert.topdf.font;
 import java.util.Arrays;
 import java.util.Objects;
 
+import stirling.software.officeconvert.model.Figures;
+
 public final class FontFace {
 
     public static final int SOFT_HYPHEN = 0x00AD;
@@ -38,6 +40,8 @@ public final class FontFace {
 
     private final boolean evenStretch;
 
+    private final int figures;
+
     private byte substitutedState;
 
     private byte eastAsianGlyphs;
@@ -54,14 +58,15 @@ public final class FontFace {
     FontFace(FontProgram program, String requestedFamily, boolean syntheticBold, boolean syntheticItalic, String note,
             SymbolFonts.Remap symbols, OfficeFonts.Style widths, float stretch, OfficeFonts.Style original) {
         this(program, requestedFamily, syntheticBold, syntheticItalic, note, symbols, widths, stretch, original, null,
-                0, false);
+                0, false, Figures.NONE);
     }
 
     private FontFace(FontProgram program, String requestedFamily, boolean syntheticBold, boolean syntheticItalic,
             String note, SymbolFonts.Remap symbols, OfficeFonts.Style widths, float stretch, OfficeFonts.Style original,
-            float[] scripts, float embolden, boolean evenStretch) {
+            float[] scripts, float embolden, boolean evenStretch, int figures) {
         this.program = Objects.requireNonNull(program, "program");
         this.evenStretch = evenStretch;
+        this.figures = Figures.checked(figures);
         this.scripts = scripts;
         this.embolden = embolden;
         this.requestedFamily = requestedFamily == null ? program.entry().family() : requestedFamily;
@@ -176,17 +181,32 @@ public final class FontFace {
 
     FontFace withScripts(float[] scale) {
         return new FontFace(program, requestedFamily, syntheticBold, syntheticItalic, note, symbols, widths, stretch,
-                original, scale, embolden, evenStretch);
+                original, scale, embolden, evenStretch, figures);
     }
 
     FontFace withWidths(OfficeFonts.Style table, float scale) {
         return new FontFace(program, requestedFamily, syntheticBold, syntheticItalic, note, symbols, table, scale,
-                original, scripts, embolden, true);
+                original, scripts, embolden, true, figures);
     }
 
     FontFace withEmbolden(float stroke) {
         return new FontFace(program, requestedFamily, syntheticBold, syntheticItalic, note, symbols, widths, stretch,
-                original, scripts, stroke, evenStretch);
+                original, scripts, stroke, evenStretch, figures);
+    }
+
+    /** The digit figures this face draws: a {@link Figures} variant, NONE for the font's own. */
+    public int figures() {
+        return figures;
+    }
+
+    /** This face drawing its digits as {@code variant} asks, when the font carries such glyphs. */
+    public FontFace withFigures(int variant) {
+        int checked = Figures.checked(variant);
+        if (checked == figures) {
+            return this;
+        }
+        return new FontFace(program, requestedFamily, syntheticBold, syntheticItalic, note, symbols, widths, stretch,
+                original, scripts, embolden, evenStretch, checked);
     }
 
     // A Symbol or Wingdings character drawn with a Unicode font takes its Unicode look-alike
@@ -321,7 +341,7 @@ public final class FontFace {
             return this;
         }
         return new FontFace(program, requestedFamily, bold, italic, note, symbols, widths, stretch, original, scripts,
-                embolden, evenStretch);
+                embolden, evenStretch, figures);
     }
 
     public int unitsPerEm() {
@@ -349,7 +369,7 @@ public final class FontFace {
         if (symbol >= 0) {
             return Math.round(symbol * unitsPerEm() / 1000f);
         }
-        int glyph = program.glyph(mapped(codePoint));
+        int glyph = program.figureGlyph(program.glyph(mapped(codePoint)), figures);
         if (glyph > 0) {
             if (hangulCell(codePoint)) {
                 return unitsPerEm();
@@ -437,7 +457,7 @@ public final class FontFace {
     }
 
     public int glyph(int codePoint) {
-        return codePoint == SOFT_HYPHEN ? 0 : program.glyph(mapped(codePoint));
+        return codePoint == SOFT_HYPHEN ? 0 : program.figureGlyph(program.glyph(mapped(codePoint)), figures);
     }
 
     public int glyphAdvance(int glyph) {
@@ -535,19 +555,21 @@ public final class FontFace {
         return o instanceof FontFace f && f.program == program && f.syntheticBold == syntheticBold
                 && f.syntheticItalic == syntheticItalic && f.symbols == symbols && f.widths == widths
                 && Float.compare(f.stretch, stretch) == 0 && f.original == original
-                && Arrays.equals(f.scripts, scripts) && Float.compare(f.embolden, embolden) == 0;
+                && Arrays.equals(f.scripts, scripts) && Float.compare(f.embolden, embolden) == 0
+                && f.figures == figures;
     }
 
     @Override
     public int hashCode() {
         int extras = System.identityHashCode(symbols) + System.identityHashCode(widths) + Float.hashCode(stretch)
-                + System.identityHashCode(original) + Arrays.hashCode(scripts) + Float.hashCode(embolden);
+                + System.identityHashCode(original) + Arrays.hashCode(scripts) + Float.hashCode(embolden) + figures;
         return System.identityHashCode(program) * 31 + extras * 4 + (syntheticBold ? 2 : 0) + (syntheticItalic ? 1 : 0);
     }
 
     @Override
     public String toString() {
         return "FontFace[" + family() + " " + subfamily() + (syntheticBold ? ", synthetic bold" : "")
-                + (syntheticItalic ? ", synthetic italic" : "") + (substituted() ? ", for " + requestedFamily : "") + "]";
+                + (syntheticItalic ? ", synthetic italic" : "") + (substituted() ? ", for " + requestedFamily : "")
+                + (figures != Figures.NONE ? ", " + Figures.tag(figures) + " figures" : "") + "]";
     }
 }

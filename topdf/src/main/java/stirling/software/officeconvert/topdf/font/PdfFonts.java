@@ -334,6 +334,7 @@ public final class PdfFonts implements Closeable {
             return;
         }
         SubsetFont subset = subsets.get(font.font());
+        Set<Integer> byGlyph = null;
         for (int i = 0; i < count; i++) {
             if (glyphs[i] > 0) {
                 u.glyphs.set(glyphs[i]);
@@ -347,9 +348,21 @@ public final class PdfFonts implements Closeable {
                     }
                     subset.addCodePoint(codePoints[i]);
                 }
+                // A drawn glyph that is not its character's cmap glyph (a figure variant, for one) is
+                // not in a subset built from codepoints: carry it by id, and write its text from the run
+                if (subset != null && codePoints[i] > 0 && u.program.glyph(codePoints[i]) != glyphs[i]) {
+                    if (byGlyph == null) {
+                        byGlyph = new HashSet<>();
+                    }
+                    byGlyph.add(glyphs[i]);
+                    u.shaped = true;
+                }
             } else if (glyphs[i] == 0) {
                 u.glyphs.set(0);
             }
+        }
+        if (byGlyph != null && subset != null) {
+            subset.addGlyphs(byGlyph);
         }
     }
 

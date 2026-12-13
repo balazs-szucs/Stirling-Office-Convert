@@ -464,7 +464,7 @@ final class ParaItems {
         boolean cs = slot == Fonts.Slot.COMPLEX;
         boolean bold = cs ? Boolean.TRUE.equals(rp.boldCs != null ? rp.boldCs : rp.bold) : rp.isBold();
         boolean italic = cs ? Boolean.TRUE.equals(rp.italicCs != null ? rp.italicCs : rp.italic) : rp.isItalic();
-        return ctx.fonts.face(ctx.fonts.family(rp, slot), bold, italic);
+        return ctx.fonts.face(ctx.fonts.family(rp, slot), bold, italic).withFigures(rp.figures());
     }
 
     private FontFace webComplex(RunProps rp, String piece) {

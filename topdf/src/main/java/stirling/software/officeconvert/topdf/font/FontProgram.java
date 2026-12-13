@@ -95,6 +95,8 @@ final class FontProgram {
 
     private static final long GPOS_BYTES = 8L << 20;
 
+    private static final long GSUB_BYTES = 8L << 20;
+
     // Office kerns with kern tables only; these metric clones carry their original's kern table as GPOS pairs
     private static final Set<String> GPOS_CLONES = Set.of("Carlito", "Caladea");
 
@@ -624,6 +626,42 @@ final class FontProgram {
             }
         }
         return p instanceof GposKerning g ? g.kerning(leftGlyph, rightGlyph) : 0;
+    }
+
+    private volatile Object figures;
+
+    /** The glyph a digit figure variant draws for {@code glyph}, or the glyph itself when the font has no such variant. */
+    int figureGlyph(int glyph, int variant) {
+        if (variant == 0 || glyph <= 0) {
+            return glyph;
+        }
+        Object p = figures;
+        if (p == null) {
+            synchronized (this) {
+                p = figures;
+                if (p == null) {
+                    GsubFigures loaded = null;
+                    try (Opened o = open(entry)) {
+                        loaded = gsubFigures(o.font(), advances.length);
+                    } catch (IOException | RuntimeException e) {
+                        loaded = null;
+                    }
+                    p = loaded == null ? Boolean.FALSE : loaded;
+                    figures = p;
+                }
+            }
+        }
+        int mapped = p instanceof GsubFigures g ? g.substitute(variant, glyph) : glyph;
+        return mapped > 0 && mapped < advances.length ? mapped : glyph;
+    }
+
+    private static GsubFigures gsubFigures(TrueTypeFont ttf, int glyphCount) {
+        try {
+            TTFTable t = ttf.getTableMap().get("GSUB");
+            return t == null || t.getLength() > GSUB_BYTES ? null : GsubFigures.of(ttf.getTableBytes(t), glyphCount);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     private volatile int[] scripts;

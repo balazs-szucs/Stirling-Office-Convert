@@ -92,6 +92,68 @@ public final class TestFonts {
         }
     }
 
+    /** The bundled font renamed, with a GSUB drawing every digit as 'm' under tnum and as a..j under onum. */
+    public static byte[] withFigures(String family) {
+        byte[] ttf = renamed(family);
+        try (TrueTypeFont font = new TTFParser().parse(new RandomAccessReadBuffer(ttf))) {
+            var cmap = font.getUnicodeCmapLookup();
+            int[] digits = new int[10];
+            int[] tabular = new int[10];
+            int[] oldstyle = new int[10];
+            for (int i = 0; i < 10; i++) {
+                digits[i] = cmap.getGlyphId('0' + i);
+                tabular[i] = cmap.getGlyphId('m');
+                oldstyle[i] = cmap.getGlyphId('a' + i);
+            }
+            return replaced(ttf, "GSUB", figuresGsub(digits, tabular, oldstyle));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    // One single-substitution lookup per feature; coverages sorted by glyph id, as the format requires
+    private static byte[] figuresGsub(int[] digits, int[] tabular, int[] oldstyle) {
+        int[][] pairs = new int[10][2];
+        for (int i = 0; i < 10; i++) {
+            pairs[i][0] = digits[i];
+            pairs[i][1] = tabular[i];
+        }
+        java.util.Arrays.sort(pairs, java.util.Comparator.comparingInt(p -> p[0]));
+        int[] sortedTabular = Arrays.stream(pairs).mapToInt(p -> p[1]).toArray();
+        int[][] pairsOld = new int[10][2];
+        for (int i = 0; i < 10; i++) {
+            pairsOld[i][0] = digits[i];
+            pairsOld[i][1] = oldstyle[i];
+        }
+        java.util.Arrays.sort(pairsOld, java.util.Comparator.comparingInt(p -> p[0]));
+        int[] sortedDigits = Arrays.stream(pairs).mapToInt(p -> p[0]).toArray();
+        int[] sortedOldstyle = Arrays.stream(pairsOld).mapToInt(p -> p[1]).toArray();
+        ByteBuffer b = ByteBuffer.allocate(160);
+        b.putShort((short) 1).putShort((short) 0).putShort((short) 10).putShort((short) 12).putShort((short) 38);
+        b.putShort((short) 0);
+        b.putShort((short) 2);
+        b.put("tnum".getBytes(StandardCharsets.ISO_8859_1)).putShort((short) 14);
+        b.put("onum".getBytes(StandardCharsets.ISO_8859_1)).putShort((short) 20);
+        b.putShort((short) 0).putShort((short) 1).putShort((short) 0);
+        b.putShort((short) 0).putShort((short) 1).putShort((short) 1);
+        b.putShort((short) 2).putShort((short) 6).putShort((short) 64);
+        singleLookup(b, sortedTabular, sortedDigits);
+        singleLookup(b, sortedOldstyle, sortedDigits);
+        return java.util.Arrays.copyOf(b.array(), b.position());
+    }
+
+    private static void singleLookup(ByteBuffer b, int[] mapped, int[] coverage) {
+        b.putShort((short) 1).putShort((short) 0).putShort((short) 1).putShort((short) 8);
+        b.putShort((short) 2).putShort((short) 26).putShort((short) mapped.length);
+        for (int glyph : mapped) {
+            b.putShort((short) glyph);
+        }
+        b.putShort((short) 1).putShort((short) coverage.length);
+        for (int glyph : coverage) {
+            b.putShort((short) glyph);
+        }
+    }
+
     public static byte[] withLineMetrics(byte[] ttf, int ascent, int descent) {
         try (TrueTypeFont font = new TTFParser().parse(new RandomAccessReadBuffer(ttf))) {
             byte[] out = ttf.clone();

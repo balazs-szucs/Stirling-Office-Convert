@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
+import stirling.software.officeconvert.model.Figures;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.RunStyle;
 
@@ -37,6 +38,7 @@ final class Look {
     int highlight = -1;
     int vertAlign;
     boolean smallCaps;
+    int figures = Figures.NONE;
     float spacing;
     Paragraph.Align align = Paragraph.Align.LEFT;
     boolean alignFixed;
@@ -74,6 +76,7 @@ final class Look {
         l.highlight = highlight;
         l.vertAlign = vertAlign;
         l.smallCaps = smallCaps;
+        l.figures = figures;
         l.spacing = spacing;
         l.align = align;
         l.alignFixed = alignFixed;
@@ -144,7 +147,17 @@ final class Look {
             l.italic = !v.toLowerCase(Locale.ROOT).startsWith("normal");
         }
         if ((v = d.get("font-variant")) != null) {
-            l.smallCaps = v.toLowerCase(Locale.ROOT).contains("small-caps");
+            String variant = v.toLowerCase(Locale.ROOT);
+            l.smallCaps = variant.contains("small-caps");
+            if (numericFigures(variant)) {
+                l.figures = figures(variant, l.figures);
+            }
+        }
+        if ((v = d.get("font-variant-numeric")) != null) {
+            l.figures = figures(v.strip().toLowerCase(Locale.ROOT), l.figures);
+        }
+        if ((v = d.get("font-feature-settings")) != null) {
+            l.figures = featureFigures(v, l.figures);
         }
         if ((v = d.get("text-decoration")) != null) {
             String t = v.toLowerCase(Locale.ROOT);
@@ -199,6 +212,98 @@ final class Look {
             l.hidden = "hidden".equalsIgnoreCase(v.strip()) || "collapse".equalsIgnoreCase(v.strip());
         }
         return l;
+    }
+
+    /** The figures a font-variant-numeric value asks for; other numeric keywords (ordinal, slashed zero) are not drawn. */
+    private static int figures(String v, int parent) {
+        int out = parent;
+        for (String token : v.split("\\s+")) {
+            out = switch (token) {
+                case "normal" -> Figures.NONE;
+                case "lining-nums" -> Figures.LINING;
+                case "oldstyle-nums" -> Figures.OLDSTYLE;
+                case "proportional-nums" -> Figures.PROPORTIONAL;
+                case "tabular-nums" -> Figures.TABULAR;
+                default -> out;
+            };
+        }
+        return out;
+    }
+
+    private static boolean numericFigures(String v) {
+        for (String token : v.split("\\s+")) {
+            if (switch (token) {
+                case "normal", "lining-nums", "oldstyle-nums", "proportional-nums", "tabular-nums" -> true;
+                default -> false;
+            }) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The figures font-feature-settings asks for, over any font-variant-numeric the same element also set. */
+    private static int featureFigures(String v, int parent) {
+        int out = parent;
+        for (String entry : Css.splitTopLevel(v, ',')) {
+            String e = entry.strip();
+            if (e.isEmpty()) {
+                continue;
+            }
+            String tag;
+            String rest = "";
+            char quote = e.charAt(0) == '"' || e.charAt(0) == '\'' ? e.charAt(0) : 0;
+            if (quote != 0) {
+                int end = e.indexOf(quote, 1);
+                if (end < 0) {
+                    continue;
+                }
+                tag = e.substring(1, end);
+                rest = e.substring(end + 1).strip();
+            } else {
+                int space = indexOfWhitespace(e);
+                tag = space < 0 ? e : e.substring(0, space);
+                rest = space < 0 ? "" : e.substring(space).strip();
+            }
+            int code = Figures.ofTag(tag);
+            if (code == Figures.NONE) {
+                continue;
+            }
+            boolean enabled = featureOn(rest);
+            if (enabled) {
+                out = code;
+            } else if (out == code) {
+                out = Figures.NONE;
+            }
+        }
+        return out;
+    }
+
+    private static int indexOfWhitespace(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (Character.isWhitespace(s.charAt(i))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean featureOn(String rest) {
+        if (rest.isEmpty()) {
+            return true;
+        }
+        String value = rest.split("\\s+")[0].toLowerCase(Locale.ROOT);
+        if (value.equals("on") || value.equals("yes") || value.equals("true")) {
+            return true;
+        }
+        if (value.equals("off") || value.equals("no") || value.equals("false")) {
+            return false;
+        }
+        try {
+            return Float.parseFloat(value) != 0;
+        } catch (NumberFormatException e) {
+            return true;
+        }
     }
 
     private static void autoSpace(Look l, String v) {
@@ -428,7 +533,7 @@ final class Look {
 
     RunStyle run() {
         return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false, spacing, 100,
-                smallCaps);
+                smallCaps).withFigures(figures);
     }
 
     String transform(String text) {

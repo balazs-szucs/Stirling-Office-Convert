@@ -44,6 +44,7 @@ final class Shaper {
         float[] y = new float[n];
         int[] clusters = new int[n];
         int m = 0;
+        float shift = 0;
         for (int i = 0; i < n; i++) {
             int code = codes[i];
             if (code >= INVISIBLE) {
@@ -52,14 +53,18 @@ final class Shaper {
             if (code < 0 || code >= glyphCount) {
                 return null;
             }
-            glyphs[m] = code;
-            x[m] = pos[2 * i];
+            // The layout knows no figure variants, so draw the variant glyphs the face asks for and
+            // move every later glyph on by however much wider or narrower the variant is drawn
+            int shown = face.program().figureGlyph(code, face.figures());
+            glyphs[m] = shown;
+            x[m] = pos[2 * i] + shift;
+            shift += face.program().advanceOfGlyph(shown) - face.program().advanceOfGlyph(code);
             y[m] = -pos[2 * i + 1];
             clusters[m] = Math.max(0, Math.min(chars.length - 1, chars2[i]));
             m++;
         }
         return new GlyphRun(face, text, rightToLeft, true, Arrays.copyOf(glyphs, m), Arrays.copyOf(x, m),
-                Arrays.copyOf(y, m), Arrays.copyOf(clusters, m), pos[2 * n]);
+                Arrays.copyOf(y, m), Arrays.copyOf(clusters, m), pos[2 * n] + shift);
     }
 
     static GlyphRun simple(FontFace face, String text, boolean rightToLeft) {

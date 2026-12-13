@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.docx;
 
+import stirling.software.officeconvert.model.Figures;
 import stirling.software.officeconvert.model.RunStyle;
 import stirling.software.officeconvert.model.Scripts;
 import stirling.software.officeconvert.model.StyleSheet;
@@ -16,7 +17,8 @@ final class StylesPart {
         RunStyle normal = sheet.normal;
         StringBuilder sb = new StringBuilder(4096);
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
-                .append("<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">")
+                .append("<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\""
+                        + " xmlns:so=\"urn:stirling-software:office-convert\">")
                 .append("<w:docDefaults><w:rPrDefault><w:rPr>");
         Scripts.Fonts slots = Scripts.defaults(normal.font(), sheet.scripts);
         String latin = Xml.esc(normal.font());
@@ -24,8 +26,11 @@ final class StylesPart {
                 .append(Xml.esc(slots.eastAsian())).append("\" w:cs=\"").append(Xml.esc(slots.complex())).append("\"/>");
         String hp = Xml.size(normal.size(), exactSizes);
         sb.append(sheet.kerning ? "<w:kern w:val=\"1\"/>" : "");
-        sb.append("<w:sz w:val=\"").append(hp).append("\"/><w:szCs w:val=\"").append(hp).append("\"/>")
-                .append("<w:lang w:val=\"").append(latinLanguage(sheet.scripts)).append("\" w:eastAsia=\"")
+        sb.append("<w:sz w:val=\"").append(hp).append("\"/><w:szCs w:val=\"").append(hp).append("\"/>");
+        if (normal.figures() != Figures.NONE) {
+            sb.append("<so:figures so:val=\"").append(Figures.tag(normal.figures())).append("\"/>");
+        }
+        sb.append("<w:lang w:val=\"").append(latinLanguage(sheet.scripts)).append("\" w:eastAsia=\"")
                 .append(eastAsianLanguage(sheet.scripts))
                 .append("\" w:bidi=\"").append(complexLanguage(sheet.scripts)).append("\"/>")
                 .append("</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr>")
@@ -34,7 +39,7 @@ final class StylesPart {
                 .append("<w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault>")
                 .append("</w:docDefaults>");
         sb.append("<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/>");
-        if (normal.bold() || normal.italic() || normal.rgb() != 0) {
+        if (normal.bold() || normal.italic() || normal.rgb() != 0 || normal.figures() != Figures.NONE) {
             sb.append("<w:rPr>");
             if (normal.bold()) {
                 sb.append("<w:b/><w:bCs/>");
@@ -44,6 +49,9 @@ final class StylesPart {
             }
             if (normal.rgb() != 0) {
                 sb.append("<w:color w:val=\"").append(Xml.hex(normal.rgb())).append("\"/>");
+            }
+            if (normal.figures() != Figures.NONE) {
+                sb.append("<so:figures so:val=\"").append(Figures.tag(normal.figures())).append("\"/>");
             }
             sb.append("</w:rPr>");
         }
@@ -93,6 +101,9 @@ final class StylesPart {
                 }
                 if (r.smallCaps()) {
                     sb.append("<w:smallCaps/>");
+                }
+                if (r.figures() != Figures.NONE) {
+                    sb.append("<so:figures so:val=\"").append(Figures.tag(r.figures())).append("\"/>");
                 }
                 if (r.rgb() != 0) {
                     sb.append("<w:color w:val=\"").append(Xml.hex(r.rgb())).append("\"/>");

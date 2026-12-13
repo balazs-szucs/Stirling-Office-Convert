@@ -2,6 +2,8 @@ package stirling.software.officeconvert.topdf.docx;
 
 import java.awt.Color;
 
+import stirling.software.officeconvert.model.Figures;
+
 final class RunProps {
 
     static final Color AUTO = new Color(0, 0, 0, 0);
@@ -23,6 +25,7 @@ final class RunProps {
     Boolean italicCs;
     Boolean caps;
     Boolean smallCaps;
+    Integer figures;
     Boolean strike;
     Boolean dstrike;
     Boolean vanish;
@@ -86,6 +89,7 @@ final class RunProps {
         italicCs = o.italicCs != null ? o.italicCs : italicCs;
         caps = o.caps != null ? o.caps : caps;
         smallCaps = o.smallCaps != null ? o.smallCaps : smallCaps;
+        figures = o.figures != null ? o.figures : figures;
         strike = o.strike != null ? o.strike : strike;
         dstrike = o.dstrike != null ? o.dstrike : dstrike;
         vanish = o.vanish != null ? o.vanish : vanish;
@@ -199,6 +203,8 @@ final class RunProps {
                     lang = k.val();
                 }
                 case "w:snapToGrid" -> snapToGrid = Ooxml.on(k);
+                // WordprocessingML has no figure variant of its own; the HTML layout writes the one it was asked for here
+                case "so:figures" -> figures = Figures.ofTag(k.attr("so:val"));
                 default -> {
                 }
             }
@@ -240,6 +246,10 @@ final class RunProps {
 
     boolean isBold() {
         return Boolean.TRUE.equals(bold);
+    }
+
+    int figures() {
+        return figures == null ? Figures.NONE : figures;
     }
 
     boolean isItalic() {

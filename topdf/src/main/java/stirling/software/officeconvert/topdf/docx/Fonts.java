@@ -163,7 +163,7 @@ final class Fonts {
             if (f == null) {
                 return like;
             }
-            f = synthetic(f, like.boldStyle(), like.italicStyle());
+            f = synthetic(f, like.boldStyle(), like.italicStyle()).withFigures(like.figures());
             cache.put(key, f);
         }
         return f;
