@@ -7,12 +7,18 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationText;
 
 import stirling.software.officeconvert.model.FormField;
 
@@ -50,6 +56,33 @@ final class CanvasLinks {
         link.setAction(action);
         addAnnotation(page, link);
         return true;
+    }
+
+    // A closed sticky-note annotation: the text stays out of the printed page, the caller draws any mark
+    void note(float x, float y, float w, float h, String title, String contents) throws IOException {
+        if (w > 0 && h > 0 && page != null && contents != null && !contents.isBlank()) {
+            PDAnnotationText note = new PDAnnotationText();
+            note.setRectangle(pdfRect(x, y, w, h));
+            note.setContents(contents);
+            note.setTitlePopup(title == null || title.isBlank() ? "Comment" : title);
+            note.setName(PDAnnotationText.NAME_COMMENT);
+            note.setOpen(false);
+            note.setPrinted(false);
+            // A transparent appearance of the rectangle's size: without one, viewers draw their own
+            // sticky-note icon over the corner, hiding the mark the caller printed beside the note
+            PDAppearanceStream look = new PDAppearanceStream(output.document());
+            look.setBBox(new PDRectangle(w, h));
+            look.setResources(new PDResources());
+            try (PDPageContentStream drawing = new PDPageContentStream(output.document(), look,
+                    look.getContentStream().createOutputStream(COSName.FLATE_DECODE))) {
+                drawing.saveGraphicsState();
+                drawing.restoreGraphicsState();
+            }
+            PDAppearanceDictionary appearances = new PDAppearanceDictionary();
+            appearances.setNormalAppearance(look);
+            note.setAppearance(appearances);
+            addAnnotation(page, note);
+        }
     }
 
     void field(float x, float y, float w, float h, FormField field, float size, Color color, PDFormXObject look) {

@@ -384,6 +384,12 @@ public final class PdfCanvas implements Closeable {
         return links.link(x, y, w, h, url);
     }
 
+    /** A closed text annotation over the given rectangle; nothing on a form canvas. */
+    public void note(float x, float y, float w, float h, String title, String contents) throws IOException {
+        open();
+        links.note(x, y, w, h, title, contents);
+    }
+
     public void field(float x, float y, float w, float h, FormField field, float size, Color color,
             PDFormXObject look) {
         Objects.requireNonNull(field, "field");

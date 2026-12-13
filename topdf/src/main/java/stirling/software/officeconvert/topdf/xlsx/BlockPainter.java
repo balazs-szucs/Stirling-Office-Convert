@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.topdf.xlsx;
 
 import java.awt.Color;
+import java.awt.geom.Path2D;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -57,6 +58,7 @@ final class BlockPainter {
             }
             texts(rows, cols, new CellPainter.Box(0, 0, w, h));
             new BorderPainter(grid, canvas, device).paint(rows, cols);
+            notes(rows, cols);
         } finally {
             canvas.restore();
         }
@@ -150,6 +152,43 @@ final class BlockPainter {
         Fill fill = Fill.of(Gradient.linear((float) x0, 0, (float) (x0 + w), 0, List.of(
                 new Gradient.Stop(0, c), new Gradient.Stop(1, new Color(255, 255, 255)))));
         canvas.rect((float) x0, (float) y0, (float) w, (float) h, fill, Stroke.solid(0.5f, c));
+    }
+
+    // Excel's comment indicator: a small red triangle in the cell's top-right corner, with the note text
+    // in a closed PDF annotation on the same corner instead of a floating box over the cells
+    private void notes(Band rows, Band cols) throws IOException {
+        if (!grid.hasNotes()) {
+            return;
+        }
+        for (CellNotes.Note note : grid.notesIn(rows.first, rows.last, cols.first, cols.last)) {
+            double x0 = cols.start(note.col());
+            double x1 = cols.end(note.col());
+            double y0 = rows.start(note.row());
+            double y1 = rows.end(note.row());
+            if (!grid.merges().isEmpty()) {
+                CellRangeAddress m = grid.mergeCovering(note.row(), note.col());
+                if (m != null) {
+                    if (note.row() != m.getFirstRow() || note.col() != m.getFirstColumn()) {
+                        continue;
+                    }
+                    x0 = cols.start(m.getFirstColumn());
+                    x1 = cols.end(Math.min(m.getLastColumn(), cols.last));
+                    y0 = rows.start(m.getFirstRow());
+                    y1 = rows.end(Math.min(m.getLastRow(), rows.last));
+                }
+            }
+            if (x1 <= x0 || y1 <= y0) {
+                continue;
+            }
+            double s = Math.min(6, Math.max(2, Math.min(x1 - x0, y1 - y0) * 0.35));
+            Path2D.Float corner = new Path2D.Float();
+            corner.moveTo(x1 - s, y0);
+            corner.lineTo(x1, y0);
+            corner.lineTo(x1, y0 + s);
+            corner.closePath();
+            canvas.draw(corner, Fill.solid(Color.RED), null);
+            canvas.note((float) (x1 - s), (float) y0, (float) s, (float) s, note.title(), note.contents());
+        }
     }
 
     private void rect(double x0, double y0, double x1, double y1, Color c) throws IOException {

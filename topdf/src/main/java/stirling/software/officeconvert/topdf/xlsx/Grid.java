@@ -148,6 +148,8 @@ final class Grid {
 
     private Overlays overlays;
 
+    private NavigableMap<Long, CellNotes.Note> notes = new TreeMap<>();
+
     private final Map<Long, Double> textWidths = new HashMap<>();
 
     // Stored values the shown text misrepresents, keyed like textWidths. Formula rules compare stored values: a
@@ -257,6 +259,10 @@ final class Grid {
         keepDefaultHeights();
         if (sheetPart != null) {
             overlay(Overlays.read(book, sheetPart, ws, this, job));
+            notes = CellNotes.read(book, sheetPart, sheetName);
+            for (CellNotes.Note note : notes.values()) {
+                extend(note.row(), note.col());
+            }
         }
         extendForMerges();
         extendForOverflow();
@@ -559,6 +565,27 @@ final class Grid {
 
     boolean hasDataBars() {
         return overlays != null && overlays.hasBars();
+    }
+
+    boolean hasNotes() {
+        return !notes.isEmpty();
+    }
+
+    // The notes whose cells lie in the given range, in reading order
+    List<CellNotes.Note> notesIn(int firstRow, int lastRow, int firstCol, int lastCol) {
+        if (notes.isEmpty() || lastRow < firstRow) {
+            return List.of();
+        }
+        List<CellNotes.Note> out = new ArrayList<>();
+        for (CellNotes.Note note : notes.tailMap(key(firstRow, 0)).values()) {
+            if (note.row() > lastRow) {
+                break;
+            }
+            if (note.col() >= firstCol && note.col() <= lastCol) {
+                out.add(note);
+            }
+        }
+        return out;
     }
 
     Overlays.Bar dataBar(int row, int col) {
