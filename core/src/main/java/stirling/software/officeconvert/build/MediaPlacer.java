@@ -101,14 +101,41 @@ final class MediaPlacer {
             pic.paintOrder = order == Integer.MAX_VALUE ? -1 : order;
             pic.rotation = d.quarterTurns() * 90;
             pic.flipH = d.flipH();
-            if (d.quarterTurns() == 0 && !d.flipH()) {
-                pic.cropLeft = clamp((d.clipX() - d.x()) / fullW);
-                pic.cropRight = clamp((d.right() - d.clipRight()) / fullW);
-                pic.cropTop = clamp((d.clipTop() - d.top()) / fullH);
-                pic.cropBottom = clamp((d.bottom() - d.clipBottom()) / fullH);
-                pic.width = d.clipRight() - d.clipX();
-                pic.height = d.clipBottom() - d.clipTop();
+            // Clip fractions are display-space; srcRect fractions are source-space, so a
+            // turned or mirrored picture swaps which display edges its source edges meet.
+            float dispL = clamp((d.clipX() - d.x()) / fullW);
+            float dispR = clamp((d.right() - d.clipRight()) / fullW);
+            float dispT = clamp((d.clipTop() - d.top()) / fullH);
+            float dispB = clamp((d.bottom() - d.clipBottom()) / fullH);
+            boolean flip = d.flipH();
+            switch (Math.floorMod(d.quarterTurns(), 4)) {
+                case 1 -> {
+                    pic.cropLeft = flip ? dispB : dispT;
+                    pic.cropRight = flip ? dispT : dispB;
+                    pic.cropTop = dispR;
+                    pic.cropBottom = dispL;
+                }
+                case 2 -> {
+                    pic.cropLeft = flip ? dispL : dispR;
+                    pic.cropRight = flip ? dispR : dispL;
+                    pic.cropTop = dispB;
+                    pic.cropBottom = dispT;
+                }
+                case 3 -> {
+                    pic.cropLeft = flip ? dispT : dispB;
+                    pic.cropRight = flip ? dispB : dispT;
+                    pic.cropTop = dispL;
+                    pic.cropBottom = dispR;
+                }
+                default -> {
+                    pic.cropLeft = flip ? dispR : dispL;
+                    pic.cropRight = flip ? dispL : dispR;
+                    pic.cropTop = dispT;
+                    pic.cropBottom = dispB;
+                }
             }
+            pic.width = quarter ? d.clipBottom() - d.clipTop() : d.clipRight() - d.clipX();
+            pic.height = quarter ? d.clipRight() - d.clipX() : d.clipBottom() - d.clipTop();
             return pic;
         }
         if (item instanceof PageLayout.FigureItem fi && fi.paper()) {

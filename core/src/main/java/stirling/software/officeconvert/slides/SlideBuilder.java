@@ -279,7 +279,7 @@ final class SlideBuilder {
         Frame frame;
         if (pic.rotation != 0 || pic.flipH) {
             Box drawn = item instanceof PageLayout.ImageItem im
-                    ? new Box(im.draw().x(), im.draw().top(), im.draw().right(), im.draw().bottom())
+                    ? new Box(im.draw().clipX(), im.draw().clipTop(), im.draw().clipRight(), im.draw().clipBottom())
                     : new Box(item.x(), item.top(), item.right(), item.bottom());
             frame = new Frame(drawn.centreX() - pic.width / 2f, drawn.centreY() - pic.height / 2f, pic.width, pic.height,
                     Math.floorMod(pic.rotation, 360));
