@@ -157,7 +157,7 @@ class DocxGraphicsTest {
     }
 
     @Test
-    void slantedWordArtKeepsItsTextAtItsOwnSize() throws IOException {
+    void slantedWordArtIsShearedAcrossItsShape() throws IOException {
         String art = "<w:p><w:r><w:drawing><wp:anchor distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" simplePos=\"0\""
                 + " relativeHeight=\"1\" behindDoc=\"0\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\">"
                 + "<wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"page\"><wp:posOffset>" + emu(100)
@@ -184,10 +184,11 @@ class DocxGraphicsTest {
                 }
             }.getText(d);
         }
-        assertTrue(!sizes.isEmpty() && sizes.get(0) < 12, sizes.toString());
+        assertTrue(!sizes.isEmpty() && sizes.get(0) > 50 && sizes.get(0) < 90,
+                "the band the slant leaves behind: " + sizes);
         DocxDoc.Word first = r.word("SKIPS");
         DocxDoc.Word last = r.word("TODAY");
-        assertTrue(last.y() > first.y() + 5, "the text wraps inside its box: " + first + " " + last);
+        assertTrue(last.y() < first.y() - 20, "the text rises across its box: " + first + " " + last);
     }
 
     @Test

@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import stirling.software.officeconvert.topdf.pdf.Crop;
+import stirling.software.officeconvert.topdf.pdf.Gradient;
 import stirling.software.officeconvert.topdf.pdf.Stroke;
 
 final class VmlReader {
@@ -342,29 +343,14 @@ final class VmlReader {
         }
         XEl textPath = s.child("v:textpath");
         if (textPath != null) {
-            return wordArt(textPath, fill, rot, fh, fv);
+            boolean explicitStroke = s.attr("strokecolor") != null || s.attr("strokeweight") != null
+                    || Ooxml.flag(s.attr("stroked"), false);
+            boolean lined = fill == null || explicitStroke;
+            Color artFill = fill == null && filled ? Color.WHITE : fill;
+            return wordArt(s, textPath, artFill, fillEl, lined ? stroke(s) : null, rot, fh, fv);
         }
-        Stroke stroke = null;
-        boolean stroked = Ooxml.flag(s.attr("stroked"), true);
+        Stroke stroke = stroke(s);
         XEl strokeEl = s.child("v:stroke");
-        if (strokeEl != null && !Ooxml.flag(strokeEl.attr("on"), true)) {
-            stroked = false;
-        }
-        if (stroked) {
-            Color c = Colors.vml(s.attr("strokecolor"));
-            if (c == null && strokeEl != null) {
-                c = Colors.vml(strokeEl.attr("color"));
-            }
-            if (c == null) {
-                c = Color.BLACK;
-            }
-            Float weight = length(s.attr("strokeweight"));
-            stroke = Stroke.solid(weight == null ? 0.75f : Math.max(0.25f, weight), c);
-            if (strokeEl != null && strokeEl.attr("dashstyle") != null && !"solid".equals(strokeEl.attr("dashstyle"))) {
-                float sw = Math.max(0.5f, stroke.width());
-                stroke = stroke.dash(0, sw * 3, sw * 2);
-            }
-        }
         String geometry = switch (s.name) {
             case "v:oval" -> "ellipse";
             case "v:roundrect" -> "roundRect";
@@ -401,17 +387,97 @@ final class VmlReader {
                 stroke == null || strokeEl == null ? null : ends(strokeEl), null);
     }
 
-    private static Drawing.Graphic wordArt(XEl textPath, Color fill, float rot, boolean fh, boolean fv) {
+    private Stroke stroke(XEl s) {
+        Stroke stroke = null;
+        boolean stroked = Ooxml.flag(s.attr("stroked"), true);
+        XEl strokeEl = s.child("v:stroke");
+        if (strokeEl != null && !Ooxml.flag(strokeEl.attr("on"), true)) {
+            stroked = false;
+        }
+        if (stroked) {
+            Color c = Colors.vml(s.attr("strokecolor"));
+            if (c == null && strokeEl != null) {
+                c = Colors.vml(strokeEl.attr("color"));
+            }
+            if (c == null) {
+                c = Color.BLACK;
+            }
+            Float weight = length(s.attr("strokeweight"));
+            stroke = Stroke.solid(weight == null ? 0.75f : Math.max(0.25f, weight), c);
+            if (strokeEl != null && strokeEl.attr("dashstyle") != null && !"solid".equals(strokeEl.attr("dashstyle"))) {
+                float sw = Math.max(0.5f, stroke.width());
+                stroke = stroke.dash(0, sw * 3, sw * 2);
+            }
+        }
+        return stroke;
+    }
+
+    private static Drawing.Graphic wordArt(XEl s, XEl textPath, Color fill, XEl fillEl, Stroke outline, float rot,
+            boolean fh, boolean fv) {
         String text = textPath.attr("string");
-        if (text == null || text.isBlank() || !Ooxml.flag(textPath.attr("on"), true) || fill == null) {
+        Drawing.Shade shade = gradient(fillEl, fill);
+        if (text == null || text.isBlank() || !Ooxml.flag(textPath.attr("on"), true)
+                || fill == null && shade == null && outline == null) {
             return null;
         }
         Map<String, String> ts = style(textPath.attr("style"));
-        String family = ts.getOrDefault("font-family", "Arial").replace("\"", "").replace("'", "").trim();
+        String family = ts.getOrDefault("font-family", "Arial");
+        int comma = family.indexOf(',');
+        if (comma >= 0) {
+            family = family.substring(0, comma);
+        }
+        family = family.replace("\"", "").replace("'", "").trim();
         boolean bold = ts.getOrDefault("font-weight", "").startsWith("bold");
         boolean italic = "italic".equals(ts.get("font-style"));
         String flat = text.replace('\r', ' ').replace('\n', ' ').strip();
-        return new Drawing.WordArt(flat, family.isEmpty() ? "Arial" : family, bold, italic, fill, rot, fh, fv);
+        return new Drawing.WordArt(flat, family.isEmpty() ? "Arial" : family, bold, italic, fill, rot, fh, fv,
+                outline, shadow(s), shade, "textPlain", 0);
+    }
+
+    // A VML shadow is a flat copy of the letters offset by its offset, in its colour
+    private static Chart.Shadow shadow(XEl s) {
+        XEl sh = s.child("v:shadow");
+        if (sh == null || !Ooxml.flag(sh.attr("on"), false)) {
+            return null;
+        }
+        Color c = Colors.vml(sh.attr("color"));
+        if (c == null) {
+            c = Color.GRAY;
+        }
+        float dx = 0;
+        float dy = 0;
+        String offset = sh.attr("offset");
+        if (offset != null) {
+            String[] parts = offset.split(",");
+            if (parts.length > 0) {
+                Float f = length(parts[0]);
+                dx = f == null ? 0 : f;
+            }
+            if (parts.length > 1) {
+                Float f = length(parts[1]);
+                dy = f == null ? 0 : f;
+            }
+        }
+        return new Chart.Shadow(dx, dy, 0, c);
+    }
+
+    // A two-colour VML gradient fill; its angle runs clockwise from the vertical, drawn here from the left
+    private static Drawing.Shade gradient(XEl fillEl, Color fill) {
+        if (fillEl == null || !"gradient".equals(fillEl.attr("type"))) {
+            return null;
+        }
+        Color first = Colors.vml(fillEl.attr("color"));
+        Color second = Colors.vml(fillEl.attr("color2"));
+        if (first == null || second == null) {
+            return null;
+        }
+        int alpha = fill == null ? 255 : fill.getAlpha();
+        Float angle = number(fillEl.attr("angle"));
+        float shadeAngle = (angle == null ? 0 : angle) - 90;
+        return new Drawing.Shade(List.of(
+                new Gradient.Stop(0, new Color(first.getRed(), first.getGreen(), first.getBlue(), alpha)),
+                new Gradient.Stop(1, new Color(second.getRed(), second.getGreen(), second.getBlue(), alpha))),
+                shadeAngle, null);
     }
 
     private static float[] inset(String v) {

@@ -69,8 +69,16 @@ final class Drawing {
 
     record Placeholder(String kind) implements Graphic {}
 
+    // Text stretched across its box; a shade carries a gradient text fill, outline and shadow the letter effects
     record WordArt(String text, String family, boolean bold, boolean italic, Color fill, float rotation, boolean flipH,
-            boolean flipV) implements Graphic {}
+            boolean flipV, Stroke outline, Chart.Shadow shadow, Shade shade, String warp, float adj)
+            implements Graphic {
+
+        WordArt(String text, String family, boolean bold, boolean italic, Color fill, float rotation, boolean flipH,
+                boolean flipV) {
+            this(text, family, bold, italic, fill, rotation, flipH, flipV, null, null, null, "textPlain", 0);
+        }
+    }
 
     record ChartGraphic(Chart chart) implements Graphic {}
 

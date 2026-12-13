@@ -356,13 +356,16 @@ final class DrawingReader {
         return art != null ? art : styledShape(spPr, style, textBox(wsp, blocks));
     }
 
-    // Plain-warped text (WordArt) is stretched like a VML text path; other warps keep their wrapped lines
+    // Plain and slant-warped text (WordArt) is stretched like a VML text path; other warps keep their wrapped lines
     private Drawing.Graphic wordArt(XEl wsp, XEl spPr, List<Block> blocks) {
         XEl warp = wsp.path("wps:bodyPr", "a:prstTxWarp");
         XEl tc = wsp.path("wps:txbx", "w:txbxContent");
-        if (warp == null || blocks == null || !warp.attr("prst", "textNoShape").equals("textPlain")) {
+        String preset = warp == null ? "" : warp.attr("prst", "textNoShape");
+        if (warp == null || blocks == null || !(preset.equals("textPlain") || preset.equals("textSlantUp")
+                || preset.equals("textSlantDown"))) {
             return null;
         }
+        float adj = warpAdj(warp, preset);
         StringBuilder text = new StringBuilder();
         RunProps rp = null;
         for (Block b : blocks) {
@@ -385,27 +388,103 @@ final class DrawingReader {
             return null;
         }
         Color c = rp.textColor() == null ? Color.BLACK : rp.textColor();
+        Drawing.Shade shade = null;
         List<XEl> fills = tc.descendants("w14:textFill");
-        XEl rgb = fills.isEmpty() ? null : first(fills.get(0).descendants("w14:srgbClr"));
-        if (rgb != null && rgb.attr("w14:val") != null) {
+        XEl fillEl = fills.isEmpty() ? null : fills.get(0);
+        XEl grad = fillEl == null ? null : fillEl.child("w14:gradFill");
+        if (grad != null) {
+            shade = textShade(grad, c);
+            if (shade != null && !shade.stops().isEmpty()) {
+                c = new Gradient(Gradient.Kind.LINEAR, 0, 0, 1, 0, 0, shade.stops()).average();
+            }
+        }
+        XEl rgb = fillEl == null ? null : first(fillEl.descendants("w14:srgbClr"));
+        if (grad == null && rgb != null && rgb.attr("w14:val") != null) {
             Color own = Colors.hex(rgb.attr("w14:val"));
             c = own != null ? own : c;
         }
-        XEl alpha = fills.isEmpty() ? null : first(fills.get(0).descendants("w14:alpha"));
+        XEl alpha = grad == null && fillEl != null ? first(fillEl.descendants("w14:alpha")) : null;
         if (alpha != null) {
-            float a = 1 - Ooxml.integer(alpha.attr("w14:val"), 0) / 100000f;
+            float a = Ooxml.integer(alpha.attr("w14:val"), 100000) / 100000f;
             c = new Color(c.getRed(), c.getGreen(), c.getBlue(), Math.round(255 * Math.max(0, Math.min(1, a))));
         }
         float rot = 0;
         boolean fh = false;
         boolean fv = false;
+        Stroke outline = null;
+        Chart.Shadow shadow = null;
         XEl xfrm = spPr == null ? null : spPr.child("a:xfrm");
         if (xfrm != null) {
             rot = Ooxml.integer(xfrm.attr("rot"), 0) / 60000f;
             fh = Ooxml.flag(xfrm.attr("flipH"), false);
             fv = Ooxml.flag(xfrm.attr("flipV"), false);
         }
-        return new Drawing.WordArt(flat, f.family(rp, Fonts.Slot.ASCII), rp.isBold(), rp.isItalic(), c, rot, fh, fv);
+        if (spPr != null) {
+            outline = line(spPr.child("a:ln"), null);
+            shadow = shadow(spPr.path("a:effectLst", "a:outerShdw"));
+        }
+        Fonts.Slot slot = Fonts.Slot.ASCII;
+        for (int i = 0; i < flat.length(); ) {
+            int cp = flat.codePointAt(i);
+            if (!Character.isWhitespace(cp) && !Character.isISOControl(cp)
+                    && Character.getType(cp) != Character.FORMAT) {
+                slot = Fonts.slot(cp, rp);
+                break;
+            }
+            i += Character.charCount(cp);
+        }
+        boolean cs = slot == Fonts.Slot.COMPLEX;
+        boolean bold = cs ? Boolean.TRUE.equals(rp.boldCs != null ? rp.boldCs : rp.bold) : rp.isBold();
+        boolean italic = cs ? Boolean.TRUE.equals(rp.italicCs != null ? rp.italicCs : rp.italic) : rp.isItalic();
+        return new Drawing.WordArt(flat, f.family(rp, slot), bold, italic, c, rot, fh, fv, outline, shadow, shade,
+                preset, adj);
+    }
+
+    // A warp guide's adjustment out of its avLst, clamped as the preset allows; a missing guide keeps Word's default
+    private static float warpAdj(XEl warp, String preset) {
+        float fallback = preset.equals("textPlain") ? 50000 : 55556;
+        float adj = fallback;
+        XEl gd = warp.child("a:avLst");
+        if (gd != null) {
+            for (XEl g : gd.children("a:gd")) {
+                String fmla = g.attr("fmla");
+                if (fmla != null && fmla.strip().startsWith("val ")) {
+                    try {
+                        adj = Float.parseFloat(fmla.strip().substring(4).strip());
+                    } catch (NumberFormatException e) {
+                        adj = fallback;
+                    }
+                    break;
+                }
+            }
+        }
+        if (!Float.isFinite(adj)) {
+            adj = fallback;
+        }
+        return Math.max(0, Math.min(100000, adj)) / 100000f;
+    }
+
+    // A gradient text fill's stops and direction; the average colour stands in where glyph outlines cannot be drawn
+    private Drawing.Shade textShade(XEl grad, Color placeholder) {
+        XEl list = grad.child("a:gsLst");
+        if (list == null) {
+            return null;
+        }
+        List<Gradient.Stop> stops = new ArrayList<>();
+        for (XEl gs : list.children("a:gs")) {
+            Color sc = Colors.drawing(gs, pkg.theme, placeholder);
+            if (sc != null && stops.size() < 64) {
+                float pos = Math.max(0, Math.min(1, Ooxml.integer(gs.attr("pos"), 0) / 100000f));
+                stops.add(new Gradient.Stop(pos, sc));
+            }
+        }
+        if (stops.isEmpty()) {
+            return null;
+        }
+        XEl lin = grad.child("a:lin");
+        XEl path = grad.child("a:path");
+        float angle = lin == null ? 90 : Ooxml.integer(lin.attr("ang"), 0) / 60000f;
+        return new Drawing.Shade(stops, angle, path == null ? null : path.attr("path", "circle"));
     }
 
     private static XEl first(List<XEl> list) {
