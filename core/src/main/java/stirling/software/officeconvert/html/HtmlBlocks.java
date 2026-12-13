@@ -235,7 +235,7 @@ final class HtmlBlocks {
                 case Inline.Text t -> {
                     StringBuilder text = new StringBuilder(SymbolCodes.plain(t.text(), t.style() == null ? null : t.style().font()));
                     while (i + 1 < list.size() && list.get(i + 1) instanceof Inline.Text n
-                            && Objects.equals(n.style(), t.style()) && Objects.equals(n.link(), t.link())
+                            && sameRun(n.style(), t.style()) && Objects.equals(n.link(), t.link())
                             && n.anchorPage() == t.anchorPage()) {
                         text.append(SymbolCodes.plain(n.text(), n.style() == null ? null : n.style().font()));
                         i++;
@@ -261,6 +261,24 @@ final class HtmlBlocks {
             }
         }
         return lastTab;
+    }
+
+    // Runs join when every part this sink prints is the same. Scale and line height never reach the CSS
+    // (HtmlText.diff omits both), and the extractor's per-glyph width fit jitters the scale on almost
+    // every character, so requiring it would print one span per letter for no visible difference.
+    private static boolean sameRun(RunStyle a, RunStyle b) {
+        if (a == b) {
+            return true;
+        }
+        if (a == null || b == null) {
+            return false;
+        }
+        return Objects.equals(a.font(), b.font()) && Float.compare(a.size(), b.size()) == 0 && a.bold() == b.bold()
+                && a.italic() == b.italic() && a.underline() == b.underline() && a.strike() == b.strike()
+                && a.rgb() == b.rgb() && a.highlight() == b.highlight() && a.vertAlign() == b.vertAlign()
+                && a.symbol() == b.symbol() && Float.compare(a.spacing(), b.spacing()) == 0
+                && a.smallCaps() == b.smallCaps() && a.border() == b.border()
+                && Objects.equals(a.math(), b.math());
     }
 
     private static List<Inline.Shape> shapes(Paragraph p) {

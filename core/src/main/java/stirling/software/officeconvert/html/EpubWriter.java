@@ -180,7 +180,9 @@ public final class EpubWriter implements DocSink, Closeable {
             chapterChars = 0;
         }
         String file = chapters.get(chapters.size() - 1).file();
-        if (level >= 1 && level <= 3) {
+        // Fourth-level headings belong in the book's contents too: the PDF builder's size tiers shift
+        // a titled book's levels down one, so a document's third level arrives here as the fourth.
+        if (level >= 1 && level <= 4) {
             String title = text(html);
             if (!title.isBlank()) {
                 Matcher id = ID.matcher(html.substring(0, h.end()));

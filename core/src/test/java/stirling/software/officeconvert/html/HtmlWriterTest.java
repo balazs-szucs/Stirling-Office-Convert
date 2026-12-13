@@ -308,6 +308,23 @@ class HtmlWriterTest {
     }
 
     @Test
+    void runsDifferingOnlyInWidthScaleAreOneRun() throws IOException {
+        // The extractor fits each glyph's width with its own scale, so one word arrives as many runs
+        // that differ only there; the HTML sink never prints a scale, so they form a single run.
+        Paragraph p = new Paragraph();
+        p.sourceTop = 100;
+        p.inlines.add(new Inline.Text("Mix",
+                new RunStyle("Arial", 11, true, false, false, false, 0, -1, 0, false, 0f, 80, false, -1, 0f), null, -1));
+        p.inlines.add(new Inline.Text("ed ",
+                new RunStyle("Arial", 11, true, false, false, false, 0, -1, 0, false, 0f, 120, false, -1, 0f), null, -1));
+        p.inlines.add(new Inline.Text("for",
+                new RunStyle("Arial", 11, false, true, false, false, 0, -1, 0, false, 0f, 85, false, -1, 0f), null, -1));
+        String html = html(page(1), null, w -> block(w, p));
+        assertTrue(html.contains("<b>Mixed </b><i>for</i>"), html);
+        assertFalse(html.contains("<b>Mix</b>"), html);
+    }
+
+    @Test
     void lowercaseTermsAndDefinitionsStayATable() throws IOException {
         Table plain = table(new String[][] {{"apple", "a red fruit that grows on trees"},
                 {"banana", "a long yellow fruit from the tropics"}, {"cherry", "a small stone fruit eaten in summer"}});

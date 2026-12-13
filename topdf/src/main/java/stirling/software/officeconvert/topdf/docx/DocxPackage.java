@@ -99,6 +99,11 @@ final class DocxPackage {
         settings = new Settings(settingsXml);
         theme.mapping(settings.colorMapping);
         styles = new Styles(partXml(first(main, "styles")), theme);
+        // The document's language usually sits in the styles' default run, not in the core properties
+        // DocumentInfo read; stamp it so the PDF (and any book made from it) carries the language.
+        if (job != null && job.output().info().language() == null && styles.defaultRun.lang != null) {
+            job.output().info(job.output().info().language(styles.defaultRun.lang));
+        }
         numbering = new Numbering(partXml(first(main, "numbering")), styles, theme);
         EmbeddedFonts.load(this);
         altFonts = AltFonts.read(this);

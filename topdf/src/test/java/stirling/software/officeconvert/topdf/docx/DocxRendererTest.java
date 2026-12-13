@@ -47,6 +47,17 @@ class DocxRendererTest {
     }
 
     @Test
+    void documentLanguageComesFromTheStylesDefaultRun() throws IOException {
+        String defaults = "<w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val=\"fr-FR\"/></w:rPr></w:rPrDefault>"
+                + "</w:docDefaults>";
+        DocxDoc.Rendered r = DocxDoc.render(dir, "language",
+                new DocxDoc().styles(defaults).body(DocxDoc.p("Bonjour le monde")).bytes());
+        try (PDDocument d = r.open()) {
+            assertEquals("fr-FR", d.getDocumentCatalog().getLanguage());
+        }
+    }
+
+    @Test
     void pageSizeAndOrientationComeFromTheSection() throws IOException {
         String a4Landscape = "<w:sectPr><w:pgSz w:w=\"16838\" w:h=\"11906\" w:orient=\"landscape\"/>"
                 + "<w:pgMar w:top=\"720\" w:right=\"720\" w:bottom=\"720\" w:left=\"720\" w:header=\"360\""
