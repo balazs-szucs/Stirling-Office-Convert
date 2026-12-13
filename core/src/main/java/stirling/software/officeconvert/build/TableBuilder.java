@@ -149,8 +149,19 @@ final class TableBuilder {
     private static void keepColumnHeaders(Table t) {
         boolean header = true;
         for (Table.Row row : t.rows) {
-            long filled = row.cells.stream().filter(c -> c.paragraphs.stream().anyMatch(p -> !p.inlines.isEmpty())).count();
-            header &= row.header && row.cells.size() >= 2 && filled * 2 > row.cells.size();
+            // Measure by covered columns, not cell count: a colspan band row has one cell.
+            long total = 0;
+            long filled = 0;
+            for (Table.Cell cell : row.cells) {
+                int span = Math.max(1, cell.gridSpan);
+                total += span;
+                boolean hasText = cell.vMerge == 2
+                        || cell.paragraphs.stream().anyMatch(p -> !p.inlines.isEmpty());
+                if (hasText) {
+                    filled += span;
+                }
+            }
+            header &= row.header && total >= 2 && filled * 2 > total;
             row.header = header;
         }
     }

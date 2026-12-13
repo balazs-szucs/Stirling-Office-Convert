@@ -534,7 +534,17 @@ final class HtmlBlocks {
             sb.append("<col style=\"width:").append(HtmlText.pt(w)).append("\">");
         }
         sb.append("</colgroup>\n");
+        int headerRows = 0;
+        while (headerRows < t.rows.size() && t.rows.get(headerRows).header) {
+            headerRows++;
+        }
+        if (headerRows > 0) {
+            sb.append("<thead>");
+        }
         for (int r = 0; r < t.rows.size(); r++) {
+            if (r == headerRows && headerRows > 0 && headerRows < t.rows.size()) {
+                sb.append("</thead><tbody>");
+            }
             Table.Row row = t.rows.get(r);
             sb.append("<tr");
             if (row.height > 0) {
@@ -549,6 +559,9 @@ final class HtmlBlocks {
                 col += Math.max(1, cell.gridSpan);
             }
             sb.append("</tr>\n");
+        }
+        if (headerRows > 0) {
+            sb.append(headerRows < t.rows.size() ? "</tbody>" : "</thead>");
         }
         sb.append("</table>\n");
     }

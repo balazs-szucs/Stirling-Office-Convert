@@ -279,8 +279,14 @@ final class TableAssembler {
         }
         boolean boldHeader = bold == filled && (bodyFilled == 0 || bodyBold * 10 < bodyFilled * 6);
         int bodyFill = mode(bodyFills, NO_FILL);
+        int sameFill = rowFill == null ? 0 : bodyFills.getOrDefault(rowFill, 0);
+        // A striped first body row shares its fill with much of the body; only a fill
+        // that barely recurs below can mark a header row.
         boolean fillHeader =
-                uniformFill && rowFill != null && (bodyFill == NO_FILL || rowFill != bodyFill);
+                uniformFill
+                        && rowFill != null
+                        && (bodyFill == NO_FILL || rowFill != bodyFill)
+                        && sameFill * 5 <= bodyFilled;
         return boldHeader || fillHeader;
     }
 }
