@@ -9,6 +9,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,6 +24,10 @@ import java.util.zip.ZipInputStream;
 
 import javax.imageio.ImageIO;
 import javax.xml.parsers.DocumentBuilderFactory;
+
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -237,6 +242,78 @@ class PdfToEpubTest {
             assertTrue(nav.contains(chapter), nav);
             assertTrue(book.get("OEBPS/text/ch1.xhtml").contains(chapter));
         }
+    }
+
+    private Map<String, String> convertFixture(String name) throws IOException {
+        Path pdf = dir.resolve(name);
+        try (InputStream in = PdfToEpubTest.class.getResourceAsStream("/synth/epub-toc/" + name)) {
+            Files.copy(in, pdf);
+        }
+        Path epub = dir.resolve(name.replace(".pdf", ".epub"));
+        OfficeConvert.convert(pdf, epub);
+        Map<String, String> out = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                out.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        return out;
+    }
+
+    private static int ncxDepth(String ncx, String title) throws Exception {
+        DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+        f.setNamespaceAware(false);
+        Document doc = f.newDocumentBuilder().parse(new ByteArrayInputStream(ncx.getBytes(StandardCharsets.UTF_8)));
+        var points = doc.getElementsByTagName("navPoint");
+        for (int i = 0; i < points.getLength(); i++) {
+            Element point = (Element) points.item(i);
+            var labels = point.getChildNodes();
+            for (int j = 0; j < labels.getLength(); j++) {
+                Node label = labels.item(j);
+                if ("navLabel".equals(label.getNodeName()) && title.equals(label.getTextContent().strip())) {
+                    int depth = 0;
+                    for (Node p = point.getParentNode(); p != null; p = p.getParentNode()) {
+                        if ("navPoint".equals(p.getNodeName())) {
+                            depth++;
+                        }
+                    }
+                    return depth;
+                }
+            }
+        }
+        return -1;
+    }
+
+    @Test
+    void deepHeadingsAreListedInTheTocAtTheirDepth() throws Exception {
+        Map<String, String> book = convertFixture("deep-headings.pdf");
+        String nav = book.get("OEBPS/nav.xhtml");
+        String ncx = book.get("OEBPS/toc.ncx");
+        for (String title : List.of("Alpha Detail 1", "Alpha Subdetail 1", "Alpha Subsub 1",
+                "Alpha Subdetail 2", "Alpha Subsub 2")) {
+            assertTrue(nav.contains(title), "nav missing " + title + ": " + nav);
+            assertTrue(ncx.contains(title), "ncx missing " + title + ": " + ncx);
+        }
+        assertEquals(2, ncxDepth(ncx, "Alpha Detail 1"));
+        assertEquals(3, ncxDepth(ncx, "Alpha Subdetail 1"));
+        assertEquals(4, ncxDepth(ncx, "Alpha Subsub 1"));
+    }
+
+    @Test
+    void aChapterLabelStaysWithItsTitleInOneChapterFile() throws IOException {
+        Map<String, String> book = convertFixture("chapter-labels.pdf");
+        List<String> chapters = book.keySet().stream()
+                .filter(n -> n.startsWith("OEBPS/text/")).sorted().toList();
+        assertEquals(List.of("OEBPS/text/ch1.xhtml", "OEBPS/text/ch2.xhtml", "OEBPS/text/ch3.xhtml"), chapters);
+        String chapter1 = book.get("OEBPS/text/ch2.xhtml");
+        assertTrue(chapter1.contains("Chapter 1"), chapter1);
+        assertTrue(chapter1.contains("Alpha Begins"), chapter1);
+        String chapter2 = book.get("OEBPS/text/ch3.xhtml");
+        assertTrue(chapter2.contains("Chapter 2"), chapter2);
+        assertTrue(chapter2.contains("Beta Begins"), chapter2);
+        String nav = book.get("OEBPS/nav.xhtml");
+        assertTrue(nav.contains("Alpha Begins"), nav);
+        assertTrue(nav.contains("Beta Begins"), nav);
     }
 
     @Test

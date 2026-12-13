@@ -89,6 +89,7 @@ public final class EpubWriter implements DocSink, Closeable {
     private final List<Entry> toc = new ArrayList<>();
     private final Map<String, String> idFile = new HashMap<>();
     private int chapterChars;
+    private boolean chapterBody;
     private int headings;
     private final byte[] cover;
     private final EbookOptions options;
@@ -174,13 +175,18 @@ public final class EpubWriter implements DocSink, Closeable {
         int level = h.find() ? Integer.parseInt(h.group(1)) : 0;
         if (chapters.isEmpty()) {
             chapters.add(new Chapter(chapterFile(1), null));
-        } else if (options.chapters() && level == 1 && chapterChars > 0 || chapterChars > CHAPTER_CHARS) {
+        } else if (chapterChars > CHAPTER_CHARS
+                || options.chapters() && level == 1 && chapterChars > 0 && chapterBody) {
+            // A heading-only chapter so far means this heading continues it, as a chapter label
+            // line ("Chapter 1") followed by the chapter title heading: splitting here would
+            // leave the label alone in its own chapter file.
             body.placeholder("C");
             chapters.add(new Chapter(chapterFile(chapters.size() + 1), null));
             chapterChars = 0;
+            chapterBody = false;
         }
         String file = chapters.get(chapters.size() - 1).file();
-        if (level >= 1 && level <= 3) {
+        if (level >= 1 && level <= 6) {
             String title = text(html);
             if (!title.isBlank()) {
                 Matcher id = ID.matcher(html.substring(0, h.end()));
@@ -205,6 +211,9 @@ public final class EpubWriter implements DocSink, Closeable {
                 "href=\"\0A" + m.group(1) + "\0\""));
         body.append(html);
         chapterChars += html.length();
+        if (level == 0) {
+            chapterBody = true;
+        }
     }
 
     private void script(int c) {
