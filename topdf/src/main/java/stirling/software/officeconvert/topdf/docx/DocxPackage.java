@@ -177,6 +177,8 @@ final class DocxPackage {
                 if (e.is("w:sectPr")) {
                     sections.add(new Section(SectionProps.parse(e), ContentReader.joinMarks(pending)));
                     pending.clear();
+                    // A move-from range with no end in this section fails open in the next
+                    reader.resetHiddenRange();
                     return;
                 }
                 if (pastPageLimit(breaks[0], job.maxPages())) {
@@ -284,6 +286,7 @@ final class DocxPackage {
                 continue;
             }
             job.checkpoint();
+            reader.resetHiddenRange();
             into.put(id, new Note(id, n.attr("type", "normal"), reader.blocks(n, null)));
         }
     }

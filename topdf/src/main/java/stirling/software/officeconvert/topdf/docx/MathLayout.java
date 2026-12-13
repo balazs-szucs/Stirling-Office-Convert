@@ -3,7 +3,11 @@ package stirling.software.officeconvert.topdf.docx;
 import java.awt.Color;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Path2D;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -62,6 +66,10 @@ final class MathLayout {
 
     private int pieces;
 
+    private final Deque<String> hiddenRangeIds = new ArrayDeque<>();
+
+    private Set<String> hiddenRangeEnds;
+
     MathLayout(Fonts fonts, Function<XEl, RunProps> runProps, RunProps base, boolean display) {
         this.fonts = fonts;
         this.runProps = runProps;
@@ -84,7 +92,24 @@ final class MathLayout {
 
     MathBox equation(XEl oMath) {
         Color c = base.color == null || base.color == RunProps.AUTO ? Color.BLACK : base.color;
+        // Fail open: a move-from start with no matching end in this equation hides nothing
+        hiddenRangeEnds = oMath == null ? Set.of() : hiddenRangeEndsIn(oMath);
         return row(oMath == null ? List.of() : oMath.kids, new Style(base.fontSize(), c, 0, false));
+    }
+
+    private static Set<String> hiddenRangeEndsIn(XEl e) {
+        Set<String> ends = new HashSet<>();
+        collectRangeEnds(e, ends);
+        return ends;
+    }
+
+    private static void collectRangeEnds(XEl e, Set<String> ends) {
+        if (ContentReader.HIDDEN_RANGE_END.contains(e.name) && ContentReader.rangeId(e) != null) {
+            ends.add(ContentReader.rangeId(e));
+        }
+        for (XEl k : e.kids) {
+            collectRangeEnds(k, ends);
+        }
     }
 
     private MathBox row(List<XEl> kids, Style st) {
@@ -175,6 +200,28 @@ final class MathLayout {
 
     private void element(XEl k, Style st, List<MathBox> out) {
         count();
+        if (ContentReader.HIDDEN_RANGE_START.contains(k.name)) {
+            String id = ContentReader.rangeId(k);
+            if (id != null && (hiddenRangeEnds == null || hiddenRangeEnds.contains(id))) {
+                hiddenRangeIds.push(id);
+            }
+            return;
+        }
+        if (ContentReader.HIDDEN_RANGE_END.contains(k.name)) {
+            String id = ContentReader.rangeId(k);
+            if (id != null) {
+                for (Iterator<String> it = hiddenRangeIds.iterator(); it.hasNext();) {
+                    if (it.next().equals(id)) {
+                        it.remove();
+                        break;
+                    }
+                }
+            }
+            return;
+        }
+        if (!hiddenRangeIds.isEmpty()) {
+            return;
+        }
         switch (k.name) {
             case "m:r" -> run(k, st, out);
             case "w:r" -> textRun(k, st, out);

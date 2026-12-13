@@ -3,8 +3,11 @@ package stirling.software.officeconvert.topdf.docx;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 import stirling.software.officeconvert.topdf.field.EqField;
 import stirling.software.officeconvert.topdf.io.ActiveContent;
@@ -40,6 +43,20 @@ final class ContentReader {
 
     private int displayMath = -1;
 
+    // A move source container hides its content in the final view; the moved pieces inside it are
+    // w:moveFrom elements, which the paragraph and block readers already skip. Custom XML range
+    // markers only revise the markup, so they do not hide text here.
+    static final Set<String> HIDDEN_RANGE_START = Set.of("w:moveFromRangeStart");
+
+    static final Set<String> HIDDEN_RANGE_END = Set.of("w:moveFromRangeEnd");
+
+    // Open move-from ranges by their w:id, innermost first. A range end closes only its own id,
+    // so interleaved ranges cannot close each other, and a start whose end is nowhere in the part
+    // never opens at all (fail open: its text stays visible rather than hiding the rest).
+    private final Deque<String> hiddenRangeIds = new ArrayDeque<>();
+
+    private Set<String> hiddenRangeEnds;
+
     static final int MAX_DEPTH = 40;
 
     ContentReader(DocxPackage pkg, String part) {
@@ -64,11 +81,20 @@ final class ContentReader {
             }
             return out;
         }
+        Set<String> outerEnds = hiddenRangeEnds;
+        if (outerEnds == null) {
+            hiddenRangeEnds = hiddenRangeEndsIn(container);
+        }
         try {
             for (XEl k : container.kids) {
                 block(k, out, layer);
             }
         } finally {
+            if (outerEnds == null) {
+                // The part is done: any range still open has no end here, so fail open
+                hiddenRangeIds.clear();
+            }
+            hiddenRangeEnds = outerEnds;
             depth--;
         }
         return joinMarks(out);
@@ -106,7 +132,114 @@ final class ContentReader {
         return out;
     }
 
+    void resetHiddenRange() {
+        hiddenRangeIds.clear();
+    }
+
+    static String rangeId(XEl e) {
+        // XTree stores attributes in the w namespace under their local name
+        String id = e.attr("id");
+        return id == null ? e.attr("w:id") : id;
+    }
+
+    private boolean hiddenRangeOpen() {
+        return !hiddenRangeIds.isEmpty();
+    }
+
+    private void openHiddenRange(XEl e) {
+        String id = rangeId(e);
+        // Fail open: a range start with no w:id can never be matched, so it hides nothing
+        if (id == null || hiddenRangeEnds != null && !hiddenRangeEnds.contains(id)) {
+            return;
+        }
+        hiddenRangeIds.push(id);
+    }
+
+    private static void closeHiddenRange(Deque<String> open, String id) {
+        for (Iterator<String> it = open.iterator(); it.hasNext();) {
+            if (it.next().equals(id)) {
+                it.remove();
+                return;
+            }
+        }
+    }
+
+    private void closeHiddenRange(XEl e) {
+        String id = rangeId(e);
+        if (id != null) {
+            closeHiddenRange(hiddenRangeIds, id);
+        }
+    }
+
+    private static Set<String> hiddenRangeEndsIn(XEl e) {
+        Set<String> ends = new HashSet<>();
+        collectRangeEnds(e, ends);
+        return ends;
+    }
+
+    private static void collectRangeEnds(XEl e, Set<String> ends) {
+        if (HIDDEN_RANGE_END.contains(e.name) && rangeId(e) != null) {
+            ends.add(rangeId(e));
+        }
+        for (XEl k : e.kids) {
+            collectRangeEnds(k, ends);
+        }
+    }
+
+    private boolean closesHiddenRange(XEl e) {
+        Deque<String> open = new ArrayDeque<>(hiddenRangeIds);
+        Set<String> entry = new HashSet<>(hiddenRangeIds);
+        boolean[] closes = {false};
+        scanRange(e, open, entry, closes);
+        return closes[0];
+    }
+
+    private void scanRange(XEl e, Deque<String> open, Set<String> entry, boolean[] closes) {
+        if (HIDDEN_RANGE_START.contains(e.name)) {
+            String id = rangeId(e);
+            if (id != null && (hiddenRangeEnds == null || hiddenRangeEnds.contains(id))) {
+                open.push(id);
+            }
+        } else if (HIDDEN_RANGE_END.contains(e.name)) {
+            String id = rangeId(e);
+            if (id != null && entry.contains(id)) {
+                closes[0] = true;
+                closeHiddenRange(open, id);
+            }
+        }
+        for (XEl k : e.kids) {
+            scanRange(k, open, entry, closes);
+        }
+    }
+
+    private void scanHidden(XEl e) {
+        if (HIDDEN_RANGE_START.contains(e.name)) {
+            openHiddenRange(e);
+        } else if (HIDDEN_RANGE_END.contains(e.name)) {
+            closeHiddenRange(e);
+        }
+        for (XEl k : e.kids) {
+            scanHidden(k);
+        }
+    }
+
     void block(XEl e, List<Block> out, Layer layer) {
+        if (HIDDEN_RANGE_START.contains(e.name)) {
+            openHiddenRange(e);
+            return;
+        }
+        if (HIDDEN_RANGE_END.contains(e.name)) {
+            closeHiddenRange(e);
+            return;
+        }
+        if (hiddenRangeOpen()) {
+            boolean nested = e.is("w:p") || e.is("w:tbl") || e.is("w:sdt") || e.is("w:customXml")
+                    || e.is("w:ins") || e.is("w:moveTo") || e.is("w:smartTag");
+            if (!nested || !closesHiddenRange(e)) {
+                scanHidden(e);
+                return;
+            }
+        }
         switch (e.name) {
             case "w:p" -> out.add(paragraph(e, layer));
             case "w:tbl" -> {
@@ -180,6 +313,7 @@ final class ContentReader {
             mark.mergeFrom(markDirect);
         }
         List<Inline> items = new ArrayList<>();
+        boolean hiddenRange = hiddenRangeOpen();
         int outerMath = displayMath;
         displayMath = MathReader.alone(p.kids) ? 0 : -1;
         try {
@@ -190,7 +324,7 @@ final class ContentReader {
         boolean deleted = markPr != null && (markPr.child("w:del") != null || markPr.child("w:moveFrom") != null);
         String label = null;
         RunProps labelProps = null;
-        if (level != null && !(deleted && items.stream().allMatch(i -> i instanceof Inline.Bookmark))) {
+        if (level != null && !((deleted || hiddenRange) && items.stream().allMatch(i -> i instanceof Inline.Bookmark))) {
             String next = pkg.numbering.next(numId, ilvl == null ? 0 : ilvl);
             labelProps = mark.copy();
             labelProps.underline = null;
@@ -201,7 +335,7 @@ final class ContentReader {
         }
         Para para = new Para(pp, mark, items, styleId, label, labelProps, level);
         para.joinsNext = deleted || mark.hidden();
-        if (pkg != null) {
+        if (pkg != null && !(hiddenRange && items.stream().allMatch(i -> i instanceof Inline.Bookmark))) {
             para.heading = pkg.heading(part, pp.outlineLvl);
         }
         if (pPr != null && pPr.child("w:sectPr") != null && !deleted) {
@@ -242,6 +376,30 @@ final class ContentReader {
 
     void inline(List<XEl> kids, List<Inline> out, RunProps paraRun, Inline.Link link) {
         for (XEl k : kids) {
+            if (HIDDEN_RANGE_START.contains(k.name)) {
+                openHiddenRange(k);
+                continue;
+            }
+            if (HIDDEN_RANGE_END.contains(k.name)) {
+                closeHiddenRange(k);
+                continue;
+            }
+            if (hiddenRangeOpen()) {
+                switch (k.name) {
+                    case "w:hyperlink" -> inline(k.kids, out, paraRun, hyperlink(k));
+                    case "w:ins", "w:moveTo", "w:customXml", "w:smartTag", "w:dir", "w:bdo" ->
+                            inline(k.kids, out, paraRun, link);
+                    case "w:sdt" -> {
+                        XEl content = k.child("w:sdtContent");
+                        if (content != null) {
+                            inline(content.kids, out, paraRun, link);
+                        }
+                    }
+                    case "w:fldSimple" -> inline(k.kids, out, paraRun, link);
+                    default -> scanHidden(k);
+                }
+                continue;
+            }
             switch (k.name) {
                 case "w:r" -> run(k, out, paraRun, link);
                 case "w:hyperlink" -> inline(k.kids, out, paraRun, hyperlink(k));
@@ -302,6 +460,18 @@ final class ContentReader {
     }
 
     private void mathNode(XEl k, List<Inline> out, RunProps paraRun, String script, Inline.Link link) {
+        if (HIDDEN_RANGE_START.contains(k.name)) {
+            openHiddenRange(k);
+            return;
+        }
+        if (HIDDEN_RANGE_END.contains(k.name)) {
+            closeHiddenRange(k);
+            return;
+        }
+        if (hiddenRangeOpen()) {
+            scanHidden(k);
+            return;
+        }
         switch (k.name) {
             case "m:r" -> {
                 RunProps rp = runProps(k.child("w:rPr"), paraRun);
@@ -405,6 +575,9 @@ final class ContentReader {
                     math(row, out, paraRun, script, link);
                 }
             }
+            case "w:del", "w:moveFrom" -> {
+            }
+            case "w:ins", "w:moveTo", "w:customXml", "w:smartTag" -> math(k, out, paraRun, script, link);
             default -> {
                 if (!k.name.endsWith("Pr")) {
                     math(k, out, paraRun, script, link);
