@@ -68,6 +68,10 @@ final class RunBuilder {
         }
 
         void append(String s, RunStyle st, String lk) {
+            if (!spaced && joinsPrevious(st, lk)) {
+                text.append(s);
+                return;
+            }
             if (spaced) {
                 spaced = false;
                 if (!st.equals(style) || !Objects.equals(link, lk)) {
@@ -83,6 +87,24 @@ final class RunBuilder {
             style = st;
             link = lk;
             text.append(s);
+        }
+
+        // First glyph after a hyphen (dropped to a soft hyphen, or kept for a compound):
+        // keep it with the fragment before the hyphen when the styles differ only in letter
+        // spacing (per-line squeeze), so the pair across the join shapes as one continuous
+        // word. A genuine style change still starts a new run at the join.
+        private boolean joinsPrevious(RunStyle st, String lk) {
+            return style != null && endsWithHyphen()
+                    && Objects.equals(link, lk) && !style.equals(st) && sameExceptSpacing(style, st);
+        }
+
+        private static boolean sameExceptSpacing(RunStyle a, RunStyle b) {
+            return Objects.equals(a.font(), b.font()) && a.size() == b.size() && a.bold() == b.bold()
+                    && a.italic() == b.italic() && a.underline() == b.underline() && a.strike() == b.strike()
+                    && a.rgb() == b.rgb() && a.highlight() == b.highlight() && a.vertAlign() == b.vertAlign()
+                    && a.symbol() == b.symbol() && a.scale() == b.scale() && a.smallCaps() == b.smallCaps()
+                    && a.border() == b.border() && a.lineHeight() == b.lineHeight()
+                    && Objects.equals(a.math(), b.math());
         }
 
         void space() {
