@@ -267,6 +267,8 @@ final class XTree {
     }
 
     private static List<XEl> choose(XEl alternate) {
+        XEl fallback = null;
+        XEl chart = null;
         for (XEl k : alternate.kids) {
             if (k.is("mc:Choice")) {
                 boolean ok = true;
@@ -279,10 +281,31 @@ final class XTree {
                 if (ok) {
                     return k.kids;
                 }
-            } else if (k.is("mc:Fallback")) {
-                return k.kids;
+                // A chart frame needs no fallback to be shown: its own choice is taken below
+                // when nothing understood and no fallback picture are there to show instead
+                if (chart == null && isChartChoice(k)) {
+                    chart = k;
+                }
+            } else if (k.is("mc:Fallback") && fallback == null) {
+                fallback = k;
             }
         }
-        return List.of();
+        if (fallback != null) {
+            return fallback.kids;
+        }
+        return chart == null ? List.of() : chart.kids;
+    }
+
+    private static boolean isChartChoice(XEl choice) {
+        if (!choice.descendants("c:chart").isEmpty()) {
+            return true;
+        }
+        for (XEl data : choice.descendants("a:graphicData")) {
+            String uri = data.attr("uri", "");
+            if (uri.endsWith("/chart") || uri.contains("chartex")) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -4,12 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Color;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import stirling.software.officeconvert.topdf.OfficeToPdf;
+import stirling.software.officeconvert.topdf.testing.Fixtures;
 import stirling.software.officeconvert.topdf.testing.TestFonts;
 
 class DocxChartTest {
@@ -485,5 +488,137 @@ class DocxChartTest {
         DocxDoc.Rendered r = render("denseDoughnut", chart);
         long bytes = java.nio.file.Files.size(r.pdf());
         assertTrue(bytes < 3_000_000, bytes + " bytes");
+    }
+
+    private static String chartDrawing(String id) {
+        return "<w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">"
+                + "<wp:extent cx=\"5080000\" cy=\"3048000\"/><wp:docPr id=\"7\" name=\"Chart\"/>"
+                + "<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\">"
+                + "<c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" r:id=\"" + id + "\"/>"
+                + "</a:graphicData></a:graphic></wp:inline></w:drawing>";
+    }
+
+    private static String pictureDrawing(String id) {
+        return "<w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">"
+                + "<wp:extent cx=\"5080000\" cy=\"3048000\"/><wp:docPr id=\"8\" name=\"Picture\"/>"
+                + "<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">"
+                + "<pic:pic><pic:nvPicPr><pic:cNvPr id=\"9\" name=\"p\"/><pic:cNvPicPr/></pic:nvPicPr>"
+                + "<pic:blipFill><a:blip r:embed=\"" + id + "\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"
+                + "<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"5080000\" cy=\"3048000\"/></a:xfrm>"
+                + "<a:prstGeom prst=\"rect\"/></pic:spPr></pic:pic></a:graphicData></a:graphic>"
+                + "</wp:inline></w:drawing>";
+    }
+
+    private DocxDoc.Rendered renderRun(String name, String chart, String run) throws IOException {
+        DocxDoc doc = new DocxDoc().chart("chart1.xml", "rIdChart", chart)
+                .media("fb.png", Fixtures.png(4, 4, Color.MAGENTA), "rIdFb").body("<w:p>" + run + "</w:p>");
+        return DocxDoc.render(dir, name, doc.bytes());
+    }
+
+    private static long countColour(DocxDoc.Rendered r, int rgb) throws IOException {
+        long count = 0;
+        try (org.apache.pdfbox.pdmodel.PDDocument d = r.open()) {
+            var renderer = new org.apache.pdfbox.rendering.PDFRenderer(d);
+            for (int p = 0; p < d.getNumberOfPages(); p++) {
+                java.awt.image.BufferedImage page = renderer.renderImage(p, 2);
+                for (int y = 0; y < page.getHeight(); y++) {
+                    for (int x = 0; x < page.getWidth(); x++) {
+                        if ((page.getRGB(x, y) & 0xFFFFFF) == rgb) {
+                            count++;
+                        }
+                    }
+                }
+            }
+        }
+        return count;
+    }
+
+    @Test
+    void theFallbackPictureOfAChartChoiceIsShownInsteadOfTheChart() throws IOException {
+        String chart = plainChart(new Object[] {"North", "South"}, new Object[] {1, 2});
+        String run = "<w:r><mc:AlternateContent><mc:Choice Requires=\"c\">" + chartDrawing("rIdChart")
+                + "</mc:Choice><mc:Fallback>" + pictureDrawing("rIdFb") + "</mc:Fallback></mc:AlternateContent></w:r>";
+        DocxDoc.Rendered r = renderRun("altfallback", chart, run);
+        assertTrue(countColour(r, 0xFF00FF) > 300_000, "fallback picture fills the chart frame");
+        assertFalse(r.text().contains("North"), "the chart behind the choice is not drawn");
+    }
+
+    @Test
+    void theVmlFallbackOfAChartChoiceIsShownInsteadOfTheChart() throws IOException {
+        String chart = plainChart(new Object[] {"North", "South"}, new Object[] {1, 2});
+        String vml = "<w:pict><v:shape id=\"chartfb\" type=\"#_x0000_t75\" style=\"width:400pt;height:240pt\">"
+                + "<v:imagedata r:id=\"rIdFb\"/></v:shape></w:pict>";
+        String run = "<w:r><mc:AlternateContent><mc:Choice Requires=\"c\">" + chartDrawing("rIdChart")
+                + "</mc:Choice><mc:Fallback>" + vml + "</mc:Fallback></mc:AlternateContent></w:r>";
+        DocxDoc.Rendered r = renderRun("altvml", chart, run);
+        assertTrue(countColour(r, 0xFF00FF) > 300_000, "VML fallback picture fills the chart frame");
+        assertFalse(r.text().contains("North"), "the chart behind the choice is not drawn");
+    }
+
+    @Test
+    void aChartChoiceWithoutAFallbackIsDrawnFromItsChartPart() throws IOException {
+        String chart = plainChart(new Object[] {"North", "South"}, new Object[] {1, 2});
+        String run = "<w:r><mc:AlternateContent><mc:Choice Requires=\"c\">" + chartDrawing("rIdChart")
+                + "</mc:Choice></mc:AlternateContent></w:r>";
+        String text = renderRun("altnofallback", chart, run).text();
+        assertTrue(text.contains("North") && text.contains("South"), text);
+    }
+
+    @Test
+    void aChartExChoiceWithoutAFallbackKeepsItsFrame() throws IOException {
+        String cx = "<w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">"
+                + "<wp:extent cx=\"5080000\" cy=\"3048000\"/><wp:docPr id=\"7\" name=\"Chart\"/>"
+                + "<a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/drawing/2014/chartex\">"
+                + "<cx:chart xmlns:cx=\"http://schemas.microsoft.com/office/drawing/2014/chartex\" r:id=\"rIdChart\"/>"
+                + "</a:graphicData></a:graphic></wp:inline></w:drawing>";
+        String run = "<w:r><mc:AlternateContent><mc:Choice Requires=\"cx1\" "
+                + "xmlns:cx1=\"http://schemas.microsoft.com/office/drawing/2014/chartex/waterfall\">" + cx
+                + "</mc:Choice></mc:AlternateContent></w:r>";
+        String chart = plainChart(new Object[] {"North", "South"}, new Object[] {1, 2});
+        DocxDoc.Rendered r = renderRun("altcx", chart, run);
+        assertEquals(0, countColour(r, 0xFF00FF));
+        assertFalse(r.text().contains("North"), r.text());
+        long framed = countColour(r, 0xD9D9D9);
+        assertTrue(framed > 500, "placeholder frame pixels: " + framed);
+    }
+
+    @Test
+    void theSynthDocxChartsTrioConvertsAsItsOutputPdfShows() throws IOException, java.net.URISyntaxException {
+        String base = "/synth/docx-charts/";
+        Path in = Path.of(getClass().getResource(base + "input.docx").toURI());
+        Path expected = Path.of(getClass().getResource(base + "output.pdf").toURI());
+        Path out = dir.resolve("synth-charts.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults()
+                .timeout(java.time.Duration.ofMinutes(2)));
+        String text;
+        long blue = 0;
+        long green = 0;
+        try (org.apache.pdfbox.pdmodel.PDDocument d = org.apache.pdfbox.Loader.loadPDF(
+                java.nio.file.Files.readAllBytes(out))) {
+            text = new org.apache.pdfbox.text.PDFTextStripper().getText(d).replaceAll("\\s", "");
+            var renderer = new org.apache.pdfbox.rendering.PDFRenderer(d);
+            for (int p = 0; p < d.getNumberOfPages(); p++) {
+                java.awt.image.BufferedImage page = renderer.renderImage(p, 2);
+                for (int y = 0; y < page.getHeight(); y++) {
+                    for (int x = 0; x < page.getWidth(); x++) {
+                        int rgb = page.getRGB(x, y) & 0xFFFFFF;
+                        if (rgb == 0x4472C4) {
+                            blue++;
+                        } else if (rgb == 0x70AD47) {
+                            green++;
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(text.contains("North") && text.contains("East"), text);
+        assertFalse(text.contains("Alpha") || text.contains("West"), text);
+        assertTrue(blue > 10_000, "classic chart fallback bars: " + blue);
+        assertTrue(green > 10_000, "chartEx VML fallback bars: " + green);
+        try (org.apache.pdfbox.pdmodel.PDDocument d = org.apache.pdfbox.Loader.loadPDF(
+                java.nio.file.Files.readAllBytes(expected))) {
+            String shown = new org.apache.pdfbox.text.PDFTextStripper().getText(d).replaceAll("\\s", "");
+            assertEquals(shown, text);
+        }
     }
 }
