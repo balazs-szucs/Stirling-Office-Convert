@@ -48,6 +48,15 @@ public final class HiddenContent {
         depth = 0;
     }
 
+    /**
+     * Sets the magnification (1.0 = 100%) of the render this instance filters, so
+     * groups whose {@code /Usage/Zoom} range excludes it stay out. Non-finite or
+     * non-positive values clear the zoom, leaving ranges unenforced.
+     */
+    public void setZoom(double zoom) {
+        layers.setZoom(zoom);
+    }
+
     public boolean active() {
         return depth > 0;
     }

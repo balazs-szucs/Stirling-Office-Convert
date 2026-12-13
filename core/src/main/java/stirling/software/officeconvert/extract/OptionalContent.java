@@ -7,6 +7,7 @@ import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.graphics.optionalcontent.PDOptionalContentGroup;
@@ -28,17 +29,44 @@ final class OptionalContent {
     private static final COSName USAGE = COSName.getPDFName("Usage");
     private static final COSName VIEW = COSName.getPDFName("View");
     private static final COSName VIEW_STATE = COSName.getPDFName("ViewState");
+    private static final COSName PRINT = COSName.getPDFName("Print");
+    private static final COSName PRINT_STATE = COSName.getPDFName("PrintState");
+    private static final COSName EXPORT = COSName.getPDFName("Export");
+    private static final COSName EXPORT_STATE = COSName.getPDFName("ExportState");
+    private static final COSName ZOOM = COSName.getPDFName("Zoom");
+    private static final COSName ZOOM_MIN = COSName.getPDFName("min");
+    private static final COSName ZOOM_MAX = COSName.getPDFName("max");
     private static final COSName OFF = COSName.getPDFName("OFF");
     private static final int MAX_GROUPS = 256;
     private static final int MAX_DEPTH = 16;
     private static final int MAX_OPERANDS = 4096;
 
+    /** Inclusive magnification range from a group's {@code /Usage/Zoom} dictionary. */
+    private record ZoomRange(double min, double max) {}
+
     private final PDOptionalContentProperties properties;
     private final Map<COSDictionary, Boolean> viewStates;
+    // Groups whose usage dictionary marks them off for print or for export. A conversion
+    // produces an exported (and printable) artifact, so neither may leak into it; the
+    // states are read directly, as Acrobat's Print/Export auto-state entries consult
+    // exactly these usage values. /Editable is not a visibility state and is ignored.
+    private final Map<COSDictionary, Boolean> printStates;
+    private final Map<COSDictionary, Boolean> exportStates;
+    private final Map<COSDictionary, ZoomRange> zoomRanges;
+    // Magnification of the current render (1.0 = 100%); NaN when the caller has no
+    // render scale (text extraction, vector output), where zoom ranges do not apply.
+    private double zoom = Double.NaN;
 
     private OptionalContent(PDOptionalContentProperties properties) {
         this.properties = properties;
         this.viewStates = properties == null ? Map.of() : viewStates(properties);
+        this.printStates = properties == null ? Map.of() : usageStates(properties, PRINT, PRINT_STATE);
+        this.exportStates = properties == null ? Map.of() : usageStates(properties, EXPORT, EXPORT_STATE);
+        this.zoomRanges = properties == null ? Map.of() : zoomRanges(properties);
+    }
+
+    void setZoom(double zoom) {
+        this.zoom = Double.isFinite(zoom) && zoom > 0 ? zoom : Double.NaN;
     }
 
     static OptionalContent of(PDDocument document) {
@@ -135,11 +163,69 @@ final class OptionalContent {
     }
 
     private boolean off(COSDictionary group) {
+        if (Boolean.FALSE.equals(printStates.get(group)) || Boolean.FALSE.equals(exportStates.get(group))) {
+            return true;
+        }
+        if (Double.isFinite(zoom) && zoomRanges.get(group) instanceof ZoomRange range
+                && (zoom < range.min() || zoom > range.max())) {
+            return true;
+        }
         Boolean on = viewStates.get(group);
         if (on != null) {
             return !on;
         }
         return !properties.isGroupEnabled(new PDOptionalContentGroup(group));
+    }
+
+    /** Explicit {@code /Usage/<category>/<state>} values for every group that declares one. */
+    private static Map<COSDictionary, Boolean> usageStates(PDOptionalContentProperties properties,
+            COSName category, COSName stateKey) {
+        Map<COSDictionary, Boolean> states = new IdentityHashMap<>();
+        try {
+            int seen = 0;
+            for (PDOptionalContentGroup group : properties.getOptionalContentGroups()) {
+                if (++seen > MAX_OPERANDS) {
+                    break;
+                }
+                if (resolve(group.getCOSObject()) instanceof COSDictionary dict
+                        && resolve(dict.getDictionaryObject(USAGE)) instanceof COSDictionary usage
+                        && resolve(usage.getDictionaryObject(category)) instanceof COSDictionary categoryDict
+                        && categoryDict.getCOSName(stateKey) != null) {
+                    states.put(dict, !OFF.equals(categoryDict.getCOSName(stateKey)));
+                }
+            }
+        } catch (RuntimeException e) {
+            states.clear();
+        }
+        return states;
+    }
+
+    private static Map<COSDictionary, ZoomRange> zoomRanges(PDOptionalContentProperties properties) {
+        Map<COSDictionary, ZoomRange> ranges = new IdentityHashMap<>();
+        try {
+            int seen = 0;
+            for (PDOptionalContentGroup group : properties.getOptionalContentGroups()) {
+                if (++seen > MAX_OPERANDS) {
+                    break;
+                }
+                if (resolve(group.getCOSObject()) instanceof COSDictionary dict
+                        && resolve(dict.getDictionaryObject(USAGE)) instanceof COSDictionary usage
+                        && resolve(usage.getDictionaryObject(ZOOM)) instanceof COSDictionary zoomDict) {
+                    double min = number(zoomDict.getDictionaryObject(ZOOM_MIN), 0);
+                    double max = number(zoomDict.getDictionaryObject(ZOOM_MAX), Double.POSITIVE_INFINITY);
+                    if (zoomDict.getDictionaryObject(ZOOM_MIN) != null || zoomDict.getDictionaryObject(ZOOM_MAX) != null) {
+                        ranges.put(dict, new ZoomRange(Math.max(0, min), Math.max(0, max)));
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            ranges.clear();
+        }
+        return ranges;
+    }
+
+    private static double number(COSBase value, double fallback) {
+        return resolve(value) instanceof COSNumber n && Float.isFinite(n.floatValue()) ? n.floatValue() : fallback;
     }
 
     private static Map<COSDictionary, Boolean> viewStates(PDOptionalContentProperties properties) {

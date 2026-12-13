@@ -28,6 +28,14 @@ final class OptionalContentRemoval {
 
     private static final COSName OFF = COSName.getPDFName("OFF");
 
+    private static final COSName PRINT = COSName.getPDFName("Print");
+
+    private static final COSName PRINT_STATE = COSName.getPDFName("PrintState");
+
+    private static final COSName EXPORT = COSName.getPDFName("Export");
+
+    private static final COSName EXPORT_STATE = COSName.getPDFName("ExportState");
+
     private final Set<COSBase> off = Collections.newSetFromMap(new IdentityHashMap<>());
 
     private final Set<COSBase> on = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -95,7 +103,21 @@ final class OptionalContentRemoval {
     }
 
     private boolean groupHidden(COSBase g) {
-        return off.contains(g) || baseOff && !on.contains(g);
+        // The archive is an exported copy, so a group marked off for print or for
+        // export must not survive it once the layers are stripped away.
+        return usageOff(g) || off.contains(g) || baseOff && !on.contains(g);
+    }
+
+    private boolean usageOff(COSBase g) {
+        COSDictionary group = ContentGraph.dict(g);
+        COSDictionary usage = group == null ? null
+                : ContentGraph.dict(group.getDictionaryObject(COSName.getPDFName("Usage")));
+        return usage != null && (off(ContentGraph.dict(usage.getDictionaryObject(PRINT)), PRINT_STATE)
+                || off(ContentGraph.dict(usage.getDictionaryObject(EXPORT)), EXPORT_STATE));
+    }
+
+    private static boolean off(COSDictionary category, COSName stateKey) {
+        return category != null && OFF.equals(category.getCOSName(stateKey));
     }
 
     private boolean hidden(COSBase oc, int depth) throws IOException {

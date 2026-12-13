@@ -37,6 +37,31 @@ class HiddenLayersTest {
     }
 
     @Test
+    void layersMarkedOffForPrintOrExportAreRemovedToo() throws Exception {
+        RawPdf pdf = RawPdf.page(RawPdf.helvetica() + "/Properties<</P 5 0 R/E 6 0 R/A 7 0 R>>",
+                "BT /F1 24 Tf 72 700 Td (Visible) Tj ET "
+                        + "/OC /P BDC BT /F1 24 Tf 72 650 Td (PRINTMARK) Tj ET EMC "
+                        + "/OC /E BDC BT /F1 24 Tf 72 600 Td (EXPORTMARK) Tj ET EMC "
+                        + "/OC /A BDC BT /F1 24 Tf 72 550 Td (ALWAYSMARK) Tj ET EMC");
+        pdf.add("<</Type/OCG/Name(PrintLayer)/Usage<</View<</ViewState/ON>>"
+                + "/Print<</PrintState/OFF>>/Export<</ExportState/ON>>>>>>");
+        pdf.add("<</Type/OCG/Name(ExportLayer)/Usage<</View<</ViewState/ON>>"
+                + "/Print<</PrintState/ON>>/Export<</ExportState/OFF>>>>>>");
+        pdf.add("<</Type/OCG/Name(AlwaysLayer)>>");
+        pdf.set(1, "<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[5 0 R 6 0 R 7 0 R]"
+                + "/D<</ON[5 0 R 6 0 R 7 0 R]>>>>>>");
+        Path output = dir.resolve("usage-off.pdf");
+        PdfToPdfA.convert(Hostile.write(dir, "usage-off", pdf), output,
+                PdfToPdfA.Options.defaults().level(PdfALevel.A1B));
+        VeraPdf.assertCompliant(output, PdfALevel.A1B);
+        String text = Converted.text(output);
+        assertTrue(text.contains("Visible"), text);
+        assertTrue(text.contains("ALWAYSMARK"), text);
+        assertFalse(text.contains("PRINTMARK"), text);
+        assertFalse(text.contains("EXPORTMARK"), text);
+    }
+
+    @Test
     void removingAHiddenLayerKeepsWhereTheVisibleContentIsDrawnAndInWhatColour() throws Exception {
         Path in = Hostile.write(dir, "hidden", Hostile.hiddenLayer());
         Path out = dir.resolve("hidden-1b.pdf");

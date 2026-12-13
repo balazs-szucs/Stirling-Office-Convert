@@ -57,6 +57,9 @@ final class ArtRenderer extends PDFRenderer {
         this.keep = keep;
         this.groups = groups;
         hidden.reset();
+        // The raster is baked at this scale, so its magnification is the render zoom:
+        // groups whose /Usage/Zoom range excludes it are not drawn.
+        hidden.setZoom(scale);
         int w = Math.max(1, Math.round(box.width() * scale));
         int h = Math.max(1, Math.round(box.height() * scale));
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
