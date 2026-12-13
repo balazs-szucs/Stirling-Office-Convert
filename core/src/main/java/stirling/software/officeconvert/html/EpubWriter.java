@@ -47,8 +47,6 @@ import stirling.software.officeconvert.sink.ZipParts;
 
 public final class EpubWriter implements DocSink, Closeable {
 
-    private static final int CHAPTER_CHARS = 150_000;
-
     private static final String BULLET = "\u2022";
 
     private static final String COVER = "images/cover.";
@@ -174,7 +172,8 @@ public final class EpubWriter implements DocSink, Closeable {
         int level = h.find() ? Integer.parseInt(h.group(1)) : 0;
         if (chapters.isEmpty()) {
             chapters.add(new Chapter(chapterFile(1), null));
-        } else if (options.chapters() && level == 1 && chapterChars > 0 || chapterChars > CHAPTER_CHARS) {
+        } else if (options.chapters() && level == 1 && chapterChars > 0
+                || options.flowSizeChars() > 0 && chapterChars > options.flowSizeChars()) {
             body.placeholder("C");
             chapters.add(new Chapter(chapterFile(chapters.size() + 1), null));
             chapterChars = 0;

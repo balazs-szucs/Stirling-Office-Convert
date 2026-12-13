@@ -277,6 +277,27 @@ class MainTest {
     }
 
     @Test
+    void flowSizeOptionSplitsOrKeepsOneFile() throws Exception {
+        Path pdf = flowPdf(dir.resolve("flow.pdf"));
+        Path split = dir.resolve("flow-split.epub");
+        Result sized = run(pdf.toString(), "-o", split.toString(), "--flow-size", "1", "-q");
+        assertEquals(0, sized.code(), sized.err());
+        assertTrue(epubChapterFiles(split) > 1, "expected a size split at --flow-size 1");
+        Path single = dir.resolve("flow-single.epub");
+        Result unlimited = run(pdf.toString(), "-o", single.toString(), "--flow-size", "0", "--no-chapters", "-q");
+        assertEquals(0, unlimited.code(), unlimited.err());
+        assertEquals(1, epubChapterFiles(single));
+        assertUsage(run(pdf.toString(), "-o", dir.resolve("flow-bad.epub").toString(), "--flow-size", "-1"),
+                "--flow-size");
+    }
+
+    private static long epubChapterFiles(Path epub) throws IOException {
+        try (ZipFile zip = new ZipFile(epub.toFile())) {
+            return zip.stream().filter(e -> e.getName().matches("OEBPS/text/ch\\d+\\.xhtml")).count();
+        }
+    }
+
+    @Test
     void ebookToPdfTakesContentsAndPageNumbers() throws Exception {
         Path pdf = dir.resolve("story.pdf");
         try (PDDocument doc = new PDDocument();
@@ -809,6 +830,31 @@ class MainTest {
     private static void assertUsage(Result r, String fragment) {
         assertEquals(2, r.code(), r.err());
         assertTrue(r.err().contains(fragment), r.err());
+    }
+
+    private static Path flowPdf(Path file) throws IOException {
+        try (PDDocument doc = new PDDocument();
+                InputStream font = PDDocument.class.getResourceAsStream(
+                        "/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {
+            PDType0Font f = PDType0Font.load(doc, font);
+            for (int page = 0; page < 6; page++) {
+                PDPage p = new PDPage();
+                doc.addPage(p);
+                try (PDPageContentStream cs = new PDPageContentStream(doc, p)) {
+                    cs.beginText();
+                    cs.setFont(f, 11);
+                    cs.newLineAtOffset(72, 700);
+                    for (int line = 0; line < 12; line++) {
+                        cs.showText("Page " + page + " line " + line
+                                + " follows the quick brown fox over the lazy dog.");
+                        cs.newLineAtOffset(0, -16);
+                    }
+                    cs.endText();
+                }
+            }
+            doc.save(file.toFile());
+        }
+        return file;
     }
 
     private static Path helloPdf(Path file) throws IOException {

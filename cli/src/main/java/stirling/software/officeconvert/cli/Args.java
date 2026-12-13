@@ -173,6 +173,7 @@ record Args(
                 case "--grayscale" -> grayscale = true;
                 case "--pictures" -> pictures = pictures(value(args, ++i, a));
                 case "--no-chapters" -> ebook = ebook.chapters(false);
+                case "--flow-size" -> ebook = ebook.flowSizeChars(flowSize(value(args, ++i, a)));
                 case "--device" -> ebook = ebook.device(device(value(args, ++i, a)));
                 case "-q", "--quiet" -> quiet = true;
                 case "--overwrite" -> overwrite = true;
@@ -313,6 +314,15 @@ record Args(
         } catch (IllegalArgumentException e) {
             throw new Usage("--pdfa: " + e.getMessage());
         }
+    }
+
+    private static int flowSize(String s) throws Usage {
+        int kb = count(s, "--flow-size");
+        if (kb > Integer.MAX_VALUE / 1024) {
+            throw new Usage("--flow-size needs KB from 0 (no size split) to "
+                    + (Integer.MAX_VALUE / 1024) + ", not '" + s + "'");
+        }
+        return kb * 1024;
     }
 
     private static EbookOptions.Device device(String s) throws Usage {

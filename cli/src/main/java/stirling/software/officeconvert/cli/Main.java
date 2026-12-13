@@ -524,7 +524,7 @@ public final class Main {
                 "Usage: office-convert <in.pdf|dir>... [-o out.docx|dir] [--format ext] [--sheets page|table|single]"
                         + " [--table-filter strict|balanced|lenient] [--pages a-b] [--no-tables] [--dpi n]"
                         + " [--password p] [--picture-fallback]"
-                        + " [--pictures compact|lossless] [--no-chapters] [--device tablet|kindle] [--overwrite] [-q]"
+                        + " [--pictures compact|lossless] [--no-chapters] [--flow-size KB] [--device tablet|kindle] [--overwrite] [-q]"
                         + System.lineSeparator()
                         + "       office-convert <in.docx|in.pptx|in.xlsx|in.doc|in.rtf|in.xls|in.ppt|in.odt|in.ods|in.odp|in.txt|in.csv|in.html|in.json|dir>..."
                         + " [-o out.pdf|dir] [--format pdf] [--password p]"
@@ -611,6 +611,9 @@ public final class Main {
                         + "--pictures lossless keeps every pixel without JPEG compression; compact, the default, is smaller."
                         + System.lineSeparator()
                         + "An .epub or .azw3 book starts a chapter at each top-level heading unless --no-chapters is given;"
+                        + " a chapter also starts a new file once it passes the flow size (--flow-size KB; the"
+                        + " default is 150000 characters, and 0 disables size splitting, so --no-chapters --flow-size 0"
+                        + " keeps one file while heading chapters still split when chapters are on);"
                         + " --device kindle sizes its text relative to the reader's own font setting, tablet (the default)"
                         + " keeps the PDF's sizes."
                         + System.lineSeparator()

@@ -2,6 +2,7 @@ package stirling.software.officeconvert;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
@@ -9,9 +10,11 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -216,8 +219,13 @@ class PdfToEpubTest {
     }
 
     private static Map<String, String> convertWith(EbookOptions book) throws IOException {
-        Path epub = dir.resolve(book.device() + "-" + book.chapters() + ".epub");
-        OfficeConvert.convert(dir.resolve("manual.pdf"), epub, OfficeConvert.Settings.defaults().ebook(book));
+        return convertWith(dir.resolve("manual.pdf"), book,
+                book.device() + "-" + book.chapters() + "-" + book.flowSizeChars());
+    }
+
+    private static Map<String, String> convertWith(Path pdf, EbookOptions book, String name) throws IOException {
+        Path epub = dir.resolve(name + ".epub");
+        OfficeConvert.convert(pdf, epub, OfficeConvert.Settings.defaults().ebook(book));
         Map<String, String> out = new LinkedHashMap<>();
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
             for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
@@ -225,6 +233,19 @@ class PdfToEpubTest {
             }
         }
         return out;
+    }
+
+    private static List<String> chapterFiles(Map<String, String> book) {
+        return book.keySet().stream().filter(n -> n.matches("OEBPS/text/ch\\d+\\.xhtml")).toList();
+    }
+
+    private static Path flowSizePdf() throws IOException {
+        Path pdf = dir.resolve("flow-size.pdf");
+        try (InputStream in = PdfToEpubTest.class.getResourceAsStream("/synth/flow-size/input.pdf")) {
+            assertTrue(in != null, "synth/flow-size/input.pdf missing from test resources");
+            Files.copy(in, pdf, StandardCopyOption.REPLACE_EXISTING);
+        }
+        return pdf;
     }
 
     @Test
@@ -253,5 +274,41 @@ class PdfToEpubTest {
         }
         String tablet = part("OEBPS/styles/book.css");
         assertTrue(tablet.contains(".s-Heading1{font-family:'Arial', 'Liberation Sans', 'Arimo', sans-serif;font-size:24pt;"), tablet);
+    }
+
+    @Test
+    void flowSizeSplitsTheLongSyntheticBookUnlessDisabled() throws IOException {
+        Path pdf = flowSizePdf();
+        assertEquals(2, chapterFiles(convertWith(pdf, EbookOptions.defaults(), "flow-default")).size());
+        assertEquals(1, chapterFiles(convertWith(pdf, EbookOptions.defaults().flowSizeChars(0),
+                "flow-unlimited")).size());
+        assertEquals(1, chapterFiles(convertWith(pdf, EbookOptions.defaults().chapters(false).flowSizeChars(0),
+                "flow-no-chapters-unlimited")).size());
+        assertEquals(2, chapterFiles(convertWith(pdf, EbookOptions.defaults().chapters(false),
+                "flow-no-chapters")).size());
+        assertThrows(IllegalArgumentException.class, () -> EbookOptions.defaults().flowSizeChars(-1));
+    }
+
+    @Test
+    void headingChaptersStillSplitWhenSizeSplittingIsDisabled() throws IOException {
+        Map<String, String> book = convertWith(EbookOptions.defaults().flowSizeChars(0));
+        assertEquals(List.of("OEBPS/text/ch1.xhtml", "OEBPS/text/ch2.xhtml", "OEBPS/text/ch3.xhtml"),
+                chapterFiles(book));
+    }
+
+    @Test
+    void syntheticFlowSizeOutputIsOneFile() throws IOException {
+        Map<String, String> out = new LinkedHashMap<>();
+        try (InputStream in = PdfToEpubTest.class.getResourceAsStream("/synth/flow-size/output.epub")) {
+            assertTrue(in != null, "synth/flow-size/output.epub missing from test resources");
+            try (ZipInputStream zip = new ZipInputStream(in)) {
+                for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                    out.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+                }
+            }
+        }
+        assertEquals(List.of("OEBPS/text/ch1.xhtml"), chapterFiles(out));
+        assertTrue(out.get("OEBPS/text/ch1.xhtml").contains("quick brown fox"), out.get("OEBPS/text/ch1.xhtml")
+                .substring(0, Math.min(500, out.get("OEBPS/text/ch1.xhtml").length())));
     }
 }
