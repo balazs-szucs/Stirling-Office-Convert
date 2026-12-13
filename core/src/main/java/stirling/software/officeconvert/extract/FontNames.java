@@ -52,6 +52,40 @@ public final class FontNames {
         alias("SimHei", "simhei");
         alias("MingLiU", "mingliu");
         alias("Meiryo", "meiryo");
+        alias("Noto Sans CJK", "notosanscjk");
+        alias("Noto Sans CJK JP", "notosanscjkjp");
+        alias("Noto Sans CJK SC", "notosanscjkcn", "notosanscjksc");
+        alias("Noto Sans CJK TC", "notosanscjktw", "notosanscjktc");
+        alias("Noto Sans CJK KR", "notosanscjkkr");
+        alias("Noto Serif CJK", "notoserifcjk");
+        alias("Noto Serif CJK JP", "notoserifcjkjp");
+        alias("Noto Serif CJK SC", "notoserifcjkcn", "notoserifcjksc");
+        alias("Noto Serif CJK TC", "notoserifcjktw", "notoserifcjktc");
+        alias("Noto Serif CJK KR", "notoserifcjkkr");
+        alias("Source Han Sans CN", "sourcehanscn", "sourcehansanscn");
+        alias("Source Han Sans HK", "sourcehanshk", "sourcehansanshk");
+        alias("Source Han Sans JP", "sourcehansjp", "sourcehansansjp");
+        alias("Source Han Sans KR", "sourcehanskr", "sourcehansanskr");
+        alias("Source Han Sans TW", "sourcehanstw", "sourcehansanstw");
+        alias("Source Han Serif CN", "sourcehanserifcn");
+        alias("Source Han Serif HK", "sourcehanserifhk");
+        alias("Source Han Serif JP", "sourcehanserifjp");
+        alias("Source Han Serif KR", "sourcehanserifkr");
+        alias("Source Han Serif TW", "sourcehanseriftw");
+        alias("PingFang SC", "pingfangsc");
+        alias("PingFang TC", "pingfangtc");
+        alias("PingFang HK", "pingfanghk");
+        alias("Hiragino Sans", "hiraginosans");
+        alias("Hiragino Sans GB", "hiraginosansgb");
+        alias("Hiragino Kaku Gothic ProN", "hiraginokakugothicpron");
+        alias("Hiragino Mincho ProN", "hiraginominchopro", "hiraginominchopron");
+        alias("STHeiti", "stheiti");
+        alias("Songti SC", "songtisc");
+        alias("Songti TC", "songtitc");
+        alias("Apple SD Gothic Neo", "applesdgothicneo");
+        alias("Nanum Gothic", "nanumgothic");
+        alias("Nanum Myeongjo", "nanummyeongjo");
+        alias("NanumBarunGothic", "nanumbarungothic");
         for (String plain :
                 new String[] {
                     "Candara", "Consolas", "Constantia", "Corbel",
@@ -232,6 +266,14 @@ public final class FontNames {
             "Lucida Sans Unicode", "Franklin Gothic Medium", "Gill Sans MT", "Symbol", "Wingdings", "Webdings",
             "Aptos", "MS Gothic", "MS Mincho", "MS PGothic", "SimSun", "SimHei", "Microsoft YaHei",
             "Microsoft JhengHei", "Malgun Gothic", "Yu Gothic", "Yu Mincho", "Meiryo", "MingLiU", "Gadugi",
+            "Noto Sans CJK", "Noto Sans CJK JP", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK KR",
+            "Noto Serif CJK", "Noto Serif CJK JP", "Noto Serif CJK SC", "Noto Serif CJK TC", "Noto Serif CJK KR",
+            "Source Han Sans CN", "Source Han Sans HK", "Source Han Sans JP", "Source Han Sans KR",
+            "Source Han Sans TW", "Source Han Serif CN", "Source Han Serif HK", "Source Han Serif JP",
+            "Source Han Serif KR", "Source Han Serif TW", "PingFang SC", "PingFang TC", "PingFang HK",
+            "Hiragino Sans", "Hiragino Sans GB", "Hiragino Kaku Gothic ProN", "Hiragino Mincho ProN",
+            "STHeiti", "Songti SC", "Songti TC", "Apple SD Gothic Neo", "Nanum Gothic", "Nanum Myeongjo",
+            "NanumBarunGothic",
             "Ebrima", "Nirmala UI", "Sylfaen", "Batang", "Gulim", "Dotum", "Gungsuh", "Mangal", "Aharoni",
             "David", "Miriam", "Traditional Arabic", "Simplified Arabic", "Arabic Typesetting", "Leelawadee",
             "Bahnschrift", "Ink Free", "Sitka Text", "Lucida Sans", "Century", "Baskerville Old Face");

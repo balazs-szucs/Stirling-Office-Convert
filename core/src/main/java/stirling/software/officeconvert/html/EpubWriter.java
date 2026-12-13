@@ -99,6 +99,8 @@ public final class EpubWriter implements DocSink, Closeable {
     private int arabic;
     private StyleSheet styles;
     private boolean started;
+    private final PdfWebFonts fonts;
+    private List<PdfWebFonts.Embedded> fontFiles = List.of();
 
     public record Book(byte[] cover, String language, EbookOptions options) {
 
@@ -117,14 +119,22 @@ public final class EpubWriter implements DocSink, Closeable {
     }
 
     public EpubWriter(OutputStream target, Pictures pictures, Book book) {
+        this(target, pictures, book, null);
+    }
+
+    public EpubWriter(OutputStream target, Pictures pictures, Book book, PdfWebFonts fonts) {
         this.zip = new FixedTimeZip(new KeepOpen(target), StandardCharsets.UTF_8);
         this.media = new MediaStore(pictures);
         this.blocks = new HtmlBlocks(media);
         this.cover = book.cover();
         this.language = book.language();
         this.options = book.options();
+        this.fonts = fonts;
         blocks.relativeSizes(options.device() == EbookOptions.Device.KINDLE);
         blocks.pictureFiles(this::pictureFile);
+        if (fonts != null) {
+            blocks.fonts(fonts);
+        }
     }
 
     @Override
@@ -273,6 +283,10 @@ public final class EpubWriter implements DocSink, Closeable {
         }
         if (cover != null) {
             ZipParts.picture(zip, "OEBPS/" + COVER + coverExtension(), cover);
+        }
+        fontFiles = fonts == null ? List.of() : fonts.embedded();
+        for (int i = 0; i < fontFiles.size(); i++) {
+            entry("OEBPS/fonts/" + fontName(i, fontFiles.get(i)), fontFiles.get(i).sfnt());
         }
         String css = css();
         entry("OEBPS/styles/book.css", css.getBytes(StandardCharsets.UTF_8));
@@ -474,7 +488,23 @@ public final class EpubWriter implements DocSink, Closeable {
                         .append("}\n");
             }
         }
+        for (int i = 0; i < fontFiles.size(); i++) {
+            PdfWebFonts.Embedded e = fontFiles.get(i);
+            sb.append("@font-face{font-family:'").append(HtmlText.name(e.family())).append("';font-weight:")
+                    .append(e.bold() ? "bold" : "normal").append(";font-style:")
+                    .append(e.italic() ? "italic" : "normal").append(";src:url(../fonts/")
+                    .append(fontName(i, e)).append(") format('").append(openType(e.sfnt()) ? "opentype" : "truetype")
+                    .append("')}\n");
+        }
         return sb.toString();
+    }
+
+    private static boolean openType(byte[] sfnt) {
+        return sfnt.length >= 4 && sfnt[0] == 'O' && sfnt[1] == 'T' && sfnt[2] == 'T' && sfnt[3] == 'O';
+    }
+
+    private static String fontName(int i, PdfWebFonts.Embedded e) {
+        return "font" + (i + 1) + (openType(e.sfnt()) ? ".otf" : ".ttf");
     }
 
     private String nav(String bookTitle, String notesFile) {
@@ -611,6 +641,11 @@ public final class EpubWriter implements DocSink, Closeable {
             Media m = pictureFiles.get(i);
             sb.append("<item id=\"img").append(i + 1).append("\" href=\"").append(m.file()).append("\" media-type=\"")
                     .append(m.type()).append("\"/>\n");
+        }
+        for (int i = 0; i < fontFiles.size(); i++) {
+            sb.append("<item id=\"font").append(i + 1).append("\" href=\"fonts/")
+                    .append(fontName(i, fontFiles.get(i)))
+                    .append("\" media-type=\"application/vnd.ms-opentype\"/>\n");
         }
         sb.append("</manifest>\n<spine toc=\"ncx\"")
                 .append(rightToLeft() ? " page-progression-direction=\"rtl\">\n" : ">\n");

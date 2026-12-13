@@ -159,27 +159,44 @@ public final class PdfWebFonts implements FixedHtml.FontSource {
     void faces(StringBuilder css) {
         long total = 0;
         for (Map.Entry<String, Set<Integer>> e : used.entrySet()) {
-            Face face = faces.get(e.getKey());
-            byte[] woff;
-            try {
-                woff = woff(webFont(face.font(), e.getValue()));
-            } catch (IOException | RuntimeException ex) {
-                continue;
+            Set<Integer> remaining = new HashSet<>(e.getValue());
+            for (Face face : subsets.getOrDefault(e.getKey(), List.of())) {
+                if (remaining.isEmpty()) {
+                    break;
+                }
+                byte[] sfnt;
+                Set<Integer> got;
+                try {
+                    sfnt = webFont(face.font(), remaining);
+                    got = sfnt == null ? Set.of() : covered(sfnt, remaining);
+                } catch (IOException | RuntimeException ex) {
+                    continue;
+                }
+                if (got.stream().noneMatch(PdfWebFonts::meaningful)) {
+                    continue;
+                }
+                byte[] woff = woff(sfnt);
+                if (woff == null || woff.length > FixedHtml.MAX_FONT_BYTES
+                        || total + woff.length > FixedHtml.MAX_FONTS_BYTES) {
+                    continue;
+                }
+                total += woff.length;
+                css.append("@font-face{font-family:'").append(HtmlText.name(face.family())).append("';font-weight:")
+                        .append(face.bold() ? "bold" : "normal").append(";font-style:")
+                        .append(face.italic() ? "italic" : "normal").append(";src:");
+                String local = HtmlText.name(face.postScriptName());
+                if (!local.isBlank()) {
+                    css.append("local('").append(local).append("'),");
+                }
+                css.append("url(data:font/woff;base64,").append(Base64.getEncoder().encodeToString(woff))
+                        .append(") format('woff')}\n");
+                remaining.removeAll(got);
             }
-            if (woff == null || woff.length > FixedHtml.MAX_FONT_BYTES || total + woff.length > FixedHtml.MAX_FONTS_BYTES) {
-                continue;
-            }
-            total += woff.length;
-            css.append("@font-face{font-family:'").append(HtmlText.name(face.family())).append("';font-weight:")
-                    .append(face.bold() ? "bold" : "normal").append(";font-style:")
-                    .append(face.italic() ? "italic" : "normal").append(";src:");
-            String local = HtmlText.name(face.postScriptName());
-            if (!local.isBlank()) {
-                css.append("local('").append(local).append("'),");
-            }
-            css.append("url(data:font/woff;base64,").append(Base64.getEncoder().encodeToString(woff))
-                    .append(") format('woff')}\n");
         }
+    }
+
+    private static boolean meaningful(int cp) {
+        return !Character.isWhitespace(cp) && !Character.isISOControl(cp) && cp != 0xAD && cp != 0xA0;
     }
 
     public record Embedded(String family, boolean bold, boolean italic, byte[] sfnt) {}
@@ -196,28 +213,46 @@ public final class PdfWebFonts implements FixedHtml.FontSource {
         List<Embedded> out = new ArrayList<>();
         long total = 0;
         for (Map.Entry<String, Set<Integer>> e : used.entrySet()) {
-            Set<Integer> all = new HashSet<>(e.getValue());
-            all.addAll(wanted.getOrDefault(e.getKey(), Set.of()));
+            Set<Integer> remaining = new HashSet<>(e.getValue());
+            remaining.addAll(wanted.getOrDefault(e.getKey(), Set.of()));
             for (Face face : subsets.getOrDefault(e.getKey(), List.of())) {
-                byte[] sfnt = embeddable(face, all, e.getValue());
-                if (sfnt != null && total + sfnt.length <= MAX_EMBEDDED_BYTES) {
-                    total += sfnt.length;
-                    out.add(new Embedded(face.family(), face.bold(), face.italic(), sfnt));
+                if (remaining.isEmpty()) {
                     break;
                 }
+                byte[] sfnt = embeddable(face, remaining);
+                if (sfnt == null || total + sfnt.length > MAX_EMBEDDED_BYTES) {
+                    continue;
+                }
+                Set<Integer> got;
+                try {
+                    got = covered(sfnt, remaining);
+                } catch (IOException | RuntimeException ex) {
+                    continue;
+                }
+                if (got.stream().noneMatch(cp -> remaining.contains(cp) && meaningful(cp)
+                        && (e.getValue().contains(cp) || wants(e.getKey(), cp)))) {
+                    continue;
+                }
+                total += sfnt.length;
+                out.add(new Embedded(face.family(), face.bold(), face.italic(), sfnt));
+                remaining.removeAll(got);
             }
         }
         return out;
     }
 
-    private static byte[] embeddable(Face face, Set<Integer> codePoints, Set<Integer> required) {
+    private boolean wants(String key, int cp) {
+        return wanted.getOrDefault(key, Set.of()).contains(cp);
+    }
+
+    private static byte[] embeddable(Face face, Set<Integer> codePoints) {
         try {
             byte[] sfnt = webFont(face.font(), codePoints);
             if (sfnt == null || sfnt.length < 12 || restricted(sfnt)) {
                 return null;
             }
             boolean cff = sfnt[0] == 'O' && sfnt[1] == 'T' && sfnt[2] == 'T' && sfnt[3] == 'O';
-            if (cff && sfnt.length > MAX_WHOLE_FONT_BYTES || !covers(sfnt, cff, required)) {
+            if (cff && sfnt.length > MAX_WHOLE_FONT_BYTES) {
                 return null;
             }
             return named(sfnt, face.family(), face.bold(), face.italic());
@@ -226,21 +261,22 @@ public final class PdfWebFonts implements FixedHtml.FontSource {
         }
     }
 
-    private static boolean covers(byte[] sfnt, boolean cff, Set<Integer> codePoints) throws IOException {
+    private static Set<Integer> covered(byte[] sfnt, Set<Integer> codePoints) throws IOException {
+        boolean cff = sfnt.length >= 4 && sfnt[0] == 'O' && sfnt[1] == 'T' && sfnt[2] == 'T' && sfnt[3] == 'O';
         TrueTypeFont font = cff ? new OTFParser(true).parse(new RandomAccessReadBuffer(sfnt))
                 : new TTFParser(true).parse(new RandomAccessReadBuffer(sfnt));
         try (font) {
             CmapLookup cmap = font.getUnicodeCmapLookup(false);
             if (cmap == null) {
-                return false;
+                return Set.of();
             }
+            Set<Integer> got = new HashSet<>();
             for (int cp : codePoints) {
-                if (!Character.isWhitespace(cp) && !Character.isISOControl(cp) && cp != 0xAD && cp != 0xA0
-                        && cmap.getGlyphId(cp) == 0) {
-                    return false;
+                if (cmap.getGlyphId(cp) > 0) {
+                    got.add(cp);
                 }
             }
-            return true;
+            return got;
         }
     }
 

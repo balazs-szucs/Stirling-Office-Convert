@@ -56,6 +56,8 @@ final class Kf8Writer {
 
     private static final Pattern SRC = Pattern.compile("src=\"([^\"]*)\"");
 
+    private static final Pattern CSS_URL = Pattern.compile("url\\(([^)]+)\\)");
+
     private static final Pattern ID = Pattern.compile("\\sid=\"([^\"]+)\"");
 
     private record Chapter(String path, String html) {}
@@ -115,7 +117,7 @@ final class Kf8Writer {
             hrefs.put(items.group(1), items.group(2));
         }
         flows.add(null);
-        flows.add(read(zip, "OEBPS/styles/book.css"));
+        flows.add(fonts(zip, read(zip, "OEBPS/styles/book.css")));
         Matcher refs = ITEMREF.matcher(opf);
         while (refs.find()) {
             String href = hrefs.get(refs.group(1));
@@ -168,6 +170,51 @@ final class Kf8Writer {
             }
             cover = known == null ? -1 : known - 1;
         }
+    }
+
+    private byte[] fonts(ZipFile zip, byte[] css) throws IOException {
+        if (css == null) {
+            return null;
+        }
+        String s = new String(css, StandardCharsets.UTF_8);
+        Matcher m = CSS_URL.matcher(s);
+        StringBuilder out = null;
+        int last = 0;
+        while (m.find()) {
+            String ref = m.group(1).trim().replaceAll("^['\"]|['\"]$", "");
+            if (ref.isEmpty() || ref.startsWith("data:") || ref.contains("://")) {
+                continue;
+            }
+            String path = resolve("styles/book.css", unescape(ref));
+            String lower = path.toLowerCase(Locale.ROOT);
+            if (!(lower.endsWith(".ttf") || lower.endsWith(".otf") || lower.endsWith(".woff")
+                    || lower.endsWith(".woff2"))) {
+                continue;
+            }
+            Integer index = resources.get(path);
+            if (index == null) {
+                ZipEntry bytes = resource(zip, "OEBPS/" + path);
+                if (bytes == null) {
+                    continue;
+                }
+                resourceEntries.add(bytes);
+                index = resourceEntries.size();
+                resources.put(path, index);
+            }
+            String mime = lower.endsWith(".otf") ? "application/x-font-otf"
+                    : lower.endsWith(".woff2") ? "font/woff2"
+                    : lower.endsWith(".woff") ? "font/woff" : "application/x-font-ttf";
+            if (out == null) {
+                out = new StringBuilder(s.length());
+            }
+            out.append(s, last, m.start()).append("url(kindle:embed:").append(base32(index, 4))
+                    .append("?mime=").append(mime).append(')');
+            last = m.end();
+        }
+        if (out == null) {
+            return css;
+        }
+        return out.append(s, last, s.length()).toString().getBytes(StandardCharsets.UTF_8);
     }
 
     private String rewrite(ZipFile zip, Chapter ch) throws IOException {

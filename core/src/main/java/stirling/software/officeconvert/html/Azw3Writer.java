@@ -28,6 +28,11 @@ public final class Azw3Writer implements DocSink, Closeable {
     }
 
     public Azw3Writer(OutputStream target, Pictures pictures, EpubWriter.Book book) throws IOException {
+        this(target, pictures, book, null);
+    }
+
+    public Azw3Writer(OutputStream target, Pictures pictures, EpubWriter.Book book, PdfWebFonts fonts)
+            throws IOException {
         this.target = target;
         this.epub = Files.createTempFile("office-convert-", ".epub");
         try {
@@ -36,7 +41,7 @@ public final class Azw3Writer implements DocSink, Closeable {
             Files.deleteIfExists(epub);
             throw e;
         }
-        this.book = new EpubWriter(epubOut, pictures, book);
+        this.book = new EpubWriter(epubOut, pictures, book, fonts);
     }
 
     @Override
