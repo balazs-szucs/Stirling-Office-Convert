@@ -484,22 +484,37 @@ final class Css {
         return null;
     }
 
+    private static final Set<String> FONT_SIZES = Set.of("xx-small", "x-small", "small", "medium", "large",
+            "x-large", "xx-large", "xxx-large", "larger", "smaller");
+
     private static void font(Map<String, String> out, String value) {
         List<String> t = tokens(value);
+        String weight = null;
+        String style = null;
+        String variant = null;
         for (int i = 0; i < t.size(); i++) {
             String token = t.get(i).toLowerCase(Locale.ROOT);
-            if (token.equals("bold") || token.equals("bolder") || token.matches("[1-9]00")) {
-                out.put("font-weight", token);
+            int slashAt = token.indexOf('/');
+            String bare = slashAt < 0 ? token : token.substring(0, slashAt);
+            if (token.equals("bold") || token.equals("bolder") || token.equals("lighter") || token.matches("[1-9]00")) {
+                weight = token;
             } else if (token.equals("italic") || token.equals("oblique")) {
-                out.put("font-style", token);
+                style = token;
             } else if (token.equals("small-caps")) {
-                out.put("font-variant", token);
-            } else if (Character.isDigit(token.charAt(0)) || token.startsWith(".")) {
+                variant = token;
+            } else if (Character.isDigit(token.charAt(0)) || token.startsWith(".") || FONT_SIZES.contains(bare)) {
+                // A shorthand with a size resets every part it leaves out to its initial value (CSS Fonts),
+                // so an earlier bold/italic rule does not leak through a plain `font: 16pt Arial`
+                out.put("font-style", style == null ? "normal" : style);
+                out.put("font-weight", weight == null ? "normal" : weight);
+                out.put("font-variant", variant == null ? "normal" : variant);
                 String size = token;
                 int slash = size.indexOf('/');
                 if (slash > 0) {
                     out.put("line-height", size.substring(slash + 1));
                     size = size.substring(0, slash);
+                } else {
+                    out.put("line-height", "normal");
                 }
                 out.put("font-size", size);
                 if (i + 1 < t.size()) {

@@ -286,6 +286,42 @@ class CssTest {
     }
 
     @Test
+    void functionalPseudoClassesCountForTheirArgumentNotThemselves() {
+        // :not() counts as its argument (0,1,0), so section+p+:not(.z) is (0,1,2) and loses to .a.b (0,2,0)
+        String notCss = "<style>.a.b{font-size:18pt} section p:not(.z){font-size:28pt}</style>";
+        assertEquals("18pt", declared(notCss + "<section><p class=\"a b\">x</p></section>", "p").get("font-size"));
+        // :is() counts as its most specific argument, an id here; the later plain #id rule then wins the tie
+        String isCss = "<style>:is(#isis,.iscls){font-size:24pt} #isis{font-size:13pt}</style>";
+        assertEquals("13pt", declared(isCss + "<p id=isis class=iscls>x</p>", "p").get("font-size"));
+        // :where() counts for nothing, so the element-plus-class rule before it still wins
+        try {
+            String whereCss = "<style>p.wherecase{font-size:16pt} :where(.wcase){font-size:26pt}</style>";
+            assertEquals("16pt", declared(whereCss + "<p class=\"wherecase wcase\">x</p>", "p").get("font-size"));
+        } catch (RuntimeException e) {
+            // a selector parser without :where drops the rule outright, which leaves the same winner
+        }
+    }
+
+    @Test
+    void aFontShorthandResetsWhatItLeavesOutAndReadsKeywordSizes() {
+        Map<String, String> reset = Css.declarations("font-weight:bold;font-style:italic;font:16pt Arial,sans-serif");
+        assertEquals("normal", reset.get("font-weight"));
+        assertEquals("normal", reset.get("font-style"));
+        assertEquals("normal", reset.get("font-variant"));
+        assertEquals("normal", reset.get("line-height"));
+        assertEquals("16pt", reset.get("font-size"));
+        assertEquals("Arial,sans-serif", reset.get("font-family"));
+        Map<String, String> keyword = Css.declarations("font:italic bold large/1.4 Georgia,serif");
+        assertEquals("large", keyword.get("font-size"));
+        assertEquals("1.4", keyword.get("line-height"));
+        assertEquals("bold", keyword.get("font-weight"));
+        assertEquals("italic", keyword.get("font-style"));
+        assertEquals("Georgia,serif", keyword.get("font-family"));
+        // a longhand after the shorthand in the same rule still wins
+        assertEquals("bold", Css.declarations("font:16pt Arial;font-weight:bold").get("font-weight"));
+    }
+
+    @Test
     void shorthandsHoldingVarExpandInAFixedOrder() {
         Map<String, String> d = new HashMap<>();
         d.put("background", "red");

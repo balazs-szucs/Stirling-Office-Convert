@@ -510,7 +510,10 @@ class EpubToPdfTest {
         assertEquals("#epub-c1{color:red}\n", EpubBook.scoped("body{color:red}", 1, 0));
         assertEquals("#epub-c1 p, #epub-c1.x{a:b}\n", EpubBook.scoped("p, body.x{a:b}", 1, 0));
         assertEquals("@media print{#epub-c1 h1{a:b}\n}\n", EpubBook.scoped("@media print{h1{a:b}}", 1, 0));
-        assertEquals("", EpubBook.scoped("@page{margin:0}", 1, 0));
+        assertEquals("@page{margin:0}\n", EpubBook.scoped("@page{margin:0}", 1, 0));
+        assertEquals("@page wide{size:120mm 200mm}\n", EpubBook.scoped("@page wide{size:120mm 200mm}", 1, 0));
+        assertEquals("#epub-c1 :is(#epub-c1-isis, .iscls){font-size:24pt}\n",
+                EpubBook.scoped(":is(#isis, .iscls){font-size:24pt}", 1, 0));
         assertEquals("#epub-c2 #epub-c2-intro p{a:b}\n", EpubBook.scoped("#intro p{a:b}", 2, 0));
         assertEquals("#epub-c1 p{a:b}\n", EpubBook.scoped("/* note */p{a:b}/* open", 1, 0));
     }
@@ -760,6 +763,20 @@ class EpubToPdfTest {
             assertEquals(227, doc.getPage(1).getMediaBox().getWidth(), 1);
             assertFalse(left.isEmpty());
             assertTrue(left.stream().allMatch(x -> x < 30), left.toString());
+        }
+    }
+
+    @Test
+    void aBookThatSizesItsPaperInAnEmbeddedSheetKeepsItsMargins() throws IOException {
+        Map<String, byte[]> book = book();
+        book.put("OEBPS/text/one.xhtml", utf8(chapter("<link rel=\"stylesheet\" href=\"../styles/book.css\"/>"
+                + "<style>@page { size: 80mm 160mm; margin: 5pt 5mm }</style>",
+                "<h1 id=\"start\">Chapter One</h1><p>First chapter opening line.</p>")));
+        Path out = dir.resolve("embedded-paper.pdf");
+        OfficeToPdf.convert(epub("embedded-paper.epub", book), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(227, doc.getPage(1).getMediaBox().getWidth(), 1);
         }
     }
 

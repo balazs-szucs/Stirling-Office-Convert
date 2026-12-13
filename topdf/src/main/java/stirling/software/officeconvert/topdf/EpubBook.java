@@ -632,15 +632,17 @@ final class EpubBook {
                     throw new IOException("The eBook style sheet has more than eight nested conditions");
                 }
                 out.append(head).append('{').append(scoped(inner, chapter, depth + 1)).append("}\n");
-            } else if (at.startsWith("@font-face")) {
+            } else if (at.startsWith("@font-face") || at.startsWith("@page")) {
+                // @page is not chapter-scoped: it describes the book's paper, so it passes through as written.
+                // (A sheet kept as a <link> reached the cascade whole and kept its @page; an inlined or embedded
+                // sheet lost it here, so the same book sized its paper only on one of the two paths.)
                 out.append(head).append('{').append(inner).append("}\n");
             } else if (!at.startsWith("@") && !head.isEmpty()) {
                 boolean first = true;
-                int from = 0;
-                while (from <= head.length()) {
+                // A selector list splits only at commas outside (), [] and quotes: the comma inside
+                // :is(#a, .b) is part of one selector, and splitting there rewrote it into two rules
+                for (String selector : splitSelectors(head)) {
                     OfficeToPdf.stopIfInterrupted();
-                    int comma = head.indexOf(',', from);
-                    String selector = head.substring(from, comma < 0 ? head.length() : comma).strip();
                     if (!selector.isEmpty()) {
                         if (++selectors > 100_000) {
                             throw new IOException("The eBook style sheet has more than 100000 selectors");
@@ -651,10 +653,6 @@ final class EpubBook {
                         out.append(scopedSelector(selector, chapter));
                         first = false;
                     }
-                    if (comma < 0) {
-                        break;
-                    }
-                    from = comma + 1;
                 }
                 out.append('{').append(inner).append("}\n");
             }
@@ -663,6 +661,33 @@ final class EpubBook {
             }
         }
         return out.toString();
+    }
+
+    // The selectors of one list: commas at the top level only, as Css.splitTopLevel cuts them for the cascade
+    private static List<String> splitSelectors(String head) {
+        List<String> out = new ArrayList<>();
+        int depth = 0;
+        int from = 0;
+        char quote = 0;
+        for (int i = 0; i < head.length(); i++) {
+            char c = head.charAt(i);
+            if (c == '\\') {
+                i++;
+            } else if (quote != 0) {
+                quote = c == quote ? 0 : quote;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(' || c == '[') {
+                depth++;
+            } else if ((c == ')' || c == ']') && depth > 0) {
+                depth--;
+            } else if (c == ',' && depth == 0) {
+                out.add(head.substring(from, i).strip());
+                from = i + 1;
+            }
+        }
+        out.add(head.substring(from).strip());
+        return out;
     }
 
     private static final Pattern ROOT_STEP = Pattern.compile("^(?:html\\s*>?\\s*)?body(?![A-Za-z0-9_-])|^html(?![A-Za-z0-9_-])");

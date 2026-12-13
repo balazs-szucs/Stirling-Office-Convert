@@ -827,51 +827,211 @@ final class Cascade {
             "first-of-type", "last-of-type", "only-of-type", "nth-child", "nth-last-child", "nth-of-type",
             "nth-last-of-type", "empty", "not", "is", "where");
 
+    // Specificity as (ids, classes+attributes+pseudo-classes, elements+pseudo-elements). The functional
+    // pseudo-classes that wrap selectors count for their argument, not for themselves: :where() for nothing,
+    // :not()/:is()/:matches()/:has() for the most specific selector in their list (Selectos Level 4).
     private static int specificity(String selector) {
+        int[] t = specComplex(selector, 0, selector.length());
+        return t[0] * 10_000 + t[1] * 100 + t[2];
+    }
+
+    private static int[] specList(String s, int from, int to) {
+        int[] best = {0, 0, 0};
+        int start = from;
+        int depth = 0;
+        char quote = 0;
+        for (int i = from; i <= to; i++) {
+            if (i == to || quote == 0 && depth == 0 && s.charAt(i) == ',') {
+                int[] one = specComplex(s, start, i);
+                if (one[0] * 10_000 + one[1] * 100 + one[2] > best[0] * 10_000 + best[1] * 100 + best[2]) {
+                    best = one;
+                }
+                start = i + 1;
+                continue;
+            }
+            char c = s.charAt(i);
+            if (c == '\\') {
+                i = escapeEnd(s, i) - 1;
+            } else if (quote != 0) {
+                quote = c == quote ? 0 : quote;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(' || c == '[') {
+                depth++;
+            } else if ((c == ')' || c == ']') && depth > 0) {
+                depth--;
+            }
+        }
+        return best;
+    }
+
+    private static int[] specComplex(String s, int from, int to) {
         int ids = 0;
         int classes = 0;
         int tags = 0;
-        boolean word = false;
-        for (int i = 0; i < selector.length(); i++) {
-            char c = selector.charAt(i);
+        boolean fresh = true;
+        int i = from;
+        while (i < to) {
+            char c = s.charAt(i);
             if (c == '\\') {
+                i = escapeEnd(s, i);
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                i++;
+                while (i < to && s.charAt(i) != c) {
+                    if (s.charAt(i) == '\\') {
+                        i++;
+                    }
+                    i++;
+                }
                 i++;
                 continue;
             }
             if (c == '[') {
                 classes++;
-                word = true;
-                char quote = 0;
-                for (i++; i < selector.length(); i++) {
-                    char a = selector.charAt(i);
-                    if (a == '\\') {
-                        i++;
-                    } else if (quote != 0) {
-                        quote = a == quote ? 0 : quote;
-                    } else if (a == '"' || a == '\'') {
-                        quote = a;
-                    } else if (a == ']') {
-                        break;
-                    }
-                }
+                i = skipBracket(s, i, to);
+                fresh = false;
                 continue;
             }
             if (c == '#') {
                 ids++;
-                word = true;
-            } else if (c == '.' || c == '[' || c == ':') {
+                i = skipName(s, i + 1, to);
+                fresh = false;
+                continue;
+            }
+            if (c == '.') {
                 classes++;
-                word = true;
-            } else if (Character.isLetter(c) || c == '*') {
-                if (!word && c != '*') {
+                i = skipName(s, i + 1, to);
+                fresh = false;
+                continue;
+            }
+            if (c == ':') {
+                boolean element = i + 1 < to && s.charAt(i + 1) == ':';
+                int nameFrom = i + (element ? 2 : 1);
+                int nameTo = skipName(s, nameFrom, to);
+                String pseudo = s.substring(nameFrom, nameTo).toLowerCase(Locale.ROOT);
+                i = nameTo;
+                if (element) {
                     tags++;
+                } else if (pseudo.equals("where") && i < to && s.charAt(i) == '(') {
+                    i = skipBalanced(s, i, to);
+                } else if ((pseudo.equals("not") || pseudo.equals("is") || pseudo.equals("matches")
+                        || pseudo.equals("has")) && i < to && s.charAt(i) == '(') {
+                    int close = skipBalanced(s, i, to);
+                    int innerTo = close > i + 1 && s.charAt(close - 1) == ')' ? close - 1 : close;
+                    int[] arg = specList(s, i + 1, innerTo);
+                    ids += arg[0];
+                    classes += arg[1];
+                    tags += arg[2];
+                    i = close;
+                } else {
+                    classes++;
                 }
-                word = true;
-            } else if (c == ' ' || c == '>' || c == '+' || c == '~') {
-                word = false;
+                if (i < to && s.charAt(i) == '(') {
+                    i = skipBalanced(s, i, to);
+                }
+                fresh = false;
+                continue;
+            }
+            if (c == '*') {
+                i++;
+                if (i < to && s.charAt(i) == '|') {
+                    i = skipElement(s, i + 1, to);
+                    if (i > 0 && s.charAt(i - 1) != '*') {
+                        tags++;
+                    }
+                }
+                fresh = false;
+                continue;
+            }
+            if (c == '(') {
+                i = skipBalanced(s, i, to);
+                fresh = false;
+                continue;
+            }
+            if (space(c) || c == '>' || c == '+' || c == '~' || c == ',') {
+                i++;
+                fresh = true;
+                continue;
+            }
+            if (fresh && (Character.isLetter(c) || c == '_' || c == '-' || c >= 0x80)) {
+                int end = skipName(s, i, to);
+                if (end < to && s.charAt(end) == '|') {
+                    int after = skipElement(s, end + 1, to);
+                    if (after > end + 1 && s.charAt(after - 1) != '*') {
+                        tags++;
+                    }
+                    i = after;
+                } else {
+                    tags++;
+                    i = end;
+                }
+                fresh = false;
+                continue;
+            }
+            i++;
+        }
+        return new int[] {ids, classes, tags};
+    }
+
+    // The element name (or *) after a namespace '|': returns the index past it
+    private static int skipElement(String s, int i, int to) {
+        if (i < to && s.charAt(i) == '*') {
+            return i + 1;
+        }
+        return skipName(s, i, to);
+    }
+
+    private static int skipName(String s, int i, int to) {
+        while (i < to) {
+            char c = s.charAt(i);
+            if (c == '\\') {
+                i = Math.min(escapeEnd(s, i), to);
+            } else if (name(c) || c >= 0x80) {
+                i++;
+            } else {
+                break;
             }
         }
-        return ids * 10_000 + classes * 100 + tags;
+        return i;
+    }
+
+    private static int skipBracket(String s, int i, int to) {
+        char quote = 0;
+        for (i++; i < to; i++) {
+            char c = s.charAt(i);
+            if (c == '\\') {
+                i = escapeEnd(s, i) - 1;
+            } else if (quote != 0) {
+                quote = c == quote ? 0 : quote;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == ']') {
+                return i + 1;
+            }
+        }
+        return i;
+    }
+
+    private static int skipBalanced(String s, int i, int to) {
+        int depth = 0;
+        char quote = 0;
+        for (; i < to; i++) {
+            char c = s.charAt(i);
+            if (c == '\\') {
+                i = escapeEnd(s, i) - 1;
+            } else if (quote != 0) {
+                quote = c == quote ? 0 : quote;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')' && --depth == 0) {
+                return i + 1;
+            }
+        }
+        return i;
     }
 
     /** The cascaded declarations of {@code e}: rules by specificity then order, then the style attribute. */
