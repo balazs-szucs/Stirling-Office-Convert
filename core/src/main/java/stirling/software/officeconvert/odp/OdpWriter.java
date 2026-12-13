@@ -192,9 +192,7 @@ public final class OdpWriter implements SlideSink {
     }
 
     private void entry(String name, String content) throws IOException {
-        zip.putNextEntry(new ZipEntry(name));
-        zip.write(content.getBytes(StandardCharsets.UTF_8));
-        zip.closeEntry();
+        ZipParts.part(zip, name, content.getBytes(StandardCharsets.UTF_8));
     }
 
     @Override

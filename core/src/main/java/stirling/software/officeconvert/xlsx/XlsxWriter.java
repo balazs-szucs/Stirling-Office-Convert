@@ -264,11 +264,12 @@ public final class XlsxWriter implements WorkbookSink {
     }
 
     private void entry(String name, String content) throws IOException {
-        zip.putNextEntry(new ZipEntry(name));
-        if (content != null) {
-            zip.write(content.getBytes(StandardCharsets.UTF_8));
-            zip.closeEntry();
+        if (content == null) {
+            // streamed by the caller (xl/sharedStrings.xml), which closes the entry itself
+            zip.putNextEntry(new ZipEntry(name));
+            return;
         }
+        ZipParts.part(zip, name, content.getBytes(StandardCharsets.UTF_8));
     }
 
     @Override

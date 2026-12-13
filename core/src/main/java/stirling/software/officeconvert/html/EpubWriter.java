@@ -355,9 +355,7 @@ public final class EpubWriter implements DocSink, Closeable {
     }
 
     private void entry(String name, byte[] bytes) throws IOException {
-        zip.putNextEntry(new ZipEntry(name));
-        zip.write(bytes);
-        zip.closeEntry();
+        ZipParts.part(zip, name, bytes);
     }
 
     private String xhtml(String html) throws IOException {

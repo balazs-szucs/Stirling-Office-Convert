@@ -348,9 +348,7 @@ public final class OdtWriter implements DocSink, Closeable {
     }
 
     private void entry(String name, String xml) throws IOException {
-        zip.putNextEntry(new ZipEntry(name));
-        zip.write(xml.getBytes(StandardCharsets.UTF_8));
-        zip.closeEntry();
+        ZipParts.part(zip, name, xml.getBytes(StandardCharsets.UTF_8));
     }
 
     @Override
