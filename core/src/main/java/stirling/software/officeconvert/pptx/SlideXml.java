@@ -1,8 +1,11 @@
 package stirling.software.officeconvert.pptx;
 
 import java.awt.geom.PathIterator;
+import java.util.IdentityHashMap;
 import java.util.Map;
 
+import stirling.software.officeconvert.model.Inline;
+import stirling.software.officeconvert.model.Paragraph.Align;
 import stirling.software.officeconvert.model.Picture;
 import stirling.software.officeconvert.model.Scripts;
 import stirling.software.officeconvert.slides.Frame;
@@ -20,17 +23,167 @@ final class SlideXml {
 
     static final String TITLE_LAYOUT = "slideLayout1.xml";
     static final String BLANK_LAYOUT = "slideLayout2.xml";
+    static final String TITLE_BODY_LAYOUT = "slideLayout3.xml";
+    static final String TITLE_SLIDE_LAYOUT = "slideLayout4.xml";
+
+    private static final float CENTRE_TOLERANCE = 0.12f;
+
+    private static final float BODY_MIN_WIDTH = 0.25f;
+
+    private static final float FOOTER_BAND = 0.9f;
+
+    private enum Ph {
+        TITLE,
+        CTR_TITLE,
+        SUB,
+        BODY
+    }
 
     private final SlideRels rels;
     private final TextXml text;
     private final TableXml tables;
+    private final Map<TextShape, Ph> placeholders = new IdentityHashMap<>();
+    private final Map<TextShape, Integer> bodyIndex = new IdentityHashMap<>();
     private int nextId = 2;
 
-    SlideXml(Slide slide, TextXml.Links links, Map<String, Integer> fonts, Scripts.Profile scripts) {
-        boolean titled = slide.shapes().stream().anyMatch(s -> s instanceof TextShape t && t.title());
-        this.rels = new SlideRels(titled ? TITLE_LAYOUT : BLANK_LAYOUT);
+    SlideXml(
+            Slide slide,
+            TextXml.Links links,
+            Map<String, Integer> fonts,
+            Scripts.Profile scripts,
+            float slideWidth,
+            float slideHeight) {
+        classify(slide, slideWidth, slideHeight);
+        this.rels = new SlideRels(layout());
         this.text = new TextXml(rels, links, fonts, scripts);
         this.tables = new TableXml(text);
+    }
+
+    private String layout() {
+        boolean titled = placeholders.values().stream().anyMatch(p -> p == Ph.TITLE || p == Ph.CTR_TITLE);
+        boolean subtitled = placeholders.containsValue(Ph.SUB);
+        boolean bodied = placeholders.containsValue(Ph.BODY);
+        if (subtitled) {
+            return TITLE_SLIDE_LAYOUT;
+        }
+        if (bodied) {
+            return TITLE_BODY_LAYOUT;
+        }
+        return titled ? TITLE_LAYOUT : BLANK_LAYOUT;
+    }
+
+    private void classify(Slide slide, float width, float height) {
+        TextShape title = null;
+        for (SlideShape s : slide.shapes()) {
+            if (s instanceof TextShape t && t.title() && !t.paras().isEmpty()) {
+                title = t;
+                break;
+            }
+        }
+        TextShape sub = null;
+        if (title != null && centred(title, width)) {
+            placeholders.put(title, Ph.CTR_TITLE);
+            sub = subtitle(slide, title, width, height);
+            if (sub != null) {
+                placeholders.put(sub, Ph.SUB);
+            }
+        } else if (title != null) {
+            placeholders.put(title, Ph.TITLE);
+        }
+        int idx = 0;
+        for (SlideShape s : slide.shapes()) {
+            if (s instanceof TextShape t && !placeholders.containsKey(t) && bodyLike(t, title, width, height)) {
+                placeholders.put(t, Ph.BODY);
+                bodyIndex.put(t, ++idx);
+            }
+        }
+    }
+
+    private TextShape subtitle(Slide slide, TextShape title, float width, float height) {
+        TextShape best = null;
+        float gapLimit =
+                Math.max(2f * title.frame().height(), height > 0 ? 0.35f * height : 2f * title.frame().height());
+        for (SlideShape s : slide.shapes()) {
+            if (!(s instanceof TextShape t) || t == title || !plain(t) || t.paras().size() > 3 || t.paras().isEmpty()) {
+                continue;
+            }
+            if (!centred(t, width) || maxSize(t) >= maxSize(title) || chars(t) > 200) {
+                continue;
+            }
+            if (t.paras().stream().anyMatch(p -> p.bullet() != null)) {
+                continue;
+            }
+            float gap = t.frame().y() - title.frame().bottom();
+            if (gap < -2f || gap > gapLimit) {
+                continue;
+            }
+            if (best == null || t.frame().y() < best.frame().y()) {
+                best = t;
+            }
+        }
+        return best;
+    }
+
+    private static boolean plain(TextShape t) {
+        return t.frame().rotation() == 0
+                && !t.vertical()
+                && !t.invisible()
+                && !t.title()
+                && t.fillRgb() < 0
+                && t.lineRgb() < 0;
+    }
+
+    private boolean bodyLike(TextShape t, TextShape title, float width, float height) {
+        if (!plain(t) || t.paras().isEmpty()) {
+            return false;
+        }
+        if (width > 0 && t.frame().width() < BODY_MIN_WIDTH * width) {
+            return false;
+        }
+        if (height > 0 && t.frame().y() >= FOOTER_BAND * height) {
+            return false;
+        }
+        if (title != null && t.frame().y() < title.frame().y()) {
+            return false;
+        }
+        int chars = chars(t);
+        boolean listed = t.paras().stream().anyMatch(p -> p.bullet() != null);
+        return chars >= 40 && (t.paras().size() >= 2 || listed || chars >= 120);
+    }
+
+    private static boolean centred(TextShape t, float width) {
+        if (t.paras().isEmpty()) {
+            return false;
+        }
+        if (width <= 0) {
+            return t.paras().stream().allMatch(p -> p.align() == Align.CENTER);
+        }
+        float centre = t.frame().x() + t.frame().width() / 2f;
+        if (Math.abs(centre - width / 2f) > CENTRE_TOLERANCE * width) {
+            return false;
+        }
+        boolean aligned = t.paras().stream().allMatch(p -> p.align() == Align.CENTER);
+        return aligned || t.frame().width() <= 0.75f * width;
+    }
+
+    private static float maxSize(TextShape t) {
+        float size = 0;
+        for (TextPara p : t.paras()) {
+            size = Math.max(size, p.size());
+        }
+        return size;
+    }
+
+    private static int chars(TextShape t) {
+        int n = 0;
+        for (TextPara p : t.paras()) {
+            for (Inline in : p.content().inlines) {
+                if (in instanceof Inline.Text text) {
+                    n += text.text().strip().length();
+                }
+            }
+        }
+        return n;
     }
 
     SlideRels rels() {
@@ -77,11 +230,21 @@ final class SlideXml {
 
     private void text(StringBuilder sb, TextShape t) {
         int id = nextId++;
-        sb.append("<p:sp><p:nvSpPr><p:cNvPr id=\"").append(id).append("\" name=\"")
-                .append(t.title() ? "Title " : "TextBox ").append(id - 1).append("\"/>")
-                .append(t.title() ? "<p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph type=\"title\"/></p:nvPr>"
-                        : "<p:cNvSpPr txBox=\"1\"/><p:nvPr/>")
-                .append("</p:nvSpPr><p:spPr>");
+        Ph ph = placeholders.get(t);
+        sb.append("<p:sp><p:nvSpPr><p:cNvPr id=\"").append(id).append("\" name=\"").append(name(ph, t, id)).append("\"/>");
+        if (ph == null) {
+            sb.append("<p:cNvSpPr txBox=\"1\"/><p:nvPr/>");
+        } else {
+            sb.append("<p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph type=\"")
+                    .append(phType(ph))
+                    .append('"');
+            Integer idx = ph == Ph.BODY ? bodyIndex.get(t) : ph == Ph.SUB ? 1 : null;
+            if (idx != null) {
+                sb.append(" idx=\"").append(idx).append('"');
+            }
+            sb.append("/></p:nvPr>");
+        }
+        sb.append("</p:nvSpPr><p:spPr>");
         xfrm(sb, t.frame(), false);
         geometry(sb, t.frame(), t.radius());
         if (t.fillRgb() >= 0) {
@@ -95,11 +258,29 @@ final class SlideXml {
                 .append("\" lIns=\"").append(Ooxml.emu(t.insetLeft()))
                 .append("\" tIns=\"").append(Ooxml.emu(t.insetTop())).append("\" rIns=\"").append(Ooxml.emu(t.insetRight()))
                 .append("\" bIns=\"0\" rtlCol=\"0\" anchor=\"t\" anchorCtr=\"0\">")
-                .append(t.title() ? "<a:noAutofit/>" : "<a:spAutoFit/>").append("</a:bodyPr><a:lstStyle/>");
+                .append(ph != null ? "<a:noAutofit/>" : "<a:spAutoFit/>").append("</a:bodyPr><a:lstStyle/>");
         for (TextPara p : t.paras()) {
             text.paragraph(sb, p, t.invisible());
         }
         sb.append("</p:txBody></p:sp>");
+    }
+
+    private String name(Ph ph, TextShape t, int id) {
+        return switch (ph) {
+            case TITLE, CTR_TITLE -> "Title " + (id - 1);
+            case SUB -> "Subtitle " + (id - 1);
+            case BODY -> "Content Placeholder " + (bodyIndex.getOrDefault(t, 0) + 1);
+            case null -> "TextBox " + (id - 1);
+        };
+    }
+
+    private static String phType(Ph ph) {
+        return switch (ph) {
+            case TITLE -> "title";
+            case CTR_TITLE -> "ctrTitle";
+            case SUB -> "sub";
+            case BODY -> "body";
+        };
     }
 
     private void picture(StringBuilder sb, PictureShape p) {

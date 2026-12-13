@@ -81,6 +81,7 @@ final class PptxParts {
                 .append(" accent2=\"accent2\" accent3=\"accent3\" accent4=\"accent4\" accent5=\"accent5\" accent6=\"accent6\"")
                 .append(" hlink=\"hlink\" folHlink=\"folHlink\"/><p:sldLayoutIdLst>")
                 .append("<p:sldLayoutId id=\"2147483649\" r:id=\"rId1\"/><p:sldLayoutId id=\"2147483650\" r:id=\"rId2\"/>")
+                .append("<p:sldLayoutId id=\"2147483651\" r:id=\"rId4\"/><p:sldLayoutId id=\"2147483652\" r:id=\"rId5\"/>")
                 .append("</p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr algn=\"l\" defTabSz=\"914400\" rtl=\"0\"")
                 .append(" eaLnBrk=\"1\" latinLnBrk=\"0\" hangingPunct=\"1\"><a:lnSpc><a:spcPct val=\"90000\"/></a:lnSpc>")
                 .append("<a:spcBef><a:spcPct val=\"0\"/></a:spcBef><a:buNone/>").append(defRPr(4400, "mj"))
@@ -108,15 +109,37 @@ final class PptxParts {
         rel(sb, "rId1", "slideLayout", "../slideLayouts/" + SlideXml.TITLE_LAYOUT);
         rel(sb, "rId2", "slideLayout", "../slideLayouts/" + SlideXml.BLANK_LAYOUT);
         rel(sb, "rId3", "theme", "../theme/theme1.xml");
+        rel(sb, "rId4", "slideLayout", "../slideLayouts/" + SlideXml.TITLE_BODY_LAYOUT);
+        rel(sb, "rId5", "slideLayout", "../slideLayouts/" + SlideXml.TITLE_SLIDE_LAYOUT);
         return sb.append("</Relationships>").toString();
     }
 
     static String titleLayout() {
         return Ooxml.HEADER + "<p:sldLayout" + Ooxml.NAMESPACES + " type=\"titleOnly\" preserve=\"1\"><p:cSld name=\"Title Only\">"
-                + "<p:spTree>" + group() + "<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Title 1\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/>"
-                + "</p:cNvSpPr><p:nvPr><p:ph type=\"title\"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>"
-                + "<a:p><a:r><a:rPr lang=\"en-US\"/><a:t>Click to edit Master title style</a:t></a:r></a:p></p:txBody></p:sp>"
+                + "<p:spTree>" + group() + layoutPlaceholder(2, "Title 1", "<p:ph type=\"title\"/>",
+                        "Click to edit Master title style")
                 + "</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>";
+    }
+
+    static String titleBodyLayout() {
+        return Ooxml.HEADER + "<p:sldLayout" + Ooxml.NAMESPACES + " type=\"obj\" preserve=\"1\"><p:cSld name=\"Title and Content\">"
+                + "<p:spTree>" + group() + layoutPlaceholder(2, "Title 1", "<p:ph type=\"title\"/>",
+                        "Click to edit Master title style")
+                + layoutPlaceholder(3, "Content Placeholder 2", "<p:ph type=\"body\" idx=\"1\"/>", "Click to add Text")
+                + "</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>";
+    }
+
+    static String titleSlideLayout() {
+        return Ooxml.HEADER + "<p:sldLayout" + Ooxml.NAMESPACES + " type=\"title\" preserve=\"1\"><p:cSld name=\"Title Slide\">"
+                + "<p:spTree>" + group() + layoutPlaceholder(2, "Title 1", "<p:ph type=\"ctrTitle\"/>", "Click to add Title")
+                + layoutPlaceholder(3, "Subtitle 2", "<p:ph type=\"sub\" idx=\"1\"/>", "Click to add Subtitle")
+                + "</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>";
+    }
+
+    private static String layoutPlaceholder(int id, String name, String ph, String prompt) {
+        return "<p:sp><p:nvSpPr><p:cNvPr id=\"" + id + "\" name=\"" + name + "\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/>"
+                + "</p:cNvSpPr><p:nvPr>" + ph + "</p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>"
+                + "<a:p><a:r><a:rPr lang=\"en-US\"/><a:t>" + prompt + "</a:t></a:r></a:p></p:txBody></p:sp>";
     }
 
     static String blankLayout() {
@@ -188,6 +211,8 @@ final class PptxParts {
         override(sb, "/ppt/slideMasters/slideMaster1.xml", CT + "slideMaster+xml");
         override(sb, "/ppt/slideLayouts/" + SlideXml.TITLE_LAYOUT, CT + "slideLayout+xml");
         override(sb, "/ppt/slideLayouts/" + SlideXml.BLANK_LAYOUT, CT + "slideLayout+xml");
+        override(sb, "/ppt/slideLayouts/" + SlideXml.TITLE_BODY_LAYOUT, CT + "slideLayout+xml");
+        override(sb, "/ppt/slideLayouts/" + SlideXml.TITLE_SLIDE_LAYOUT, CT + "slideLayout+xml");
         override(sb, "/ppt/theme/theme1.xml", "application/vnd.openxmlformats-officedocument.theme+xml");
         override(sb, "/ppt/presProps.xml", CT + "presProps+xml");
         override(sb, "/ppt/viewProps.xml", CT + "viewProps+xml");

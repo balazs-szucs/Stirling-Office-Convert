@@ -28,6 +28,8 @@ public final class PptxWriter implements SlideSink {
     private Scripts.Profile scripts = new Scripts.Profile();
     private long width;
     private long height;
+    private float slideWidth;
+    private float slideHeight;
     private int firstPage;
     private int expected;
     private int slides;
@@ -47,6 +49,8 @@ public final class PptxWriter implements SlideSink {
     public void begin(float slideWidth, float slideHeight, int firstPage, int slideCount) {
         this.width = Ooxml.emu(slideWidth);
         this.height = Ooxml.emu(slideHeight);
+        this.slideWidth = slideWidth;
+        this.slideHeight = slideHeight;
         this.firstPage = firstPage;
         this.expected = slideCount;
     }
@@ -73,7 +77,7 @@ public final class PptxWriter implements SlideSink {
     @Override
     public void slide(Slide slide) throws IOException {
         slides++;
-        SlideXml xml = new SlideXml(slide, this::slideOf, fonts, scripts);
+        SlideXml xml = new SlideXml(slide, this::slideOf, fonts, scripts, slideWidth, slideHeight);
         String body = xml.xml(slide);
         entry("ppt/slides/slide" + slides + ".xml", body);
         entry("ppt/slides/_rels/slide" + slides + ".xml.rels", xml.rels().xml());
@@ -107,6 +111,10 @@ public final class PptxWriter implements SlideSink {
         entry("ppt/slideLayouts/_rels/" + SlideXml.TITLE_LAYOUT + ".rels", PptxParts.layoutRels());
         entry("ppt/slideLayouts/" + SlideXml.BLANK_LAYOUT, PptxParts.blankLayout());
         entry("ppt/slideLayouts/_rels/" + SlideXml.BLANK_LAYOUT + ".rels", PptxParts.layoutRels());
+        entry("ppt/slideLayouts/" + SlideXml.TITLE_BODY_LAYOUT, PptxParts.titleBodyLayout());
+        entry("ppt/slideLayouts/_rels/" + SlideXml.TITLE_BODY_LAYOUT + ".rels", PptxParts.layoutRels());
+        entry("ppt/slideLayouts/" + SlideXml.TITLE_SLIDE_LAYOUT, PptxParts.titleSlideLayout());
+        entry("ppt/slideLayouts/_rels/" + SlideXml.TITLE_SLIDE_LAYOUT + ".rels", PptxParts.layoutRels());
         entry("ppt/theme/theme1.xml", PptxParts.theme(heading, body));
         entry("ppt/presProps.xml", PptxParts.presProps());
         entry("ppt/viewProps.xml", PptxParts.viewProps());

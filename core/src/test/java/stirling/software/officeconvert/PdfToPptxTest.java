@@ -85,7 +85,8 @@ class PdfToPptxTest {
     void titleSlideKeepsItsBackgroundAndTitle() {
         String slide = part("ppt/slides/slide1.xml");
         assertTrue(slide.contains("<p:bg><p:bgPr><a:solidFill><a:srgbClr val=\"1F3864\"/>"), "coloured background");
-        assertTrue(slide.contains("<p:ph type=\"title\"/>"), "the title is the slide's title");
+        assertTrue(slide.contains("<p:ph type=\"ctrTitle\"/>"), "the centred title is the slide's centred title");
+        assertTrue(slide.contains("<p:ph type=\"sub\" idx=\"1\"/>"), "the line under it is the subtitle");
         assertTrue(slide.contains("Quarterly Review 0"));
         assertTrue(slide.contains("<a:srgbClr val=\"FFFFFF\"/>"), "white text");
     }
