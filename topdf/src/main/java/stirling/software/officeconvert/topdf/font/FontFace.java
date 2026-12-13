@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.topdf.font;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 
 public final class FontFace {
@@ -485,8 +486,43 @@ public final class FontFace {
     }
 
     public GlyphRun shape(String text, boolean rightToLeft) {
+        return shape(text, rightToLeft, 0);
+    }
+
+    /** Shapes {@code text}, substituting ligature glyphs of the classes in {@code ligatureMask}. */
+    public GlyphRun shape(String text, boolean rightToLeft, int ligatureMask) {
         Objects.requireNonNull(text, "text");
-        return Shaper.shape(this, symbols == null ? text : mappedText(text), rightToLeft);
+        return Shaper.shape(this, symbols == null ? text : mappedText(text), rightToLeft, ligatureMask);
+    }
+
+    /** True when this face ligates a sequence in {@code text} for a class in {@code ligatureMask}. */
+    public boolean ligates(String text, int ligatureMask) {
+        if (ligatureMask == 0 || text.length() < 2) {
+            return false;
+        }
+        int[] glyphs = new int[text.codePointCount(0, text.length())];
+        int m = 0;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            glyphs[m++] = ignorable(cp) || cp == SOFT_HYPHEN ? 0 : glyph(cp);
+            i += Character.charCount(cp);
+        }
+        return program.containsLigature(glyphs, ligatureMask);
+    }
+
+    /** True when this face has any ligature glyph for a class in {@code ligatureMask}. */
+    public boolean hasLigatures(int ligatureMask) {
+        if (ligatureMask == 0) {
+            return false;
+        }
+        for (List<int[]> entries : program.ligatures().values()) {
+            for (int[] e : entries) {
+                if ((e[0] & ligatureMask) != 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private String mappedText(String text) {

@@ -263,7 +263,8 @@ final class ParaItems {
                 part.level = bidi.getLevelAt(part.start);
                 part.rtl = (part.level & 1) == 1;
                 part.shaped = part.emoji != null || part.look.face().shapeable()
-                        && (FontFace.needsShaping(part.text) || part.rtl && !part.text.isBlank());
+                        && (FontFace.needsShaping(part.text) || part.rtl && !part.text.isBlank())
+                        || part.ligatures != 0 && !part.rtl && part.look.face().ligates(part.text, part.ligatures);
                 out.add(part);
                 from = k;
             }
@@ -438,8 +439,10 @@ final class ParaItems {
             it.link = link;
             it.lang = rp.lang;
             it.lineHeight = rp.lineHeight == null ? 0 : Math.max(0, Math.min(1584, rp.lineHeight));
-            it.shaped = it.emoji != null || box || FontFace.needsShaping(it.text) && f.shapeable();
+            it.ligatures = rp.ligatures == null ? 0 : rp.ligatures;
             it.rtl = BidiRuns.needed(it.text) && BidiRuns.baseRightToLeft(it.text);
+            it.shaped = it.emoji != null || box || FontFace.needsShaping(it.text) && f.shapeable()
+                    || it.ligatures != 0 && !it.rtl && f.ligates(it.text, it.ligatures);
             add(it);
             i = j;
         }

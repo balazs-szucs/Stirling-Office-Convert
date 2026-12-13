@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,6 +28,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 import org.apache.fontbox.ttf.CmapLookup;
 import org.apache.fontbox.ttf.CmapSubtable;
 import org.apache.fontbox.ttf.GlyphData;
+import org.apache.fontbox.ttf.GlyphSubstitutionTable;
 import org.apache.fontbox.ttf.GlyphTable;
 import org.apache.fontbox.ttf.HeaderTable;
 import org.apache.fontbox.ttf.HorizontalHeaderTable;
@@ -40,6 +42,8 @@ import org.apache.fontbox.ttf.TTFParser;
 import org.apache.fontbox.ttf.TTFTable;
 import org.apache.fontbox.ttf.TrueTypeCollection;
 import org.apache.fontbox.ttf.TrueTypeFont;
+import org.apache.fontbox.ttf.model.GsubData;
+import org.apache.fontbox.ttf.model.ScriptFeature;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
 
@@ -624,6 +628,238 @@ final class FontProgram {
             }
         }
         return p instanceof GposKerning g ? g.kerning(leftGlyph, rightGlyph) : 0;
+    }
+
+    private volatile Map<List<Integer>, List<int[]>> ligatureTable;
+
+    private volatile int ligatureLongest;
+
+    // Ligature substitutions by component glyph sequence; each entry is {Ligatures mask bit, ligature glyph}
+    Map<List<Integer>, List<int[]>> ligatures() {
+        Map<List<Integer>, List<int[]>> known = ligatureTable;
+        if (known == null) {
+            synchronized (this) {
+                known = ligatureTable;
+                if (known == null) {
+                    known = buildLigatures();
+                    ligatureTable = known;
+                }
+            }
+        }
+        return known;
+    }
+
+    int ligatureLongest() {
+        ligatures();
+        return ligatureLongest;
+    }
+
+    int ligatureGlyph(List<Integer> sequence, int mask) {
+        List<int[]> entries = ligatures().get(sequence);
+        if (entries == null) {
+            return 0;
+        }
+        for (int[] e : entries) {
+            if ((e[0] & mask) != 0) {
+                return e[1];
+            }
+        }
+        return 0;
+    }
+
+    boolean containsLigature(int[] glyphs, int mask) {
+        Map<List<Integer>, List<int[]>> table = ligatures();
+        if (table.isEmpty() || mask == 0) {
+            return false;
+        }
+        int max = ligatureLongest;
+        for (int i = 0; i + 1 < glyphs.length; i++) {
+            for (int len = Math.min(max, glyphs.length - i); len >= 2; len--) {
+                if (ligatureGlyph(sequence(glyphs, i, len), mask) > 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static List<Integer> sequence(int[] glyphs, int from, int length) {
+        List<Integer> seq = new ArrayList<>(length);
+        for (int i = from; i < from + length; i++) {
+            seq.add(glyphs[i]);
+        }
+        return seq;
+    }
+
+    private Map<List<Integer>, List<int[]>> buildLigatures() {
+        Map<List<Integer>, List<int[]>> table = new LinkedHashMap<>();
+        try {
+            gsubLigatures(table);
+        } catch (IOException | RuntimeException | LinkageError | InternalError ignored) {
+            // a font whose GSUB cannot be read still offers its cmap and glyph names below
+        }
+        cmapLigatures(table);
+        try {
+            namedLigatures(table);
+        } catch (IOException | RuntimeException | LinkageError | InternalError ignored) {
+            // the cmap entries above are the floor
+        }
+        int longest = 0;
+        Map<List<Integer>, List<int[]>> frozen = new LinkedHashMap<>();
+        for (Map.Entry<List<Integer>, List<int[]>> e : table.entrySet()) {
+            longest = Math.max(longest, e.getKey().size());
+            frozen.put(e.getKey(), Collections.unmodifiableList(e.getValue()));
+        }
+        ligatureLongest = longest;
+        return Collections.unmodifiableMap(frozen);
+    }
+
+    private void putLigature(Map<List<Integer>, List<int[]>> table, List<Integer> sequence, int bit, int glyph) {
+        if (glyph <= 0 || glyph >= glyphCount() || sequence.size() < 2 || sequence.size() > 8) {
+            return;
+        }
+        for (int g : sequence) {
+            if (g <= 0 || g >= glyphCount()) {
+                return;
+            }
+        }
+        List<int[]> entries = table.computeIfAbsent(List.copyOf(sequence), k -> new ArrayList<>());
+        for (int[] e : entries) {
+            if (e[0] == bit) {
+                return;
+            }
+        }
+        entries.add(new int[] {bit, glyph});
+    }
+
+    // GSUB ligature lookups (type 4) of the Latin and default scripts, by OpenType feature
+    private void gsubLigatures(Map<List<Integer>, List<int[]>> table) throws IOException {
+        if (entry.postScript()) {
+            return;
+        }
+        Object[][] features = {
+            {"liga", Ligatures.STANDARD},
+            {"clig", Ligatures.CONTEXTUAL},
+            {"hlig", Ligatures.HISTORICAL},
+            {"dlig", Ligatures.DISCRETIONARY},
+        };
+        try (Opened opened = open(entry)) {
+            GlyphSubstitutionTable gsub = opened.font().getGsub();
+            if (gsub == null) {
+                return;
+            }
+            for (String script : new String[] {"latn", "DFLT"}) {
+                GsubData data;
+                try {
+                    data = gsub.getGsubData(script);
+                } catch (RuntimeException | LinkageError e) {
+                    continue;
+                }
+                if (data == null) {
+                    continue;
+                }
+                for (Object[] f : features) {
+                    String tag = (String) f[0];
+                    int bit = (Integer) f[1];
+                    try {
+                        if (!data.isFeatureSupported(tag)) {
+                            continue;
+                        }
+                        ScriptFeature feature = data.getFeature(tag);
+                        if (feature == null) {
+                            continue;
+                        }
+                        for (List<Integer> seq : feature.getAllGlyphIdsForSubstitution()) {
+                            if (seq == null || seq.size() < 2) {
+                                continue;
+                            }
+                            Integer glyph = feature.getReplacementForGlyphs(seq);
+                            if (glyph != null) {
+                                putLigature(table, seq, bit, glyph);
+                            }
+                        }
+                    } catch (RuntimeException | LinkageError ignored) {
+                        // one unreadable feature must not lose the rest
+                    }
+                }
+            }
+        }
+    }
+
+    // The Unicode ligature block: many fonts carry fi and fl only there, with no GSUB rule for them
+    private void cmapLigatures(Map<List<Integer>, List<int[]>> table) {
+        Object[][] forms = {
+            {"ff", 0xFB00, Ligatures.STANDARD},
+            {"fi", 0xFB01, Ligatures.STANDARD},
+            {"fl", 0xFB02, Ligatures.STANDARD},
+            {"ffi", 0xFB03, Ligatures.STANDARD},
+            {"ffl", 0xFB04, Ligatures.STANDARD},
+            {"\u017Ft", 0xFB05, Ligatures.HISTORICAL},
+            {"st", 0xFB06, Ligatures.DISCRETIONARY},
+        };
+        for (Object[] form : forms) {
+            int glyph = glyph((Integer) form[1]);
+            if (glyph > 0) {
+                putLetters(table, (String) form[0], (Integer) form[2], glyph);
+            }
+        }
+    }
+
+    // Ligature glyphs known only by name (fi, f_i, f_f_i, ...), as in fonts without a cmap ligature
+    private void namedLigatures(Map<List<Integer>, List<int[]>> table) throws IOException {
+        if (entry.postScript()) {
+            return;
+        }
+        try (Opened opened = open(entry)) {
+            PostScriptTable post = opened.font().getPostScript();
+            String[] names = post == null ? null : post.getGlyphNames();
+            if (names == null) {
+                return;
+            }
+            int count = Math.min(names.length, glyphCount());
+            for (int g = 1; g < count; g++) {
+                String name = names[g];
+                if (name == null || name.startsWith("glyph") || name.startsWith("uni") || name.startsWith("u")) {
+                    continue;
+                }
+                int dot = name.indexOf('.');
+                String base = (dot > 0 ? name.substring(0, dot) : name).replace("_", "");
+                int bit;
+                String letters;
+                switch (base) {
+                    case "ff", "fi", "fl", "ffi", "ffl" -> {
+                        bit = Ligatures.STANDARD;
+                        letters = base;
+                    }
+                    case "st" -> {
+                        bit = Ligatures.DISCRETIONARY;
+                        letters = base;
+                    }
+                    case "longst" -> {
+                        bit = Ligatures.HISTORICAL;
+                        letters = "\u017Ft";
+                    }
+                    default -> {
+                        continue;
+                    }
+                }
+                putLetters(table, letters, bit, g);
+            }
+        }
+    }
+
+    private void putLetters(Map<List<Integer>, List<int[]>> table, String letters, int bit, int glyph) {
+        List<Integer> seq = new ArrayList<>(letters.codePointCount(0, letters.length()));
+        for (int i = 0; i < letters.length(); ) {
+            int cp = letters.codePointAt(i);
+            int component = glyph(cp);
+            if (component <= 0) {
+                return;
+            }
+            seq.add(component);
+            i += Character.charCount(cp);
+        }
+        putLigature(table, seq, bit, glyph);
     }
 
     private volatile int[] scripts;

@@ -43,6 +43,8 @@ final class Item {
 
     boolean shaped;
 
+    int ligatures;
+
     ColorEmoji emoji;
 
     float emojiAdvance;
@@ -78,6 +80,7 @@ final class Item {
         p.lang = lang;
         p.rtl = rtl;
         p.shaped = shaped;
+        p.ligatures = ligatures;
         p.emoji = emoji;
         p.emojiAdvance = emojiAdvance;
         p.emojiBox = emojiBox;
@@ -123,7 +126,7 @@ final class Item {
                     + look.style().charSpacing() * s.codePointCount(0, s.length());
         }
         if (shaped) {
-            GlyphRun run = look.face().shape(s, rtl);
+            GlyphRun run = look.face().shape(s, rtl, ligatures);
             return run.width(look.size()) * look.style().horizontalScale() / 100f
                     + look.style().charSpacing() * s.codePointCount(0, s.length());
         }

@@ -100,6 +100,11 @@ public final class GlyphRun {
         return new GlyphRun(face, text, rightToLeft, shaped, glyphs, x, y, clusters, advance, k);
     }
 
+    // This run with some glyph sequences replaced by single ligature glyphs, positions already adjusted
+    GlyphRun ligated(int[] glyphs, float[] x, float[] y, int[] clusters, float advance) {
+        return new GlyphRun(face, text, rightToLeft, true, glyphs, x, y, clusters, advance, stretch);
+    }
+
     /** The horizontal scale the glyphs are drawn at, 1 unless a stand-in keeps another font's widths. */
     public float stretch() {
         return stretch;
