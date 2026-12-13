@@ -42,7 +42,9 @@ writes is converted again by it. An output that exists already is left alone and
 <reason>` on stderr) unless `--overwrite` is given. A folder with nothing to convert is reported. The exit status is 0
 when everything converted, 1 when something failed or was skipped or a folder held nothing to convert, and 2 for a
 mistake in the arguments. Warnings (substituted fonts, skipped active content, pictures that could not be
-drawn) print to stderr as `warning: <file>: <message>` unless `-q`.
+drawn) print to stderr as `warning: <file>: <message>` unless `-q`. With `--strict` every output is still
+written, but the exit status is 3 instead of 0 when a converted file carried warnings (a failed or skipped
+file still gives 1); `--strict` goes with a plain conversion, not with `--pdfa`, `--line-art` or `--optimize`.
 The output file's extension picks the format: `.docx`, `.odt`, `.fodt`, `.xml` (flat ODT), `.rtf`, `.txt`,
 `.html`, `.json`, `.md`, `.epub`, `.azw3`, `.pptx`, `.odp`, `.ppt`, `.xlsx`, `.ods` or `.svg` (see Other formats). For a folder of PDFs, `--format ext` names it; `--sheets
 page|table|single` sets a spreadsheet's layout, and `--table-filter strict|balanced|lenient` how sure a grid must look before a sheet per table or a CSV keeps it (default balanced: strict leaves out more headers, letterheads and chart labels and the odd small table, lenient keeps nearly every table and more of those). Each file prints its time and the heap in use when it finished.

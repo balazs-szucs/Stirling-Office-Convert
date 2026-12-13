@@ -201,6 +201,34 @@ class MainTest {
         }
     }
 
+
+    @Test
+    void strictExitsThreeWhenAConversionCarriesWarnings() throws Exception {
+        Path clean = minimalDocx(dir.resolve("clean.docx"));
+        Path cleanPdf = dir.resolve("clean.pdf");
+        assertEquals(0, run(clean.toString(), "-o", cleanPdf.toString(), "--strict", "-q").code());
+        assertTrue(Files.size(cleanPdf) > 0);
+
+        Path warned = missingHeaderDocx(dir.resolve("warned.docx"));
+        Path warnedPdf = dir.resolve("warned.pdf");
+        assertEquals(0, run(warned.toString(), "-o", warnedPdf.toString(), "-q").code());
+        Result strict = run(warned.toString(), "-o", warnedPdf.toString(), "--strict", "-q", "--overwrite");
+        assertEquals(3, strict.code(), strict.err());
+        assertTrue(Files.size(warnedPdf) > 0, "strict still writes the output");
+
+        Path fonts = Files.createDirectory(dir.resolve("fonts"));
+        Files.write(fonts.resolve("broken.ttf"), new byte[0]);
+        Result fontStrict = run(clean.toString(), "-o", cleanPdf.toString(), "--strict", "--fonts", fonts.toString(),
+                "--overwrite");
+        assertEquals(3, fontStrict.code(), fontStrict.err());
+        assertTrue(fontStrict.err().contains("warning: fonts: ") && fontStrict.err().contains("broken.ttf"),
+                fontStrict.err());
+
+        Path broken = Files.writeString(dir.resolve("broken.docx"), "not a zip");
+        assertEquals(1, run(broken.toString(), "-o", dir.resolve("broken.pdf").toString(), "--strict", "-q").code());
+        assertUsage(run(cleanPdf.toString(), "--pdfa", "2b", "--strict"), "--strict");
+    }
+
     @Test
     void officeInputRejectsPdfOnlyOptions() throws Exception {
         Path docx = Files.writeString(dir.resolve("a.docx"), "x");
@@ -832,6 +860,35 @@ class MainTest {
 
     private static Path minimalDocx(Path file) throws IOException {
         return docx(file, "<w:p><w:r><w:t>Hello Word</w:t></w:r></w:p>");
+    }
+
+
+    // A document whose section names a header part the package does not hold: converting it warns
+    // that a referred-to part is missing, but still writes the body.
+    private static Path missingHeaderDocx(Path file) throws IOException {
+        try (OutputStream os = Files.newOutputStream(file); ZipOutputStream zip = new ZipOutputStream(os)) {
+            entry(zip, "[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                    + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                    + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                    + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+                    + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument"
+                    + ".wordprocessingml.document.main+xml\"/></Types>");
+            entry(zip, "_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                    + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                    + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+                    + "/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+            entry(zip, "word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                    + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                    + "<Relationship Id=\"rIdH\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+                    + "/header\" Target=\"header1.xml\"/></Relationships>");
+            entry(zip, "word/document.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                    + "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\""
+                    + " xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>"
+                    + "<w:p><w:r><w:t>Hello Word</w:t></w:r></w:p>"
+                    + "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rIdH\"/></w:sectPr>"
+                    + "</w:body></w:document>");
+        }
+        return file;
     }
 
     private static Path docx(Path file, String body) throws IOException {

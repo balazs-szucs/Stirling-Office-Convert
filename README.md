@@ -84,6 +84,7 @@ input names retain their extensions in the output name. A failure, skipped input
 | `--sheets page\|table\|single` | PDF-to-spreadsheet layout |
 | `--table-filter strict\|balanced\|lenient` | How sure a grid must look to get its own sheet or CSV; default balanced |
 | `--overwrite` | Replace existing output files |
+| `--strict` | Exit 3 (instead of 0) when a converted file carried warnings; outputs are still written |
 | `-q` | Quiet |
 
 The [usage guide](docs/usage.md#build-and-run) documents the remaining options and exit statuses.

@@ -115,6 +115,12 @@ class ArgsTest {
     }
 
     @Test
+    void strictIsAPlainFlag() throws Usage {
+        assertTrue(Args.parse(new String[] {"in.docx", "--strict"}).strict());
+        assertFalse(Args.parse(new String[] {"in.docx"}).strict());
+    }
+
+    @Test
     void pagesAndPicturesAreRead() throws Usage {
         Args a = Args.parse(new String[] {"in.pdf", "--pages", "2-", "--pictures", " LossLess "});
         assertEquals(2, a.first());

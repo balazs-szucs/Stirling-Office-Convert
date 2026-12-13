@@ -73,7 +73,8 @@ public final class Main {
             }
             if (!args.urls().isEmpty()) {
                 checkUrl(args);
-                return url(args.urls().get(0), args.output(), args.office(), args.web(), args.overwrite(), args.quiet());
+                return url(args.urls().get(0), args.output(), args.office(), args.web(), args.overwrite(), args.quiet(),
+                        args.strict());
             }
             batch = validate(args);
         } catch (Usage | IllegalArgumentException e) {
@@ -122,6 +123,9 @@ public final class Main {
             throw new Usage("--threshold, --edge-level, --window, --sauvola-k, --codec and --ink-colour go with --line-art");
         }
         Mode mode = mode(a.rewrites());
+        if (a.strict() && mode != Mode.CONVERT) {
+            throw new Usage("--strict goes with a plain conversion; --pdfa, --line-art and --optimize are separate runs");
+        }
         if ((a.effort() != null || a.keepPrivateData() || a.images() != null || a.grayscale())
                 && mode != Mode.OPTIMIZE) {
             throw new Usage("--effort, --keep-private-data, --image-dpi and --grayscale go with --optimize");
@@ -196,9 +200,16 @@ public final class Main {
         if (failures < 0) {
             return 1;
         }
-        if (!a.quiet() && (batch.mode() == Mode.PDFA || files.stream().anyMatch(Main::officeOrPage))) {
-            for (String problem : a.fonts().problems()) {
-                System.err.println("warning: fonts: " + oneLine(problem));
+        boolean strictWarnings = false;
+        if (batch.mode() == Mode.PDFA || files.stream().anyMatch(Main::officeOrPage)) {
+            List<String> problems = a.fonts().problems();
+            if (!a.quiet()) {
+                for (String problem : problems) {
+                    System.err.println("warning: fonts: " + oneLine(problem));
+                }
+            }
+            if (a.strict() && !problems.isEmpty()) {
+                strictWarnings = true;
             }
         }
         warmUp(files);
@@ -215,11 +226,14 @@ public final class Main {
                 System.err.println("SKIP " + in + ": " + oneLine(refusal));
                 continue;
             }
-            if (!convertOne(in, target, conversion, guard, a.quiet())) {
+            Outcome outcome = convertOne(in, target, conversion, guard, a.quiet());
+            if (outcome == null) {
                 failures++;
+            } else if (a.strict() && !outcome.warnings().isEmpty()) {
+                strictWarnings = true;
             }
         }
-        return failures == 0 ? 0 : 1;
+        return failures == 0 ? (strictWarnings ? 3 : 0) : 1;
     }
 
     private static int expand(Batch batch, List<Path> files) {
@@ -329,7 +343,8 @@ public final class Main {
         format.convert(pdf, target, settings);
     }
 
-    private static boolean convertOne(Path in, Path target, Conversion conversion, Guard guard, boolean quiet) {
+    // The conversion's outcome, or null when the file failed or was skipped by an exception here.
+    private static Outcome convertOne(Path in, Path target, Conversion conversion, Guard guard, boolean quiet) {
         resetPeaks();
         long start = System.nanoTime();
         try {
@@ -350,14 +365,14 @@ public final class Main {
                     System.err.println("note: " + in.getFileName() + ": " + oneLine(w));
                 }
             }
-            return true;
+            return outcome;
         } catch (IOException e) {
             System.err.println("FAIL " + in + ": " + oneLine(describe(e)));
         } catch (RuntimeException | OutOfMemoryError e) {
             System.err.println("FAIL " + in + ": unexpected " + e);
             e.printStackTrace();
         }
-        return false;
+        return null;
     }
 
     private static void resetPeaks() {
@@ -418,7 +433,7 @@ public final class Main {
     }
 
     private static int url(String url, Path target, OfficeToPdf.Options office, WebAssets.Access web, boolean overwrite,
-            boolean quiet) {
+            boolean quiet, boolean strict) {
         if (Files.exists(target) && !overwrite) {
             System.err.println("SKIP " + url + ": " + target + " exists; --overwrite replaces it");
             return 1;
@@ -436,7 +451,7 @@ public final class Main {
                     System.err.println("warning: " + oneLine(w));
                 }
             }
-            return 0;
+            return strict && !result.warnings().isEmpty() ? 3 : 0;
         } catch (IOException e) {
             System.err.println("FAIL " + url + ": " + oneLine(describe(e)));
             return 1;
@@ -524,16 +539,16 @@ public final class Main {
                 "Usage: office-convert <in.pdf|dir>... [-o out.docx|dir] [--format ext] [--sheets page|table|single]"
                         + " [--table-filter strict|balanced|lenient] [--pages a-b] [--no-tables] [--dpi n]"
                         + " [--password p] [--picture-fallback]"
-                        + " [--pictures compact|lossless] [--no-chapters] [--device tablet|kindle] [--overwrite] [-q]"
+                        + " [--pictures compact|lossless] [--no-chapters] [--device tablet|kindle] [--overwrite] [--strict] [-q]"
                         + System.lineSeparator()
                         + "       office-convert <in.docx|in.pptx|in.xlsx|in.doc|in.rtf|in.xls|in.ppt|in.odt|in.ods|in.odp|in.txt|in.csv|in.html|in.json|dir>..."
                         + " [-o out.pdf|dir] [--format pdf] [--password p]"
                         + " [--max-pages n (default 10000, 0 = all)] [--timeout s (default 300, 0 = none)]"
                         + " [--fonts dir]... [--font-map Family=Installed]... [--font-width Family=scale]..."
-                        + " [--no-system-fonts] [--allow-packages] [--allow-local-files] [--toc] [--page-numbers] [--zoom n] [--attach-files [--attachment-limit MB[,MB]]] [--overwrite] [-q]"
+                        + " [--no-system-fonts] [--allow-packages] [--allow-local-files] [--toc] [--page-numbers] [--zoom n] [--attach-files [--attachment-limit MB[,MB]]] [--overwrite] [--strict] [-q]"
                         + System.lineSeparator()
                         + "       office-convert <http(s)://url> -o out.pdf --allow-network [--follow-redirects] [--allow-cookies]"
-                        + " [--allow-private-addresses] [--timeout s] [--overwrite] [-q]; an HTML file with"
+                        + " [--allow-private-addresses] [--timeout s] [--overwrite] [--strict] [-q]; an HTML file with"
                         + " --allow-network --fetch-linked draws http(s) pictures, style sheets and fonts it links"
                         + System.lineSeparator()
                         + "       office-convert <in.pdf|dir>... --pdfa 1a|1b|2a|2b|2u|3a|3b|3u|4 [-o out.pdf|dir] [--password p]"
@@ -618,7 +633,10 @@ public final class Main {
                         + " An input is never overwritten: an output that would take an input's name keeps that input's"
                         + " extension instead (b.docx.pdf), and nothing written in a run is converted again by it."
                         + System.lineSeparator()
+                        + "--strict still writes every output, but exits 3 instead of 0 when a converted file carried"
+                        + " warnings; a failed or skipped file still exits 1."
+                        + System.lineSeparator()
                         + "Exit status: 0 all converted, 1 some failed or were skipped or a folder held nothing to convert,"
-                        + " 2 a mistake in the arguments.");
+                        + " 2 a mistake in the arguments, 3 with --strict all converted but at least one carried warnings.");
     }
 }
