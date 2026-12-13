@@ -100,7 +100,7 @@ final class GlyphCollector extends PDFStreamEngine {
         void accept(int pageIndex, PDPage page, List<RawGlyph> glyphs, int firstAnnotationSeq) throws IOException;
     }
 
-    record RawGlyph(Glyph glyph, int direction, boolean invisible, float originX, float originY) {}
+    record RawGlyph(Glyph glyph, int direction, boolean invisible, boolean clip, float originX, float originY) {}
 
     private static final String HIDDEN = new String(new char[] {'\uFFFC'});
 
@@ -517,7 +517,7 @@ final class GlyphCollector extends PDFStreamEngine {
         float hi = upright ? s.hi : -Float.MAX_VALUE;
         for (RawGlyph r : span) {
             Glyph g = r.glyph();
-            if (r.direction() != main.direction() || r.invisible() != main.invisible()
+            if (r.direction() != main.direction() || r.invisible() != main.invisible() || r.clip() != main.clip()
                     || Math.abs(g.baseline - m.baseline) > 0.9f * Math.max(g.size, m.size)) {
                 return false;
             }
@@ -540,7 +540,7 @@ final class GlyphCollector extends PDFStreamEngine {
                 m.spaceWidth, m.bold, m.italic);
         merged.hscale = m.hscale;
         span.clear();
-        current.add(new RawGlyph(merged, main.direction(), main.invisible(), main.originX(), main.originY()));
+        current.add(new RawGlyph(merged, main.direction(), main.invisible(), main.clip(), main.originX(), main.originY()));
         return true;
     }
 
@@ -565,7 +565,8 @@ final class GlyphCollector extends PDFStreamEngine {
             RawGlyph r = glyphs.get(i);
             if (r.invisible() && clips.painted(r.glyph())) {
                 Glyph g = recoloured(r.glyph(), clips.colour(r.glyph()));
-                glyphs.set(i, new RawGlyph(g, r.direction(), false, r.originX(), r.originY()));
+                g.clipOnly = false;
+                glyphs.set(i, new RawGlyph(g, r.direction(), false, false, r.originX(), r.originY()));
             }
         }
     }
@@ -651,7 +652,7 @@ final class GlyphCollector extends PDFStreamEngine {
                 }
                 RawGlyph base = glyphs.get(j);
                 glyphs.set(j, new RawGlyph(g.withText(Normalizer.normalize(g.text + accent, Normalizer.Form.NFC)),
-                        base.direction(), base.invisible(), base.originX(), base.originY()));
+                        base.direction(), base.invisible(), base.clip(), base.originX(), base.originY()));
                 alternatives.remove(g);
             }
             drop.add(i);
@@ -699,7 +700,7 @@ final class GlyphCollector extends PDFStreamEngine {
         }
         glyphs.removeIf(r -> privateUse(r.glyph().text) && stackedOnAny(r.glyph(), byLeft));
         glyphs.replaceAll(r -> r.glyph().text.equals(RADICAL_BOTTOM)
-                ? new RawGlyph(r.glyph().withText("\u221A"), r.direction(), r.invisible(), r.originX(), r.originY())
+                ? new RawGlyph(r.glyph().withText("\u221A"), r.direction(), r.invisible(), r.clip(), r.originX(), r.originY())
                 : r);
     }
 
@@ -758,7 +759,7 @@ final class GlyphCollector extends PDFStreamEngine {
                 String composed = WordContext.composed(base.glyph(), mark);
                 if (composed != null) {
                     glyphs.set(j, new RawGlyph(base.glyph().withText(composed), base.direction(), base.invisible(),
-                            base.originX(), base.originY()));
+                            base.clip(), base.originX(), base.originY()));
                     alternatives.remove(base.glyph());
                     glyphs.remove(i);
                     i--;
@@ -785,7 +786,7 @@ final class GlyphCollector extends PDFStreamEngine {
             }
             String chosen = WordContext.choose(plain, i, alternative, alternatives);
             if (!chosen.equals(r.glyph().text)) {
-                glyphs.set(i, new RawGlyph(r.glyph().withText(chosen), r.direction(), r.invisible(), r.originX(),
+                glyphs.set(i, new RawGlyph(r.glyph().withText(chosen), r.direction(), r.invisible(), r.clip(), r.originX(),
                         r.originY()));
             }
         }
@@ -919,7 +920,9 @@ final class GlyphCollector extends PDFStreamEngine {
         } else if (BARS.contains(unicode)) {
             bars.add(g);
         }
-        if (mode == RenderingMode.NEITHER_CLIP) {
+        boolean clip = mode == RenderingMode.NEITHER_CLIP;
+        if (clip) {
+            g.clipOnly = true;
             clips.clip(g);
         }
         Matrix tm = tp.getTextMatrix();
@@ -931,6 +934,7 @@ final class GlyphCollector extends PDFStreamEngine {
                         g,
                         Math.floorMod(Math.round(tp.getDir()), 360),
                         invisible,
+                        clip,
                         tm.getTranslateX(),
                         tm.getTranslateY()));
     }

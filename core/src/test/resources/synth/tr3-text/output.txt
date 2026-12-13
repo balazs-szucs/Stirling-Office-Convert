@@ -1,0 +1,3 @@
+VISIBLEPRINTEDHEAD visible line.
+OCRINVISIBLEMARK first part of the scanned paragraph continues here.
+SECONDOCRPARA end of invisible text.

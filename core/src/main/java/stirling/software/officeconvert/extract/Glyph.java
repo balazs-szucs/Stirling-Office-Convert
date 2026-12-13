@@ -30,6 +30,9 @@ public final class Glyph {
 
     public boolean invisible;
 
+    // Tr 7 (invisible-clip) glyph that no later paint filled: its letters only shaped a clip.
+    public boolean clipOnly;
+
     public IconShape icon;
 
     public String math;
@@ -78,6 +81,7 @@ public final class Glyph {
         g.vertAlign = vertAlign;
         g.hscale = hscale;
         g.invisible = invisible;
+        g.clipOnly = clipOnly;
         g.icon = icon == null ? null : new IconShape(icon.scaled(k), icon.rgb(), icon.key() + "|" + k);
         g.math = math;
         g.hang = hang * k;
@@ -105,6 +109,7 @@ public final class Glyph {
         g.hscale = hscale;
         g.upright = upright;
         g.invisible = invisible;
+        g.clipOnly = clipOnly;
         g.icon = icon;
         g.math = math;
         g.hang = hang;

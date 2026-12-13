@@ -115,6 +115,7 @@ public final class PageReader {
         for (RawGlyph r : raw) {
             Glyph g = k == 1 ? r.glyph() : r.glyph().scaled(k);
             g.invisible = r.invisible();
+            g.clipOnly = r.clip();
             if (r.direction() != direction) {
                 turnedRaw.add(r);
                 turned.add(g);
@@ -200,6 +201,7 @@ public final class PageReader {
         moved.vertAlign = Math.floorMod(r.direction() - direction, 360);
         moved.hscale = g.hscale;
         moved.invisible = g.invisible;
+        moved.clipOnly = g.clipOnly;
         return moved;
     }
 

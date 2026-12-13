@@ -129,6 +129,7 @@ record PageFit(float scale, float dx, float dy) {
             s.vertAlign = g.vertAlign;
             s.hscale = g.hscale;
             s.invisible = g.invisible;
+            s.clipOnly = g.clipOnly;
             if (g.icon != null) {
                 GeneralPath outline = new GeneralPath(g.icon.outline());
                 outline.transform(AffineTransform.getScaleInstance(scale, scale));

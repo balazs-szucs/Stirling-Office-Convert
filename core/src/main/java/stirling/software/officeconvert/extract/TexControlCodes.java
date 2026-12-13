@@ -75,7 +75,8 @@ final class TexControlCodes {
             boolean after = i + 1 < glyphs.size() && letterAt(glyphs.get(i + 1).glyph(), g, false);
             String text = text(code, before, after);
             if (text != null) {
-                glyphs.set(kept++, new RawGlyph(g.withText(text), r.direction(), r.invisible(), r.originX(), r.originY()));
+                glyphs.set(kept++, new RawGlyph(g.withText(text), r.direction(), r.invisible(), r.clip(),
+                        r.originX(), r.originY()));
             }
         }
         glyphs.subList(kept, glyphs.size()).clear();

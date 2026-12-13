@@ -35,6 +35,8 @@ final class DropCaps {
             float width = cap.width * k;
             Glyph moved = new Glyph(cap.text, first.x - width, width, first.baseline, first.size, cap.ascent * k,
                     cap.descent * k, cap.font, cap.rgb, first.seq, first.spaceWidth, cap.bold, cap.italic);
+            moved.invisible = cap.invisible;
+            moved.clipOnly = cap.clipOnly;
             if (out == null) {
                 out = new ArrayList<>(glyphs);
             }

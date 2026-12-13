@@ -44,10 +44,13 @@ class ClipTextTest {
     }
 
     @Test
-    void invisibleTextStaysOut() throws IOException {
+    void invisibleTextIsReadAsText() throws IOException {
+        // Tr 3 is how OCR layers carry their text: it is read as text even beside visible
+        // glyphs, unlike Tr 7 clip text that nothing painted (above) or OC-off layers.
         String text = text("BT /F1 18 Tf 3 Tr 72 700 Td (Not drawn) Tj ET 1 0 0 rg 60 690 400 30 re f Q"
                 + " BT /F1 12 Tf 0 Tr 72 600 Td (Body) Tj ET");
-        assertFalse(text.contains("Not drawn"), text);
+        assertTrue(text.contains("Not drawn"), text);
+        assertTrue(text.contains("Body"), text);
     }
 
     @Test

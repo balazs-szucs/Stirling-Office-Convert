@@ -31,7 +31,7 @@ final class RotatedText {
         for (boolean upright : new boolean[] {false, true}) {
             Map<Integer, List<Glyph>> byDirection = new TreeMap<>();
             for (Glyph g : rotated) {
-                if ((g.vertAlign == 90 || g.vertAlign == 180 || g.vertAlign == 270) && g.upright == upright) {
+                if (!g.clipOnly && (g.vertAlign == 90 || g.vertAlign == 180 || g.vertAlign == 270) && g.upright == upright) {
                     byDirection.computeIfAbsent(g.vertAlign, k -> new ArrayList<>()).add(upright(g, pageW, pageH));
                 }
             }
@@ -72,6 +72,7 @@ final class RotatedText {
                 g.spaceWidth, g.bold, g.italic);
         up.hscale = g.hscale;
         up.invisible = g.invisible;
+        up.clipOnly = g.clipOnly;
         return up;
     }
 

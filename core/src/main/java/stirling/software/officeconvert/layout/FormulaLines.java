@@ -1762,6 +1762,8 @@ final class FormulaLines {
                     seq++, model.spaceWidth, src.bold, t.source() != null && src.italic);
             g.vertAlign = Integer.signum(t.level());
             g.link = src.link;
+            g.invisible = src.invisible;
+            g.clipOnly = src.clipOnly;
             if (t.space() && !out.isEmpty()) {
                 out.set(out.size() - 1, widened(out.getLast(), w));
             } else if (!t.space()) {
@@ -1777,6 +1779,8 @@ final class FormulaLines {
                 g.seq, g.spaceWidth, g.bold, g.italic);
         w.vertAlign = g.vertAlign;
         w.link = g.link;
+        w.invisible = g.invisible;
+        w.clipOnly = g.clipOnly;
         return w;
     }
 }
