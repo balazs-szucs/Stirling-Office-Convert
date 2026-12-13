@@ -1,14 +1,18 @@
 package stirling.software.officeconvert.topdf.docx;
 
+import java.awt.Color;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 import stirling.software.officeconvert.topdf.field.EqField;
+import stirling.software.officeconvert.topdf.font.FontFace;
 import stirling.software.officeconvert.topdf.io.ActiveContent;
 import stirling.software.officeconvert.topdf.io.Relationship;
+import stirling.software.officeconvert.topdf.pdf.TextStyle;
 
 final class ContentReader {
 
@@ -273,6 +277,7 @@ final class ContentReader {
                     }
                 }
                 case "w:br", "w:cr", "w:tab" -> runChild(k, paraRun, out, link);
+                case "w:ruby" -> runChild(k, paraRun, out, link);
                 default -> {
                 }
             }
@@ -805,15 +810,372 @@ final class ContentReader {
             }
             case "w:ptab" -> out.add(new Inline.PTab(k.attr("alignment", "left"), k.attr("relativeTo", "margin"),
                     TabStop.leader(k.attr("leader")), rp));
+            case "w:ruby" -> ruby(k, rp, out, link);
+            default -> {
+            }
+        }
+    }
+
+    // Ruby: the annotation (furigana, pinyin) is set smaller above its base text as one unbreakable cell,
+    // sized by rubyPr/w:sz when present and half the base size otherwise; the cell grows its line above
+    // the shared baseline, like an inline equation. Only the base counts for line breaking, so extraction
+    // reads the annotation and its base side by side at the base's place in the paragraph
+    private record RubySeg(String text, RunProps rp, Float directSize) {}
+
+    private record RubyPiece(String text, TextStyle style, float ascent,
+            float descent, float width) {}
+
+    private record RubyRow(List<RubyPiece> pieces, float width, float ascent, float descent) {}
+
+    private void ruby(XEl k, RunProps rp, List<Inline> out, Inline.Link link) {
+        if (rp.hidden()) {
+            return;
+        }
+        XEl baseEl = k.child("w:rubyBase");
+        XEl textEl = k.child("w:rubyText");
+        if (textEl == null) {
+            textEl = k.child("w:rubytext");
+        }
+        List<RubySeg> baseSegs = rubySegments(baseEl, rp);
+        List<RubySeg> rubySegs = rubySegments(textEl, rp);
+        if (rubySegs.isEmpty()) {
+            if (baseEl != null) {
+                inline(baseEl.kids, out, rp, link);
+            }
+            return;
+        }
+        Float rubySize = rubyPrSize(k);
+        if (baseSegs.isEmpty()) {
+            RunProps plain = rp.copy();
+            plain.size = rubySize != null ? rubySize : halfSize(rp.fontSize());
+            plain.sizeCs = plain.size;
+            plain.vertAlign = null;
+            plain.position = null;
+            inline(textEl.kids, out, plain, link);
+            return;
+        }
+        Fonts fonts = drawings.fonts();
+        if (fonts != null) {
+            try {
+                MathBox box = rubyBox(baseSegs, rubySegs, rubyAlign(k), rubySize, fonts, link);
+                if (box != null && box.width > 0.1f && Float.isFinite(box.width) && Float.isFinite(box.ascent)
+                        && Float.isFinite(box.descent)) {
+                    Drawing d = new Drawing();
+                    d.inline = true;
+                    d.wrap = "inline";
+                    d.width = box.width;
+                    d.height = Math.max(0.1f, box.ascent + box.descent);
+                    d.baselineDepth = Math.max(0, box.descent);
+                    d.graphic = new Drawing.MathGraphic(box);
+                    out.add(new Inline.Obj(d, rp, link));
+                    return;
+                }
+            } catch (RuntimeException e) {
+                // fall through to the inline reading-order fallback below
+            }
+        }
+        rubyFallback(baseEl, textEl, rp, out, link, rubySize);
+    }
+
+    private void rubyFallback(XEl baseEl, XEl textEl, RunProps rp, List<Inline> out, Inline.Link link,
+            Float rubySize) {
+        if (textEl != null) {
+            RunProps small = rp.copy();
+            small.size = rubySize != null ? rubySize : halfSize(rp.fontSize());
+            small.sizeCs = small.size;
+            small.vertAlign = "superscript";
+            small.position = null;
+            inline(textEl.kids, out, small, link);
+        }
+        if (baseEl != null) {
+            inline(baseEl.kids, out, rp, link);
+        }
+    }
+
+    private static float halfSize(float size) {
+        return Math.max(0.5f, Math.round(size * 0.5f * 2) / 2f);
+    }
+
+    private static Float rubyPrSize(XEl ruby) {
+        XEl pr = ruby.child("w:rubyPr");
+        if (pr == null) {
+            return null;
+        }
+        Float s = halfPoints(pr.child("w:sz"));
+        if (s == null) {
+            XEl rPr = pr.child("w:rPr");
+            s = rPr == null ? null : halfPoints(rPr.child("w:sz"));
+        }
+        return s != null && s > 0 ? Math.min(1638, s) : null;
+    }
+
+    private static Float halfPoints(XEl sz) {
+        if (sz == null) {
+            return null;
+        }
+        return Ooxml.halfPoints(sz.val());
+    }
+
+    private static String rubyAlign(XEl ruby) {
+        XEl pr = ruby.child("w:rubyPr");
+        XEl align = pr == null ? null : pr.child("w:rubyAlign");
+        String v = align == null ? null : align.val();
+        if (v == null) {
+            return "center";
+        }
+        v = v.toLowerCase(Locale.ROOT);
+        return switch (v) {
+            case "left", "center", "distribute", "right" -> v;
+            default -> "center";
+        };
+    }
+
+    private List<RubySeg> rubySegments(XEl container, RunProps rp) {
+        List<RubySeg> segs = new ArrayList<>();
+        if (container != null) {
+            rubyWalk(container.kids, rp, segs, 0);
+        }
+        return segs;
+    }
+
+    private void rubyWalk(List<XEl> kids, RunProps rp, List<RubySeg> segs, int depth) {
+        if (depth > MAX_DEPTH) {
+            return;
+        }
+        for (XEl e : kids) {
+            switch (e.name) {
+                case "w:r" -> {
+                    XEl rPr = e.child("w:rPr");
+                    RunProps rrp = runProps(rPr, rp);
+                    Float direct = rPr == null ? null : RunProps.parse(rPr, pkg.theme).size;
+                    for (XEl c : e.kids) {
+                        if (!c.is("w:rPr")) {
+                            rubyRunChild(c, rrp, direct, segs, depth);
+                        }
+                    }
+                }
+                case "w:ruby" -> {
+                    XEl b = e.child("w:rubyBase");
+                    if (b != null) {
+                        rubyWalk(b.kids, rp, segs, depth + 1);
+                    }
+                }
+                case "w:sdt" -> {
+                    XEl content = e.child("w:sdtContent");
+                    if (content != null) {
+                        rubyWalk(content.kids, rp, segs, depth + 1);
+                    }
+                }
+                case "w:hyperlink", "w:ins", "w:moveTo", "w:smartTag", "w:customXml", "w:dir", "w:bdo" ->
+                        rubyWalk(e.kids, rp, segs, depth + 1);
+                default -> {
+                }
+            }
+        }
+    }
+
+    private void rubyRunChild(XEl c, RunProps rp, Float direct, List<RubySeg> segs, int depth) {
+        if (rp.hidden()) {
+            return;
+        }
+        switch (c.name) {
+            case "w:t" -> rubySeg(clean(preserve(c)), rp, direct, segs);
+            case "w:tab", "w:br", "w:cr" -> rubySeg(" ", rp, direct, segs);
+            case "w:noBreakHyphen" -> rubySeg("\u2011", rp, direct, segs);
+            case "w:softHyphen" -> rubySeg("\u00AD", rp, direct, segs);
+            case "w:sym" -> {
+                String ch = symChar(c);
+                if (ch != null) {
+                    RunProps sym = rp.copy();
+                    String font = c.attr("font");
+                    if (font != null) {
+                        sym.ascii = font;
+                        sym.hAnsi = font;
+                        sym.eastAsia = font;
+                        sym.cs = font;
+                        sym.asciiTheme = null;
+                        sym.hAnsiTheme = null;
+                        sym.eastAsiaTheme = null;
+                        sym.csTheme = null;
+                    }
+                    rubySeg(ch, sym, direct, segs);
+                }
+            }
             case "w:ruby" -> {
-                XEl base = k.child("w:rubyBase");
-                if (base != null) {
-                    inline(base.kids, out, rp, link);
+                XEl b = c.child("w:rubyBase");
+                if (b != null && depth <= MAX_DEPTH) {
+                    rubyWalk(b.kids, rp, segs, depth + 1);
                 }
             }
             default -> {
             }
         }
+    }
+
+    private static String symChar(XEl k) {
+        String ch = k.attr("char");
+        if (ch == null) {
+            return null;
+        }
+        int code;
+        try {
+            code = Integer.parseInt(ch.trim(), 16);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        return code <= 0 || code > 0xFFFF ? null : String.valueOf((char) code);
+    }
+
+    private static void rubySeg(String text, RunProps rp, Float direct, List<RubySeg> segs) {
+        if (!text.isEmpty()) {
+            segs.add(new RubySeg(text, rp, direct));
+        }
+    }
+
+    private MathBox rubyBox(List<RubySeg> baseSegs, List<RubySeg> rubySegs, String align, Float rubySize,
+            Fonts fonts, Inline.Link link) {
+        long count = 0;
+        for (RubySeg s : baseSegs) {
+            count += s.text().length();
+        }
+        for (RubySeg s : rubySegs) {
+            count += s.text().length();
+        }
+        if (count <= 0 || count > 20_000) {
+            return null;
+        }
+        RubyRow baseRow = rubyRow(baseSegs, fonts, link);
+        float baseSize = baseSegs.get(0).rp().fontSize();
+        List<RubySeg> sized = new ArrayList<>(rubySegs.size());
+        for (RubySeg s : rubySegs) {
+            RunProps rp = s.rp().copy();
+            rp.vertAlign = null;
+            rp.position = null;
+            if (s.directSize() == null) {
+                rp.size = rubySize != null ? rubySize : halfSize(s.rp().fontSize());
+                rp.sizeCs = rp.size;
+            }
+            sized.add(new RubySeg(s.text(), rp, s.directSize()));
+        }
+        RubyRow rubyRow = rubyRow(sized, fonts, link);
+        if (baseRow.width <= 0 || rubyRow.width <= 0) {
+            return null;
+        }
+        float cell = Math.max(baseRow.width, rubyRow.width);
+        float gap = Math.max(0.5f, Math.min(4f, baseSize * 0.06f));
+        MathBox out = new MathBox();
+        float rubyY = -(baseRow.ascent() + gap + rubyRow.descent());
+        boolean distribute = align.equals("distribute") && cell > rubyRow.width() + 0.01f;
+        float rubyX = distribute ? 0 : switch (align) {
+            case "left" -> 0;
+            case "right" -> cell - rubyRow.width();
+            default -> (cell - rubyRow.width()) / 2;
+        };
+        MathBox rubyBox = rubyPlaced(rubyRow, rubyX, distribute ? cell : rubyRow.width());
+        out.place(rubyBox, 0, rubyY);
+        float baseX = align.equals("left") ? 0
+                : align.equals("right") ? cell - baseRow.width() : (cell - baseRow.width()) / 2;
+        out.place(rubyPlaced(baseRow, baseX, baseRow.width()), 0, 0);
+        out.width = cell;
+        out.ascent = -rubyY + rubyRow.ascent();
+        out.descent = baseRow.descent();
+        return out;
+    }
+
+    private RubyRow rubyRow(List<RubySeg> segs, Fonts fonts, Inline.Link link) {
+        List<RubyPiece> pieces = new ArrayList<>();
+        float ascent = 0;
+        float descent = 0;
+        StringBuilder text = null;
+        TextStyle style = null;
+        float pieceAsc = 0;
+        float pieceDesc = 0;
+        for (RubySeg seg : segs) {
+            String s = seg.text();
+            if (Boolean.TRUE.equals(seg.rp().caps)) {
+                s = s.toUpperCase(Locale.ROOT);
+            }
+            for (int i = 0; i < s.length();) {
+                int cp = s.codePointAt(i);
+                int n = Character.charCount(cp);
+                Fonts.Slot slot = Fonts.slot(cp, seg.rp());
+                boolean cs = slot == Fonts.Slot.COMPLEX;
+                boolean bold = cs ? Boolean.TRUE.equals(seg.rp().boldCs != null ? seg.rp().boldCs : seg.rp().bold)
+                        : seg.rp().isBold();
+                boolean italic = cs
+                        ? Boolean.TRUE.equals(seg.rp().italicCs != null ? seg.rp().italicCs : seg.rp().italic)
+                        : seg.rp().isItalic();
+                FontFace face = fonts.face(fonts.family(seg.rp(), slot),
+                        bold, italic);
+                boolean neutral = cp == ' ' || cp == 0x00A0 || cp == 0x00AD || cp == 0x200B
+                        || Character.getType(cp) == Character.FORMAT;
+                if (!neutral && !face.covers(cp)) {
+                    face = fonts.fallback(cp, face);
+                }
+                float nominal = cs ? seg.rp().fontSizeCs() : seg.rp().fontSize();
+                RunProps rp = seg.rp().copy();
+                rp.vertAlign = null;
+                rp.position = null;
+                Look look = Look.of(face, rp, nominal, link, Color.BLACK, fonts.emulation(face));
+                if (style == null || !style.equals(look.style())) {
+                    if (text != null && text.length() > 0) {
+                        String t = text.toString();
+                        pieces.add(new RubyPiece(t, style, pieceAsc, pieceDesc, style.width(t)));
+                    }
+                    text = new StringBuilder();
+                    style = look.style();
+                    pieceAsc = 0;
+                    pieceDesc = 0;
+                }
+                text.appendCodePoint(cp);
+                pieceAsc = Math.max(pieceAsc, look.ascent());
+                pieceDesc = Math.max(pieceDesc, look.descent());
+                ascent = Math.max(ascent, look.ascent());
+                descent = Math.max(descent, look.descent());
+                i += n;
+            }
+        }
+        if (text != null && text.length() > 0) {
+            String t = text.toString();
+            pieces.add(new RubyPiece(t, style, pieceAsc, pieceDesc, style.width(t)));
+        }
+        float width = 0;
+        for (RubyPiece p : pieces) {
+            width += p.width();
+        }
+        return new RubyRow(pieces, width, ascent, descent);
+    }
+
+    private MathBox rubyPlaced(RubyRow row, float x0, float targetWidth) {
+        MathBox box = new MathBox();
+        box.width = targetWidth;
+        box.ascent = row.ascent();
+        box.descent = row.descent();
+        float x = x0;
+        if (targetWidth > row.width() + 0.01f) {
+            // distribute: stretch the annotation across the wider base, one glyph at a time
+            int glyphs = 0;
+            for (RubyPiece p : row.pieces()) {
+                glyphs += p.text().codePointCount(0, p.text().length());
+            }
+            float extra = glyphs > 1 ? (targetWidth - row.width()) / (glyphs - 1) : 0;
+            for (RubyPiece p : row.pieces()) {
+                for (int i = 0; i < p.text().length();) {
+                    int cp = p.text().codePointAt(i);
+                    int n = Character.charCount(cp);
+                    String ch = p.text().substring(i, i + n);
+                    box.ops.add(new Op.Text(x, 0, ch, p.style()));
+                    x += p.style().width(ch) + extra;
+                    i += n;
+                }
+            }
+            return box;
+        }
+        for (RubyPiece p : row.pieces()) {
+            box.ops.add(new Op.Text(x, 0, p.text(), p.style()));
+            x += p.width();
+        }
+        return box;
     }
 
     private static String preserve(XEl t) {
