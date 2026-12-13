@@ -105,10 +105,24 @@ public final class LineBuilder {
                 if (prev.vertAlign != g.vertAlign && gap > 0.05f * size) {
                     threshold = Math.min(threshold, 0.18f * size);
                 }
-                if (ideographic(prev) != ideographic(g)) {
-                    threshold = Math.max(threshold, 0.3f * size);
+                boolean split;
+                if (cjk(prev) && cjk(g)) {
+                    // A gap between two CJK glyphs is justification or font-switch spacing, never a word
+                    // space on its own (MuPDF's stext device likewise adds no space after a CJK character);
+                    // only a space glyph in the source separates CJK words. Hangul is not covered here:
+                    // Korean is a spaced script, so a gap between Hangul syllables can be a word boundary.
+                    split = spaceBetween && gap > -0.05f * size;
+                } else {
+                    if (ideographic(prev) && !ideographic(g)) {
+                        // After an ideographic glyph only a large gap (a full space, not font-switch
+                        // spacing) ends the word: script-run segmentation at the boundary.
+                        threshold = Math.max(threshold, 0.3f * size);
+                    }
+                    // Before an ideographic glyph (Latin/digit/Hangul into Han or kana) the ordinary
+                    // word-gap threshold applies, so a gap that would separate two Latin words also
+                    // separates a Latin word from the CJK run that follows it.
+                    split = spaceBetween && gap > -0.05f * size || gap > threshold;
                 }
-                boolean split = spaceBetween && gap > -0.05f * size || gap > threshold;
                 if (split) {
                     words.add(new Word(current));
                     current = new ArrayList<>();
@@ -130,6 +144,24 @@ public final class LineBuilder {
         Character.UnicodeScript script = Character.UnicodeScript.of(g.text.codePointAt(0));
         return script == Character.UnicodeScript.HAN || script == Character.UnicodeScript.HIRAGANA
                 || script == Character.UnicodeScript.KATAKANA || script == Character.UnicodeScript.HANGUL;
+    }
+
+    // Unspaced CJK scripts (Han, kana) plus CJK punctuation and full/halfwidth forms, whose script is
+    // COMMON: a gap between two of these glyphs is never a word space. Hangul is deliberately excluded.
+    private static boolean cjk(Glyph g) {
+        if (g.text.isEmpty() || g.text.charAt(0) < 0x1100) {
+            return false;
+        }
+        int cp = g.text.codePointAt(0);
+        Character.UnicodeScript script = Character.UnicodeScript.of(cp);
+        if (script == Character.UnicodeScript.HAN || script == Character.UnicodeScript.HIRAGANA
+                || script == Character.UnicodeScript.KATAKANA) {
+            return true;
+        }
+        Character.UnicodeBlock block = Character.UnicodeBlock.of(cp);
+        return block == Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION
+                || block == Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS
+                || block == Character.UnicodeBlock.CJK_COMPATIBILITY_FORMS;
     }
 
     private static float trackingOf(List<Glyph> glyphs) {
