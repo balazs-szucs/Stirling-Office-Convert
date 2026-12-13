@@ -149,6 +149,26 @@ class PdfWebFontsTest {
         assertNull(PdfWebFonts.woff(new byte[] {1, 2, 3}));
     }
 
+    @Test
+    void aColourFontIsEmbeddedWholeNotAsAGlyfOnlySubset() throws IOException {
+        byte[] pdf;
+        try (InputStream in = getClass().getResourceAsStream("/synth/colr-emoji/input.pdf")) {
+            pdf = in.readAllBytes();
+        }
+        try (PDDocument doc = Loader.loadPDF(pdf)) {
+            PDFont font = doc.getPage(0).getResources().getFont(COSName.getPDFName("F1"));
+            byte[] web = PdfWebFonts.webFont(font, Set.of(0x1F600, 0x1F601, (int) 'A'));
+            assertNotNull(web);
+            ByteBuffer dir = ByteBuffer.wrap(web);
+            boolean colr = false;
+            for (int i = 0; i < (dir.getShort(4) & 0xFFFF); i++) {
+                int at = 12 + 16 * i;
+                colr |= dir.getInt(at) == 0x434F4C52; // COLR
+            }
+            assertTrue(colr, "web font lost its COLR table to subsetting");
+        }
+    }
+
     private static byte[] sfnt(byte[] woff) throws Exception {
         ByteBuffer in = ByteBuffer.wrap(woff);
         assertEquals(0x774F4646, in.getInt(0));

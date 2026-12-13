@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.extract;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.LinkedHashMap;
@@ -75,7 +76,13 @@ final class UnicodeRecovery {
         }
         PDFont font = tp.getFont();
         FontInfo info = fonts.resolve(font);
-        if (pua && (info.symbolic() || info.substituted())) {
+        // A symbolic font's private-use codes are its own encoding and stay.
+        // Any other embedded program may be asked for its cmap below: the
+        // lookup only ever reads the embedded font, so a resolver substitution
+        // (an unfamiliar family name) is no reason to keep a private-use code
+        // when the program itself maps the glyph to a real scalar, as colour
+        // emoji fonts do for their pictographs.
+        if (pua && info.symbolic()) {
             return unicode;
         }
         Lookup lookup = lookups.get(font.getCOSObject());
@@ -131,8 +138,8 @@ final class UnicodeRecovery {
         return out;
     }
 
-    private record Lookup(PDFont font, TrueTypeFont ttf, CmapSubtable cmap, PostScriptTable post,
-            boolean standardOrder, Map<Integer, Boolean> blanks, Map<Integer, String> drawn) {
+    private record Lookup(PDFont font, TrueTypeFont ttf, List<CmapSubtable> cmaps, PostScriptTable post,
+            boolean standardOrder, Map<Integer, Boolean> blanks, Map<Integer, String> drawn, ColourGlyphs paint) {
 
         static Lookup of(PDFont font) {
             try {
@@ -140,7 +147,7 @@ final class UnicodeRecovery {
                 if (ttf == null) {
                     return null;
                 }
-                return new Lookup(font, ttf, unicodeCmap(ttf), ttf.getPostScript(), standardOrder(ttf), new HashMap<>(), new HashMap<>());
+                return new Lookup(font, ttf, unicodeCmaps(ttf), ttf.getPostScript(), standardOrder(ttf), new HashMap<>(), new HashMap<>(), ColourGlyphs.of(ttf));
             } catch (IOException | RuntimeException e) {
                 return null;
             }
@@ -157,10 +164,10 @@ final class UnicodeRecovery {
 
         private String encode(int c, String unicode) {
             try {
-                if (font instanceof PDType0Font t0 && cmap != null) {
+                if (font instanceof PDType0Font t0 && !cmaps.isEmpty()) {
                     return composite(t0, c, unicode);
                 }
-                if (!(font instanceof PDTrueTypeFont tt) || cmap == null || tt.getEncoding() == null) {
+                if (!(font instanceof PDTrueTypeFont tt) || cmaps.isEmpty() || tt.getEncoding() == null) {
                     return "";
                 }
                 String name = tt.getEncoding().getName(c);
@@ -172,7 +179,12 @@ final class UnicodeRecovery {
                 if (gid <= 0 || unicode.equals(glyphName(gid))) {
                     return "";
                 }
-                return cmap.getGlyphId(u.codePointAt(0)) == gid ? u : "";
+                for (CmapSubtable cmap : cmaps) {
+                    if (cmap.getGlyphId(u.codePointAt(0)) == gid) {
+                        return u;
+                    }
+                }
+                return "";
             } catch (IOException | RuntimeException e) {
                 return "";
             }
@@ -185,17 +197,23 @@ final class UnicodeRecovery {
 
         private String composite(PDType0Font t0, int code, String unicode) throws IOException {
             int gid = t0.codeToGID(code);
-            int said = cmap.getGlyphId(unicode.codePointAt(0));
-            if (gid <= 0 || said <= 0 || said == gid) {
+            if (gid <= 0) {
                 return "";
             }
-            List<Integer> own = cmap.getCharCodes(gid);
-            if (own == null || own.isEmpty()) {
-                return "";
+            for (CmapSubtable cmap : cmaps) {
+                int said = cmap.getGlyphId(unicode.codePointAt(0));
+                if (said <= 0 || said == gid) {
+                    continue;
+                }
+                List<Integer> own = cmap.getCharCodes(gid);
+                if (own == null || own.isEmpty()) {
+                    continue;
+                }
+                int cp = own.getFirst();
+                return Character.isLetterOrDigit(cp) && !presentationForm(cp) && unshaped(cp) && unshaped(unicode.codePointAt(0))
+                        ? Character.toString(cp) : "";
             }
-            int cp = own.getFirst();
-            return Character.isLetterOrDigit(cp) && !presentationForm(cp) && unshaped(cp) && unshaped(unicode.codePointAt(0))
-                    ? Character.toString(cp) : "";
+            return "";
         }
 
         private static boolean unshaped(int cp) {
@@ -223,6 +241,11 @@ final class UnicodeRecovery {
                 if (gid <= 0 || ttf.getGlyph() == null) {
                     return false;
                 }
+                // Colour glyphs keep their paint outside glyf (COLR layers,
+                // bitmap strikes): an empty outline is not a blank glyph.
+                if (paint != null && paint.painted(gid)) {
+                    return false;
+                }
                 GlyphData data = ttf.getGlyph().getGlyph(gid);
                 return data == null || data.getPath().getPathIterator(null).isDone();
             } catch (IOException | RuntimeException e) {
@@ -240,10 +263,16 @@ final class UnicodeRecovery {
                 if (gid <= 0) {
                     return null;
                 }
-                if (cmap != null) {
+                // Every unicode subtable gets a say: a BMP (format 4) cmap
+                // cannot name a glyph whose scalar needs the full (format 12)
+                // repertoire, which is exactly where emoji live.
+                for (CmapSubtable cmap : cmaps) {
                     List<Integer> codes = cmap.getCharCodes(gid);
                     if (codes != null && !codes.isEmpty()) {
-                        return Character.toString(codes.getFirst());
+                        String found = Character.toString(codes.getFirst());
+                        if (!privateUse(found)) {
+                            return found;
+                        }
                     }
                 }
                 String name = post == null ? null : post.getName(gid);
@@ -267,18 +296,19 @@ final class UnicodeRecovery {
             return null;
         }
 
-        private static CmapSubtable unicodeCmap(TrueTypeFont ttf) throws IOException {
+        private static List<CmapSubtable> unicodeCmaps(TrueTypeFont ttf) throws IOException {
             CmapTable table = ttf.getCmap();
             if (table == null) {
-                return null;
+                return List.of();
             }
+            List<CmapSubtable> out = new ArrayList<>();
             for (int[] id : UNICODE_CMAPS) {
                 CmapSubtable sub = table.getSubtable(id[0], id[1]);
-                if (sub != null) {
-                    return sub;
+                if (sub != null && !out.contains(sub)) {
+                    out.add(sub);
                 }
             }
-            return null;
+            return List.copyOf(out);
         }
 
         private static boolean standardOrder(TrueTypeFont ttf) throws IOException {

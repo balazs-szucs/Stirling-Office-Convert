@@ -36,6 +36,7 @@ import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 
+import stirling.software.officeconvert.extract.ColourGlyphs;
 import stirling.software.officeconvert.extract.FontInfo;
 import stirling.software.officeconvert.extract.FontResolver;
 import stirling.software.officeconvert.extract.PdfFiles;
@@ -346,7 +347,10 @@ public final class PdfWebFonts implements FixedHtml.FontSource {
             if (ttf == null) {
                 return null;
             }
-            if (codePoints == null) {
+            // A colour font's paint lives in tables TTFSubsetter is never asked
+            // to keep; subsetting it would ship monochrome (or blank) glyphs.
+            // Embed the whole program instead, within the same byte budget.
+            if (codePoints == null || ColourGlyphs.colourFont(ttf)) {
                 return Unhinted.strip(bytes(fd.getFontFile2()), font.getName(), fd.getFontName(), fd.getFontFamily());
             }
             TTFSubsetter subset = new TTFSubsetter(ttf, KEEP_TABLES);

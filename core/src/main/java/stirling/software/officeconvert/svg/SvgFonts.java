@@ -24,6 +24,7 @@ import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.font.PDVectorFont;
 
+import stirling.software.officeconvert.extract.ColourGlyphs;
 import stirling.software.officeconvert.html.FixedHtml;
 
 final class SvgFonts {
@@ -136,6 +137,11 @@ final class SvgFonts {
         byte[] subset() {
             if (used.isEmpty()) {
                 return null;
+            }
+            // TTFSubsetter keeps only the listed tables; a colour font's paint
+            // tables are not among them, so ship the whole program instead.
+            if (web != null && ColourGlyphs.colourFont(web)) {
+                return program;
             }
             try {
                 TTFSubsetter subsetter = new TTFSubsetter(web, KEEP_TABLES);

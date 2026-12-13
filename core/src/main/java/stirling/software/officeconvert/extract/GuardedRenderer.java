@@ -3,6 +3,7 @@ package stirling.software.officeconvert.extract;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.Shape;
+import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -10,15 +11,20 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.apache.fontbox.FontBoxFont;
+import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
 import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDTrueTypeFont;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
@@ -82,6 +88,7 @@ public class GuardedRenderer extends PDFRenderer {
         private int patterns;
         private boolean left;
         private final Map<COSDictionary, String[]> builtIn = new HashMap<>();
+        private final Map<COSDictionary, Optional<ColourGlyphs>> colours = new HashMap<>();
         private final PageTokens pageTokens;
         private Object[] replay;
 
@@ -233,6 +240,9 @@ public class GuardedRenderer extends PDFRenderer {
         @Override
         protected void showFontGlyph(Matrix textRenderingMatrix, PDFont font, int code, Vector displacement)
                 throws IOException {
+            if (colourGlyph(textRenderingMatrix, font, code)) {
+                return;
+            }
             Shape substitute = substitute(font, code, displacement);
             if (substitute == null) {
                 super.showFontGlyph(textRenderingMatrix, font, code, displacement);
@@ -260,6 +270,64 @@ public class GuardedRenderer extends PDFRenderer {
             });
             String text = code >= 0 && code < encoding.length ? encoding[code] : null;
             return text == null ? null : SubstituteGlyphs.outline(font, text, displacement.getX());
+        }
+
+        // PDFBox paints only the glyf outline, so a COLRv0 glyph (whose paint
+        // lives in layer glyphs) would come out blank. Fill its layers with
+        // their palette colours instead, in glyph order, as a colour renderer
+        // would. Stroking and clipping keep the default outline behaviour.
+        private boolean colourGlyph(Matrix textRenderingMatrix, PDFont font, int code) throws IOException {
+            var mode = getGraphicsState().getTextState().getRenderingMode();
+            if (!mode.isFill() || mode.isClip()) {
+                return false;
+            }
+            ColourGlyphs paint = paints(font);
+            if (paint == null) {
+                return false;
+            }
+            int gid;
+            try {
+                gid = font instanceof PDType0Font t0 ? t0.codeToGID(code) : ((PDTrueTypeFont) font).codeToGID(code);
+            } catch (IOException | RuntimeException e) {
+                return false;
+            }
+            List<ColourGlyphs.Layer> layers = paint.layers(gid);
+            if (layers.isEmpty()) {
+                return false;
+            }
+            AffineTransform at = textRenderingMatrix.createAffineTransform();
+            at.concatenate(font.getFontMatrix().createAffineTransform());
+            Graphics2D graphics = getGraphics();
+            setClip();
+            graphics.setComposite(getGraphicsState().getNonStrokingJavaComposite());
+            for (ColourGlyphs.Layer layer : layers) {
+                graphics.setPaint(layer.colour() == null ? getNonStrokingPaint() : layer.colour());
+                graphics.fill(at.createTransformedShape(layer.path()));
+            }
+            return true;
+        }
+
+        private ColourGlyphs paints(PDFont font) {
+            if (!(font instanceof PDTrueTypeFont || font instanceof PDType0Font) || !font.isEmbedded()) {
+                return null;
+            }
+            COSDictionary key = font.getCOSObject();
+            Optional<ColourGlyphs> known = colours.get(key);
+            if (known == null) {
+                if (colours.size() >= MAX_FONTS) {
+                    return null;
+                }
+                TrueTypeFont ttf = null;
+                try {
+                    ttf = font instanceof PDTrueTypeFont tt ? tt.getTrueTypeFont()
+                            : ((PDCIDFontType2) ((PDType0Font) font).getDescendantFont()).getTrueTypeFont();
+                } catch (RuntimeException e) {
+                    ttf = null;
+                }
+                known = Optional.ofNullable(ColourGlyphs.of(ttf));
+                colours.put(key, known);
+            }
+            return known.orElse(null);
         }
 
         private static boolean ownProgram(PDType1Font font) {

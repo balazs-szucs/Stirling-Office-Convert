@@ -38,6 +38,10 @@ final class FontCompaction {
 
     static final int MIN_SAVING = 1024;
 
+    // The rebuilt font carries glyf outlines only: a colour font would lose its
+    // paint tables and render blank or monochrome, so leave it untouched.
+    private static final Set<String> COLOUR_TABLES = Set.of("COLR", "CPAL", "sbix", "CBDT", "CBLC", "SVG ");
+
     private final PDDocument doc;
 
     private final FontUsage usage;
@@ -138,6 +142,9 @@ final class FontCompaction {
         }
         TrueTypeFont ttf = trueType(loaded.get(0));
         if (ttf == null || ttf.getTableMap().get("glyf") == null || ttf.getIndexToLocation() == null) {
+            return;
+        }
+        if (ttf.getTableMap().keySet().stream().anyMatch(COLOUR_TABLES::contains)) {
             return;
         }
         TreeSet<Integer> keep = new TreeSet<>();

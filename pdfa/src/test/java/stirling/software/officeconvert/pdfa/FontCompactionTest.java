@@ -18,6 +18,7 @@ import org.apache.pdfbox.pdmodel.font.PDTrueTypeFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.font.encoding.WinAnsiEncoding;
 import org.apache.pdfbox.rendering.PDFRenderer;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -79,5 +80,44 @@ class FontCompactionTest {
         }
         assertEquals(Converted.text(in), Converted.text(out));
         VeraPdf.assertCompliant(out, level);
+    }
+
+    // A COLRv0 emoji font must survive PDF/A conversion with its paint tables:
+    // compaction rebuilds glyf-only programs, which would blank the glyphs.
+    @Test
+    void aColourFontKeepsItsPaintTables() throws Exception {
+        Path in = dir.resolve("colr.pdf");
+        try (InputStream a = getClass().getResourceAsStream("/synth/colr-emoji/input.pdf")) {
+            java.nio.file.Files.write(in, a.readAllBytes());
+        }
+        Path out = dir.resolve("colr-out.pdf");
+        PdfToPdfA.convert(in, out, PdfToPdfA.Options.defaults().level(PdfALevel.A2B));
+        assertEquals(Converted.text(in), Converted.text(out));
+        try (PDDocument after = Loader.loadPDF(out.toFile())) {
+            boolean colr = false;
+            boolean found = false;
+            for (COSName name : after.getPage(0).getResources().getFontNames()) {
+                PDFont f = after.getPage(0).getResources().getFont(name);
+                PDFontDescriptor fd = f instanceof PDType0Font t0 ? t0.getDescendantFont().getFontDescriptor()
+                        : f.getFontDescriptor();
+                if (fd == null || fd.getFontFile2() == null) {
+                    continue;
+                }
+                byte[] program;
+                try (InputStream s = fd.getFontFile2().getCOSObject().createInputStream()) {
+                    program = s.readAllBytes();
+                }
+                if (program.length < 12) {
+                    continue;
+                }
+                found = true;
+                java.nio.ByteBuffer dirBuf = java.nio.ByteBuffer.wrap(program);
+                for (int i = 0; i < (dirBuf.getShort(4) & 0xFFFF); i++) {
+                    colr |= dirBuf.getInt(12 + 16 * i) == 0x434F4C52; // COLR
+                }
+            }
+            assertTrue(found, "no embedded font survived conversion");
+            assertTrue(colr, "converted font lost its COLR table");
+        }
     }
 }
