@@ -1,7 +1,9 @@
 package stirling.software.officeconvert.docx;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import stirling.software.officeconvert.model.RunStyle;
@@ -11,8 +13,32 @@ final class RunXml {
 
     private final PartContext ctx;
 
+    // Interned run-property fragments, first-seen order. The key is the exact
+    // signature of everything the fragment serialisation reads: the run and
+    // base styles, the script fonts resolved for this text, the rtl flag, the
+    // exact-sizes mode and the filtered languages. A hit therefore re-emits
+    // byte-identical XML.
+    private record PropsKey(RunStyle style, RunStyle base, Scripts.Fonts fonts, boolean rtl, boolean exactSizes,
+            String latin, String eastAsian, String complex) {}
+
+    private record Props(String inner, List<String> fonts) {}
+
+    private final Map<PropsKey, Props> interned = new LinkedHashMap<>();
+
     RunXml(PartContext ctx) {
         this.ctx = ctx;
+    }
+
+    int internedCount() {
+        return interned.size();
+    }
+
+    List<String> internedFragments() {
+        List<String> out = new ArrayList<>(interned.size());
+        for (Props p : interned.values()) {
+            out.add(p.inner());
+        }
+        return out;
     }
 
     void textRun(StringBuilder sb, String text, RunStyle style, RunStyle base) {
@@ -74,6 +100,15 @@ final class RunXml {
         return out;
     }
 
+    private static boolean western(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) >= 0x0370) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static boolean hasRtlChars(String s) {
         for (int i = 0; i < s.length(); i++) {
             byte d = Character.getDirectionality(s.charAt(i));
@@ -114,24 +149,49 @@ final class RunXml {
         if (style == null) {
             return;
         }
-        StringBuilder r = new StringBuilder();
-        runProps(r, style, base, text);
-        if (rtl) {
-            r.append("<w:rtl/>");
-        }
-        language(r, text);
-        if (!r.isEmpty()) {
-            sb.append("<w:rPr>").append(r).append("</w:rPr>");
+        String inner = props(style, base, text, rtl).inner();
+        if (!inner.isEmpty()) {
+            sb.append("<w:rPr>").append(inner).append("</w:rPr>");
         }
     }
 
-    private void language(StringBuilder sb, String text) {
-        Scripts.Languages lang = Scripts.languages(text, ctx.scripts);
-        String latin = lang.latin() != null && !lang.latin().equals(StylesPart.latinLanguage(ctx.scripts)) ? lang.latin() : null;
-        String eastAsian = lang.eastAsian() != null && !lang.eastAsian().equals(StylesPart.eastAsianLanguage(ctx.scripts))
-                ? lang.eastAsian() : null;
-        String complex = lang.complex() != null && !lang.complex().equals(StylesPart.complexLanguage(ctx.scripts))
-                ? lang.complex() : null;
+    private Props props(RunStyle style, RunStyle base, String text, boolean rtl) {
+        String family = style.font() != null ? style.font() : base.font();
+        Scripts.Fonts fonts;
+        String latin = null;
+        String eastAsian = null;
+        String complex = null;
+        if (text == null || western(text)) {
+            // Scripts resolves western text to the family fonts and a language
+            // that the filter below always drops, so neither scan is needed.
+            fonts = new Scripts.Fonts(family, family, family, false);
+        } else {
+            fonts = Scripts.fonts(family, text, ctx.scripts);
+            Scripts.Languages lang = Scripts.languages(text, ctx.scripts);
+            latin = lang.latin() != null && !lang.latin().equals(StylesPart.latinLanguage(ctx.scripts)) ? lang.latin() : null;
+            eastAsian = lang.eastAsian() != null && !lang.eastAsian().equals(StylesPart.eastAsianLanguage(ctx.scripts))
+                    ? lang.eastAsian() : null;
+            complex = lang.complex() != null && !lang.complex().equals(StylesPart.complexLanguage(ctx.scripts))
+                    ? lang.complex() : null;
+        }
+        PropsKey key = new PropsKey(style, base, fonts, rtl, ctx.exactSizes, latin, eastAsian, complex);
+        Props hit = interned.get(key);
+        if (hit != null) {
+            ctx.fonts.addAll(hit.fonts());
+            return hit;
+        }
+        StringBuilder r = new StringBuilder();
+        List<String> used = runProps(r, style, base, fonts);
+        if (rtl) {
+            r.append("<w:rtl/>");
+        }
+        language(r, latin, eastAsian, complex);
+        Props created = new Props(r.toString(), List.copyOf(used));
+        interned.put(key, created);
+        return created;
+    }
+
+    private static void language(StringBuilder sb, String latin, String eastAsian, String complex) {
         if (latin == null && eastAsian == null && complex == null) {
             return;
         }
@@ -149,18 +209,19 @@ final class RunXml {
     }
 
     void runProps(StringBuilder sb, RunStyle s, RunStyle base) {
-        runProps(sb, s, base, null);
+        sb.append(props(s, base, null, false).inner());
     }
 
-    private void runProps(StringBuilder sb, RunStyle s, RunStyle base, String text) {
+    private List<String> runProps(StringBuilder sb, RunStyle s, RunStyle base, Scripts.Fonts f) {
         String family = s.font() != null ? s.font() : base.font();
-        Scripts.Fonts f = Scripts.fonts(family, text, ctx.scripts);
+        List<String> used = new ArrayList<>(3);
         boolean own = s.font() != null && !s.font().equals(base.font());
         if (own || !Objects.equals(f.latin(), family) || !Objects.equals(f.eastAsian(), family)
                 || !Objects.equals(f.complex(), family) || f.eastAsianHint()) {
             for (String name : new String[] {f.latin(), f.eastAsian(), f.complex()}) {
                 if (name != null) {
                     ctx.fonts.add(name);
+                    used.add(name);
                 }
             }
             String latin = Xml.esc(f.latin());
@@ -211,5 +272,6 @@ final class RunXml {
         if (Math.abs(s.size() - base.size()) > 0.01f && Math.abs(s.size() * 2 - Xml.halfPoints(s.size())) > 0.02f) {
             sb.append("<so:size so:val=\"").append(Xml.twips(s.size())).append("\"/>");
         }
+        return used;
     }
 }
