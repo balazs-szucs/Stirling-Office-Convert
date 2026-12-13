@@ -6,7 +6,7 @@ import java.util.Objects;
 import stirling.software.officeconvert.topdf.font.FontFace;
 
 public record TextStyle(FontFace face, float size, Color color, float charSpacing, float horizontalScale,
-        float wordSpacing, boolean kerning) {
+        float wordSpacing, boolean kerning, float strokeWidth, boolean strokeOnly) {
 
     public TextStyle {
         Objects.requireNonNull(face, "face");
@@ -20,38 +20,59 @@ public record TextStyle(FontFace face, float size, Color color, float charSpacin
         if (!Float.isFinite(charSpacing) || !Float.isFinite(wordSpacing)) {
             throw new IllegalArgumentException("Spacing must be finite");
         }
+        if (!(strokeWidth >= 0 && Float.isFinite(strokeWidth))) {
+            throw new IllegalArgumentException("The stroke width must be finite and at least 0, was " + strokeWidth);
+        }
     }
 
     public static TextStyle of(FontFace face, float size) {
-        return new TextStyle(face, size, Color.BLACK, 0, 100, 0, false);
+        return new TextStyle(face, size, Color.BLACK, 0, 100, 0, false, 0, false);
     }
 
     public TextStyle face(FontFace f) {
-        return new TextStyle(f, size, color, charSpacing, horizontalScale, wordSpacing, kerning);
+        return new TextStyle(f, size, color, charSpacing, horizontalScale, wordSpacing, kerning, strokeWidth,
+                strokeOnly);
     }
 
     public TextStyle size(float s) {
-        return new TextStyle(face, s, color, charSpacing, horizontalScale, wordSpacing, kerning);
+        return new TextStyle(face, s, color, charSpacing, horizontalScale, wordSpacing, kerning, strokeWidth,
+                strokeOnly);
     }
 
     public TextStyle color(Color c) {
-        return new TextStyle(face, size, c, charSpacing, horizontalScale, wordSpacing, kerning);
+        return new TextStyle(face, size, c, charSpacing, horizontalScale, wordSpacing, kerning, strokeWidth,
+                strokeOnly);
     }
 
     public TextStyle charSpacing(float points) {
-        return new TextStyle(face, size, color, points, horizontalScale, wordSpacing, kerning);
+        return new TextStyle(face, size, color, points, horizontalScale, wordSpacing, kerning, strokeWidth,
+                strokeOnly);
     }
 
     public TextStyle horizontalScale(float percent) {
-        return new TextStyle(face, size, color, charSpacing, percent, wordSpacing, kerning);
+        return new TextStyle(face, size, color, charSpacing, percent, wordSpacing, kerning, strokeWidth, strokeOnly);
     }
 
     public TextStyle wordSpacing(float points) {
-        return new TextStyle(face, size, color, charSpacing, horizontalScale, points, kerning);
+        return new TextStyle(face, size, color, charSpacing, horizontalScale, points, kerning, strokeWidth,
+                strokeOnly);
     }
 
     public TextStyle kerning(boolean on) {
-        return new TextStyle(face, size, color, charSpacing, horizontalScale, wordSpacing, on);
+        return new TextStyle(face, size, color, charSpacing, horizontalScale, wordSpacing, on, strokeWidth,
+                strokeOnly);
+    }
+
+    // A stroke of this width in points, in the text colour, on top of the fill unless strokeOnly asks for the
+    // outline alone (rendering mode 1 instead of 2)
+    public TextStyle strokeWidth(float points) {
+        return new TextStyle(face, size, color, charSpacing, horizontalScale, wordSpacing, kerning,
+                Math.max(0, points), strokeOnly);
+    }
+
+    public TextStyle strokeOnly(boolean only) {
+        return new TextStyle(face, size, color, charSpacing, horizontalScale, wordSpacing, kerning, strokeWidth,
+                only);
     }
 
     public float width(String text) {

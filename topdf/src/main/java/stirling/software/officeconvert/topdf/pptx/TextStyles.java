@@ -523,7 +523,7 @@ final class TextStyles {
 
     private static TextStyle style(FontFace face, float size, Color color, float spc, int kern, float scale) {
         boolean kerning = kern > 0 && size * 100 >= kern;
-        return new TextStyle(face, size, color, Float.isFinite(spc) ? spc : 0, scale, 0, kerning);
+        return new TextStyle(face, size, color, Float.isFinite(spc) ? spc : 0, scale, 0, kerning, 0, false);
     }
 
     private static String family(XSLFTextRun r, FontGroup g, RunStyle style) {

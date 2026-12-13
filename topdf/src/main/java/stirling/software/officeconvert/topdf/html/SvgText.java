@@ -1321,7 +1321,7 @@ final class SvgText {
             float ls = spacing(st, "letter-spacing");
             float ws = spacing(st, "word-spacing");
             TextStyle ts = new TextStyle(c.face, Math.max(0.01f, Math.min(10_000, c.size)), Color.BLACK, ls, 100, ws,
-                    false);
+                    false, 0, false);
             if (plain && visible && !fill.none()) {
                 float a = fo * fill.alpha();
                 if (a <= 0) {
@@ -1398,7 +1398,7 @@ final class SvgText {
                 canvas.scale(c.scaleX, c.scaleY);
             }
             TextStyle ts = new TextStyle(c.face, Math.max(0.01f, Math.min(10_000, c.size)), Color.BLACK, 0, 100, 0,
-                    false);
+                    false, 0, false);
             if (plain && !fill.none()) {
                 float a = fo * fill.alpha();
                 if (a <= 0) {

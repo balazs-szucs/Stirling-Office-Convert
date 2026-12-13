@@ -248,7 +248,9 @@ final class LinePainter {
                 } else if (it.emoji != null) {
                     emoji(ops, ctx, it, t, s.x, base - it.look.rise());
                 } else {
-                    ops.add(new Op.Glyphs(s.x, base - it.look.rise(), it.look.face().shape(t, it.rtl), it.look.style()));
+                    GlyphRun shaped = it.look.face().shape(t, it.rtl);
+                    TextEffects.paintRun(ops, it.look, shaped, it.look.style(), s.x, base - it.look.rise());
+                    ops.add(new Op.Glyphs(s.x, base - it.look.rise(), shaped, it.look.style()));
                 }
             } else if (it.kind == Item.Kind.TAB && s.tab != null && s.tab.leader() != 0 && s.w > 2) {
                 leader(ops, s, base);
@@ -268,6 +270,8 @@ final class LinePainter {
         if (line.hyphen && !line.slices.isEmpty()) {
             Line.Slice last = line.slices.get(line.slices.size() - 1);
             if (last.item.look != null) {
+                TextEffects.paint(ops, last.item.look, "-", last.item.look.style(), last.x + last.w,
+                        base - last.item.look.rise());
                 ops.add(new Op.Text(last.x + last.w, base - last.item.look.rise(), "-", last.item.look.style()));
             }
         }
@@ -348,16 +352,17 @@ final class LinePainter {
             style = style.charSpacing(style.charSpacing() + start.charExtra);
         }
         if (start.wordExtra > WIDE_SPACE * style.size() && start.charExtra == 0) {
-            wideSpaces(ops, run.toString(), start.x, base - look.rise(), style);
+            wideSpaces(ops, look, run.toString(), start.x, base - look.rise(), style);
             return;
         }
+        TextEffects.paint(ops, look, run.toString(), style, start.x, base - look.rise());
         ops.add(new Op.Text(start.x, base - look.rise(), run.toString(), style));
     }
 
     static final float WIDE_SPACE = 0.3f;
 
     // Wide justified gaps are drawn as stretched spaces, so text extraction still sees one line of words
-    private static void wideSpaces(List<Op> ops, String text, float x, float y, TextStyle style) {
+    private static void wideSpaces(List<Op> ops, Look look, String text, float x, float y, TextStyle style) {
         TextStyle plain = style.wordSpacing(0);
         float space = plain.width(" ");
         TextStyle wide = space > 0 ? plain.horizontalScale(plain.horizontalScale() * (space + style.wordSpacing())
@@ -370,6 +375,9 @@ final class LinePainter {
                 j++;
             }
             String part = text.substring(i, j);
+            if (!blank) {
+                TextEffects.paint(ops, look, part, plain, x, y);
+            }
             ops.add(new Op.Text(x, y, part, blank ? wide : plain));
             x += blank ? (space + style.wordSpacing()) * part.length() : plain.width(part);
             i = j;

@@ -74,8 +74,8 @@ final class Bullets {
         }
         List<FontRun> runs = fonts.runs(text, face);
         FontFace used = runs.isEmpty() ? face : runs.get(0).face();
-        return new Para.Bullet(new Piece(text, new TextStyle(used, size, color, 0, 100, 0, false), size, false, false,
-                0, null, null, null, null, null));
+        return new Para.Bullet(new Piece(text, new TextStyle(used, size, color, 0, 100, 0, false, 0, false), size,
+                false, false, 0, null, null, null, null, null));
     }
 
     // A picture bullet is 0.7 of the text size high (times buSzPct) and stands on the baseline

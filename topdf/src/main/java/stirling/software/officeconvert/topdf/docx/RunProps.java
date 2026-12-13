@@ -32,6 +32,7 @@ final class RunProps {
     Boolean emboss;
     Boolean imprint;
     Boolean outline;
+    Boolean shadow;
     String underline;
     Color underlineColor;
     Color color;
@@ -95,6 +96,7 @@ final class RunProps {
         emboss = o.emboss != null ? o.emboss : emboss;
         imprint = o.imprint != null ? o.imprint : imprint;
         outline = o.outline != null ? o.outline : outline;
+        shadow = o.shadow != null ? o.shadow : shadow;
         if (o.underline != null) {
             underline = o.underline;
             underlineColor = o.underlineColor;
@@ -144,6 +146,7 @@ final class RunProps {
                 case "w:emboss" -> emboss = Ooxml.on(k);
                 case "w:imprint" -> imprint = Ooxml.on(k);
                 case "w:outline" -> outline = Ooxml.on(k);
+                case "w:shadow" -> shadow = Ooxml.on(k);
                 case "w:sz" -> {
                     Float s = Ooxml.halfPoints(k.val());
                     if (s != null && s > 0) {

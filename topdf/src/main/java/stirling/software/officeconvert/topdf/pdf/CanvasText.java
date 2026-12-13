@@ -459,9 +459,10 @@ final class CanvasText {
                 FontFace drawn = embedded == null ? null : embedded.face();
                 int glyph = drawn != null && drawn.covers(base) ? drawn.glyph(base) : 0;
                 if (glyph > 0 && direct(drawn)) {
-                    float line = outline(drawn, size);
-                    int want = hiddenText ? 3 : line > 0 ? 2 : 0;
-                    if (want == 2 && line != stroke) {
+                    float line = Math.max(outline(drawn, size), style.strokeWidth());
+                    int want = hiddenText ? 3
+                            : style.strokeOnly() && style.strokeWidth() > 0 ? 1 : line > 0 ? 2 : 0;
+                    if ((want == 1 || want == 2) && line != stroke) {
                         rgb(run, style.color()).append(" RG ");
                         Numbers.append(run, line).append(" w 1 j\n");
                         stroke = line;
@@ -746,24 +747,28 @@ final class CanvasText {
         return drawn;
     }
 
-    // Opens a text object in the text's colour; a positive outline also strokes the glyphs that wide
+    // Opens a text object in the text's colour; a positive outline also strokes the glyphs that wide, and a
+    // style that asks for the outline alone strokes without filling (mode 1 instead of 2)
     private void begin(StringBuilder b, TextStyle style, float outline) {
         Color color = style.color();
         float a = color.getAlpha() / 255f;
+        float stroke = Math.max(outline, style.strokeWidth());
         b.append("q\n");
         if (a < 1) {
             b.append('/').append(resources().add(output.alpha(Math.max(0, a), Math.max(0, a))).getName())
                     .append(" gs\n");
         }
         rgb(b, color).append(" rg\n");
-        if (outline > 0) {
+        if (stroke > 0) {
             rgb(b, color).append(" RG ");
-            Numbers.append(b, outline).append(" w 1 j\n");
+            Numbers.append(b, stroke).append(" w 1 j\n");
         }
         b.append("BT\n");
         if (hiddenText) {
             b.append("3 Tr\n");
-        } else if (outline > 0) {
+        } else if (style.strokeOnly() && style.strokeWidth() > 0) {
+            b.append("1 Tr\n");
+        } else if (stroke > 0) {
             b.append("2 Tr\n");
         }
     }

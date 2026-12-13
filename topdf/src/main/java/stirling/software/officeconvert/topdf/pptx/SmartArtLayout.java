@@ -850,7 +850,7 @@ final class SmartArtLayout {
             // Text overflowing a node far past the slide is clipped by the page anyway, so it is not written
             Rectangle2D line = new Rectangle2D.Float(x - 72, y - 72, lw + 144, size + 144);
             if (ctm.createTransformedShape(line).intersects(page)) {
-                TextStyle style = new TextStyle(font.face(), size, ink, 0, font.scale(), 0, false);
+                TextStyle style = new TextStyle(font.face(), size, ink, 0, font.scale(), 0, false, 0, false);
                 canvas.text(lines.get(i), x, y + size * metrics[1], style);
             }
             y += size * metrics[0];
