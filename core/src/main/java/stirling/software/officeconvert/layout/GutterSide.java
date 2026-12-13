@@ -154,7 +154,8 @@ final class GutterSide {
             if (it.right() - it.x() >= 0.6f * width) {
                 full++;
             }
-            if (it.chars() >= 20) {
+            // A prose line packs many glyphs, or (narrow columns, CJK) is simply wide for its size.
+            if (it.chars() >= 20 || it.right() - it.x() >= 7f * em) {
                 prose++;
             }
         }
