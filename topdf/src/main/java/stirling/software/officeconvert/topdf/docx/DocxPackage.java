@@ -253,22 +253,35 @@ final class DocxPackage {
         return c;
     }
 
+    // A header type a section does not define is inherited from the previous section. The first
+    // page header a section without titlePg passes on is its odd header, so a later section with
+    // titlePg inherits that one, not an older section's first page header. The first section: none.
     private void inheritHeaders() {
-        Map<String, String> headers = new HashMap<>();
-        Map<String, String> footers = new HashMap<>();
+        String[] headers = new String[3];
+        String[] footers = new String[3];
         for (Section s : sections) {
-            for (String t : new String[] {"default", "first", "even"}) {
-                if (s.props().headers.containsKey(t)) {
-                    headers.put(t, s.props().headers.get(t));
-                } else if (headers.containsKey(t)) {
-                    s.props().headers.put(t, headers.get(t));
-                }
-                if (s.props().footers.containsKey(t)) {
-                    footers.put(t, s.props().footers.get(t));
-                } else if (footers.containsKey(t)) {
-                    s.props().footers.put(t, footers.get(t));
-                }
-            }
+            inherit(s.props().headers, headers, s.props().titlePg);
+            inherit(s.props().footers, footers, s.props().titlePg);
+        }
+    }
+
+    private static void inherit(Map<String, String> refs, String[] running, boolean titlePg) {
+        String odd = refs.get("default") != null ? refs.get("default") : running[0];
+        String even = refs.get("even") != null ? refs.get("even") : running[1];
+        String first = titlePg ? refs.get("first") != null ? refs.get("first") : running[2] : odd;
+        put(refs, "default", odd);
+        put(refs, "even", even);
+        put(refs, "first", first);
+        running[0] = odd;
+        running[1] = even;
+        running[2] = first;
+    }
+
+    private static void put(Map<String, String> refs, String type, String id) {
+        if (id != null) {
+            refs.put(type, id);
+        } else {
+            refs.remove(type);
         }
     }
 
