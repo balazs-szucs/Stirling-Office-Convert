@@ -126,8 +126,7 @@ final class Rewrite {
             source.release();
             if (roles.signed) {
                 return new Run(new PdfOptimizer.Result(inputBytes, 0, false, 0, 0, 0,
-                        List.of("The PDF is signed; it was left unchanged because rewriting it would invalidate its"
-                                + " signatures")), false);
+                        List.of(signedWarning(roles.docMdp))), false);
             }
             if (index.kind(root) != Index.DICT) {
                 throw new IOException("The PDF has no document catalog");
@@ -214,6 +213,19 @@ final class Rewrite {
             return new Run(new PdfOptimizer.Result(inputBytes, out.position(), true, objects, merged, r.recoded,
                     warnings), !repairs.isEmpty() || brotli);
         }
+    }
+
+    static String signedWarning(int docMdp) {
+        if (docMdp > 0) {
+            return "The PDF is signed and certified with DocMDP P=" + docMdp + " (" + Roles.allowed(docMdp)
+                    + "); it was left unchanged because rewriting it would invalidate its certification signature";
+        }
+        if (docMdp < 0) {
+            return "The PDF is signed and certified with DocMDP without a stated permission level (treated as P=1, "
+                    + "no changes allowed); it was left unchanged because rewriting it would invalidate its "
+                    + "certification signature";
+        }
+        return "The PDF is signed; it was left unchanged because rewriting it would invalidate its signatures";
     }
 
     private static boolean container(byte kind) {

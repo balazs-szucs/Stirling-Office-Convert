@@ -31,6 +31,11 @@ final class Conversion {
             throws IOException {
         PdfALevel level = options.level();
         pageLimit(doc.getNumberOfPages(), options);
+        int certification = Signatures.certificationLevel(doc);
+        if (certification == 1) {
+            throw new IOException("The PDF is certified with " + Signatures.certificationText(certification)
+                    + "; it cannot be rewritten as PDF/A without invalidating its certification signature");
+        }
         Report report = new Report();
         if (doc.isEncrypted() || doc.getDocument().getEncryptionDictionary() != null) {
             doc.setAllSecurityToBeRemoved(true);

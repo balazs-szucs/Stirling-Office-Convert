@@ -7,6 +7,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
+import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
@@ -21,7 +22,67 @@ final class Signatures {
 
     private static final COSName SIG_FLAGS = COSName.getPDFName("SigFlags");
 
+    private static final COSName DOC_MDP = COSName.getPDFName("DocMDP");
+
+    private static final COSName REFERENCE = COSName.getPDFName("Reference");
+
+    private static final COSName TRANSFORM_METHOD = COSName.getPDFName("TransformMethod");
+
+    private static final COSName TRANSFORM_PARAMS = COSName.getPDFName("TransformParams");
+
     private Signatures() {}
+
+    /** The DocMDP permission level of the certifying signature named by the catalog's {@code /Perms}: 1-3 as
+     * stated, -1 when a {@code /Perms/DocMDP} entry is present but its transform states no usable level, and 0
+     * when the document has no such entry. Only an explicit P=1 refuses conversion; an unstated level is
+     * stripped with a warning, as unlevelled signatures have always been. */
+    static int certificationLevel(PDDocument doc) {
+        COSDictionary cat = doc.getDocumentCatalog().getCOSObject();
+        COSDictionary perms = ContentGraph.dict(cat.getDictionaryObject(COSName.PERMS));
+        if (perms == null || !perms.containsKey(DOC_MDP)) {
+            return 0;
+        }
+        COSDictionary sig = ContentGraph.dict(perms.getItem(DOC_MDP));
+        if (sig == null) {
+            return -1;
+        }
+        int level = docMdpLevel(sig);
+        return level == 0 ? -1 : level;
+    }
+
+    static String allowed(int level) {
+        return switch (level) {
+            case 1 -> "no changes allowed";
+            case 2 -> "only form fill-in and signing allowed";
+            case 3 -> "only form fill-in, signing and annotations allowed";
+            default -> "no changes allowed";
+        };
+    }
+
+    static String certificationText(int level) {
+        return level > 0 ? "DocMDP P=" + level + " (" + allowed(level) + ")"
+                : "DocMDP without a stated permission level";
+    }
+
+    private static int docMdpLevel(COSDictionary sig) {
+        COSArray refs = ContentGraph.array(sig.getItem(REFERENCE));
+        if (refs == null) {
+            return 0;
+        }
+        for (int i = 0; i < refs.size(); i++) {
+            COSDictionary ref = ContentGraph.dict(refs.get(i));
+            if (ref == null || !DOC_MDP.equals(ref.getCOSName(TRANSFORM_METHOD))) {
+                continue;
+            }
+            COSDictionary params = ContentGraph.dict(ref.getItem(TRANSFORM_PARAMS));
+            if (params == null) {
+                return -1;
+            }
+            int p = params.getInt(COSName.P, -1);
+            return p >= 1 && p <= 3 ? p : -1;
+        }
+        return 0;
+    }
 
     static void run(PDDocument doc, Census census, Report report) throws IOException {
         List<COSDictionary> owners = new ArrayList<>();
@@ -37,10 +98,14 @@ final class Signatures {
             for (COSBase v : perms.getValues()) {
                 signedPerms |= signature(v);
             }
+            // A Perms/DocMDP entry is a certifying signature even when its dictionary
+            // carries no /Type, /ByteRange or /Contents of its own.
+            signedPerms |= perms.containsKey(DOC_MDP);
         }
         if (owners.isEmpty() && !signedPerms) {
             return;
         }
+        int certification = certificationLevel(doc);
         boolean drawn = flatten(doc, owners);
         for (COSDictionary d : owners) {
             d.removeItem(COSName.V);
@@ -50,8 +115,12 @@ final class Signatures {
         if (acro != null) {
             acro.removeItem(SIG_FLAGS);
         }
-        report.warn("Removed digital signatures, which no longer match the file once it is rewritten as PDF/A, and "
-                + (drawn ? "drew their appearances into the pages" : "could not draw their appearances into the pages"));
+        String removed = certification != 0
+                ? "Removed the digital signature certified with " + certificationText(certification)
+                        + ", which no longer matches the file once it is rewritten as PDF/A, and "
+                : "Removed digital signatures, which no longer match the file once it is rewritten as PDF/A, and ";
+        report.warn(removed + (drawn ? "drew their appearances into the pages"
+                : "could not draw their appearances into the pages"));
     }
 
     private static boolean flatten(PDDocument doc, List<COSDictionary> owners) throws IOException {

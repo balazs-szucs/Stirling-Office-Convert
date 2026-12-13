@@ -60,6 +60,14 @@ final class Roles {
 
     private static final COSName BYTE_RANGE = COSName.getPDFName("ByteRange");
 
+    private static final COSName DOC_MDP = COSName.getPDFName("DocMDP");
+
+    private static final COSName REFERENCE = COSName.getPDFName("Reference");
+
+    private static final COSName TRANSFORM_METHOD = COSName.getPDFName("TransformMethod");
+
+    private static final COSName TRANSFORM_PARAMS = COSName.getPDFName("TransformParams");
+
     private static final COSName PG = COSName.getPDFName("Pg");
 
     private static final COSName FT = COSName.getPDFName("FT");
@@ -108,6 +116,10 @@ final class Roles {
     boolean fontPrograms;
 
     boolean signed;
+
+    /** DocMDP permission level of a certifying signature: 0 when there is none, 1-3 as stated, -1 when a DocMDP
+     * certification is present but states no usable level (treated as P=1, no changes allowed). */
+    int docMdp;
 
     Roles(Index index) {
         this.index = index;
@@ -231,6 +243,15 @@ final class Roles {
         if (COSName.SIG.equals(d.getCOSName(COSName.TYPE)) || d.containsKey(BYTE_RANGE)
                 && d.containsKey(COSName.CONTENTS)) {
             signed = true;
+            noteDocMdp(docMdpLevel(d));
+        }
+        if (d.containsKey(DOC_MDP)) {
+            // A Perms dictionary: its DocMDP entry is a certifying signature even when that
+            // signature dictionary carries no /Type, /ByteRange or /Contents of its own.
+            signed = true;
+            COSDictionary sig = dictOf(d.getItem(DOC_MDP));
+            int level = sig == null ? -1 : docMdpLevel(sig);
+            noteDocMdp(level == 0 ? -1 : level);
         }
         if (TYPE3.equals(d.getCOSName(COSName.SUBTYPE)) && d.containsKey(CHAR_PROCS)) {
             type3.add(new Type3(ref(at, d, CHAR_PROCS), res));
@@ -242,6 +263,59 @@ final class Roles {
             }
             appearances.add(ap);
         }
+    }
+
+    static String allowed(int level) {
+        return switch (level) {
+            case 1 -> "no changes allowed";
+            case 2 -> "only form fill-in and signing allowed";
+            case 3 -> "only form fill-in, signing and annotations allowed";
+            default -> "no changes allowed";
+        };
+    }
+
+    private void noteDocMdp(int level) {
+        if (level > 0) {
+            docMdp = level;
+        } else if (level < 0 && docMdp == 0) {
+            docMdp = -1;
+        }
+    }
+
+    /** The DocMDP permission level stated by {@code sig}: 1-3, -1 for a DocMDP transform with no usable
+     * {@code /P}, and 0 when the signature has no DocMDP transform. */
+    static int docMdpLevel(COSDictionary sig) {
+        COSArray refs = arrayOf(sig.getItem(REFERENCE));
+        if (refs == null) {
+            return 0;
+        }
+        for (int i = 0; i < refs.size(); i++) {
+            COSDictionary ref = dictOf(refs.get(i));
+            if (ref == null || !DOC_MDP.equals(ref.getCOSName(TRANSFORM_METHOD))) {
+                continue;
+            }
+            COSDictionary params = dictOf(ref.getItem(TRANSFORM_PARAMS));
+            if (params == null) {
+                return -1;
+            }
+            int p = params.getInt(COSName.P, -1);
+            return p >= 1 && p <= 3 ? p : -1;
+        }
+        return 0;
+    }
+
+    static COSDictionary dictOf(COSBase b) {
+        if (b instanceof COSObject o) {
+            b = o.getObject();
+        }
+        return b instanceof COSDictionary d ? d : null;
+    }
+
+    private static COSArray arrayOf(COSBase b) {
+        if (b instanceof COSObject o) {
+            b = o.getObject();
+        }
+        return b instanceof COSArray a ? a : null;
     }
 
     void resolve(Resolver r, int root) throws IOException {
