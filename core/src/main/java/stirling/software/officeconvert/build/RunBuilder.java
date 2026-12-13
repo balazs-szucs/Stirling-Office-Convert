@@ -1121,6 +1121,9 @@ final class RunBuilder {
         return b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS
                 || b == Character.UnicodeBlock.HIRAGANA
                 || b == Character.UnicodeBlock.KATAKANA
+                || b == Character.UnicodeBlock.BOPOMOFO
+                || b == Character.UnicodeBlock.BOPOMOFO_EXTENDED
+                || b == Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS
                 || b == Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION
                 || b == Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS
                 || b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A;

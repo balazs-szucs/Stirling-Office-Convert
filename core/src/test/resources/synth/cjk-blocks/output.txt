@@ -1,0 +1,6 @@
+3105 true
+31A0 true
+F900 true
+4E2D true
+AC00 false
+0041 false
