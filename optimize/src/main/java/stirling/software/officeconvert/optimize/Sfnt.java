@@ -18,6 +18,8 @@ import org.apache.fontbox.ttf.TTFParser;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
 
+import stirling.software.officeconvert.fonts.KernPairs;
+
 final class Sfnt {
 
     private static final Set<String> UNUSED = Set.of("DSIG", "meta");
@@ -180,6 +182,27 @@ final class Sfnt {
             System.arraycopy(out.get("post"), 0, post, 0, Math.min(16, out.get("post").length));
             ByteBuffer.wrap(post).putInt(0, 0x00030000);
             out.put("post", post);
+        }
+        // Glyph ids are unchanged, so pair advances for retained glyphs can be carried over:
+        // pruned to those glyphs, synthesized from GPOS when the kern table yields none, or kept
+        // verbatim when its form cannot be rewritten safely.
+        java.util.function.IntUnaryOperator remap = g -> g >= 0 && g < glyphs && keep.get(g) ? g : -1;
+        Table kernTable = find(tables, "kern");
+        byte[] kern = kernTable == null ? null
+                : KernPairs.prune(Arrays.copyOfRange(font, kernTable.offset, kernTable.offset + kernTable.length()), remap);
+        if (kern != null && kern.length > 0) {
+            out.put("kern", kern);
+        } else if (kernTable != null && kern == null) {
+            out.put("kern", Arrays.copyOfRange(font, kernTable.offset, kernTable.offset + kernTable.length()));
+        } else {
+            Table gposTable = find(tables, "GPOS");
+            if (gposTable != null) {
+                byte[] synth = KernPairs.fromGpos(
+                        Arrays.copyOfRange(font, gposTable.offset, gposTable.offset + gposTable.length()), remap, keep);
+                if (synth != null) {
+                    out.put("kern", synth);
+                }
+            }
         }
         byte[] result = assemble(b.getInt(0), out);
         return result != null && sameGlyphs(font, result, keep) ? result : null;

@@ -16,7 +16,10 @@ import java.util.BitSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.TreeMap;
 
+import org.apache.fontbox.ttf.CmapSubtable;
+import org.apache.fontbox.ttf.KerningSubtable;
 import org.apache.fontbox.ttf.TTFParser;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.Loader;
@@ -191,6 +194,96 @@ class SfntTest {
         used.set(0, glyphs);
 
         assertNull(Sfnt.subset(font(glyphTables(glyphs, loca.array(), 0x1FFFE), 0), used, true));
+    }
+
+    private static BitSet keepFor(byte[] font, String text) throws Exception {
+        BitSet keep = new BitSet();
+        keep.set(0);
+        try (TrueTypeFont t = new TTFParser(true).parse(new RandomAccessReadBuffer(font))) {
+            CmapSubtable cmap = t.getCmap().getSubtable(3, 1);
+            for (char c : text.toCharArray()) {
+                keep.set(cmap.getGlyphId(c));
+            }
+        }
+        return keep;
+    }
+
+    private static TreeMap<Long, Integer> kernPairs(TrueTypeFont t, BitSet keep) throws Exception {
+        TreeMap<Long, Integer> out = new TreeMap<>();
+        if (t.getKerning() == null) {
+            return out;
+        }
+        KerningSubtable kern = t.getKerning().getHorizontalKerningSubtable();
+        if (kern == null) {
+            return out;
+        }
+        for (int l = keep.nextSetBit(0); l >= 0; l = keep.nextSetBit(l + 1)) {
+            for (int r = keep.nextSetBit(0); r >= 0; r = keep.nextSetBit(r + 1)) {
+                int v = kern.getKerning(l, r);
+                if (v != 0) {
+                    out.put((long) l << 32 | r, v);
+                }
+            }
+        }
+        return out;
+    }
+
+    @Test
+    void aSubsetKeepsTheKernPairsOfTheGlyphsItKeeps() throws Exception {
+        byte[] font = liberation();
+        String text = "The quick brown fox jumps over the lazy dog AVAToTeWaY";
+        BitSet keep = keepFor(font, text);
+        TreeMap<Long, Integer> expected;
+        try (TrueTypeFont t = new TTFParser(true).parse(new RandomAccessReadBuffer(font))) {
+            expected = kernPairs(t, keep);
+        }
+        assertTrue(expected.size() > 40, expected.size() + " pairs in the source");
+        for (boolean simple : new boolean[] {true, false}) {
+            byte[] out = Sfnt.subset(font, keep, simple);
+            assertNotNull(out);
+            try (TrueTypeFont t = new TTFParser(true).parse(new RandomAccessReadBuffer(out))) {
+                assertEquals(expected, kernPairs(t, keep), "simple=" + simple);
+                // a pair whose glyph was hollowed out is gone from the pruned table
+                KerningSubtable kern = t.getKerning().getHorizontalKerningSubtable();
+                boolean dropped = false;
+                try (TrueTypeFont source = new TTFParser(true).parse(new RandomAccessReadBuffer(font))) {
+                    KerningSubtable before = source.getKerning().getHorizontalKerningSubtable();
+                    CmapSubtable cmap = source.getCmap().getSubtable(3, 1);
+                    for (int c1 = 32; c1 < 127 && !dropped; c1++) {
+                        for (int c2 = 32; c2 < 127; c2++) {
+                            int l = cmap.getGlyphId(c1);
+                            int r = cmap.getGlyphId(c2);
+                            if ((keep.get(l) && keep.get(r)) || before.getKerning(l, r) == 0) {
+                                continue;
+                            }
+                            assertEquals(0, kern.getKerning(l, r));
+                            dropped = true;
+                            break;
+                        }
+                    }
+                }
+                assertTrue(dropped);
+            }
+        }
+    }
+
+    @Test
+    void aSubsetSynthesizesKernFromGposWhenTheFontHasNoKernTable() throws Exception {
+        byte[] font = liberation();
+        String text = "The quick brown fox jumps over the lazy dog AVAToTeWaY";
+        BitSet keep = keepFor(font, text);
+        TreeMap<Long, Integer> expected;
+        try (TrueTypeFont t = new TTFParser(true).parse(new RandomAccessReadBuffer(font))) {
+            expected = kernPairs(t, keep);
+        }
+        Map<String, byte[]> tables = tables(font);
+        tables.remove("kern");
+        byte[] without = font(tables, 0);
+        byte[] out = Sfnt.subset(without, keep, true);
+        assertNotNull(out);
+        try (TrueTypeFont t = new TTFParser(true).parse(new RandomAccessReadBuffer(out))) {
+            assertEquals(expected, kernPairs(t, keep));
+        }
     }
 
     @Test

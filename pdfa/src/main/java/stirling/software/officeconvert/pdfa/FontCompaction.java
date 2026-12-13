@@ -3,6 +3,7 @@ package stirling.software.officeconvert.pdfa;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
@@ -12,10 +13,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.IntUnaryOperator;
 
 import org.apache.fontbox.ttf.CmapSubtable;
 import org.apache.fontbox.ttf.CmapTable;
 import org.apache.fontbox.ttf.HorizontalMetricsTable;
+import org.apache.fontbox.ttf.TTFTable;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
@@ -31,6 +34,7 @@ import org.apache.pdfbox.pdmodel.font.PDType0Font;
 
 import stirling.software.officeconvert.extract.CidLookup;
 import stirling.software.officeconvert.extract.PdfFiles;
+import stirling.software.officeconvert.fonts.KernPairs;
 
 final class FontCompaction {
 
@@ -177,7 +181,7 @@ final class FontCompaction {
                 return;
             }
         }
-        byte[] font = w.build(FontRebuild.cleanName(name), table);
+        byte[] font = w.build(FontRebuild.cleanName(name), table, kern(ttf, remap));
         byte[] packed = PdfWriter.deflate(font);
         long before = program.getLength();
         if (packed.length > before * MAX_RATIO || before - packed.length < MIN_SAVING) {
@@ -330,6 +334,28 @@ final class FontCompaction {
             subs.add(new Cmaps.Subtable(3, 1, new TreeMap<>()));
         }
         return Cmaps.table(subs);
+    }
+
+    // Pair advances for the glyphs kept, in their new ids: the source kern table pruned and
+    // remapped, or a kern table synthesized from the GPOS kern feature when that yields nothing.
+    // Glyphs the writer adds later for composites are not in the remap and carry no pairs.
+    private static Map<String, byte[]> kern(TrueTypeFont ttf, Map<Integer, Integer> remap) throws IOException {
+        IntUnaryOperator mapped = g -> remap.getOrDefault(g, -1);
+        TTFTable kernTable = ttf.getTableMap().get("kern");
+        if (kernTable != null) {
+            byte[] pruned = KernPairs.prune(ttf.getTableBytes(kernTable), mapped);
+            if (pruned != null && pruned.length > 0) {
+                return Map.of("kern", pruned);
+            }
+        }
+        TTFTable gposTable = ttf.getTableMap().get("GPOS");
+        if (gposTable == null) {
+            return Map.of();
+        }
+        BitSet survivors = new BitSet();
+        remap.keySet().forEach(survivors::set);
+        byte[] synth = KernPairs.fromGpos(ttf.getTableBytes(gposTable), mapped, survivors);
+        return synth == null ? Map.of() : Map.of("kern", synth);
     }
 
     private void cidToGid(COSDictionary cidFont, TreeMap<Integer, Integer> cids, Map<Integer, Integer> remap)
