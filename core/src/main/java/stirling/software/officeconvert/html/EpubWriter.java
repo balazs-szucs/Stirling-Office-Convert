@@ -180,7 +180,7 @@ public final class EpubWriter implements DocSink, Closeable {
             chapterChars = 0;
         }
         String file = chapters.get(chapters.size() - 1).file();
-        if (level >= 1 && level <= 3) {
+        if (level >= 1 && level <= 6) {
             String title = text(html);
             if (!title.isBlank()) {
                 Matcher id = ID.matcher(html.substring(0, h.end()));

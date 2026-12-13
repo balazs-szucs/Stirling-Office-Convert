@@ -1,6 +1,7 @@
 package stirling.software.officeconvert;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
@@ -223,15 +224,19 @@ class PdfToAzw3Test {
     private record NcxEntry(String title, long offset, long depth, long parent, long firstChild) {}
 
     private static List<NcxEntry> ncx() {
-        byte[] r0 = records.get(0);
+        return ncx(records);
+    }
+
+    private static List<NcxEntry> ncx(List<byte[]> recs) {
+        byte[] r0 = recs.get(0);
         int head = (int) u32(r0, 244);
-        byte[] header = records.get(head);
+        byte[] header = recs.get(head);
         int cncx = (int) u32(header, 52);
         int dataRecords = (int) u32(header, 24);
-        byte[] strings = records.get(head + 1 + dataRecords);
+        byte[] strings = recs.get(head + 1 + dataRecords);
         List<NcxEntry> out = new ArrayList<>();
         for (int d = 0; d < dataRecords; d++) {
-            byte[] r = records.get(head + 1 + d);
+            byte[] r = recs.get(head + 1 + d);
             int idxt = (int) u32(r, 20);
             int count = (int) u32(r, 24);
             for (int e = 0; e < count; e++) {
@@ -313,5 +318,92 @@ class PdfToAzw3Test {
         byte[] r0 = records.get(0);
         byte[] first = records.get((int) u32(r0, 108));
         assertTrue((first[0] & 0xFF) == 0x89 && first[1] == 'P' || (first[0] & 0xFF) == 0xFF, "a picture");
+    }
+
+    private static List<byte[]> recordsOf(byte[] bytes) {
+        List<byte[]> out = new ArrayList<>();
+        int n = u16(bytes, 76);
+        for (int i = 0; i < n; i++) {
+            int from = (int) u32(bytes, 78 + 8 * i);
+            int to = i + 1 < n ? (int) u32(bytes, 78 + 8 * (i + 1)) : bytes.length;
+            out.add(java.util.Arrays.copyOfRange(bytes, from, to));
+        }
+        return out;
+    }
+
+    private static void body(PDPageContentStream cs, float y) throws IOException {
+        for (int line = 0; line < 4; line++, y -= 16) {
+            text(cs, REGULAR, 12, 72, y, "Body line explains the steps and checks in order here.");
+        }
+    }
+
+    @Test
+    void deepHeadingsAreInTheTableOfContents() throws IOException {
+        Path pdf = dir.resolve("deep.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, BOLD, 24, 72, 700, "Alpha Chapter");
+                body(cs, 660);
+                text(cs, BOLD, 19, 72, 580, "Beta Section");
+                body(cs, 556);
+                text(cs, BOLD, 16, 72, 476, "Gamma Section");
+                body(cs, 452);
+                text(cs, BOLD, 14.2f, 72, 372, "Delta Deep Section");
+                body(cs, 348);
+            }
+            PDPage second = new PDPage(PDRectangle.LETTER);
+            doc.addPage(second);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, second)) {
+                text(cs, BOLD, 24, 72, 700, "Second Chapter");
+                body(cs, 660);
+            }
+            doc.getDocumentInformation().setTitle("Deep Manual");
+            doc.save(pdf.toFile());
+        }
+        Path azw3 = dir.resolve("deep.azw3");
+        OfficeConvert.convert(pdf, azw3);
+        List<NcxEntry> entries = ncx(recordsOf(Files.readAllBytes(azw3)));
+        Map<String, Long> depths = new HashMap<>();
+        for (NcxEntry e : entries) {
+            depths.put(e.title(), e.depth());
+        }
+        assertEquals(0L, depths.get("Alpha Chapter"), entries.toString());
+        assertEquals(1L, depths.get("Beta Section"), entries.toString());
+        assertEquals(2L, depths.get("Gamma Section"), entries.toString());
+        assertEquals(3L, depths.get("Delta Deep Section"), entries.toString());
+    }
+
+    @Test
+    void imagelessBookMarksNoFirstImageRecord() throws IOException {
+        Path pdf = dir.resolve("blankfirst.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            doc.addPage(new PDPage(PDRectangle.LETTER));
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, BOLD, 24, 72, 700, "Only Chapter");
+                body(cs, 660);
+            }
+            doc.getDocumentInformation().setTitle("Blank First");
+            doc.save(pdf.toFile());
+        }
+        Path azw3 = dir.resolve("blankfirst.azw3");
+        OfficeConvert.convert(pdf, azw3);
+        List<byte[]> recs = recordsOf(Files.readAllBytes(azw3));
+        assertEquals(0xFFFFFFFFL, u32(recs.get(0), 108));
+        byte[] r0 = recs.get(0);
+        int at = 16 + (int) u32(r0, 20);
+        int p = at + 12;
+        Map<Integer, byte[]> exth = new HashMap<>();
+        for (long i = 0, count = u32(r0, at + 8); i < count; i++) {
+            int type = (int) u32(r0, p);
+            int size = (int) u32(r0, p + 4);
+            exth.put(type, java.util.Arrays.copyOfRange(r0, p + 8, p + size));
+            p += size;
+        }
+        assertEquals(0L, u32(exth.get(125), 0));
+        assertFalse(exth.containsKey(201));
     }
 }

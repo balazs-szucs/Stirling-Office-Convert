@@ -367,7 +367,8 @@ final class Kf8Writer {
         if (records.size() > MAX_RECORDS) {
             throw new IOException("The book is too large for the AZW3 format");
         }
-        records.set(0, recordZero(all.length, textRecords, firstNonBook, firstResource, fdst, flowTable.size(), fcis,
+        records.set(0, recordZero(all.length, textRecords, firstNonBook,
+                resourceEntries.isEmpty() ? -1 : firstResource, fdst, flowTable.size(), fcis,
                 flis, ncxIndex, chunkIndex, skeletonIndex, guideIndex));
         pdb(records, zip, firstResource, out);
     }
@@ -615,7 +616,7 @@ final class Kf8Writer {
         }
         put32(h, 80, firstNonBook);
         put32(h, 104, 8);
-        put32(h, 108, firstResource);
+        put32(h, 108, firstResource < 0 ? 0xFFFFFFFFL : firstResource);
         put32(h, 128, 0x50);
         put32(h, 164, 0xFFFFFFFFL);
         put32(h, 168, 0xFFFFFFFFL);
