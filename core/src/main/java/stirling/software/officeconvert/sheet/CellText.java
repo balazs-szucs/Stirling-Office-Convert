@@ -133,7 +133,7 @@ record CellText(
 
     private static boolean isCjk(char c) {
         return c >= 0x2E80 && c <= 0x9FFF || c >= 0xAC00 && c <= 0xD7A3 || c >= 0xF900 && c <= 0xFAFF
-                || c >= 0xFF00 && c <= 0xFF60 || c >= 0x3000 && c <= 0x303F;
+                || c >= 0xFF00 && c <= 0xFFEF || c >= 0x3000 && c <= 0x303F;
     }
 
     private static <K> K mode(Map<K, Integer> counts, K fallback) {

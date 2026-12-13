@@ -224,7 +224,8 @@ final class RunBuilder {
         return true;
     }
 
-    private static final Set<String> HANGING = Set.of("\u3001", "\u3002", "\uFF0C", "\uFF0E", ",", ".");
+    private static final Set<String> HANGING = Set.of("\u3001", "\u3002", "\uFF0C", "\uFF0E", "\uFF01", "\uFF1F",
+            "\uFF1A", "\uFF1B", "\u30FB", "\u30FC", "\uFF61", "\uFF64", "\uFF65", "\uFF70", ",", ".");
 
     static Character.UnicodeScript modeled(Glyph g) {
         return g.font.substituted() ? ScriptWidths.script(g.text) : null;

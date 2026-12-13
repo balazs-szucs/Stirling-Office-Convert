@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font-family: 'Hiragino Sans', 'MS Gothic', sans-serif; }
+  p { font-size: 20px; line-height: 28px; margin: 0 0 24px 0; text-align: justify; }
+  .hang { width: 110px; }
+  .wide { width: 640px; }
+</style>
+</head>
+<body>
+<!-- Hanging probes: 5.5em measure at 20px font. Five full-width kana fill 5em, the chunk
+     (fifth kana + punctuation) overflows by half an em, less than the punctuation width,
+     so punctuation that may hang stays at the line end past the measure. -->
+<p class="hang">あああああ、ああああああああああああ</p>
+<p class="hang">あああああ。ああああああああああああ</p>
+<p class="hang">あああああ！ああああああああああああ</p>
+<p class="hang">あああああ？ああああああああああああ</p>
+<p class="hang">あああああ：ああああああああああああ</p>
+<p class="hang">あああああ；ああああああああああああ</p>
+<p class="hang">あああああ・ああああああああああああ</p>
+<p class="hang">あああああーああああああああああああ</p>
+<p class="hang">あああああ，ああああああああああああ</p>
+<p class="hang">あああああ．ああああああああああああ</p>
+<p class="hang">あああああ｡ああああああああああああ</p>
+<p class="hang">あああああ､ああああああああああああ</p>
+<p class="hang">あああああ･ああああああああああああ</p>
+<p class="hang">あああああｰああああああああああああ</p>
+<!-- Form preservation: wide measure, one line each. Full-width forms must stay
+     full-width, half-width forms half-width, ASCII forms ASCII. -->
+<p class="wide">あいうえお、かきくけこ。さしすせそ！たちつてと？なにぬねの：はひふへほ；まみむめも・やゆよらーわをん</p>
+<p class="wide">ｱｲｳｴｵ､ｶｷｸｹｺ｡ｻｼｽｾｿ･ﾀﾁﾂﾃﾄｰﾅﾆﾇﾈﾉ</p>
+<p class="wide">ABC、DEF。GHI！JKL？MNO：PQR；STU・VWXーYZ，．</p>
+<p class="wide">ABC,DEF.GHI!JKL?MNO:PQR;STU・VWXーYZ,.</p>
+<p class="wide">時刻は１２：３４；合計は３，４５０円です！本当ですか？はい・いいえー、わかりました。</p>
+</body>
+</html>

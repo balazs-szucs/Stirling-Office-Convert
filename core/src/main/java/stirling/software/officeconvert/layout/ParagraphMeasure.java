@@ -309,7 +309,8 @@ final class ParagraphMeasure {
         return Math.min(Math.max(edge, lower + 0.5f), Math.max(colRight, lower + 0.5f));
     }
 
-    static final String HANGING = "\u3001\u3002\uFF0C\uFF0E\uFF1A\uFF1B\uFF01\uFF1F\u300D\u300F\uFF09\u3015\u3011\u300B\u3009\uFF5D\uFF3D";
+    static final String HANGING = "\u3001\u3002\uFF0C\uFF0E\uFF1A\uFF1B\uFF01\uFF1F\u30FB\u30FC\uFF61\uFF64\uFF65\uFF70"
+            + "\u300D\u300F\uFF09\u3015\u3011\u300B\u3009\uFF5D\uFF3D";
 
     static float textRight(Line l) {
         Word w = l.words.getLast();

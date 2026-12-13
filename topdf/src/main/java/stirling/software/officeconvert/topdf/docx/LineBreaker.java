@@ -494,8 +494,9 @@ final class LineBreaker {
             return 0;
         }
         char c = last.item.text.charAt(last.to - 1);
-        boolean punct = c == '\u3001' || c == '\u3002' || c == '\uFF0C' || c == '\uFF0E' || c == '\uFF61'
-                || c == '\uFF64';
+        boolean punct = c == '\u3001' || c == '\u3002' || c == '\uFF0C' || c == '\uFF0E' || c == '\uFF01'
+                || c == '\uFF1F' || c == '\uFF1A' || c == '\uFF1B' || c == '\u30FB' || c == '\u30FC'
+                || c == '\uFF61' || c == '\uFF64' || c == '\uFF65' || c == '\uFF70';
         return punct ? last.item.width(last.to - 1, last.to) : 0;
     }
 
