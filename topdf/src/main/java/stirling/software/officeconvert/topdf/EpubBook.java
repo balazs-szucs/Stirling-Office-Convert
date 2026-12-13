@@ -701,6 +701,15 @@ final class EpubBook {
     }
 
     private static void rewrite(Element body, String chapterPath, int chapter, Map<String, Integer> chapterOf) {
+        // A print PDF cannot play audio/video (SMIL media overlays included), so the
+        // fallback content inside them is the readable equivalent; keep it, drop the
+        // element. Hidden media stays hidden, fallback and all.
+        for (Element media : body.select("audio, video")) {
+            String style = media.attr("style").toLowerCase(Locale.ROOT).replace(" ", "");
+            if (!media.hasAttr("hidden") && !style.contains("display:none")) {
+                media.unwrap();
+            }
+        }
         for (Element e : body.select("[id]")) {
             e.attr("id", "epub-c" + chapter + "-" + e.id());
         }

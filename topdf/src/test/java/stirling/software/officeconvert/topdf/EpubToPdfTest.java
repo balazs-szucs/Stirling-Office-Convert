@@ -812,6 +812,52 @@ class EpubToPdfTest {
     }
 
     @Test
+    void audioFallbackTextReachesThePdf() throws IOException {
+        String text = converted("audiofallback", single(utf8(chapter("",
+                "<h1>Chapter One</h1><p id=\"p1\">Spoken sentence SPOKENONE.</p>"
+                        + "<audio controls=\"controls\" src=\"read.wav\">"
+                        + "<p>Fallback caption FALLBACKONE stays readable.</p></audio>"
+                        + "<p>After the audio AFTONE.</p>")), "x",
+                Map.of("OEBPS/read.wav", new byte[] {'R', 'I', 'F', 'F'}),
+                "<item id=\"aud\" href=\"read.wav\" media-type=\"audio/x-wav\"/>"));
+        assertTrue(text.contains("SPOKENONE"), text);
+        assertTrue(text.contains("FALLBACKONE"), text);
+        assertTrue(text.contains("AFTONE"), text);
+        assertFalse(text.contains("read.wav"), text);
+    }
+
+    @Test
+    void videoFallbackTextReachesThePdf() throws IOException {
+        String text = converted("videofallback", single(utf8(chapter("",
+                "<h1>Chapter One</h1><p>Before video BEFOREONE.</p>"
+                        + "<video controls=\"controls\" poster=\"poster.png\">"
+                        + "<source src=\"movie.mp4\" type=\"video/mp4\"/>"
+                        + "<p>Video fallback FALLBACKTWO stays readable.</p></video>"
+                        + "<p>After the video AFTERTWO.</p>")), "x",
+                Map.of("OEBPS/movie.mp4", new byte[] {0, 1, 2, 3}),
+                "<item id=\"vid\" href=\"movie.mp4\" media-type=\"video/mp4\"/>"));
+        assertTrue(text.contains("BEFOREONE"), text);
+        assertTrue(text.contains("FALLBACKTWO"), text);
+        assertTrue(text.contains("AFTERTWO"), text);
+        assertFalse(text.contains("movie.mp4"), text);
+    }
+
+    @Test
+    void hiddenAudioFallbackStaysHidden() throws IOException {
+        String text = converted("hiddenaudio", single(utf8(chapter("",
+                "<h1>Chapter One</h1><p>Visible sentence VISIBLEONE.</p>"
+                        + "<audio hidden=\"hidden\" src=\"read.wav\">"
+                        + "<p>Hidden fallback HIDDENFALLBACK must not print.</p></audio>"
+                        + "<audio style=\"display:none\" src=\"read.wav\">"
+                        + "<p>Styled hidden fallback STYLEHIDDEN must not print.</p></audio>")), "x",
+                Map.of("OEBPS/read.wav", new byte[] {'R', 'I', 'F', 'F'}),
+                "<item id=\"aud\" href=\"read.wav\" media-type=\"audio/x-wav\"/>"));
+        assertTrue(text.contains("VISIBLEONE"), text);
+        assertFalse(text.contains("HIDDENFALLBACK"), text);
+        assertFalse(text.contains("STYLEHIDDEN"), text);
+    }
+
+    @Test
     void aChapterTailTooLongToAbsorbStillBreaks() throws IOException {
         int full;
         try (PDDocument doc = Loader.loadPDF(linedBook("probe", 80, "Probe closing").toFile())) {
