@@ -433,10 +433,29 @@ final class SvgText {
         };
     }
 
+    // 0 = normal, 1 = small-caps (lower case only), 2 = all-small-caps (every cased letter); petite-caps
+    // and the rest stay normal, as they did when the property was not read at all
+    private static int capsMode(SvgStyle s) {
+        String caps = SvgDoc.lower(s.get("font-variant-caps")).strip();
+        String v = caps.isEmpty() ? SvgDoc.lower(s.get("font-variant")) : caps;
+        if (v.contains("all-small-caps")) {
+            return 2;
+        }
+        return v.contains("small-caps") ? 1 : 0;
+    }
+
     private void fonts(Layout l) {
         for (Ch c : l.chars) {
             if (c.skipped) {
                 continue;
+            }
+            // No smcp/c2sc shaping path exists here, so small capitals are synthesised the
+            // Word renderer's way: the capital glyph at 80% size
+            int mode = capsMode(c.style);
+            boolean shrink = mode == 2 && (Character.isLowerCase(c.cp) || Character.isUpperCase(c.cp))
+                    || mode == 1 && Character.isLowerCase(c.cp);
+            if (shrink) {
+                c.cp = Character.toUpperCase(c.cp);
             }
             FontFace face = face(c.style);
             if (!face.covers(c.cp) && !Character.isWhitespace(c.cp) && !Character.isISOControl(c.cp)) {
@@ -455,7 +474,7 @@ final class SvgText {
                 }
             }
             c.face = face;
-            c.size = c.style.fontSize;
+            c.size = c.style.fontSize * (shrink ? 0.8f : 1f);
         }
     }
 

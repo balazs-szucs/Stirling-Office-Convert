@@ -492,7 +492,7 @@ final class Css {
                 out.put("font-weight", token);
             } else if (token.equals("italic") || token.equals("oblique")) {
                 out.put("font-style", token);
-            } else if (token.equals("small-caps")) {
+            } else if (token.equals("small-caps") || token.equals("all-small-caps")) {
                 out.put("font-variant", token);
             } else if (Character.isDigit(token.charAt(0)) || token.startsWith(".")) {
                 String size = token;

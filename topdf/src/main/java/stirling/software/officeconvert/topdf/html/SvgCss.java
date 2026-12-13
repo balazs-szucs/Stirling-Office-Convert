@@ -219,7 +219,7 @@ final class SvgCss {
                 out.put("font-style", p);
             } else if (p.equals("bold") || p.equals("bolder") || p.equals("lighter") || p.matches("[1-9]00")) {
                 out.put("font-weight", p);
-            } else if (p.equals("small-caps")) {
+            } else if (p.equals("small-caps") || p.equals("all-small-caps")) {
                 out.put("font-variant", p);
             } else if (!p.equals("normal")) {
                 break;

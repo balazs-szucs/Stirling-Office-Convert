@@ -37,6 +37,9 @@ final class Look {
     int highlight = -1;
     int vertAlign;
     boolean smallCaps;
+    // font-variant-caps: all-small-caps shrinks capitals too; the model has only the smallCaps flag, so
+    // transform() folds the text to lower case and the Word renderer's synthesis scales every letter
+    boolean allSmallCaps;
     float spacing;
     Paragraph.Align align = Paragraph.Align.LEFT;
     boolean alignFixed;
@@ -74,6 +77,7 @@ final class Look {
         l.highlight = highlight;
         l.vertAlign = vertAlign;
         l.smallCaps = smallCaps;
+        l.allSmallCaps = allSmallCaps;
         l.spacing = spacing;
         l.align = align;
         l.alignFixed = alignFixed;
@@ -144,7 +148,10 @@ final class Look {
             l.italic = !v.toLowerCase(Locale.ROOT).startsWith("normal");
         }
         if ((v = d.get("font-variant")) != null) {
-            l.smallCaps = v.toLowerCase(Locale.ROOT).contains("small-caps");
+            caps(l, v);
+        }
+        if ((v = d.get("font-variant-caps")) != null) {
+            caps(l, v);
         }
         if ((v = d.get("text-decoration")) != null) {
             String t = v.toLowerCase(Locale.ROOT);
@@ -431,13 +438,21 @@ final class Look {
                 smallCaps);
     }
 
+    // petite-caps, unicase and titling-caps have no synthesis here and stay normal, as before
+    private static void caps(Look l, String v) {
+        String t = v.strip().toLowerCase(Locale.ROOT);
+        l.allSmallCaps = t.contains("all-small-caps");
+        l.smallCaps = l.allSmallCaps || t.contains("small-caps");
+    }
+
     String transform(String text) {
-        return switch (transform) {
+        String t = switch (transform) {
             case "uppercase" -> text.toUpperCase(Locale.ROOT);
             case "lowercase" -> text.toLowerCase(Locale.ROOT);
             case "capitalize" -> capitalize(text);
             default -> text;
         };
+        return allSmallCaps ? t.toLowerCase(Locale.ROOT) : t;
     }
 
     private static String capitalize(String text) {

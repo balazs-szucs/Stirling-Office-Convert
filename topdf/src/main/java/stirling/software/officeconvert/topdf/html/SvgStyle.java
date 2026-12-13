@@ -112,6 +112,18 @@ final class SvgStyle {
             }
             next.put(k, v);
         }
+        // The font-variant shorthand resets font-variant-caps; derive it unless the longhand was set too
+        if (!specified.containsKey("font-variant-caps") && specified.containsKey("font-variant")) {
+            String fv = specified.get("font-variant").strip().toLowerCase(Locale.ROOT);
+            if (!fv.equals("inherit") && !fv.equals("unset")) {
+                String derived = fv.contains("all-small-caps") ? "all-small-caps"
+                        : fv.contains("small-caps") ? "small-caps" : "normal";
+                if (next == null) {
+                    next = new HashMap<>(inherited);
+                }
+                next.put("font-variant-caps", derived);
+            }
+        }
         Map<String, String> values = next == null ? inherited : next;
         float size = fontSize;
         String fs = specified.get("font-size");
