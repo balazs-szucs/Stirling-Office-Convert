@@ -205,7 +205,7 @@ final class Shades {
             double o = Math.max(previous, Math.min(1, s.offset()));
             previous = o;
             sb.append("<stop offset=\"");
-            Num.append(sb, o, 5);
+            Num.appendSig(sb, o, 4);
             sb.append("\" stop-color=\"");
             Num.hex(sb, s.rgb());
             sb.append('"');
