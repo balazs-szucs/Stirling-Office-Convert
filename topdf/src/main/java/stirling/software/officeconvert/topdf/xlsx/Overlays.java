@@ -4,8 +4,10 @@ import java.awt.Color;
 import java.io.InterruptedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -91,6 +93,33 @@ final class Overlays {
     private long budget = 5_000_000;
 
     private final CfFormula.Work formulaWork = new CfFormula.Work(50_000_000);
+
+    // Range lists used by more than one rule are built from the grid once and shared by those rules instead
+    // of being re-collected (and, for scales, re-sorted) per rule. Keyed by range value, so rules from
+    // separate conditionalFormatting elements over the same sqref share one entry. Bounded so that many
+    // distinct large ranges cannot pin a copy of every range's cells for the lifetime of the sheet.
+    private static final int MAX_CACHED_RANGE_CELLS = 1_000_000;
+
+    private final Set<List<CellRangeAddress>> sharedRanges = new HashSet<>();
+
+    private final Map<List<CellRangeAddress>, List<Value>> rangeValues = new HashMap<>();
+
+    private final Set<List<Value>> cachedValueLists = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    private final Map<List<Value>, double[]> rangeNumbers = new IdentityHashMap<>();
+
+    // Lower-cased cell text, computed once per cell of a shared range instead of once per text rule over it.
+    private static final int MAX_CACHED_LOWER_TEXTS = 250_000;
+
+    private final Map<Value, String> lowerTexts = new IdentityHashMap<>();
+
+    private int cachedValueCells;
+
+    /** Range lists collected from the grid; incremented on the render thread, read by tests. */
+    static int rangeBuilds;
+
+    /** Sorted numeric arrays computed for range lists; incremented on the render thread, read by tests. */
+    static int rangeSorts;
 
     private Overlays(Book book) {
         this.book = book;
@@ -325,6 +354,17 @@ final class Overlays {
             return;
         }
         rules.sort(Comparator.comparingInt((Object[] x) -> ((CTCfRule) x[0]).getPriority()).reversed());
+        Map<List<CellRangeAddress>, Integer> uses = new HashMap<>();
+        for (Object[] x : rules) {
+            @SuppressWarnings("unchecked")
+            List<CellRangeAddress> ranges = (List<CellRangeAddress>) x[1];
+            uses.merge(List.copyOf(ranges), 1, Integer::sum);
+        }
+        uses.forEach((ranges, count) -> {
+            if (count > 1) {
+                sharedRanges.add(ranges);
+            }
+        });
         for (Object[] x : rules) {
             job.checkpoint();
             @SuppressWarnings("unchecked")
@@ -478,13 +518,29 @@ final class Overlays {
         return out;
     }
 
+    private List<Value> cachedValues(List<CellRangeAddress> ranges, Grid grid) {
+        List<CellRangeAddress> key = List.copyOf(ranges);
+        List<Value> hit = rangeValues.get(key);
+        if (hit != null) {
+            return hit;
+        }
+        List<Value> built = values(ranges, grid);
+        rangeBuilds++;
+        if (sharedRanges.contains(key) && cachedValueCells + built.size() <= MAX_CACHED_RANGE_CELLS) {
+            rangeValues.put(key, built);
+            cachedValueLists.add(built);
+            cachedValueCells += built.size();
+        }
+        return built;
+    }
+
     private void rule(CTCfRule rule, List<CellRangeAddress> ranges, Grid grid, RenderJob job)
             throws InterruptedIOException {
         String type = rule.getType() == null ? "" : rule.getType().toString();
         if (budget <= 0) {
             return;
         }
-        List<Value> values = values(ranges, grid);
+        List<Value> values = cachedValues(ranges, grid);
         budget -= values.size();
         if (values.isEmpty()) {
             return;
@@ -555,7 +611,7 @@ final class Overlays {
                 }
                 String t = text.toLowerCase(Locale.ROOT);
                 for (Value v : values) {
-                    String s = v.text().toLowerCase(Locale.ROOT);
+                    String s = lowerText(values, v);
                     boolean hit = switch (type) {
                         case "containsText" -> s.contains(t);
                         case "notContainsText" -> !s.contains(t);
@@ -575,7 +631,7 @@ final class Overlays {
                 }
             }
             case "top10" -> {
-                double[] nums = values.stream().filter(Value::numeric).mapToDouble(Value::number).sorted().toArray();
+                double[] nums = sortedNumbers(values);
                 if (nums.length == 0) {
                     return out;
                 }
@@ -614,10 +670,11 @@ final class Overlays {
             case "duplicateValues", "uniqueValues" -> {
                 Map<String, Integer> counts = new HashMap<>();
                 for (Value v : values) {
-                    counts.merge(identity(v), 1, Integer::sum);
+                    counts.merge(identity(values, v), 1, Integer::sum);
                 }
                 for (Value v : values) {
-                    if (!v.text().isEmpty() && (counts.get(identity(v)) > 1) == type.equals("duplicateValues")) {
+                    if (!v.text().isEmpty()
+                            && (counts.get(identity(values, v)) > 1) == type.equals("duplicateValues")) {
                         out.add(v);
                     }
                 }
@@ -628,8 +685,20 @@ final class Overlays {
         return out;
     }
 
-    private static String identity(Value v) {
-        return v.numeric() ? "n" + v.number() : "t" + v.text().toLowerCase(Locale.ROOT);
+    private String identity(List<Value> values, Value v) {
+        return v.numeric() ? "n" + v.number() : "t" + lowerText(values, v);
+    }
+
+    private String lowerText(List<Value> values, Value v) {
+        String hit = lowerTexts.get(v);
+        if (hit != null) {
+            return hit;
+        }
+        String lower = v.text().toLowerCase(Locale.ROOT);
+        if (cachedValueLists.contains(values) && lowerTexts.size() < MAX_CACHED_LOWER_TEXTS) {
+            lowerTexts.put(v, lower);
+        }
+        return lower;
     }
 
     // Only a number or a quoted string counts; a reference or a function would need evaluation and is skipped
@@ -699,8 +768,21 @@ final class Overlays {
                 null, format));
     }
 
-    private double[] scale(CTCfvo[] cfvo, List<Value> values) {
+    private double[] sortedNumbers(List<Value> values) {
+        double[] hit = rangeNumbers.get(values);
+        if (hit != null) {
+            return hit;
+        }
+        rangeSorts++;
         double[] nums = values.stream().filter(Value::numeric).mapToDouble(Value::number).sorted().toArray();
+        if (cachedValueLists.contains(values)) {
+            rangeNumbers.put(values, nums);
+        }
+        return nums;
+    }
+
+    private double[] scale(CTCfvo[] cfvo, List<Value> values) {
+        double[] nums = sortedNumbers(values);
         if (nums.length == 0) {
             return null;
         }
