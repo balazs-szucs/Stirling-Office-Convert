@@ -49,6 +49,9 @@ public final class EpubWriter implements DocSink, Closeable {
 
     private static final int CHAPTER_CHARS = 150_000;
 
+    // Below this, a gap or first-line indent is not a visible paragraph cue in reflow.
+    private static final float CUE = 2f;
+
     private static final String BULLET = "\u2022";
 
     private static final String COVER = "images/cover.";
@@ -98,6 +101,7 @@ public final class EpubWriter implements DocSink, Closeable {
     private int hebrew;
     private int arabic;
     private StyleSheet styles;
+    private Paragraph previous;
     private boolean started;
 
     public record Book(byte[] cover, String language, EbookOptions options) {
@@ -156,6 +160,7 @@ public final class EpubWriter implements DocSink, Closeable {
         start();
         StringBuilder sb = new StringBuilder(512);
         if (block instanceof Paragraph p) {
+            separate(p);
             blocks.paragraph(sb, p);
             if (!p.inlines.isEmpty()) {
                 paragraphs++;
@@ -166,8 +171,10 @@ public final class EpubWriter implements DocSink, Closeable {
                     }
                 }
             }
+            previous = p;
         } else {
             blocks.table(sb, (Table) block);
+            previous = null;
         }
         String html = xhtml(sb.toString());
         Matcher h = HEADING.matcher(html);
@@ -205,6 +212,23 @@ public final class EpubWriter implements DocSink, Closeable {
                 "href=\"\0A" + m.group(1) + "\0\""));
         body.append(html);
         chapterChars += html.length();
+    }
+
+    // Tight paragraphs keep no visible cue once lines reflow: their only source cue was a
+    // short last line, which reflow erases. When neither a gap nor a first-line indent (or the
+    // previous paragraph's spacing, or a blank spacer) marks the break, give this paragraph a
+    // blank-line cue like calibre's --insert-blank-line (0.5em). Books that already separate
+    // paragraphs by gap or indent are left exactly as the source had them.
+    private void separate(Paragraph p) {
+        if (previous == null || chapterChars > CHAPTER_CHARS || !"Normal".equals(p.style)
+                || !"Normal".equals(previous.style) || p.inlines.isEmpty() || previous.inlines.isEmpty()
+                || p.pageBreakBefore || p.spaceBefore >= CUE || Math.abs(p.indentFirst) >= CUE
+                || previous.spaceAfter >= CUE
+                || p.inlines.stream().anyMatch(in -> in instanceof Inline.Shape)) {
+            return;
+        }
+        float base = styles == null ? 0 : styles.normal.size();
+        p.spaceBefore = Math.max(p.spaceBefore, base > 0 ? 0.5f * base : 5f);
     }
 
     private void script(int c) {
