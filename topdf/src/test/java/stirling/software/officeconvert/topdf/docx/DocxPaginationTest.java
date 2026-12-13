@@ -292,7 +292,7 @@ class DocxPaginationTest {
     @Test
     void automaticHyphenationBreaksLongWordsAtPatternPoints() throws IOException {
         assertTrue(Hyphenator.forLanguage("en-US").points("laboratory").length > 0);
-        assertEquals(null, Hyphenator.forLanguage("de-DE"));
+        assertTrue(Hyphenator.forLanguage("de-DE").points("Bundesrepublik").length > 0);
         String text = "The international laboratory protocol exceeds the documentation requirements considerably"
                 + " and the characteristically comprehensive administrative responsibilities overwhelm everybody";
         StringBuilder body = new StringBuilder();

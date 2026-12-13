@@ -154,9 +154,14 @@ final class BodyXml {
         if (jc != null) {
             sb.append("<w:jc w:val=\"").append(jc).append("\"/>");
         }
-        if (p.markStyle != null) {
+        if (p.markStyle != null || p.lang != null && !p.lang.isBlank()) {
             StringBuilder rpr = new StringBuilder();
-            runs.runProps(rpr, p.markStyle, base);
+            if (p.markStyle != null) {
+                runs.runProps(rpr, p.markStyle, base);
+            }
+            if (p.lang != null && !p.lang.isBlank()) {
+                rpr.append("<w:lang w:val=\"").append(Xml.esc(p.lang)).append("\"/>");
+            }
             if (!rpr.isEmpty()) {
                 sb.append("<w:rPr>").append(rpr).append("</w:rPr>");
             }

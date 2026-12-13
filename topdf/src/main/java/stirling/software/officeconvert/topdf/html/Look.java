@@ -329,7 +329,15 @@ final class Look {
 
     /** The first family of a CSS font stack that can be drawn, as a browser picks it. */
     boolean hyphenates() {
-        return hyphens && (lang.equals("en") || lang.startsWith("en-") || lang.startsWith("en_"));
+        if (!hyphens) {
+            return false;
+        }
+        for (String supported : new String[] {"en", "de", "es", "fr"}) {
+            if (lang.equals(supported) || lang.startsWith(supported + "-") || lang.startsWith(supported + "_")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int lines(String v, int inherited) {

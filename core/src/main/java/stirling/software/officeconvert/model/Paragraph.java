@@ -51,6 +51,7 @@ public final class Paragraph implements Block {
     public boolean autoSpaceLetters;
     public boolean autoSpaceDigits;
     public boolean hyphenate;
+    public String lang;
     public int widows = 2;
     public int orphans = 2;
     public int shading = -1;

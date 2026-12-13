@@ -97,13 +97,31 @@ class GeneratedTest {
         String css = "<style>p{width:150pt;hyphens:auto}</style>";
         String hyphenated = convert("hy", "<html lang=en><head>" + css + "</head><body><p>" + words
                 + "</p></body></html>").text();
-        String other = convert("hy-de", "<html lang=de><head>" + css + "</head><body><p>" + words
+        String other = convert("hy-it", "<html lang=it><head>" + css + "</head><body><p>" + words
                 + "</p></body></html>").text();
         String manual = convert("hy-off", "<html lang=en><body><p style=\"width:150pt\">" + words
                 + "</p></body></html>").text();
         assertTrue(hyphenated.matches("(?s).*[a-z]-\\R.*"), hyphenated);
         assertFalse(other.matches("(?s).*[a-z]-\\R.*"), other);
         assertFalse(manual.matches("(?s).*[a-z]-\\R.*"), manual);
+    }
+
+    @Test
+    void germanSpanishAndFrenchTextWithHyphensAutoIsHyphenated() throws IOException {
+        String css = "<style>p{width:150pt;hyphens:auto}</style>";
+        String german = "Die Bundesrepublik und die Bundesregierung tragen die Verantwortung für die "
+                .repeat(8);
+        String spanish = "La administración internacional y la documentación extraordinaria de la ".repeat(8);
+        String french = "L'administration internationale et la documentation extraordinaire de la ".repeat(8);
+        String de = convert("hy-de2", "<html lang=de><head>" + css + "</head><body><p>" + german
+                + "</p></body></html>").text();
+        String es = convert("hy-es", "<html lang=es><head>" + css + "</head><body><p>" + spanish
+                + "</p></body></html>").text();
+        String fr = convert("hy-fr", "<html lang=fr><head>" + css + "</head><body><p>" + french
+                + "</p></body></html>").text();
+        assertTrue(de.matches("(?s).*[a-z]-\\R.*"), de);
+        assertTrue(es.matches("(?s).*[a-z]-\\R.*"), es);
+        assertTrue(fr.matches("(?s).*[a-z]-\\R.*"), fr);
     }
 
     @Test

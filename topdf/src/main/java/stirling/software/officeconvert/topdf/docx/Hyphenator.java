@@ -10,7 +10,8 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-// Liang patterns from the bundled Hyphen dictionaries (BSD-style licence beside them in hyph/)
+// Liang patterns from the bundled dictionaries in hyph/ (licence beside each: en BSD-style,
+// de/es/fr MIT from the hyph-utf8 TeX patterns, see topdf/tools/generate_patterns.py)
 final class Hyphenator {
 
     private static final Map<String, Hyphenator> LOADED = new HashMap<>();
@@ -67,12 +68,21 @@ final class Hyphenator {
 
     static synchronized Hyphenator forLanguage(String lang) {
         String l = lang == null ? "en-us" : lang.toLowerCase(Locale.ROOT).replace('_', '-');
-        if (!l.equals("en") && !l.startsWith("en-")) {
+        String resource;
+        if (l.equals("en") || l.startsWith("en-")) {
+            boolean british = l.startsWith("en-gb") || l.startsWith("en-au") || l.startsWith("en-nz")
+                    || l.startsWith("en-ie") || l.startsWith("en-za") || l.startsWith("en-in");
+            resource = british ? "en_GB" : "en_US";
+        } else if (l.equals("de") || l.startsWith("de-")) {
+            resource = "de_DE";
+        } else if (l.equals("es") || l.startsWith("es-")) {
+            resource = "es_ES";
+        } else if (l.equals("fr") || l.startsWith("fr-")) {
+            resource = "fr_FR";
+        } else {
             return null;
         }
-        boolean british = l.startsWith("en-gb") || l.startsWith("en-au") || l.startsWith("en-nz")
-                || l.startsWith("en-ie") || l.startsWith("en-za") || l.startsWith("en-in");
-        return LOADED.computeIfAbsent(british ? "en_GB" : "en_US", Hyphenator::new);
+        return LOADED.computeIfAbsent(resource, Hyphenator::new);
     }
 
     // Offsets inside the word where a hyphen may go, in ascending order
@@ -81,7 +91,7 @@ final class Hyphenator {
         if (n < left + right) {
             return new int[0];
         }
-        String w = "." + word.toLowerCase(Locale.ROOT) + ".";
+        String w = "." + word.toLowerCase(Locale.ROOT).replace('\u2019', '\'') + ".";
         byte[] best = new byte[w.length() + 1];
         for (int i = 0; i < w.length(); i++) {
             for (int j = i + 1; j <= Math.min(w.length(), i + longest); j++) {

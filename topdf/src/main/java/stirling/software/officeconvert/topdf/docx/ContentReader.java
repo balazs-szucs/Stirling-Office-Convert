@@ -178,6 +178,9 @@ final class ContentReader {
                 mark.mergeFrom(styles.character(markDirect.styleId));
             }
             mark.mergeFrom(markDirect);
+            if (markDirect.lang != null) {
+                paraRun.lang = markDirect.lang;
+            }
         }
         List<Inline> items = new ArrayList<>();
         int outerMath = displayMath;
