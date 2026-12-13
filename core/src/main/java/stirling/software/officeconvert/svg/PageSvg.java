@@ -116,6 +116,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
     }
 
     private final SvgFonts fonts;
+    private final Shades shades = new Shades();
     private final float width;
     private final float height;
     private final StringBuilder defs = new StringBuilder();
@@ -678,7 +679,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                 if (p instanceof PDShadingPattern sp && sp.getShading() != null) {
                     Rectangle2D localArea = area == null ? null : inverse.createTransformedShape(area).getBounds2D();
                     String body = localArea == null ? null
-                            : Shades.gradient(sp.getShading(), local, localArea, "\u0001");
+                            : shades.gradient(sp.getShading(), local, localArea, "\u0001");
                     if (body != null) {
                         return new Paint("url(#" + define("g", body) + ")", alpha, null, null);
                     }
@@ -1110,7 +1111,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             return;
         }
         double alpha = gs.getNonStrokeAlphaConstant();
-        String body = Shades.gradient(shading, t, area, "\u0001");
+        String body = shades.gradient(shading, t, area, "\u0001");
         if (body != null) {
             StringBuilder sb = new StringBuilder(160);
             sb.append("<rect x=\"");

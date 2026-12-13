@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="200pt" height="200pt" viewBox="0 0 200 200" xml:space="preserve">
+<defs>
+<linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="200" y2="0" gradientTransform="matrix(1 0 0 -1 0 200)"><stop offset="0" stop-color="#00ff80"/><stop offset="1" stop-color="#ff0080"/></linearGradient>
+<radialGradient id="g2" gradientUnits="userSpaceOnUse" cx="100" cy="60" r="50" fx="100" fy="60" gradientTransform="matrix(1 0 0 -1 0 200)"><stop offset="0" stop-color="#00ff00"/><stop offset="1" stop-color="#ffff00"/></radialGradient>
+</defs>
+<rect width="200" height="200" fill="#fff"/>
+<path d="M0 80L18 80L18 62L0 62Z" fill="url(#g1)"/>
+<path d="M20 80L38 80L38 62L20 62Z" fill="url(#g1)"/>
+<path d="M40 80L58 80L58 62L40 62Z" fill="url(#g1)"/>
+<path d="M60 80L78 80L78 62L60 62Z" fill="url(#g1)"/>
+<path d="M80 80L98 80L98 62L80 62Z" fill="url(#g1)"/>
+<path d="M100 80L118 80L118 62L100 62Z" fill="url(#g1)"/>
+<path d="M120 80L138 80L138 62L120 62Z" fill="url(#g1)"/>
+<path d="M140 80L158 80L158 62L140 62Z" fill="url(#g1)"/>
+<path d="M160 80L178 80L178 62L160 62Z" fill="url(#g1)"/>
+<path d="M180 80L198 80L198 62L180 62Z" fill="url(#g1)"/>
+<path d="M0 60L18 60L18 42L0 42Z" fill="url(#g1)"/>
+<path d="M20 60L38 60L38 42L20 42Z" fill="url(#g1)"/>
+<path d="M40 60L58 60L58 42L40 42Z" fill="url(#g1)"/>
+<path d="M60 60L78 60L78 42L60 42Z" fill="url(#g1)"/>
+<path d="M80 60L98 60L98 42L80 42Z" fill="url(#g1)"/>
+<path d="M100 60L118 60L118 42L100 42Z" fill="url(#g1)"/>
+<path d="M120 60L138 60L138 42L120 42Z" fill="url(#g1)"/>
+<path d="M140 60L158 60L158 42L140 42Z" fill="url(#g1)"/>
+<path d="M160 60L178 60L178 42L160 42Z" fill="url(#g1)"/>
+<path d="M180 60L198 60L198 42L180 42Z" fill="url(#g1)"/>
+<path d="M0 40L18 40L18 22L0 22Z" fill="url(#g1)"/>
+<path d="M20 40L38 40L38 22L20 22Z" fill="url(#g1)"/>
+<path d="M40 40L58 40L58 22L40 22Z" fill="url(#g1)"/>
+<path d="M60 40L78 40L78 22L60 22Z" fill="url(#g1)"/>
+<path d="M80 40L98 40L98 22L80 22Z" fill="url(#g1)"/>
+<path d="M100 40L118 40L118 22L100 22Z" fill="url(#g1)"/>
+<path d="M120 40L138 40L138 22L120 22Z" fill="url(#g1)"/>
+<path d="M140 40L158 40L158 22L140 22Z" fill="url(#g1)"/>
+<path d="M160 40L178 40L178 22L160 22Z" fill="url(#g1)"/>
+<path d="M180 40L198 40L198 22L180 22Z" fill="url(#g1)"/>
+<path d="M0 20L18 20L18 2L0 2Z" fill="url(#g1)"/>
+<path d="M20 20L38 20L38 2L20 2Z" fill="url(#g1)"/>
+<path d="M40 20L58 20L58 2L40 2Z" fill="url(#g1)"/>
+<path d="M60 20L78 20L78 2L60 2Z" fill="url(#g1)"/>
+<path d="M80 20L98 20L98 2L80 2Z" fill="url(#g1)"/>
+<path d="M100 20L118 20L118 2L100 2Z" fill="url(#g1)"/>
+<path d="M120 20L138 20L138 2L120 2Z" fill="url(#g1)"/>
+<path d="M140 20L158 20L158 2L140 2Z" fill="url(#g1)"/>
+<path d="M160 20L178 20L178 2L160 2Z" fill="url(#g1)"/>
+<path d="M180 20L198 20L198 2L180 2Z" fill="url(#g1)"/>
+<path d="M0 190L18 190L18 172L0 172Z" fill="url(#g2)"/>
+<path d="M20 190L38 190L38 172L20 172Z" fill="url(#g2)"/>
+<path d="M40 190L58 190L58 172L40 172Z" fill="url(#g2)"/>
+<path d="M60 190L78 190L78 172L60 172Z" fill="url(#g2)"/>
+<path d="M80 190L98 190L98 172L80 172Z" fill="url(#g2)"/>
+<path d="M100 190L118 190L118 172L100 172Z" fill="url(#g2)"/>
+<path d="M120 190L138 190L138 172L120 172Z" fill="url(#g2)"/>
+<path d="M140 190L158 190L158 172L140 172Z" fill="url(#g2)"/>
+<path d="M160 190L178 190L178 172L160 172Z" fill="url(#g2)"/>
+<path d="M180 190L198 190L198 172L180 172Z" fill="url(#g2)"/>
+<path d="M0 170L18 170L18 152L0 152Z" fill="url(#g2)"/>
+<path d="M20 170L38 170L38 152L20 152Z" fill="url(#g2)"/>
+<path d="M40 170L58 170L58 152L40 152Z" fill="url(#g2)"/>
+<path d="M60 170L78 170L78 152L60 152Z" fill="url(#g2)"/>
+<path d="M80 170L98 170L98 152L80 152Z" fill="url(#g2)"/>
+<path d="M100 170L118 170L118 152L100 152Z" fill="url(#g2)"/>
+<path d="M120 170L138 170L138 152L120 152Z" fill="url(#g2)"/>
+<path d="M140 170L158 170L158 152L140 152Z" fill="url(#g2)"/>
+<path d="M160 170L178 170L178 152L160 152Z" fill="url(#g2)"/>
+<path d="M180 170L198 170L198 152L180 152Z" fill="url(#g2)"/>
+<path d="M0 150L18 150L18 132L0 132Z" fill="url(#g2)"/>
+<path d="M20 150L38 150L38 132L20 132Z" fill="url(#g2)"/>
+<path d="M40 150L58 150L58 132L40 132Z" fill="url(#g2)"/>
+<path d="M60 150L78 150L78 132L60 132Z" fill="url(#g2)"/>
+<path d="M80 150L98 150L98 132L80 132Z" fill="url(#g2)"/>
+<path d="M100 150L118 150L118 132L100 132Z" fill="url(#g2)"/>
+<path d="M120 150L138 150L138 132L120 132Z" fill="url(#g2)"/>
+<path d="M140 150L158 150L158 132L140 132Z" fill="url(#g2)"/>
+<path d="M160 150L178 150L178 132L160 132Z" fill="url(#g2)"/>
+<path d="M180 150L198 150L198 132L180 132Z" fill="url(#g2)"/>
+<path d="M0 130L18 130L18 112L0 112Z" fill="url(#g2)"/>
+<path d="M20 130L38 130L38 112L20 112Z" fill="url(#g2)"/>
+<path d="M40 130L58 130L58 112L40 112Z" fill="url(#g2)"/>
+<path d="M60 130L78 130L78 112L60 112Z" fill="url(#g2)"/>
+<path d="M80 130L98 130L98 112L80 112Z" fill="url(#g2)"/>
+<path d="M100 130L118 130L118 112L100 112Z" fill="url(#g2)"/>
+<path d="M120 130L138 130L138 112L120 112Z" fill="url(#g2)"/>
+<path d="M140 130L158 130L158 112L140 112Z" fill="url(#g2)"/>
+<path d="M160 130L178 130L178 112L160 112Z" fill="url(#g2)"/>
+<path d="M180 130L198 130L198 112L180 112Z" fill="url(#g2)"/>
+</svg>

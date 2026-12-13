@@ -6,10 +6,14 @@ import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBoolean;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
@@ -22,11 +26,35 @@ final class Shades {
 
     private static final int MAX_STOPS = 96;
 
-    private Shades() {}
+    private static final int MAX_CACHED_SHADINGS = 256;
+
+    private static final int MAX_CACHED_BODIES = 512;
+
+    // Sampled stops depend only on the shading dictionary (function, domain and
+    // colour space entries), so they can be reused for every fill that shares
+    // the resource. The transform/area dependent remapping is rebuilt per fill.
+    private final IdentityHashMap<COSDictionary, List<Stop>> stopsCache = new IdentityHashMap<>();
+
+    private final Map<BodyKey, String> bodyCache = new HashMap<>();
+
+    private int sampled;
+
+    private int bodies;
 
     record Stop(double offset, int rgb, double opacity) {}
 
-    static String gradient(PDShading shading, AffineTransform toSvg, Rectangle2D area, String id) {
+    private record BodyKey(COSDictionary shading, String id, double first, double second, double m00,
+            double m01, double m02, double m10, double m11, double m12) {}
+
+    int sampledCount() {
+        return sampled;
+    }
+
+    int bodyCount() {
+        return bodies;
+    }
+
+    String gradient(PDShading shading, AffineTransform toSvg, Rectangle2D area, String id) {
         try {
             if (shading instanceof PDShadingType3 radial) {
                 return radial(radial, toSvg, area, id);
@@ -40,7 +68,7 @@ final class Shades {
         return null;
     }
 
-    private static String axial(PDShadingType2 s, AffineTransform toSvg, Rectangle2D area, String id)
+    private String axial(PDShadingType2 s, AffineTransform toSvg, Rectangle2D area, String id)
             throws IOException {
         float[] c = floats(s.getCoords(), 4);
         if (c == null) {
@@ -66,10 +94,16 @@ final class Shades {
         }
         lo = Math.max(lo, -1000);
         hi = Math.min(hi, 1000);
-        List<Stop> stops = sample(s, s.getColorSpace());
+        List<Stop> stops = cachedStops(s);
         if (stops == null) {
             return null;
         }
+        BodyKey bodyKey = bodyKey(s, id, lo, hi, toSvg);
+        String cachedBody = bodyCache.get(bodyKey);
+        if (cachedBody != null) {
+            return cachedBody;
+        }
+        bodies++;
         List<Stop> mapped = remap(stops, lo, hi, extend);
         StringBuilder sb = new StringBuilder(256);
         sb.append("<linearGradient id=\"").append(id).append("\" gradientUnits=\"userSpaceOnUse\" x1=\"");
@@ -85,17 +119,19 @@ final class Shades {
         sb.append("\">");
         stops(sb, mapped);
         sb.append("</linearGradient>");
-        return sb.toString();
+        String body = sb.toString();
+        putBody(bodyKey, body);
+        return body;
     }
 
-    private static String radial(PDShadingType3 s, AffineTransform toSvg, Rectangle2D area, String id)
+    private String radial(PDShadingType3 s, AffineTransform toSvg, Rectangle2D area, String id)
             throws IOException {
         float[] c = floats(s.getCoords(), 6);
         if (c == null || c[2] < 0 || c[5] < 0) {
             return null;
         }
         boolean[] extend = extend(s.getExtend());
-        List<Stop> stops = sample(s, s.getColorSpace());
+        List<Stop> stops = cachedStops(s);
         if (stops == null) {
             return null;
         }
@@ -136,6 +172,12 @@ final class Shades {
                 hi = Math.min(1000, (far - r0) / (r1 - r0) * 1.01);
             }
         }
+        BodyKey bodyKey = bodyKey(s, id, hi, 0, toSvg);
+        String cachedBody = bodyCache.get(bodyKey);
+        if (cachedBody != null) {
+            return cachedBody;
+        }
+        bodies++;
         List<Stop> mapped = new ArrayList<>();
         if (!extend[0] && r0 > 0) {
             mapped.add(new Stop(0, stops.get(0).rgb(), 0));
@@ -175,7 +217,48 @@ final class Shades {
         sb.append("\">");
         stops(sb, mapped);
         sb.append("</radialGradient>");
-        return sb.toString();
+        String body = sb.toString();
+        putBody(bodyKey, body);
+        return body;
+    }
+
+    private List<Stop> cachedStops(PDShadingType2 s) throws IOException {
+        COSDictionary shading = s.getCOSObject();
+        if (stopsCache.containsKey(shading)) {
+            return stopsCache.get(shading);
+        }
+        sampled++;
+        List<Stop> stops;
+        try {
+            stops = sample(s, s.getColorSpace());
+        } catch (IOException | RuntimeException e) {
+            // An invalid shading stays invalid for this dictionary; do not
+            // rebuild its function or resample on every later fill.
+            putStops(shading, null);
+            throw e;
+        }
+        putStops(shading, stops);
+        return stops;
+    }
+
+    private void putStops(COSDictionary shading, List<Stop> stops) {
+        if (stopsCache.size() >= MAX_CACHED_SHADINGS) {
+            stopsCache.clear();
+        }
+        stopsCache.put(shading, stops);
+    }
+
+    private static BodyKey bodyKey(PDShading shading, String id, double first, double second,
+            AffineTransform toSvg) {
+        return new BodyKey(shading.getCOSObject(), id, first, second, toSvg.getScaleX(), toSvg.getShearX(),
+                toSvg.getTranslateX(), toSvg.getShearY(), toSvg.getScaleY(), toSvg.getTranslateY());
+    }
+
+    private void putBody(BodyKey key, String body) {
+        if (bodyCache.size() >= MAX_CACHED_BODIES) {
+            bodyCache.clear();
+        }
+        bodyCache.put(key, body);
     }
 
     private static List<Stop> remap(List<Stop> stops, double lo, double hi, boolean[] extend) {

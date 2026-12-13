@@ -1,9 +1,17 @@
 package stirling.software.officeconvert.extract;
 
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Paint;
+import java.awt.PaintContext;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.Shape;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
+import java.awt.image.ColorModel;
+import java.awt.image.Raster;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.util.ArrayList;
@@ -27,6 +35,10 @@ import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.pattern.PDAbstractPattern;
+import org.apache.pdfbox.pdmodel.graphics.pattern.PDShadingPattern;
+import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
+import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType2;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -44,6 +56,8 @@ public class GuardedRenderer extends PDFRenderer {
     public static final int MAX_TYPE3_DEPTH = 8;
 
     private final String pass;
+
+    private Drawer drawer;
 
     public GuardedRenderer(PDDocument document, String pass) throws IOException {
         super(document);
@@ -65,7 +79,16 @@ public class GuardedRenderer extends PDFRenderer {
 
     @Override
     protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
-        return new Drawer(parameters, pass);
+        drawer = new Drawer(parameters, pass);
+        return drawer;
+    }
+
+    int shadingPaintConstructions() {
+        return drawer == null ? 0 : drawer.shadingPaintsBuilt;
+    }
+
+    int shadingContextConstructions() {
+        return drawer == null ? 0 : drawer.shadingContextsBuilt;
     }
 
     public static class Drawer extends PageDrawer {
@@ -76,12 +99,36 @@ public class GuardedRenderer extends PDFRenderer {
 
         private static final Set<String> PAINTS = Set.of("sh", "f", "F", "f*", "B", "B*", "b", "b*", "S", "s");
 
+        private static final int MAX_CACHED_PAINTS = 128;
+
+        private static final int MAX_CACHED_CONTEXTS = 512;
+
         private final OperatorBudget budget;
         private int annotations;
         private int type3;
         private int patterns;
         private boolean left;
         private final Map<COSDictionary, String[]> builtIn = new HashMap<>();
+
+        // Shading paints and their contexts depend only on the pattern
+        // dictionary and the page initial matrix; the current transform and
+        // device bounds are supplied again on every fill through the context.
+        private final Map<PaintKey, Paint> shadingPaints = new HashMap<>();
+
+        private final Map<ContextKey, PaintContext> shadingContexts = new HashMap<>();
+
+        int shadingPaintsBuilt;
+
+        int shadingContextsBuilt;
+
+        private record MatrixParts(double m00, double m01, double m02, double m10, double m11,
+                double m12) {}
+
+        private record PaintKey(COSDictionary pattern, MatrixParts initial) {}
+
+        private record ContextKey(COSDictionary shading, MatrixParts matrix, MatrixParts transform,
+                int factor, ColorModel colorModel) {}
+
         private final PageTokens pageTokens;
         private Object[] replay;
 
@@ -157,14 +204,115 @@ public class GuardedRenderer extends PDFRenderer {
 
         @Override
         protected Paint getPaint(PDColor color) throws IOException {
-            if (!(color.getColorSpace() instanceof PDPattern)) {
+            if (!(color.getColorSpace() instanceof PDPattern patternSpace)) {
                 return super.getPaint(color);
             }
             patterns++;
             try {
-                return super.getPaint(color);
+                Matrix initial = getInitialMatrix();
+                PDAbstractPattern pattern = patternSpace.getPattern(color);
+                if (!(pattern instanceof PDShadingPattern shadingPattern) || pattern.getCOSObject() == null
+                        || initial == null) {
+                    return super.getPaint(color);
+                }
+                PaintKey key = new PaintKey(pattern.getCOSObject(), matrixParts(initial));
+                Paint cached = shadingPaints.get(key);
+                if (cached != null) {
+                    return cached;
+                }
+                PDShading shading = shadingPattern.getShading();
+                Paint paint;
+                if (shading == null) {
+                    paint = new Color(0, 0, 0, 0);
+                } else {
+                    Matrix matrix = Matrix.concatenate(initial, shadingPattern.getMatrix());
+                    paint = new CachedShadingPaint(shading.toPaint(matrix), shading, matrix);
+                    shadingPaintsBuilt++;
+                }
+                if (shadingPaints.size() >= MAX_CACHED_PAINTS) {
+                    shadingPaints.clear();
+                }
+                shadingPaints.put(key, paint);
+                return paint;
             } finally {
                 patterns--;
+            }
+        }
+
+        private static MatrixParts matrixParts(Matrix matrix) {
+            return new MatrixParts(matrix.getScaleX(), matrix.getShearX(), matrix.getTranslateX(),
+                    matrix.getShearY(), matrix.getScaleY(), matrix.getTranslateY());
+        }
+
+        private static MatrixParts matrixParts(AffineTransform transform) {
+            return new MatrixParts(transform.getScaleX(), transform.getShearX(), transform.getTranslateX(),
+                    transform.getShearY(), transform.getScaleY(), transform.getTranslateY());
+        }
+
+        private final class CachedShadingPaint implements Paint {
+
+            private final Paint delegate;
+            private final PDShading shading;
+            private final MatrixParts matrix;
+
+            CachedShadingPaint(Paint delegate, PDShading shading, Matrix matrix) {
+                this.delegate = delegate;
+                this.shading = shading;
+                this.matrix = matrixParts(matrix);
+            }
+
+            @Override
+            public int getTransparency() {
+                return delegate.getTransparency();
+            }
+
+            @Override
+            public PaintContext createContext(ColorModel colorModel, Rectangle deviceBounds,
+                    Rectangle2D userBounds, AffineTransform transform, RenderingHints hints) {
+                if (!(shading instanceof PDShadingType2)) {
+                    return delegate.createContext(colorModel, deviceBounds, userBounds, transform, hints);
+                }
+                // Axial and radial contexts use the device bounds only through
+                // this factor when they build their colour table, so contexts
+                // with the same factor render identically.
+                double dist = Math.sqrt(Math.pow(deviceBounds.getMaxX() - deviceBounds.getMinX(), 2)
+                        + Math.pow(deviceBounds.getMaxY() - deviceBounds.getMinY(), 2));
+                ContextKey key = new ContextKey(shading.getCOSObject(), matrix,
+                        matrixParts(transform), (int) Math.ceil(dist), colorModel);
+                PaintContext context = shadingContexts.get(key);
+                if (context == null) {
+                    context = delegate.createContext(colorModel, deviceBounds, userBounds, transform, hints);
+                    shadingContextsBuilt++;
+                    if (shadingContexts.size() >= MAX_CACHED_CONTEXTS) {
+                        shadingContexts.clear();
+                    }
+                    shadingContexts.put(key, context);
+                }
+                return new SharedContext(context);
+            }
+        }
+
+        private static final class SharedContext implements PaintContext {
+
+            private final PaintContext delegate;
+
+            SharedContext(PaintContext delegate) {
+                this.delegate = delegate;
+            }
+
+            @Override
+            public void dispose() {
+                // The underlying context is shared between fills.
+            }
+
+            @Override
+            public ColorModel getColorModel() {
+                return delegate.getColorModel();
+            }
+
+            @Override
+            public Raster getRaster(int x, int y, int w, int h) {
+                return delegate.getRaster(x, y, w, h);
             }
         }
 
