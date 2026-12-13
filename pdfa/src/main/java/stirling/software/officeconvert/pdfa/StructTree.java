@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
@@ -26,11 +27,25 @@ import org.apache.pdfbox.cos.COSString;
 
 import stirling.software.officeconvert.extract.PdfFiles;
 
+// One index of the structure tree for a conversion, built by a single walk. The walk records, in the
+// same pass, the data the tagging, structure-check, wide-grouping and slimming passes each need:
+// elements by raw and role-resolved type, each element's parent, marked-content and object references,
+// figures without alternative text, languages, and the elements reachable through a direct K entry
+// (the set the wide-grouping and slimming passes visit). Tagging mode additionally records every
+// dictionary its old walk visited, in visit order, and treats an element whose type Tagging will fix
+// to NonStruct as that type, so the fixes can be applied from the index instead of a second walk.
+//
+// The index is a snapshot: it must be rebuilt after anything rewrites the tree (a type or role-map
+// fix, moving a page into a form, renaming long names, or grouping wide K arrays). Role-resolved
+// data can instead be recomputed from the recorded elements with refresh() after a role-map change.
 final class StructTree {
 
     record Mcr(COSDictionary owner, int mcid, COSDictionary element) {}
 
     record Objr(COSDictionary object, COSDictionary element) {}
+
+    private record Frame(COSBase base, COSDictionary parent, COSDictionary page, boolean structActive,
+            boolean tagActive, boolean wideParent, int via) {}
 
     private static final COSName ROLE_MAP = COSName.getPDFName("RoleMap");
 
@@ -50,6 +65,8 @@ final class StructTree {
 
     private static final int MAX_ELEMENTS = 2_000_000;
 
+    private static final AtomicLong INDEX_BUILDS = new AtomicLong();
+
     final List<Mcr> mcrs = new ArrayList<>();
 
     final List<Objr> objrs = new ArrayList<>();
@@ -58,9 +75,27 @@ final class StructTree {
 
     final Map<String, Integer> languages = new HashMap<>();
 
+    final List<COSDictionary> elements = new ArrayList<>();
+
+    final List<COSDictionary> directElements = new ArrayList<>();
+
+    final List<COSDictionary> taggedDicts = new ArrayList<>();
+
+    final Map<COSDictionary, COSDictionary> parents = new IdentityHashMap<>();
+
+    final Map<String, List<COSDictionary>> byType = new LinkedHashMap<>();
+
+    final Map<String, List<COSDictionary>> byResolvedType = new LinkedHashMap<>();
+
+    final Set<String> types = new HashSet<>();
+
+    private final List<String> elementTypes = new ArrayList<>();
+
+    private final Map<String, String> resolvedCache = new HashMap<>();
+
     private final COSDictionary root;
 
-    private final COSDictionary roles;
+    private COSDictionary roles;
 
     private StructTree(COSDictionary root) {
         this.root = root;
@@ -68,81 +103,171 @@ final class StructTree {
     }
 
     static StructTree read(COSDictionary root) throws InterruptedIOException {
+        return build(root, false);
+    }
+
+    static StructTree readForTagging(COSDictionary root) throws InterruptedIOException {
+        return build(root, true);
+    }
+
+    private static StructTree build(COSDictionary root, boolean tagging) throws InterruptedIOException {
+        INDEX_BUILDS.incrementAndGet();
         StructTree t = new StructTree(root);
-        t.walk();
+        t.walk(tagging);
         return t;
+    }
+
+    static long indexBuilds() {
+        return INDEX_BUILDS.get();
+    }
+
+    COSDictionary rootDictionary() {
+        return root;
     }
 
     String type(COSDictionary element) {
         String t = element.getDictionaryObject(COSName.S) instanceof COSName n ? n.getName() : "";
-        Set<String> seen = new HashSet<>();
-        while (!Tagging.STANDARD.contains(t) && roles != null && seen.add(t)
-                && roles.getDictionaryObject(COSName.getPDFName(t)) instanceof COSName next) {
-            t = next.getName();
-        }
-        return t;
+        return resolve(t);
     }
 
-    private void walk() throws InterruptedIOException {
-        Set<COSBase> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        Deque<Object[]> stack = new ArrayDeque<>();
-        stack.push(new Object[] {root.getDictionaryObject(COSName.K), null, null});
-        while (!stack.isEmpty() && seen.size() < MAX_ELEMENTS) {
-            Object[] top = stack.pop();
-            COSBase b = (COSBase) top[0];
-            COSDictionary parent = (COSDictionary) top[1];
-            COSDictionary page = (COSDictionary) top[2];
-            if ((seen.size() & 0xFFF) == 0) {
+    private String resolve(String raw) {
+        return resolvedCache.computeIfAbsent(raw, t -> {
+            String resolved = t;
+            Set<String> seen = new HashSet<>();
+            while (!Tagging.STANDARD.contains(resolved) && roles != null && seen.add(resolved)
+                    && roles.getDictionaryObject(COSName.getPDFName(resolved)) instanceof COSName next) {
+                resolved = next.getName();
+            }
+            return resolved;
+        });
+    }
+
+    // Recompute the role-resolved views (and figures and languages) from the recorded elements, after
+    // Tagging has pruned the role map or applied its type and language fixes. No tree walk is needed:
+    // the element list and each element's raw type were recorded during the build walk.
+    void refresh() {
+        roles = ContentGraph.dict(root.getDictionaryObject(ROLE_MAP));
+        resolvedCache.clear();
+        byResolvedType.clear();
+        figuresWithoutAlt.clear();
+        languages.clear();
+        for (int i = 0; i < elements.size(); i++) {
+            COSDictionary element = elements.get(i);
+            String resolved = resolve(elementTypes.get(i));
+            byResolvedType.computeIfAbsent(resolved, k -> new ArrayList<>()).add(element);
+            if ("Figure".equals(resolved) && !text(element, ALT) && !text(element, ACTUAL_TEXT)) {
+                figuresWithoutAlt.add(element);
+            }
+            if (element.getDictionaryObject(COSName.LANG) instanceof COSString s && !s.getString().isBlank()) {
+                languages.merge(s.getString().strip(), 1, Integer::sum);
+            }
+        }
+    }
+
+    private void walk(boolean tagging) throws InterruptedIOException {
+        Set<COSBase> structSeen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<COSBase> tagSeen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<COSBase> wideSeen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<Frame> stack = new ArrayDeque<>();
+        stack.push(new Frame(root.getDictionaryObject(COSName.K), null, null, true, tagging, true, 0));
+        long processed = 0;
+        while (!stack.isEmpty() && structSeen.size() < MAX_ELEMENTS && tagSeen.size() < MAX_ELEMENTS
+                && wideSeen.size() < 2_000_000) {
+            Frame f = stack.pop();
+            if ((processed++ & 0xFFF) == 0) {
                 PdfFiles.stopIfInterrupted();
             }
+            COSBase b = f.base();
+            if (b == null) {
+                continue;
+            }
             if (b instanceof COSArray a) {
-                if (!seen.add(a)) {
+                boolean doStruct = f.structActive() && structSeen.add(a);
+                boolean doTag = f.tagActive() && tagSeen.add(a);
+                boolean doWide = f.wideParent() && f.via() == 0 && wideSeen.add(a);
+                if (!doStruct && !doTag && !doWide) {
                     continue;
                 }
+                int via = f.via() == 0 ? 1 : 2;
                 for (int i = a.size() - 1; i >= 0; i--) {
-                    stack.push(new Object[] {a.getObject(i), parent, page});
+                    stack.push(new Frame(a.getObject(i), f.parent(), f.page(), doStruct, doTag,
+                            f.wideParent(), via));
                 }
                 continue;
             }
-            if (b instanceof COSNumber n && parent != null) {
-                if (page != null) {
-                    mcrs.add(new Mcr(page, n.intValue(), parent));
+            if (b instanceof COSNumber n) {
+                if (f.structActive() && f.parent() != null && f.page() != null) {
+                    mcrs.add(new Mcr(f.page(), n.intValue(), f.parent()));
                 }
                 continue;
             }
             COSDictionary d = ContentGraph.dict(b);
-            if (d == null || !seen.add(d)) {
+            if (d == null) {
                 continue;
+            }
+            boolean doTag = f.tagActive() && tagSeen.add(d);
+            boolean doStruct = f.structActive() && structSeen.add(d);
+            if (doTag) {
+                taggedDicts.add(d);
+            }
+            boolean mcr = MCR.equals(d.getCOSName(COSName.TYPE));
+            boolean objr = !mcr && OBJR.equals(d.getCOSName(COSName.TYPE));
+            COSBase s = d.getDictionaryObject(COSName.S);
+            boolean fixable = tagging && COSName.STRUCT_ELEM.equals(d.getCOSName(COSName.TYPE))
+                    && !(s instanceof COSName);
+            if (doTag) {
+                if (fixable) {
+                    types.add("NonStruct");
+                } else if (s instanceof COSName sn) {
+                    types.add(sn.getName());
+                }
+            }
+            boolean doWide = f.wideParent() && f.via() <= 1 && d.containsKey(COSName.S) && wideSeen.add(d);
+            if (doWide) {
+                directElements.add(d);
             }
             COSDictionary pg = ContentGraph.dict(d.getDictionaryObject(COSName.PG));
-            COSDictionary here = pg != null ? pg : page;
-            if (MCR.equals(d.getCOSName(COSName.TYPE))) {
-                COSDictionary owner = d.getDictionaryObject(STM) instanceof COSStream s ? s : here;
-                if (parent != null && owner != null && d.getDictionaryObject(COSName.MCID) instanceof COSNumber n) {
-                    mcrs.add(new Mcr(owner, n.intValue(), parent));
+            COSDictionary here = pg != null ? pg : f.page();
+            boolean structElem = false;
+            if (mcr) {
+                if (doStruct) {
+                    COSDictionary owner = d.getDictionaryObject(STM) instanceof COSStream stream ? stream : here;
+                    if (f.parent() != null && owner != null
+                            && d.getDictionaryObject(COSName.MCID) instanceof COSNumber n) {
+                        mcrs.add(new Mcr(owner, n.intValue(), f.parent()));
+                    }
                 }
-                continue;
-            }
-            if (OBJR.equals(d.getCOSName(COSName.TYPE))) {
-                COSDictionary obj = ContentGraph.dict(d.getDictionaryObject(OBJ));
-                if (parent != null && obj != null) {
-                    objrs.add(new Objr(obj, parent));
+            } else if (objr) {
+                if (doStruct) {
+                    COSDictionary obj = ContentGraph.dict(d.getDictionaryObject(OBJ));
+                    if (f.parent() != null && obj != null) {
+                        objrs.add(new Objr(obj, f.parent()));
+                    }
                 }
-                continue;
-            }
-            if (d.getDictionaryObject(COSName.S) == null) {
-                continue;
-            }
-            String type = type(d);
-            if ("Figure".equals(type) && !text(d, ALT) && !text(d, ACTUAL_TEXT)) {
-                figuresWithoutAlt.add(d);
-            }
-            if (d.getDictionaryObject(COSName.LANG) instanceof COSString s && !s.getString().isBlank()) {
-                languages.merge(s.getString().strip(), 1, Integer::sum);
+            } else if (s != null || fixable) {
+                structElem = true;
+                if (doStruct) {
+                    String raw = fixable ? "NonStruct" : s instanceof COSName sn ? sn.getName() : "";
+                    elements.add(d);
+                    elementTypes.add(raw);
+                    parents.put(d, f.parent() != null ? f.parent() : root);
+                    byType.computeIfAbsent(raw, k -> new ArrayList<>()).add(d);
+                    String resolved = resolve(raw);
+                    byResolvedType.computeIfAbsent(resolved, k -> new ArrayList<>()).add(d);
+                    if ("Figure".equals(resolved) && !text(d, ALT) && !text(d, ACTUAL_TEXT)) {
+                        figuresWithoutAlt.add(d);
+                    }
+                    if (d.getDictionaryObject(COSName.LANG) instanceof COSString ls
+                            && !ls.getString().isBlank()) {
+                        languages.merge(ls.getString().strip(), 1, Integer::sum);
+                    }
+                }
             }
             COSBase k = d.getDictionaryObject(COSName.K);
-            if (k != null) {
-                stack.push(new Object[] {k, d, here});
+            boolean pushStruct = doStruct && structElem;
+            if (k != null && (pushStruct || doTag || doWide)) {
+                stack.push(new Frame(k, pushStruct ? d : null, pushStruct ? here : null, pushStruct, doTag,
+                        doWide, 0));
             }
         }
     }

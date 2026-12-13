@@ -38,12 +38,17 @@ final class StructureCheck {
     private StructureCheck() {}
 
     static void run(PDDocument doc, PdfALevel level, Report report) throws IOException {
+        run(doc, level, report, null);
+    }
+
+    static void run(PDDocument doc, PdfALevel level, Report report, StructTree structIndex) throws IOException {
         COSDictionary cat = doc.getDocumentCatalog().getCOSObject();
         COSDictionary root = ContentGraph.dict(cat.getDictionaryObject(COSName.STRUCT_TREE_ROOT));
         if (root == null) {
             throw new LevelANotMet("The PDF has no tagged structure, which PDF/A level a needs; use level b or u");
         }
-        StructTree tree = StructTree.read(root);
+        StructTree tree = structIndex != null && structIndex.rootDictionary() == root ? structIndex
+                : StructTree.read(root);
         StructureCheck c = new StructureCheck();
         Map<COSDictionary, Integer> pageNumbers = new IdentityHashMap<>();
         Map<COSDictionary, Set<Integer>> referenced = tree.mcidsByOwner();

@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.pdfa;
 
+import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -20,39 +21,55 @@ final class StructureSlimming {
 
     private StructureSlimming() {}
 
-    static void run(PDDocument doc) {
+    static void run(PDDocument doc) throws IOException {
+        run(doc, null);
+    }
+
+    static void run(PDDocument doc, StructTree index) throws IOException {
         COSDictionary root = ContentGraph.dict(doc.getDocumentCatalog().getCOSObject()
                 .getDictionaryObject(COSName.STRUCT_TREE_ROOT));
         if (root == null) {
             return;
         }
         breakCycles(root);
+        StructTree tree = index != null && index.rootDictionary() == root ? index : StructTree.read(root);
+        Set<COSDictionary> direct = Collections.newSetFromMap(new IdentityHashMap<>());
+        direct.addAll(tree.directElements);
         Set<COSDictionary> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        Deque<COSDictionary> stack = new ArrayDeque<>();
-        stack.push(root);
-        while (!stack.isEmpty() && seen.size() < 5_000_000) {
-            COSDictionary e = stack.pop();
-            if (!seen.add(e)) {
+        Deque<COSDictionary> work = new ArrayDeque<>(tree.directElements);
+        while (!work.isEmpty() && seen.size() < 5_000_000) {
+            COSDictionary e = work.poll();
+            if (!seen.add(e) || e == root) {
                 continue;
             }
-            if (e != root && STRUCT_ELEM.equals(e.getCOSName(COSName.TYPE))) {
+            if (STRUCT_ELEM.equals(e.getCOSName(COSName.TYPE))) {
                 e.removeItem(COSName.TYPE);
             }
             COSBase k = e.getDictionaryObject(COSName.K);
-            if (k instanceof COSArray a && a.size() == 1 && e != root) {
+            boolean unwrapped = false;
+            if (k instanceof COSArray a && a.size() == 1) {
                 e.setItem(COSName.K, a.get(0));
                 k = e.getDictionaryObject(COSName.K);
+                unwrapped = true;
             }
-            if (k instanceof COSArray a) {
-                for (int i = 0; i < a.size(); i++) {
-                    COSDictionary d = ContentGraph.dict(a.getObject(i));
-                    if (d != null && d.containsKey(COSName.S)) {
-                        stack.push(d);
+            // Children reached through a direct K entry are already queued from the index. Only an
+            // element exposed by unwrapping a single-entry K array, or reached only through such an
+            // element, can introduce further elements, so only those K entries are scanned here.
+            if (unwrapped || !direct.contains(e)) {
+                if (k instanceof COSArray a) {
+                    for (int i = 0; i < a.size(); i++) {
+                        enqueue(work, seen, ContentGraph.dict(a.getObject(i)));
                     }
+                } else {
+                    enqueue(work, seen, ContentGraph.dict(k));
                 }
-            } else if (ContentGraph.dict(k) != null && ContentGraph.dict(k).containsKey(COSName.S)) {
-                stack.push(ContentGraph.dict(k));
             }
+        }
+    }
+
+    private static void enqueue(Deque<COSDictionary> work, Set<COSDictionary> seen, COSDictionary d) {
+        if (d != null && d.containsKey(COSName.S) && !seen.contains(d)) {
+            work.add(d);
         }
     }
 

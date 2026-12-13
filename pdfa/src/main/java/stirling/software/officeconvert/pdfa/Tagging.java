@@ -1,23 +1,16 @@
 package stirling.software.officeconvert.pdfa;
 
 import java.io.IOException;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Deque;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.pdmodel.PDDocument;
-
-import stirling.software.officeconvert.extract.PdfFiles;
 
 final class Tagging {
 
@@ -36,8 +29,6 @@ final class Tagging {
 
     private static final COSName MARKED = COSName.getPDFName("Marked");
 
-    private static final int MAX_ELEMENTS = 2_000_000;
-
     private Tagging() {}
 
     static Set<String> standard(PdfALevel level) {
@@ -49,7 +40,7 @@ final class Tagging {
         return s;
     }
 
-    static void run(PDDocument doc, PdfALevel level, Report report) throws IOException {
+    static StructTree run(PDDocument doc, PdfALevel level, Report report) throws IOException {
         Set<String> standard = standard(level);
         COSDictionary cat = doc.getDocumentCatalog().getCOSObject();
         COSDictionary root = ContentGraph.dict(cat.getDictionaryObject(COSName.STRUCT_TREE_ROOT));
@@ -68,61 +59,46 @@ final class Tagging {
                 language(dictionary, report);
             }
         });
-        Set<String> types = new HashSet<>();
-        Set<COSBase> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        Deque<COSBase> stack = new ArrayDeque<>();
-        stack.push(root.getDictionaryObject(COSName.K) == null ? new COSArray() : root.getDictionaryObject(COSName.K));
-        while (!stack.isEmpty() && seen.size() < MAX_ELEMENTS) {
-            COSBase b = stack.pop();
-            if ((seen.size() & 0xFFF) == 0) {
-                PdfFiles.stopIfInterrupted();
-            }
-            if (b instanceof COSArray a) {
-                if (!seen.add(a)) {
-                    continue;
-                }
-                for (int i = 0; i < a.size(); i++) {
-                    if (a.getObject(i) != null) {
-                        stack.push(a.getObject(i));
-                    }
-                }
-                continue;
-            }
-            COSDictionary e = ContentGraph.dict(b);
-            if (e == null || !seen.add(e)) {
-                continue;
-            }
+        StructTree tree = StructTree.readForTagging(root);
+        boolean refreshed = false;
+        for (COSDictionary e : tree.taggedDicts) {
             if (!(e.getDictionaryObject(COSName.S) instanceof COSName)
                     && COSName.STRUCT_ELEM.equals(e.getCOSName(COSName.TYPE))) {
                 e.setName(COSName.S, "NonStruct");
                 report.warn("Gave a structure element without a valid type the NonStruct type");
             }
-            if (e.getDictionaryObject(COSName.S) instanceof COSName s) {
-                types.add(s.getName());
-            }
+            COSBase lang = e.getDictionaryObject(COSName.LANG);
             language(e, report);
-            COSBase k = e.getDictionaryObject(COSName.K);
-            if (k != null) {
-                stack.push(k);
-            }
+            refreshed |= lang != null && e.getDictionaryObject(COSName.LANG) == null;
         }
+        Set<String> types = tree.types;
         COSDictionary roles = ContentGraph.dict(root.getDictionaryObject(ROLE_MAP));
         if (roles == null) {
             roles = new COSDictionary();
             root.setItem(ROLE_MAP, roles);
+            refreshed = true;
         }
         for (COSName k : new ArrayList<>(roles.keySet())) {
             if (standard.contains(k.getName())) {
                 roles.removeItem(k);
+                refreshed = true;
             }
         }
         for (String type : types) {
             if (!standard.contains(type) && !resolves(roles, type, standard)) {
                 roles.setName(type, "NonStruct");
+                refreshed = true;
                 report.warn("Mapped the structure type %s, which has no standard meaning in " + level.label()
                         + ", to NonStruct", type);
             }
         }
+        // The index recorded each element under the type Tagging's fixes above give it, so only a
+        // role-map change (or a language removal the whole-document pass missed) can stale the
+        // role-resolved views; refresh() recomputes those from the recorded elements.
+        if (refreshed) {
+            tree.refresh();
+        }
+        return tree;
     }
 
     private static boolean resolves(COSDictionary roles, String type, Set<String> standard) {

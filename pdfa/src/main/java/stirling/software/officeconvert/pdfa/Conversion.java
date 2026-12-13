@@ -7,6 +7,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
 import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.pdmodel.DefaultResourceCache;
@@ -44,9 +45,10 @@ final class Conversion {
         pageLimit(pages, options);
         FontProgramBounds.run(doc);
         ContentFixer.salvage(ContentGraph.of(doc), report);
+        StructTree structIndex = null;
         if (level.tagged()) {
             try {
-                Tagging.run(doc, level, report);
+                structIndex = Tagging.run(doc, level, report);
             } catch (LevelANotMet e) {
                 level = reduced(level, options, report, e);
             }
@@ -65,8 +67,14 @@ final class Conversion {
             OptionalContent.configure(doc, level);
         }
         PdfFiles.stopIfInterrupted();
-        PageSize.run(doc, level, report);
-        Limits.names(doc, level, report);
+        // Scaling a page moves its tagged content into a form and rewrites marked-content
+        // references, and shortening a long name can rename a structure type or role-map entry.
+        // Either invalidates the index Tagging built; it is rebuilt on demand below.
+        boolean pagesScaled = PageSize.run(doc, level, report);
+        boolean namesShortened = Limits.names(doc, level, report);
+        if (pagesScaled || namesShortened) {
+            structIndex = null;
+        }
         ContentGraph graph = ContentGraph.of(doc);
         FontUsage usage = new FontUsage();
         DeviceColours colours = new DeviceColours();
@@ -92,24 +100,33 @@ final class Conversion {
         }
         if (level.tagged()) {
             try {
-                StructureCheck.run(doc, level, report);
+                if (structIndex == null) {
+                    structIndex = structTree(doc);
+                }
+                StructureCheck.run(doc, level, report, structIndex);
             } catch (LevelANotMet e) {
                 level = reduced(level, options, report, e);
             }
         }
         graph = ContentGraph.of(doc);
         BigDictionaries.run(doc, census, graph, level, report);
-        WideStructure.run(doc, level, report);
+        structIndex = WideStructure.run(doc, level, report, structIndex);
         ColourFixer.run(doc, graph, level, report, colours, Limits.prepare(doc, level, report));
         if (level.part() == 4) {
             BlendingProfiles.run(doc, graph, report);
         }
-        StructureSlimming.run(doc);
+        StructureSlimming.run(doc, structIndex);
         Metadata.run(doc, level);
         PdfFiles.stopIfInterrupted();
         save(doc, out, level);
         return new PdfToPdfA.Result(options.level(), pages, report.warnings(), report.flattenedPages(),
                 report.substitutedFonts(), level, report.unverified());
+    }
+
+    private static StructTree structTree(PDDocument doc) throws IOException {
+        COSDictionary root = ContentGraph.dict(doc.getDocumentCatalog().getCOSObject()
+                .getDictionaryObject(COSName.STRUCT_TREE_ROOT));
+        return root == null ? null : StructTree.read(root);
     }
 
     private static PdfALevel reduced(PdfALevel level, PdfToPdfA.Options options, Report report, LevelANotMet e)

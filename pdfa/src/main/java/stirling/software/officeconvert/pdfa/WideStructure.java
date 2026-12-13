@@ -23,11 +23,12 @@ final class WideStructure {
 
     private WideStructure() {}
 
-    static void run(PDDocument doc, PdfALevel level, Report report) throws InterruptedIOException {
+    static StructTree run(PDDocument doc, PdfALevel level, Report report, StructTree index)
+            throws InterruptedIOException {
         COSDictionary root = ContentGraph.dict(doc.getDocumentCatalog().getCOSObject()
                 .getDictionaryObject(COSName.STRUCT_TREE_ROOT));
         if (level.part() > 1 || root == null) {
-            return;
+            return index;
         }
         if (!level.tagged() && oversizedParentTree(root)) {
             root.removeItem(COSName.PARENT_TREE);
@@ -39,40 +40,29 @@ final class WideStructure {
             }
             report.warn("Removed the structure tree, as a page marks more content than a PDF/A-1 array can index");
         }
-        boolean changed = false;
-        Set<COSDictionary> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        Deque<COSDictionary> stack = new ArrayDeque<>();
-        stack.push(root);
-        while (!stack.isEmpty() && seen.size() < 2_000_000) {
-            COSDictionary e = stack.pop();
-            if (!seen.add(e)) {
-                continue;
-            }
-            COSArray k = ContentGraph.array(e.getDictionaryObject(COSName.K));
-            if (k != null && k.size() > LongArrays.MAX) {
-                e.setItem(COSName.K, group(e, k));
-                changed = true;
-            }
-            COSBase kids = e.getDictionaryObject(COSName.K);
-            if (kids instanceof COSArray a) {
-                for (int i = 0; i < a.size(); i++) {
-                    COSDictionary d = ContentGraph.dict(a.getObject(i));
-                    if (d != null && d.containsKey(COSName.S)) {
-                        stack.push(d);
-                    }
-                }
-            } else if (ContentGraph.dict(kids) != null && ContentGraph.dict(kids).containsKey(COSName.S)) {
-                stack.push(ContentGraph.dict(kids));
-            }
+        StructTree tree = index != null && index.rootDictionary() == root ? index : StructTree.read(root);
+        boolean changed = groupIfWide(root);
+        for (COSDictionary e : tree.directElements) {
+            changed |= groupIfWide(e);
         }
         if (!changed) {
-            return;
+            return tree;
         }
-        StructTree tree = StructTree.read(root);
-        if (!tree.parentTreeMatches()) {
-            tree.rebuildParentTree();
+        StructTree grouped = StructTree.read(root);
+        if (!grouped.parentTreeMatches()) {
+            grouped.rebuildParentTree();
         }
         report.warn("Grouped structure elements with more children than PDF/A-1 allows under NonStruct elements");
+        return grouped;
+    }
+
+    private static boolean groupIfWide(COSDictionary e) {
+        COSArray k = ContentGraph.array(e.getDictionaryObject(COSName.K));
+        if (k == null || k.size() <= LongArrays.MAX) {
+            return false;
+        }
+        e.setItem(COSName.K, group(e, k));
+        return true;
     }
 
     private static boolean oversizedParentTree(COSDictionary root) {

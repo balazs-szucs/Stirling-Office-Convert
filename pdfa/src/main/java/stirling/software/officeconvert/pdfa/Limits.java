@@ -93,7 +93,7 @@ final class Limits {
         return COSName.getPDFName(s.substring(0, keep) + "_" + Integer.toHexString(s.hashCode()));
     }
 
-    static void names(PDDocument doc, PdfALevel level, Report report) throws IOException {
+    static boolean names(PDDocument doc, PdfALevel level, Report report) throws IOException {
         boolean[] changed = {false};
         CosWalk.walk(doc, b -> {
             if (b instanceof COSDictionary d && longNames(d)) {
@@ -118,6 +118,7 @@ final class Limits {
         if (changed[0]) {
             report.warn("Shortened names longer than " + MAX_NAME_BYTES + " bytes");
         }
+        return changed[0];
     }
 
     private static boolean longNames(COSDictionary d) {
