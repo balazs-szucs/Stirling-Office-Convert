@@ -282,6 +282,10 @@ gives other converters, such as `PdfToPpt`, the same worker, timeout and failure
 converted, the warnings in plain words, and `partial()`, true when content of the PDF was left out of the output (a
 picture that could not be decoded or was past a limit, a figure that could not be rendered, a page cut short by its
 operator or form limit, a stream emptied as a compression bomb). A page kept as a picture is a warning only.
+Dynamic XFA forms are not rendered (no XFA engine is bundled): only the static widget appearances already drawn in
+the PDF are converted, values that exist only in the XFA datasets packet are absent, and the conversion says so with
+a warning naming the template's fields (`Dynamic XFA form content is not rendered; static appearance kept (fields:
+...)`) and counts as partial, so a widget with no appearance never turns into an unexplained blank.
 
 Damaged input is read the way viewers read it: a broken operator is skipped, and a content stream that breaks off
 keeps what it drew before the break. Limits that keep one document from exhausting a shared server, each far above

@@ -1,0 +1,110 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm 7 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 8 0 R >> >> /Annots [9 0 R 10 0 R] >>
+endobj
+4 0 obj
+<< /Length 212 >>
+stream
+BT /F1 18 Tf 72 720 Td (XFA Order Form) Tj ET
+BT /F1 12 Tf 72 653 Td (Applicant:) Tj ET
+BT /F1 12 Tf 72 608 Td (City:) Tj ET
+BT /F1 12 Tf 72 560 Td (Static appearance kept below; dynamic data is XFA only.) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Length 852 /Type /Metadata /Subtype /XML >>
+stream
+<?xml version="1.0" encoding="UTF-8"?>
+<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+  <subform name="form1" mergeMode="matchTemplate">
+    <pageSet>
+      <pageArea>
+        <contentArea x="72pt" y="72pt" width="468pt" height="648pt"/>
+        <medium short="612pt" long="792pt" stock="letter"/>
+      </pageArea>
+    </pageSet>
+    <field name="applicantName" y="124pt" x="180pt" anchorType="topLeft">
+      <ui><textEdit multiLine="false"/></ui>
+      <value/>
+    </field>
+    <field name="city" y="169pt" x="180pt" anchorType="topLeft">
+      <ui><textEdit multiLine="false"/></ui>
+      <value/>
+    </field>
+    <subform name="items">
+      <field name="description" y="214pt" x="180pt" anchorType="topLeft">
+        <ui><textEdit multiLine="false"/></ui>
+        <value/>
+      </field>
+    </subform>
+  </subform>
+</template>
+
+endstream
+endobj
+6 0 obj
+<< /Length 302 /Type /Metadata /Subtype /XML >>
+stream
+<?xml version="1.0" encoding="UTF-8"?>
+<datasets xmlns="http://www.xfa.org/schema/xfa-datasets/3.3/">
+  <form1>
+    <applicantName>DynamicAdaLovelace</applicantName>
+    <city>DynamicParis</city>
+    <items>
+      <description>DynamicWidgetDescription</description>
+    </items>
+  </form1>
+</datasets>
+
+endstream
+endobj
+7 0 obj
+<< /Fields [9 0 R 10 0 R] /XFA [(template) 5 0 R (datasets) 6 0 R] /NeedAppearances true /DA (/F1 12 Tf 0 g) /DR << /Font << /F1 8 0 R >> >> >>
+endobj
+8 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+9 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (applicantName) /Rect [180 645 420 668] /F 4 /V (StaticPlaceholder) /DA (/F1 12 Tf 0 g) /AP << /N 11 0 R >> /P 3 0 R >>
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (city) /Rect [180 600 420 623] /F 4 /DA (/F1 12 Tf 0 g) /P 3 0 R >>
+endobj
+11 0 obj
+<< /Length 66 /Type /XObject /Subtype /Form /BBox [0 0 240 23] /Resources << /Font << /F1 8 0 R >> >> >>
+stream
+0 g 0 0 240 23 re S BT /F1 12 Tf 4 7 Td (StaticPlaceholder) Tj ET
+
+endstream
+endobj
+12 0 obj
+<< /Title (XFA probe) /Creator (FD451 hand-built synth) >>
+endobj
+xref
+0 13
+0000000000 65535 f 
+0000000015 00000 n 
+0000000080 00000 n 
+0000000137 00000 n 
+0000000286 00000 n 
+0000000549 00000 n 
+0000001482 00000 n 
+0000001865 00000 n 
+0000002024 00000 n 
+0000002121 00000 n 
+0000002300 00000 n 
+0000002428 00000 n 
+0000002633 00000 n 
+trailer
+<< /Size 13 /Root 1 0 R /Info 12 0 R >>
+startxref
+2708
+%%EOF

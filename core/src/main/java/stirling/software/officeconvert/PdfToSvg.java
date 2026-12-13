@@ -18,6 +18,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 
 import stirling.software.officeconvert.extract.FontGuard;
 import stirling.software.officeconvert.extract.PdfFiles;
+import stirling.software.officeconvert.extract.XfaForms;
 import stirling.software.officeconvert.html.FixedHtml;
 import stirling.software.officeconvert.jpx.JpxImageIO;
 import stirling.software.officeconvert.sink.KeepOpen;
@@ -150,6 +151,7 @@ public final class PdfToSvg {
         PdfFiles.checkOpen(doc);
         JpxImageIO.install();
         FontGuard.check(doc);
+        XfaForms.check(doc);
         return new SvgPages(doc, options.fonts());
     }
 
