@@ -28,4 +28,37 @@ public record FontMetrics(int unitsPerEm, int hheaAscender, int hheaDescender, i
     public float typoLineHeight(float size) {
         return points(typoAscender - typoDescender + typoLineGap, size);
     }
+
+    // A declared ascent or descent magnitude a real font can carry: positive, and at most four ems.
+    // OS/2 win metrics are unsigned in the file, so a negative value written there reads back near 65535.
+    private boolean sane(int units) {
+        return units > 0 && units <= 4 * unitsPerEm;
+    }
+
+    /**
+     * The ascent to lay out with, in font units: the claimed ascent when it is sane, otherwise the top of the
+     * font bounding box (the head table's yMax), otherwise four fifths of an em. Sane claims are honoured
+     * exactly, however far they sit from the bounding box, so ordinary fonts keep Word's line height.
+     */
+    public int layoutAscent(int claimed) {
+        if (sane(claimed)) {
+            return claimed;
+        }
+        if (sane(yMax)) {
+            return yMax;
+        }
+        return unitsPerEm > 0 ? Math.round(0.8f * unitsPerEm) : 0;
+    }
+
+    /** The descent magnitude to lay out with, in font units; the mirror of {@link #layoutAscent(int)}. */
+    public int layoutDescent(int claimed) {
+        if (sane(claimed)) {
+            return claimed;
+        }
+        int box = -yMin;
+        if (sane(box)) {
+            return box;
+        }
+        return unitsPerEm > 0 ? Math.round(0.2f * unitsPerEm) : 0;
+    }
 }

@@ -61,8 +61,10 @@ record Look(TextStyle style, float ascent, float descent, float leading, float r
             winAsc = m.hheaAscender();
             winDesc = -m.hheaDescender();
         }
-        float ascent = winAsc * nominal / upm;
-        float descent = winDesc * nominal / upm;
+        // Fonts whose declared metrics are degenerate (zero, negative, or wrapped past 4em) would pile their
+        // lines up or push them off the page; layoutAscent/layoutDescent fall back to the font bounding box
+        float ascent = m.layoutAscent(winAsc) * nominal / upm;
+        float descent = m.layoutDescent(winDesc) * nominal / upm;
         float leading = gap * nominal / upm;
         if (cloud != null) {
             ascent = cloud.vertical()[0] * nominal;

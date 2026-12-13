@@ -107,6 +107,23 @@ public final class TestFonts {
         }
     }
 
+    // The head table's global bounding box (the PDF FontBBox): yMin at head+38, yMax at head+42
+    public static byte[] withFontBox(byte[] ttf, int yMin, int yMax) {
+        try (TrueTypeFont font = new TTFParser().parse(new RandomAccessReadBuffer(ttf))) {
+            byte[] out = ttf.clone();
+            ByteBuffer b = ByteBuffer.wrap(out);
+            int head = (int) font.getTableMap().get("head").getOffset();
+            if (yMin < Short.MIN_VALUE || yMin > Short.MAX_VALUE || yMax < Short.MIN_VALUE
+                    || yMax > Short.MAX_VALUE) {
+                throw new IllegalArgumentException("FontBBox values must fit a signed short");
+            }
+            b.putShort(head + 38, (short) yMin).putShort(head + 42, (short) yMax);
+            return out;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private static byte[] cmap(TreeMap<Integer, Integer> map) {
         int segments = map.size() + 1;
         ByteBuffer b = ByteBuffer.allocate(12 + 16 + 8 * segments);

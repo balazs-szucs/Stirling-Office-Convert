@@ -1332,6 +1332,38 @@ class HtmlLayoutTest {
         assertTrue(now.left() - go.right() > 1.2f * 36, go + " " + now);
     }
 
+    // Liberation Sans derivatives at 20pt whose declared metrics are degenerate; the box is -621..2007
+    // on a 2048 em, so a rescued line pitches at the box height, 20 * 2628 / 2048 = 25.66pt
+    private OfficeToPdf.Options lyingFonts(String label, byte[] ttf, String family) throws IOException {
+        Path fonts = Files.createDirectories(dir.resolve(label));
+        Files.write(fonts.resolve(family.replace(" ", "") + ".ttf"), ttf);
+        return OfficeToPdf.Options.defaults().fonts(FontSet.builder().directory(fonts).systemFonts(false).build());
+    }
+
+    private String lyingHtml(String family) {
+        return "<html><head><style>body{margin:0;font-family:'" + family
+                + "';font-size:20pt;line-height:normal} p{margin:0}</style></head><body>"
+                + "<p>Alpha</p><p>Bravo</p><p>Charlie</p></body></html>";
+    }
+
+    @Test
+    void zeroDeclaredMetricsDoNotPileHtmlLinesUp() throws IOException {
+        var options = lyingFonts("zero-fonts", TestFonts.withLineMetrics(TestFonts.renamed("FDZero"), 0, 0), "FDZero");
+        Laid l = lay(lyingHtml("FDZero"), options);
+        float pitch = l.word("Bravo").top() - l.word("Alpha").top();
+        assertTrue(pitch > 24 && pitch < 27, "pitch " + pitch + " in " + l.words());
+    }
+
+    @Test
+    void wrappedNegativeWinMetricsDoNotPushHtmlLinesOffThePage() throws IOException {
+        var options = lyingFonts("neg-fonts",
+                TestFonts.withLineMetrics(TestFonts.renamed("FDNeg"), -100, -300), "FDNeg");
+        Laid l = lay(lyingHtml("FDNeg"), options);
+        float pitch = l.word("Bravo").top() - l.word("Alpha").top();
+        assertTrue(l.word("Alpha").top() < 200, l.words().toString());
+        assertTrue(pitch > 24 && pitch < 27, "pitch " + pitch + " in " + l.words());
+    }
+
     private OfficeToPdf.Options testFonts() throws IOException {
         Path fonts = Files.createDirectories(dir.resolve("fonts"));
         Files.write(fonts.resolve("TestSans.ttf"), TestFonts.renamed("TestSans"));

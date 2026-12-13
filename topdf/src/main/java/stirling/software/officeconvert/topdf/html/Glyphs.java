@@ -91,6 +91,12 @@ final class Glyphs {
         } else {
             height = metrics.hheaLineHeight(size);
         }
+        // Degenerate declared metrics (zero, negative, or unsigned-wrapped past 4em) cannot lay out a line;
+        // fall back to the font bounding box height, then to a generic line
+        if (!Float.isFinite(height) || height <= 0 || height > 4 * size) {
+            float box = metrics.points(metrics.yMax() - metrics.yMin(), size);
+            height = Float.isFinite(box) && box > 0 && box <= 4 * size ? box : size * 1.15f;
+        }
         return face.eastAsian() ? height * 1.15f : height;
     }
 
