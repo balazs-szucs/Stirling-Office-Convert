@@ -148,6 +148,8 @@ final class Grid {
 
     private Overlays overlays;
 
+    private Sparklines sparklines;
+
     private final Map<Long, Double> textWidths = new HashMap<>();
 
     // Stored values the shown text misrepresents, keyed like textWidths. Formula rules compare stored values: a
@@ -257,6 +259,12 @@ final class Grid {
         keepDefaultHeights();
         if (sheetPart != null) {
             overlay(Overlays.read(book, sheetPart, ws, this, job));
+        }
+        this.sparklines = Sparklines.read(book, ws, sheetName, this);
+        for (Sparklines.Spark spark : sparklines.all()) {
+            if (columns.width(spark.col()) > 0) {
+                extend(spark.row(), spark.col());
+            }
         }
         extendForMerges();
         extendForOverflow();
@@ -563,6 +571,10 @@ final class Grid {
 
     Overlays.Bar dataBar(int row, int col) {
         return overlays == null ? null : overlays.bar(row, col);
+    }
+
+    Sparklines sparklines() {
+        return sparklines;
     }
 
     static final double SCREEN_PAD = 4;

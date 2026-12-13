@@ -136,6 +136,11 @@ final class SheetPlan {
                 }
             }
         }
+        if (grid.sparklines() != null) {
+            for (Sparklines.Spark spark : grid.sparklines().all()) {
+                sink.add(spark.row(), spark.row(), spark.col(), spark.col());
+            }
+        }
         List<CellRangeAddress> merges = new ArrayList<>();
         grid.mergesIn(range.getFirstRow(), range.getLastRow(), range.getFirstColumn(), range.getLastColumn(),
                 merges::add);

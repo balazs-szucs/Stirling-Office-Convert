@@ -56,6 +56,7 @@ final class BlockPainter {
                 gridlines(rows, cols);
             }
             texts(rows, cols, new CellPainter.Box(0, 0, w, h));
+            sparklines(rows, cols);
             new BorderPainter(grid, canvas, device).paint(rows, cols);
         } finally {
             canvas.restore();
@@ -150,6 +151,45 @@ final class BlockPainter {
         Fill fill = Fill.of(Gradient.linear((float) x0, 0, (float) (x0 + w), 0, List.of(
                 new Gradient.Stop(0, c), new Gradient.Stop(1, new Color(255, 255, 255)))));
         canvas.rect((float) x0, (float) y0, (float) w, (float) h, fill, Stroke.solid(0.5f, c));
+    }
+
+    // Sparklines sit in their destination cell over its fill, drawn after the text so they stay visible
+    private void sparklines(Band rows, Band cols) throws IOException {
+        Sparklines sparks = grid.sparklines();
+        if (sparks == null || sparks.isEmpty()) {
+            return;
+        }
+        for (Sparklines.Spark spark : sparks.all()) {
+            int r = spark.row();
+            int c = spark.col();
+            if (r < rows.first || r > rows.last || c < cols.first || c > cols.last) {
+                continue;
+            }
+            if (grid.rowHeight(r) <= 0 || cols.size(c) <= 0) {
+                continue;
+            }
+            double x0 = cols.start(c);
+            double x1 = cols.end(c);
+            double y0 = rows.start(r);
+            double y1 = rows.end(r);
+            if (!grid.merges().isEmpty()) {
+                CellRangeAddress m = grid.mergeCovering(r, c);
+                if (m != null && m.getFirstRow() == r && m.getFirstColumn() == c) {
+                    x0 = cols.start(m.getFirstColumn());
+                    x1 = cols.end(m.getLastColumn());
+                    y0 = rows.start(m.getFirstRow());
+                    y1 = rows.end(m.getLastRow());
+                }
+            }
+            canvas.save();
+            try {
+                Sparklines.draw(canvas, spark, new CellPainter.Box(x0, y0, x1, y1));
+            } catch (RuntimeException ex) {
+                failures++;
+            } finally {
+                canvas.restore();
+            }
+        }
     }
 
     private void rect(double x0, double y0, double x1, double y1, Color c) throws IOException {
