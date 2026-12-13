@@ -1,12 +1,27 @@
 package stirling.software.officeconvert.build;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSBoolean;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNull;
+import org.apache.pdfbox.cos.COSNumber;
+import org.apache.pdfbox.cos.COSObject;
+import org.apache.pdfbox.cos.COSStream;
+import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 
@@ -23,10 +38,17 @@ import stirling.software.officeconvert.model.Picture;
 
 final class MediaPlacer {
 
+    // Raw image streams past this size keep their object key: hashing them for
+    // sharing would cost more than the occasional duplicate copy it saves.
+    private static final long MAX_IDENTITY_BYTES = 64L * 1024 * 1024;
+
+    private static final int MAX_IDENTITY_DEPTH = 4;
+
     private final PDDocument document;
     private final MediaEncoder media;
     private final DocSink sink;
     private final ParagraphFactory paragraphs;
+    private final Map<COSBase, String> imageIds = new IdentityHashMap<>();
 
     MediaPlacer(PDDocument document, float figureDpi, Pictures pictures, DocSink sink, ParagraphFactory paragraphs) {
         this(document, figureDpi, pictures, sink, paragraphs, false);
@@ -68,12 +90,160 @@ final class MediaPlacer {
         media.endPage();
     }
 
-    private static Object mediaKey(ImageDraw d) {
+    private Object mediaKey(ImageDraw d) {
         if (d.key() == null) {
             return new Object();
         }
+        Object base = sharedKey(d.key());
         int opacity = Math.round(d.alpha() * 255);
-        return d.stencilRgb() >= 0 || opacity < 255 ? List.of(d.key(), d.stencilRgb(), opacity) : d.key();
+        return d.stencilRgb() >= 0 || opacity < 255 ? List.of(base, d.stencilRgb(), opacity) : base;
+    }
+
+    // Separate XObjects carrying identical image data are the same picture as
+    // one shared XObject, so they share the first encoding instead of being
+    // re-encoded (at each drawn size) and stored again. Anything that cannot
+    // be identified safely keeps its object key, as before.
+    private Object sharedKey(COSBase key) {
+        String id = imageId(key);
+        return id != null ? id : key;
+    }
+
+    private String imageId(COSBase key) {
+        if (imageIds.containsKey(key)) {
+            return imageIds.get(key);
+        }
+        String id = null;
+        try {
+            id = digestImage(key);
+        } catch (IOException | RuntimeException e) {
+            id = null;
+        }
+        imageIds.put(key, id);
+        return id;
+    }
+
+    private static String digestImage(COSBase key) throws IOException {
+        COSBase base = key instanceof COSObject o ? o.getObject() : key;
+        if (!(base instanceof COSStream stream) || stream.containsKey(COSName.F)
+                || stream.containsKey(COSName.F_FILTER)) {
+            return null;
+        }
+        MessageDigest md = sha256();
+        if (!hashDictionary(stream, md, 0)) {
+            return null;
+        }
+        String raw = hashRaw(stream);
+        if (raw == null) {
+            return null;
+        }
+        md.update(raw.getBytes(StandardCharsets.UTF_8));
+        return "image:" + HexFormat.of().formatHex(md.digest());
+    }
+
+    private static boolean hashDictionary(COSDictionary dict, MessageDigest md, int depth) {
+        List<COSName> keys = new ArrayList<>(dict.keySet());
+        keys.sort(Comparator.comparing(COSName::getName));
+        for (COSName name : keys) {
+            put(md, name.getName().getBytes(StandardCharsets.UTF_8));
+            if (!hashValue(dict.getItem(name), md, depth)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean hashValue(COSBase value, MessageDigest md, int depth) {
+        if (depth > MAX_IDENTITY_DEPTH || value == null) {
+            return false;
+        }
+        if (value instanceof COSObject ref) {
+            // Hash the referenced content, not its object number: identical
+            // referenced objects (masks, colour profiles) renumbered between
+            // copies still identify the same picture. Depth-bounded above.
+            COSBase target = ref.getObject();
+            if (target == null) {
+                return false;
+            }
+            md.update((byte) '<');
+            if (!hashValue(target, md, depth + 1)) {
+                return false;
+            }
+            md.update((byte) '>');
+        } else if (value instanceof COSName name) {
+            put(md, name.getName().getBytes(StandardCharsets.UTF_8));
+        } else if (value instanceof COSNumber number) {
+            put(md, number.toString().getBytes(StandardCharsets.UTF_8));
+        } else if (value instanceof COSBoolean bool) {
+            put(md, bool.getValue() ? "true".getBytes(StandardCharsets.UTF_8)
+                    : "false".getBytes(StandardCharsets.UTF_8));
+        } else if (value instanceof COSString string) {
+            put(md, string.getBytes());
+        } else if (value instanceof COSNull) {
+            put(md, "null".getBytes(StandardCharsets.UTF_8));
+        } else if (value instanceof COSArray array) {
+            md.update((byte) '[');
+            for (int i = 0; i < array.size(); i++) {
+                if (!hashValue(array.get(i), md, depth + 1)) {
+                    return false;
+                }
+            }
+            md.update((byte) ']');
+        } else if (value instanceof COSDictionary dict) {
+            md.update((byte) '{');
+            if (!hashDictionary(dict, md, depth + 1)) {
+                return false;
+            }
+            if (value instanceof COSStream stream) {
+                String raw;
+                try {
+                    raw = hashRaw(stream);
+                } catch (IOException e) {
+                    return false;
+                }
+                if (raw == null) {
+                    return false;
+                }
+                put(md, raw.getBytes(StandardCharsets.UTF_8));
+            }
+            md.update((byte) '}');
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    // Length-prefixed leaves keep names and strings from spilling into the
+    // next entry when they happen to contain separator bytes.
+    private static void put(MessageDigest md, byte[] bytes) {
+        md.update((byte) (bytes.length >>> 24));
+        md.update((byte) (bytes.length >>> 16));
+        md.update((byte) (bytes.length >>> 8));
+        md.update((byte) bytes.length);
+        md.update(bytes);
+    }
+
+    private static String hashRaw(COSStream stream) throws IOException {
+        MessageDigest md = sha256();
+        byte[] buffer = new byte[8192];
+        long total = 0;
+        try (InputStream in = stream.createRawInputStream()) {
+            for (int n; (n = in.read(buffer)) >= 0;) {
+                total += n;
+                if (total > MAX_IDENTITY_BYTES) {
+                    return null;
+                }
+                md.update(buffer, 0, n);
+            }
+        }
+        return total + ":" + HexFormat.of().formatHex(md.digest());
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is part of every Java runtime", e);
+        }
     }
 
     Picture picture(PageLayout.Item item, PageLayout layout, java.awt.geom.AffineTransform toDisplay)

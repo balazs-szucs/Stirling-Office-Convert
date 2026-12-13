@@ -3,7 +3,10 @@ package stirling.software.officeconvert.pptx;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.zip.ZipEntry;
@@ -23,6 +26,7 @@ public final class PptxWriter implements SlideSink {
 
     private final ZipOutputStream zip;
     private final Map<Object, Picture.MediaRef> mediaByKey = new HashMap<>();
+    private final Map<String, Picture.MediaRef> mediaByContent = new HashMap<>();
     private final Map<String, Integer> fonts = new HashMap<>();
     private final Map<String, Integer> titleFonts = new HashMap<>();
     private Scripts.Profile scripts = new Scripts.Profile();
@@ -62,12 +66,29 @@ public final class PptxWriter implements SlideSink {
         if (existing != null) {
             return existing;
         }
+        // Identical bytes under a new key share the first part, however they
+        // arrive; every placement then references that one ppt/media entry.
+        String contentId = ext + ":" + digest(bytes);
+        Picture.MediaRef same = mediaByContent.get(contentId);
+        if (same != null) {
+            mediaByKey.put(key, same);
+            return same;
+        }
         String name = "image" + (++mediaCount) + "." + ext;
         ZipParts.picture(zip, "ppt/media/" + name, bytes);
         Picture.MediaRef ref = new Picture.MediaRef(name, "jpeg".equals(ext) ? "image/jpeg" : "image/png", pixelWidth,
                 pixelHeight);
         mediaByKey.put(key, ref);
+        mediaByContent.put(contentId, ref);
         return ref;
+    }
+
+    private static String digest(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is part of every Java runtime", e);
+        }
     }
 
     @Override
