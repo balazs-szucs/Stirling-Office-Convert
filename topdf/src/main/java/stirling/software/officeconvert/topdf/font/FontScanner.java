@@ -290,8 +290,13 @@ final class FontScanner {
             unusable = "it is marked as having PostScript (CFF) outlines but has no CFF table";
         } else if (!cff && (!tables.containsKey("glyf") || !tables.containsKey("loca"))) {
             unusable = "it has no TrueType outlines";
-        } else if (os2 == null || !tables.containsKey("post")) {
-            unusable = "it lacks the OS/2 or post table";
+        } else if (!tables.containsKey("post")) {
+            unusable = "it lacks the post table";
+        } else if (cff && os2 == null) {
+            // A TrueType-outline font without OS/2 (Apple's Courier, whose shaping is AAT morx) describes itself
+            // from head, hhea and post alone. PostScript-outline fonts still need OS/2: Apple's .LastResort has
+            // a cmap over every code point, and letting it into the fallback pool would claim any character
+            unusable = "it lacks the OS/2 table";
         } else if ((fsType & 0x000F) == 0x0002 || (fsType & 0x0200) != 0) {
             unusable = "its licence does not permit embedding";
         } else if (cmapKind == 0) {

@@ -406,10 +406,8 @@ final class SubsetFont {
 
     private static PDFontDescriptor descriptor(TrueTypeFont ttf) throws IOException {
         String name = ttf.getName();
+        // Null for a TrueType-outline font with no OS/2 table (Apple's Courier); head, hhea and post carry enough
         OS2WindowsMetricsTable os2 = ttf.getOS2Windows();
-        if (os2 == null) {
-            throw new IOException("os2 table is missing in font " + name);
-        }
         PostScriptTable post = ttf.getPostScript();
         if (post == null) {
             throw new IOException("post table is missing in font " + name);
@@ -420,16 +418,23 @@ final class SubsetFont {
         fd.setFontName(name);
         HorizontalHeaderTable hhea = ttf.getHorizontalHeader();
         fd.setFixedPitch(post.getIsFixedPitch() > 0 || hhea.getNumberOfHMetrics() == 1);
-        fd.setItalic((os2.getFsSelection() & (1 | 512)) != 0);
-        switch (os2.getFamilyClass()) {
-            case OS2WindowsMetricsTable.FAMILY_CLASS_CLAREDON_SERIFS, OS2WindowsMetricsTable.FAMILY_CLASS_FREEFORM_SERIFS,
-                    OS2WindowsMetricsTable.FAMILY_CLASS_MODERN_SERIFS, OS2WindowsMetricsTable.FAMILY_CLASS_OLDSTYLE_SERIFS,
-                    OS2WindowsMetricsTable.FAMILY_CLASS_SLAB_SERIFS -> fd.setSerif(true);
-            case OS2WindowsMetricsTable.FAMILY_CLASS_SCRIPTS -> fd.setScript(true);
-            default -> {
+        int macStyle = ttf.getHeader() == null ? 0 : ttf.getHeader().getMacStyle();
+        fd.setItalic(os2 != null ? (os2.getFsSelection() & (1 | 512)) != 0 : (macStyle & 2) != 0);
+        if (os2 != null) {
+            switch (os2.getFamilyClass()) {
+                case OS2WindowsMetricsTable.FAMILY_CLASS_CLAREDON_SERIFS,
+                        OS2WindowsMetricsTable.FAMILY_CLASS_FREEFORM_SERIFS,
+                        OS2WindowsMetricsTable.FAMILY_CLASS_MODERN_SERIFS,
+                        OS2WindowsMetricsTable.FAMILY_CLASS_OLDSTYLE_SERIFS,
+                        OS2WindowsMetricsTable.FAMILY_CLASS_SLAB_SERIFS -> fd.setSerif(true);
+                case OS2WindowsMetricsTable.FAMILY_CLASS_SCRIPTS -> fd.setScript(true);
+                default -> {
+                }
             }
+            fd.setFontWeight(os2.getWeightClass());
+        } else {
+            fd.setFontWeight((macStyle & 1) != 0 ? 700 : 400);
         }
-        fd.setFontWeight(os2.getWeightClass());
         fd.setSymbolic(true);
         fd.setNonSymbolic(false);
         fd.setItalicAngle(post.getItalicAngle());
@@ -443,16 +448,17 @@ final class SubsetFont {
         fd.setFontBoundingBox(box);
         fd.setAscent(hhea.getAscender() * scaling);
         fd.setDescent(hhea.getDescender() * scaling);
-        if (os2.getVersion() >= 1.2) {
+        if (os2 != null && os2.getVersion() >= 1.2) {
             fd.setCapHeight(os2.getCapHeight() * scaling);
             fd.setXHeight(os2.getHeight() * scaling);
         } else {
+            float ascender = os2 != null ? os2.getTypoAscender() : hhea.getAscender();
+            float descender = os2 != null ? os2.getTypoDescender() : hhea.getDescender();
             GeneralPath h = ttf.getPath("H");
             fd.setCapHeight(h != null ? Math.round(h.getBounds2D().getMaxY()) * scaling
-                    : (os2.getTypoAscender() + os2.getTypoDescender()) * scaling);
+                    : (ascender + descender) * scaling);
             GeneralPath x = ttf.getPath("x");
-            fd.setXHeight(x != null ? Math.round(x.getBounds2D().getMaxY()) * scaling
-                    : os2.getTypoAscender() / 2.0f * scaling);
+            fd.setXHeight(x != null ? Math.round(x.getBounds2D().getMaxY()) * scaling : ascender / 2.0f * scaling);
         }
         fd.setStemV(fd.getFontBoundingBox().getWidth() * .13f);
         return fd;
