@@ -264,11 +264,15 @@ final class FontScanner {
         int weight = 400;
         int fsType = 0;
         int fsSelection = -1;
+        long codePageRange1 = 0;
         if (os2 != null && os2[1] >= 64) {
             Slice t = src.slice(os2[0], 64);
             weight = t.u16(4);
             fsType = t.u16(8);
             fsSelection = t.u16(62);
+        }
+        if (os2 != null && os2[1] >= 86) {
+            codePageRange1 = src.slice(os2[0], 86).u32(78);
         }
         if (weight < 1 || weight > 1000) {
             weight = 400;
@@ -299,7 +303,7 @@ final class FontScanner {
         }
         return new FontEntry(file, data, index, offset, names.postScript, names.family, names.subfamily,
                 names.fullName, List.copyOf(names.legacy), List.copyOf(names.typographic), weight, bold, italic,
-                cmapKind == 2, (fsType & 0x0100) != 0, cff, unusable);
+                cmapKind == 2, (fsType & 0x0100) != 0, cff, codePageRange1, unusable);
     }
 
     private static Map<String, long[]> tables(Source src, long offset) throws IOException {

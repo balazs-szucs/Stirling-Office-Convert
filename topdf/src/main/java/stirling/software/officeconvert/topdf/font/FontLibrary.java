@@ -44,6 +44,11 @@ public final class FontLibrary {
 
     private static final int FALLBACK_LOADS = 48;
 
+    // OS/2 ulCodePageRange1 bits for the Simplified (936) and Traditional (950) Chinese code pages
+    private static final long CP_SIMPLIFIED_CHINESE = 1L << 18;
+
+    private static final long CP_TRADITIONAL_CHINESE = 1L << 20;
+
     private static final int SCAN_THREADS = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
 
     private static final Pattern SPACES = Pattern.compile("\\s+");
@@ -340,7 +345,12 @@ public final class FontLibrary {
     }
 
     public FontFace fallback(int codePoint, boolean bold, boolean italic) {
-        long key = (long) codePoint << 2 | (bold ? 2 : 0) | (italic ? 1 : 0);
+        return fallback(codePoint, bold, italic, 0);
+    }
+
+    private FontFace fallback(int codePoint, boolean bold, boolean italic, long codePage) {
+        long key = (long) codePoint << 4 | (bold ? 2 : 0) | (italic ? 1 : 0)
+                | (codePage == CP_SIMPLIFIED_CHINESE ? 4 : codePage == CP_TRADITIONAL_CHINESE ? 8 : 0);
         Optional<FontFace> known = fallbacks.get(key);
         if (known != null) {
             return known.orElse(null);
@@ -364,8 +374,16 @@ public final class FontLibrary {
                     lights.add(f);
                     continue;
                 }
-                found = f;
-                break;
+                if (codePage == 0 || claims(f, codePage)) {
+                    found = f;
+                    break;
+                }
+                // Covering, but not written for the primary face's Han code page: remembered, while the
+                // rest of the chain is searched for a face that claims it (a Traditional page's missing
+                // glyph should not be drawn in the Simplified face the chain happens to name first)
+                if (found == null) {
+                    found = f;
+                }
             }
         }
         if (found == null) {
@@ -386,10 +404,16 @@ public final class FontLibrary {
                 FontFace f = face(e, e.family(), bold, italic, null);
                 if (f != null && f.covers(codePoint)) {
                     if (!Weights.tooLight(null, f)) {
-                        found = f;
-                        break;
+                        if (codePage == 0 || claims(f, codePage)) {
+                            found = f;
+                            break;
+                        }
+                        if (found == null) {
+                            found = f;
+                        }
+                    } else {
+                        light = light == null ? f : light;
                     }
-                    light = light == null ? f : light;
                 }
                 if (++loads >= FALLBACK_LOADS) {
                     break;
@@ -413,7 +437,7 @@ public final class FontLibrary {
         if (symbol != null) {
             return symbol;
         }
-        FontFace f = fallback(codePoint, like.boldStyle(), like.italicStyle());
+        FontFace f = fallback(codePoint, like.boldStyle(), like.italicStyle(), hanCodePage(like));
         if (f == null) {
             return null;
         }
@@ -443,6 +467,21 @@ public final class FontLibrary {
             known = raced == null ? known : raced;
         }
         return known.get();
+    }
+
+    // The one Han code page the face {@code like} is written for, or 0 when it claims both or neither.
+    // Faces that cover every CJK page (Droid Sans Fallback, Arial Unicode) claim no locale, and only an
+    // exclusive claim is acted on: Songti TC ships only the 936 bit, so trusting a lone claim of the
+    // primary would still be the chain's own first answer, never a worse one.
+    private static long hanCodePage(FontFace like) {
+        long range = like.program().entry().codePageRange1();
+        boolean simplified = (range & CP_SIMPLIFIED_CHINESE) != 0;
+        boolean traditional = (range & CP_TRADITIONAL_CHINESE) != 0;
+        return simplified == traditional ? 0 : simplified ? CP_SIMPLIFIED_CHINESE : CP_TRADITIONAL_CHINESE;
+    }
+
+    private static boolean claims(FontFace f, long codePage) {
+        return codePage != 0 && (f.program().entry().codePageRange1() & codePage) != 0;
     }
 
     private FontFace symbolFallback(int codePoint, FontFace like) {

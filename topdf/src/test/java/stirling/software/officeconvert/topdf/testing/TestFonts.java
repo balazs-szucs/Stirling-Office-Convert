@@ -107,6 +107,25 @@ public final class TestFonts {
         }
     }
 
+    /** The same font claiming the given ulCodePageRange1 bits in its OS/2 table (byte 78). */
+    public static byte[] withCodePageRange(byte[] ttf, long codePageRange1) {
+        byte[] out = ttf.clone();
+        ByteBuffer b = ByteBuffer.wrap(out);
+        int tables = b.getShort(4) & 0xFFFF;
+        for (int i = 0; i < tables; i++) {
+            int at = 12 + 16 * i;
+            if (new String(out, at, 4, StandardCharsets.ISO_8859_1).equals("OS/2")) {
+                int offset = b.getInt(at + 8);
+                if (b.getInt(at + 12) < 86) {
+                    throw new IllegalArgumentException("The OS/2 table ends before ulCodePageRange1");
+                }
+                b.putInt(offset + 78, (int) codePageRange1);
+                return out;
+            }
+        }
+        throw new IllegalArgumentException("The font has no OS/2 table");
+    }
+
     private static byte[] cmap(TreeMap<Integer, Integer> map) {
         int segments = map.size() + 1;
         ByteBuffer b = ByteBuffer.allocate(12 + 16 + 8 * segments);

@@ -42,6 +42,8 @@ final class FontEntry {
 
     private final boolean postScript;
 
+    private final long codePageRange1;
+
     private boolean outlinesChecked;
 
     private final String unusable;
@@ -58,7 +60,8 @@ final class FontEntry {
 
     FontEntry(Path file, byte[] data, int index, long offset, String postScriptName, String family, String subfamily,
             String fullName, List<String> legacyFamilies, List<String> typographicFamilies, int weight, boolean bold,
-            boolean italic, boolean symbolCmap, boolean noSubsetting, boolean postScript, String unusable) {
+            boolean italic, boolean symbolCmap, boolean noSubsetting, boolean postScript, long codePageRange1,
+            String unusable) {
         this.file = file;
         this.data = data;
         this.index = index;
@@ -75,7 +78,16 @@ final class FontEntry {
         this.symbolCmap = symbolCmap;
         this.noSubsetting = noSubsetting;
         this.postScript = postScript;
+        this.codePageRange1 = codePageRange1;
         this.unusable = unusable;
+    }
+
+    /**
+     * OS/2 ulCodePageRange1, or 0 when the OS/2 table is too short to carry it (it sits at byte 78, past the
+     * version-0 table). Bits 17-21 name the CJK code pages 932, 936, 949, 950 and 1361.
+     */
+    long codePageRange1() {
+        return codePageRange1;
     }
 
     Path file() {
