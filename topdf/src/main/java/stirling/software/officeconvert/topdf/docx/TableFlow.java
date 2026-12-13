@@ -446,7 +446,8 @@ final class TableFlow {
             CellBox carry = RowSplitter.copy(cb);
             carry.continuation = false;
             carry.rotation = 0;
-            carry.top = null;
+            // The part on the next page opens with the border of the row boundary it lands on
+            carry.top = next.top;
             carry.vAlign = split ? "top" : cb.vAlign;
             carry.rowSpan = span - m;
             for (int j = k; j < cb.content.size(); j++) {
@@ -459,8 +460,8 @@ final class TableFlow {
             cb.contentH = RowSplitter.contentHeight(cb.content);
             cb.rowSpan = m;
             cb.vAlign = split ? "top" : cb.vAlign;
-            CellBox end = TableBorders.at(rows.get(index + m - 1), cb.cell.col);
-            cb.bottom = end == null ? null : end.bottom;
+            // The part left here ends the page, so it closes with the table's bottom border like sibling cells
+            cb.bottom = cb.edgeBottom;
             cb.spanHeight = y - top;
             RowBox first = rows.get(index + m);
             first.cells.set(first.cells.indexOf(next), carry);

@@ -65,7 +65,6 @@ final class TableBorders {
                         break;
                     }
                     span++;
-                    below.top = null;
                 }
                 cb.rowSpan = span;
                 if (span > 1) {
