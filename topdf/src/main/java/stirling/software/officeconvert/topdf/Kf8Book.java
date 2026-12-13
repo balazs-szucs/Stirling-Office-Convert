@@ -302,23 +302,25 @@ final class Kf8Book {
         return "#";
     }
 
-    private record Anchors(int[] ends, String[] values) {
+    private record Anchors(int[] starts, int[] ends, String[] values) {
 
         static Anchors of(String block, Pattern p) {
             Matcher m = p.matcher(block);
+            List<Integer> starts = new ArrayList<>();
             List<Integer> ends = new ArrayList<>();
             List<String> values = new ArrayList<>();
             while (m.find()) {
+                starts.add(m.start());
                 ends.add(m.end());
                 values.add(m.group(1));
             }
-            return new Anchors(ends.stream().mapToInt(Integer::intValue).toArray(), values.toArray(String[]::new));
+            return new Anchors(starts.stream().mapToInt(Integer::intValue).toArray(),
+                    ends.stream().mapToInt(Integer::intValue).toArray(), values.toArray(String[]::new));
         }
 
-        String lastBefore(int end) {
+        int lastBefore(int end) {
             int i = Arrays.binarySearch(ends, end);
-            int at = i >= 0 ? i : -i - 2;
-            return at >= 0 ? values[at] : null;
+            return i >= 0 ? i : -i - 2;
         }
     }
 
@@ -336,13 +338,24 @@ final class Kf8Book {
             if (gt >= 0 && (lt == at || lt < 0 || gt < lt)) {
                 end = gt + 1;
             }
-            String id = ids.lastBefore(end);
-            if (id == null) {
-                id = names.lastBefore(end);
+            // The nearest anchor tag wins (as in Calibre's reader): a link whose target tag
+            // carries only a name or an aid must not land on an earlier element's id. Within
+            // one tag (same start) an id outranks a name, which outranks an aid.
+            String id = null;
+            int start = -1;
+            int byId = ids.lastBefore(end);
+            if (byId >= 0) {
+                id = ids.values[byId];
+                start = ids.starts[byId];
             }
-            if (id == null) {
-                String aid = aids.lastBefore(end);
-                id = aid == null ? null : "aid-" + aid;
+            int byName = names.lastBefore(end);
+            if (byName >= 0 && names.starts[byName] > start) {
+                id = names.values[byName];
+                start = names.starts[byName];
+            }
+            int byAid = aids.lastBefore(end);
+            if (byAid >= 0 && aids.starts[byAid] > start) {
+                id = "aid-" + aids.values[byAid];
             }
             return id == null ? null : new String(id.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
         }

@@ -12,6 +12,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -22,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -569,6 +571,36 @@ class EbookToPdfTest {
         return w.build("BOOKMOBI");
     }
 
+    private static String base32(long v) {
+        String digits = Long.toString(v, 32).toUpperCase(Locale.ROOT);
+        return "0".repeat(Math.max(0, 10 - digits.length())) + digits;
+    }
+
+    private static byte[] kf8AidAndNameAfterId() throws IOException {
+        String skel = "<html><head></head><body aid=\"0\"></body></html>";
+        String head = "<h1 id=\"chap\">Chapter</h1><p aid=\"7\">Aid target text</p>"
+                + "<p><a name=\"named\">Named text</a></p><p>";
+        String frag = head + "<a href=\"kindle:pos:fid:0000:off:" + base32(head.indexOf("<p aid="))
+                + "\">to aid</a> <a href=\"kindle:pos:fid:0000:off:" + base32(head.indexOf("<a name="))
+                + "\">to named</a></p>";
+        byte[] text = utf8(skel + frag);
+        MobiWriter w = MobiWriter.create();
+        List<byte[]> chunks = MobiWriter.chunks(text);
+        for (byte[] c : chunks) {
+            w.add(MobiWriter.palmDoc(c));
+        }
+        int skelAt = w.add(MobiWriter.indx(SKEL_TAGS, List.of(), true, 1));
+        w.add(MobiWriter.indx(SKEL_TAGS,
+                List.of(MobiWriter.entry("SKEL0000000000", 0x05, 1, 0, skel.length())), false, 0));
+        int fragAt = w.add(MobiWriter.indx(FRAG_TAGS, List.of(), true, 1));
+        w.add(MobiWriter.indx(FRAG_TAGS, List.of(MobiWriter.entry(Integer.toString(skel.indexOf("</body>")), 0x0F, 0,
+                0, 0, 0, frag.length())), false, 0));
+        byte[] exth = MobiWriter.exth(MobiHeader.EXTH_TITLE, "Crafted");
+        w.records.set(0, MobiWriter.header(MobiHeader.PALMDOC, text.length, chunks.size(), 0, 8, -1, -1, 0, 0, -1, 0,
+                fragAt, skelAt, exth));
+        return w.build("BOOKMOBI");
+    }
+
     @Test
     void azw3ReadsSkeletonsFragmentsFlowsAndPictures() throws IOException {
         Path in = write("book.azw3", kf8(false));
@@ -591,6 +623,27 @@ class EbookToPdfTest {
         String html = MobiBook.read(in).book().html();
         assertTrue(html.contains("href=\"#epub-c0-one\""), html);
         assertTrue(html.contains("id=\"epub-c0-one\""), html);
+    }
+
+    @Test
+    void kf8LinkToAidOrNameAfterAnIdLandsOnThatTag() throws IOException {
+        String html = MobiBook.read(write("aid-name.azw3", kf8AidAndNameAfterId())).book().html();
+        assertTrue(html.contains("href=\"#epub-c0-aid-7\""), html);
+        assertTrue(html.contains("href=\"#epub-c0-named\""), html);
+        assertFalse(html.contains("href=\"#epub-c0-chap\""), html);
+    }
+
+    @Test
+    void synthTrioAidAndNameLinksResolve() throws IOException {
+        byte[] book;
+        try (InputStream in = getClass().getResourceAsStream("/synth/azw3-links/input.azw3")) {
+            assertTrue(in != null, "synth trio input.azw3 is missing");
+            book = in.readAllBytes();
+        }
+        String html = MobiBook.read(write("trio.azw3", book)).book().html();
+        assertTrue(html.contains("href=\"#epub-c0-aid-7\""), html);
+        assertTrue(html.contains("href=\"#epub-c0-named\""), html);
+        assertFalse(html.contains("href=\"#epub-c0-chap\""), html);
     }
 
     @Test
