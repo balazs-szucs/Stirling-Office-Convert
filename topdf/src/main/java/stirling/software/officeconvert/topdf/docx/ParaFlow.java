@@ -93,6 +93,10 @@ final class ParaFlow {
         }
         if (Boolean.TRUE.equals(pp.contextualSpacing) && next instanceof Para n && Objects.equals(n.styleId, p.styleId)) {
             a = 0;
+        } else if (next instanceof Para n && Boolean.TRUE.equals(n.pp.contextualSpacing)
+                && Objects.equals(n.styleId, p.styleId)) {
+            // The next paragraph's contextual spacing subtracts its space before from the net gap, never below zero
+            a = Math.max(0, a - (n.pp.before == null ? 0 : n.pp.before));
         }
         return a;
     }

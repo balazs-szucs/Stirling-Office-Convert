@@ -265,14 +265,16 @@ final class ParaProps {
         String l = k.attr("line");
         if (l != null) {
             String rule = k.attr("lineRule");
-            Integer v = Ooxml.integer(l);
-            if (v != null) {
+            Float pt = Ooxml.twips(l);
+            if (pt != null) {
                 if (rule == null || rule.equals("auto")) {
                     lineRule = Rule.AUTO;
-                    line = Math.max(0.06f, Math.min(20, v / 240f));
+                    halfLeading = false;
+                    // A zero or negative multiple is how some writers say single spacing
+                    line = pt <= 0 ? 1f : Math.max(0.06f, Math.min(20, pt / 12f));
                 } else {
                     lineRule = rule.equals("exact") ? Rule.EXACT : Rule.AT_LEAST;
-                    line = Math.max(0, Math.min(1584, Math.abs(v) / 20f));
+                    line = Math.max(0, Math.min(1584, Math.abs(pt)));
                     halfLeading = lineRule == Rule.AT_LEAST && Ooxml.flag(k.attr("so:halfLeading"), false);
                 }
             }
