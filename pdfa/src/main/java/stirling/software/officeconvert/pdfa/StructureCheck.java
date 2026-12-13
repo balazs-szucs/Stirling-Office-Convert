@@ -44,6 +44,7 @@ final class StructureCheck {
             throw new LevelANotMet("The PDF has no tagged structure, which PDF/A level a needs; use level b or u");
         }
         StructTree tree = StructTree.read(root);
+        repairTree(tree, report);
         StructureCheck c = new StructureCheck();
         Map<COSDictionary, Integer> pageNumbers = new IdentityHashMap<>();
         Map<COSDictionary, Set<Integer>> referenced = tree.mcidsByOwner();
@@ -80,12 +81,8 @@ final class StructureCheck {
                     + (where.isEmpty() ? "" : " (" + pages(where) + ")"));
         }
         if (!(cat.getDictionaryObject(COSName.LANG) instanceof COSString lang) || lang.getString().isBlank()) {
-            String guess = tree.rootLanguage();
-            if (guess == null) {
+            if (!inferLanguage(cat, tree, report)) {
                 problems.add("no document language");
-            } else {
-                cat.setString(COSName.LANG, guess);
-                report.warn("Set the document language to %s from its structure", guess);
             }
         }
         if (!problems.isEmpty()) {
@@ -100,6 +97,47 @@ final class StructureCheck {
             tree.rebuildParentTree();
             report.warn("Rebuilt the structure parent tree from the structure elements");
         }
+    }
+
+    /** Repairs a tagged tree at PDF/A-4 without the level-a refusals or any structure-type (namespace) judgement:
+     * duplicate MCID claims, /P pointers, the parent tree and a missing document language. Untagged content and
+     * types such as PDF-2.0 names are left alone; PDF/A-4 does not require tagged content. */
+    static void repair(PDDocument doc, Report report) throws IOException {
+        COSDictionary cat = doc.getDocumentCatalog().getCOSObject();
+        COSDictionary root = ContentGraph.dict(cat.getDictionaryObject(COSName.STRUCT_TREE_ROOT));
+        if (root == null) {
+            return;
+        }
+        StructTree tree = StructTree.read(root);
+        repairTree(tree, report);
+        if (!(cat.getDictionaryObject(COSName.LANG) instanceof COSString lang) || lang.getString().isBlank()) {
+            inferLanguage(cat, tree, report);
+        }
+        if (!tree.parentTreeMatches()) {
+            tree.rebuildParentTree();
+            report.warn("Rebuilt the structure parent tree from the structure elements");
+        }
+    }
+
+    private static void repairTree(StructTree tree, Report report) {
+        if (tree.unlinkDuplicateMcids() > 0) {
+            report.warn("Removed duplicate marked-content references from the structure tree");
+        }
+        int repaired = tree.repairParents();
+        if (repaired > 0) {
+            report.warn("Repaired the parent of " + count(repaired, "structure element")
+                    + " that pointed elsewhere or was missing");
+        }
+    }
+
+    private static boolean inferLanguage(COSDictionary cat, StructTree tree, Report report) {
+        String guess = tree.rootLanguage();
+        if (guess == null) {
+            return false;
+        }
+        cat.setString(COSName.LANG, guess);
+        report.warn("Set the document language to %s from its structure", guess);
+        return true;
     }
 
     private void page(PDPage page, int number, Set<Integer> referenced, Map<COSDictionary, Set<Integer>> byOwner)

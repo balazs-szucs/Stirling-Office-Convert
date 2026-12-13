@@ -96,6 +96,8 @@ final class Conversion {
             } catch (LevelANotMet e) {
                 level = reduced(level, options, report, e);
             }
+        } else if (level.part() == 4) {
+            StructureCheck.repair(doc, report);
         }
         graph = ContentGraph.of(doc);
         BigDictionaries.run(doc, census, graph, level, report);
@@ -105,6 +107,7 @@ final class Conversion {
             BlendingProfiles.run(doc, graph, report);
         }
         StructureSlimming.run(doc);
+        TabOrder.run(doc, report);
         Metadata.run(doc, level);
         PdfFiles.stopIfInterrupted();
         save(doc, out, level);

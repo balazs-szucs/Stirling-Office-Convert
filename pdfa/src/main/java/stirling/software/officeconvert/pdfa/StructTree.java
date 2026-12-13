@@ -58,6 +58,12 @@ final class StructTree {
 
     final Map<String, Integer> languages = new HashMap<>();
 
+    final Map<COSDictionary, COSDictionary> parents = new IdentityHashMap<>();
+
+    private final List<Object[]> duplicateKids = new ArrayList<>();
+
+    private final Map<COSDictionary, Map<Integer, COSDictionary>> claimed = new IdentityHashMap<>();
+
     private final COSDictionary root;
 
     private final COSDictionary roles;
@@ -106,7 +112,7 @@ final class StructTree {
             }
             if (b instanceof COSNumber n && parent != null) {
                 if (page != null) {
-                    mcrs.add(new Mcr(page, n.intValue(), parent));
+                    addMcr(page, n.intValue(), parent, n);
                 }
                 continue;
             }
@@ -119,7 +125,7 @@ final class StructTree {
             if (MCR.equals(d.getCOSName(COSName.TYPE))) {
                 COSDictionary owner = d.getDictionaryObject(STM) instanceof COSStream s ? s : here;
                 if (parent != null && owner != null && d.getDictionaryObject(COSName.MCID) instanceof COSNumber n) {
-                    mcrs.add(new Mcr(owner, n.intValue(), parent));
+                    addMcr(owner, n.intValue(), parent, d);
                 }
                 continue;
             }
@@ -133,6 +139,7 @@ final class StructTree {
             if (d.getDictionaryObject(COSName.S) == null) {
                 continue;
             }
+            parents.putIfAbsent(d, parent != null ? parent : root);
             String type = type(d);
             if ("Figure".equals(type) && !text(d, ALT) && !text(d, ACTUAL_TEXT)) {
                 figuresWithoutAlt.add(d);
@@ -145,6 +152,62 @@ final class StructTree {
                 stack.push(new Object[] {k, d, here});
             }
         }
+    }
+
+    private void addMcr(COSDictionary owner, int mcid, COSDictionary element, COSBase kid) {
+        mcrs.add(new Mcr(owner, mcid, element));
+        COSDictionary first = claimed.computeIfAbsent(owner, k -> new HashMap<>()).putIfAbsent(mcid, element);
+        if (first != null && first != element) {
+            duplicateKids.add(new Object[] {element, kid, mcid});
+        }
+    }
+
+    int unlinkDuplicateMcids() {
+        if (duplicateKids.isEmpty()) {
+            return 0;
+        }
+        int removed = 0;
+        for (Object[] dup : duplicateKids) {
+            removed += unlinkKid((COSDictionary) dup[0], (COSBase) dup[1], (Integer) dup[2]);
+        }
+        Map<COSDictionary, Set<Integer>> seen = new IdentityHashMap<>();
+        mcrs.removeIf(m -> !seen.computeIfAbsent(m.owner(), k -> new HashSet<>()).add(m.mcid()));
+        return removed;
+    }
+
+    private static int unlinkKid(COSDictionary element, COSBase kid, int mcid) {
+        COSBase k = element.getDictionaryObject(COSName.K);
+        int removed = 0;
+        if (k instanceof COSArray a) {
+            for (int i = a.size() - 1; i >= 0; i--) {
+                COSBase e = a.getObject(i);
+                boolean hit = kid instanceof COSDictionary ? ContentGraph.dict(e) == kid
+                        : e instanceof COSNumber n && n.intValue() == mcid;
+                if (hit) {
+                    a.remove(i);
+                    removed++;
+                }
+            }
+            if (a.size() == 0) {
+                element.removeItem(COSName.K);
+            }
+        } else if (k != null && (kid instanceof COSDictionary ? ContentGraph.dict(k) == kid
+                : k instanceof COSNumber n && n.intValue() == mcid)) {
+            element.removeItem(COSName.K);
+            removed = 1;
+        }
+        return removed;
+    }
+
+    int repairParents() {
+        int changed = 0;
+        for (Map.Entry<COSDictionary, COSDictionary> e : parents.entrySet()) {
+            if (ContentGraph.dict(e.getKey().getDictionaryObject(COSName.P)) != e.getValue()) {
+                e.getKey().setItem(COSName.P, e.getValue());
+                changed++;
+            }
+        }
+        return changed;
     }
 
     private static boolean text(COSDictionary d, COSName key) {
@@ -174,8 +237,17 @@ final class StructTree {
         if (pt == null) {
             return mcrs.isEmpty() && objrs.isEmpty();
         }
+        List<Map.Entry<Integer, COSBase>> entries = new ArrayList<>();
+        numbers(pt, entries, new Visits(), 0);
+        for (int i = 1; i < entries.size(); i++) {
+            if (entries.get(i).getKey() <= entries.get(i - 1).getKey()) {
+                return false;
+            }
+        }
         Map<Integer, COSBase> tree = new HashMap<>();
-        numbers(pt, tree, new Visits(), 0);
+        for (Map.Entry<Integer, COSBase> e : entries) {
+            tree.put(e.getKey(), e.getValue());
+        }
         for (Mcr m : mcrs) {
             if (!(m.owner().getDictionaryObject(COSName.STRUCT_PARENTS) instanceof COSNumber key)
                     || !(tree.get(key.intValue()) instanceof COSArray a) || m.mcid() < 0 || m.mcid() >= a.size()
@@ -189,10 +261,39 @@ final class StructTree {
                 return false;
             }
         }
+        Map<Integer, Map<Integer, COSDictionary>> expectedPages = new HashMap<>();
+        for (Mcr m : mcrs) {
+            if (m.owner().getDictionaryObject(COSName.STRUCT_PARENTS) instanceof COSNumber key) {
+                expectedPages.computeIfAbsent(key.intValue(), k -> new HashMap<>()).put(m.mcid(), m.element());
+            }
+        }
+        Map<Integer, COSDictionary> expectedObjs = new HashMap<>();
+        for (Objr o : objrs) {
+            if (o.object().getDictionaryObject(COSName.STRUCT_PARENT) instanceof COSNumber key) {
+                expectedObjs.put(key.intValue(), o.element());
+            }
+        }
+        for (Map.Entry<Integer, COSBase> e : entries) {
+            COSArray a = ContentGraph.array(e.getValue());
+            if (a != null) {
+                Map<Integer, COSDictionary> expected = expectedPages.get(e.getKey());
+                for (int i = 0; i < a.size(); i++) {
+                    COSDictionary el = ContentGraph.dict(a.get(i));
+                    if (el != null && (expected == null || expected.get(i) != el)) {
+                        return false;
+                    }
+                }
+            } else {
+                COSDictionary el = ContentGraph.dict(e.getValue());
+                if (el != null && expectedObjs.get(e.getKey()) != el) {
+                    return false;
+                }
+            }
+        }
         return true;
     }
 
-    private static void numbers(COSDictionary node, Map<Integer, COSBase> out, Visits visits, int depth)
+    private static void numbers(COSDictionary node, List<Map.Entry<Integer, COSBase>> out, Visits visits, int depth)
             throws InterruptedIOException {
         if (depth > 64 || !visits.first(node)) {
             return;
@@ -200,7 +301,7 @@ final class StructTree {
         COSArray nums = ContentGraph.array(node.getDictionaryObject(COSName.NUMS));
         for (int i = 0; nums != null && i + 1 < nums.size(); i += 2) {
             if (nums.getObject(i) instanceof COSNumber n) {
-                out.put(n.intValue(), nums.getObject(i + 1));
+                out.add(Map.entry(n.intValue(), nums.getObject(i + 1)));
             }
         }
         COSArray kids = ContentGraph.array(node.getDictionaryObject(COSName.KIDS));
