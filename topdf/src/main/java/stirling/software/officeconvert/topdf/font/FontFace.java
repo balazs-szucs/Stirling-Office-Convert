@@ -485,8 +485,13 @@ public final class FontFace {
     }
 
     public GlyphRun shape(String text, boolean rightToLeft) {
+        return shape(text, rightToLeft, false);
+    }
+
+    /** Shapes honouring the caller's kerning decision: kern pairs apply only when {@code kerning} holds. */
+    public GlyphRun shape(String text, boolean rightToLeft, boolean kerning) {
         Objects.requireNonNull(text, "text");
-        return Shaper.shape(this, symbols == null ? text : mappedText(text), rightToLeft);
+        return Shaper.shape(this, symbols == null ? text : mappedText(text), rightToLeft, kerning);
     }
 
     private String mappedText(String text) {

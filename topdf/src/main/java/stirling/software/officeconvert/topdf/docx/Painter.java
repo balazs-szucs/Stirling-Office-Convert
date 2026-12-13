@@ -245,7 +245,7 @@ final class Painter {
                 FontFace f = faces.get(at);
                 TextStyle st = t.style().face(f);
                 if ((run.rightToLeft() || FontFace.needsShaping(p)) && f.shapeable()) {
-                    x += c.drawGlyphs(f.shape(p, run.rightToLeft()), x, t.baseline(), st);
+                    x += c.drawGlyphs(f.shape(p, run.rightToLeft(), st.kerning()), x, t.baseline(), st);
                 } else {
                     x += c.text(p, x, t.baseline(), st);
                 }

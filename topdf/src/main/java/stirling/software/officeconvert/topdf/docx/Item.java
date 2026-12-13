@@ -123,7 +123,7 @@ final class Item {
                     + look.style().charSpacing() * s.codePointCount(0, s.length());
         }
         if (shaped) {
-            GlyphRun run = look.face().shape(s, rtl);
+            GlyphRun run = look.face().shape(s, rtl, look.style().kerning());
             return run.width(look.size()) * look.style().horizontalScale() / 100f
                     + look.style().charSpacing() * s.codePointCount(0, s.length());
         }

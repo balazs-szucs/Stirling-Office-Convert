@@ -4,6 +4,7 @@ import java.awt.Font;
 import java.awt.FontFormatException;
 import java.awt.Shape;
 import java.awt.font.FontRenderContext;
+import java.awt.font.TextAttribute;
 import java.awt.geom.Rectangle2D;
 import java.io.ByteArrayInputStream;
 import java.io.Closeable;
@@ -82,6 +83,8 @@ final class FontProgram {
     private volatile int[] reverse;
 
     private volatile Object awt;
+
+    private volatile Object awtKerned;
 
     private final Map<Integer, float[]> inks = new ConcurrentHashMap<>();
 
@@ -450,6 +453,26 @@ final class FontProgram {
             known = made;
         }
         return known instanceof Font f ? f : null;
+    }
+
+    // layoutGlyphVector kerns only for a font carrying the KERNING attribute set to 1; the plain awtFont() never kerns
+    Font kernedAwtFont() {
+        Font base = awtFont();
+        if (base == null) {
+            return null;
+        }
+        Object known = awtKerned;
+        if (known == null) {
+            Object made;
+            try {
+                made = base.deriveFont(Map.of(TextAttribute.KERNING, TextAttribute.KERNING_ON));
+            } catch (RuntimeException | LinkageError | InternalError e) {
+                made = Boolean.FALSE;
+            }
+            awtKerned = made;
+            known = made;
+        }
+        return known instanceof Font f ? f : base;
     }
 
     private Font createAwtFont() throws IOException, FontFormatException {
