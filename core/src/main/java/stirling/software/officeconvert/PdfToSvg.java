@@ -148,6 +148,7 @@ public final class PdfToSvg {
 
     private static SvgPages pages(PDDocument doc, Options options) throws IOException {
         PdfFiles.checkOpen(doc);
+        PdfFiles.requireCopyPermission(doc);
         JpxImageIO.install();
         FontGuard.check(doc);
         return new SvgPages(doc, options.fonts());

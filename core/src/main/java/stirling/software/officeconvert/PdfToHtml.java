@@ -64,6 +64,7 @@ public final class PdfToHtml {
         Objects.requireNonNull(out, "out");
         Objects.requireNonNull(options, "options");
         PdfFiles.checkOpen(doc);
+        PdfFiles.requireCopyPermission(doc);
         JpxImageIO.install();
         PdfFiles.stopIfInterrupted();
         long footprint = PdfFootprint.estimate(doc, options.firstPage(), options.lastPage(), options.dpi());

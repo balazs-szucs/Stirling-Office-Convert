@@ -36,6 +36,7 @@ import com.sun.net.httpserver.HttpHandler;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 
+import stirling.software.officeconvert.CopyPermissionDeniedException;
 import stirling.software.officeconvert.EbookOptions;
 import stirling.software.officeconvert.PdfToAzw3;
 import stirling.software.officeconvert.PdfToDocx;
@@ -674,6 +675,9 @@ final class ConvertHandler implements HttpHandler, AutoCloseable {
         }
         if (e instanceof InvalidPasswordException) {
             return new Refusal(422, "password", "This PDF is password protected. Enter its password under Options and try again.");
+        }
+        if (e instanceof CopyPermissionDeniedException) {
+            return new Refusal(422, "permission", e.getMessage());
         }
         if (e instanceof OutOfMemoryError) {
             return new Refusal(422, "memory", "This PDF needs more memory than this demo has. Try a page range under Options.");

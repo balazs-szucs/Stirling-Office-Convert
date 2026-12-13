@@ -19,6 +19,7 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import stirling.software.officeconvert.CopyPermissionDeniedException;
 import stirling.software.officeconvert.memory.Admission;
 
 class ConvertHandlerTest {
@@ -83,6 +84,7 @@ class ConvertHandlerTest {
         assertEquals(413, ConvertHandler.refusal(new Admission.TooLarge()).status);
         assertEquals(503, ConvertHandler.refusal(new Admission.Stopped()).status);
         assertEquals(503, ConvertHandler.refusal(Admission.NeedsMemory.causedBy(new OutOfMemoryError())).status);
+        assertEquals(422, ConvertHandler.refusal(new CopyPermissionDeniedException()).status);
     }
 
     @Test

@@ -79,6 +79,7 @@ public final class SlideConversion {
         Objects.requireNonNull(out, "out");
         Objects.requireNonNull(options, "options");
         PdfFiles.checkOpen(doc);
+        PdfFiles.requireCopyPermission(doc);
         JpxImageIO.install();
         PdfFiles.stopIfInterrupted();
         Admission.Ticket ticket = Admission.jvm().enter(

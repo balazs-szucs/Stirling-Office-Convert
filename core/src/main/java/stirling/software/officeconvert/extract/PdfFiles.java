@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -20,8 +21,10 @@ import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessRead;
 import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 
+import stirling.software.officeconvert.CopyPermissionDeniedException;
 import stirling.software.officeconvert.UnsupportedFormatException;
 import stirling.software.officeconvert.jpx.JpxImageIO;
 import stirling.software.officeconvert.memory.Admission;
@@ -46,7 +49,40 @@ public final class PdfFiles {
 
     public static PDDocument open(Path pdf, String password) throws IOException {
         JpxImageIO.install();
-        return load(pdf, password, true, true);
+        PDDocument doc = load(pdf, password, true, true);
+        try {
+            requireCopyPermission(doc);
+        } catch (IOException | RuntimeException e) {
+            try {
+                doc.close();
+            } catch (IOException | RuntimeException closeFailure) {
+                e.addSuppressed(closeFailure);
+            }
+            throw e;
+        }
+        return doc;
+    }
+
+    /**
+     * The copy-permission policy for content-extracting work: an encrypted document opened with a
+     * password whose permission bits deny copying (bit 5, {@link AccessPermission#canExtractContent()}) may not
+     * be extracted into another document, however the password opened it. Opening with the owner password grants
+     * every permission in PDFBox, so it is always allowed; the separate extract-for-accessibility bit does not
+     * satisfy a general conversion, and the print/modify bits alone do not block one. {@link #open} is the
+     * extracting open, so it enforces this; the loaded-document converters call this again because their caller
+     * may have loaded the document without {@link #open}. Storage/metadata opens ({@link #openAsStored},
+     * {@link #openUnrepaired}, {@link #pageCount}) deliberately do not: they keep or describe the PDF itself,
+     * encryption and permissions included, as the optimizer does.
+     */
+    public static void requireCopyPermission(PDDocument doc) throws CopyPermissionDeniedException {
+        Objects.requireNonNull(doc, "doc");
+        if (!doc.isEncrypted()) {
+            return;
+        }
+        AccessPermission granted = doc.getCurrentAccessPermission();
+        if (granted != null && !granted.canExtractContent()) {
+            throw new CopyPermissionDeniedException();
+        }
     }
 
     public static PDDocument openAsStored(Path pdf, String password) throws IOException {
