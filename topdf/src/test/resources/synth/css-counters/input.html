@@ -1,0 +1,33 @@
+<html><head><style>
+body { counter-reset: chap 0 note 0; font-family: sans-serif; }
+h1 { counter-increment: chap; counter-reset: sec 0; }
+h2 { counter-increment: sec; }
+h1::before { content: counter(chap, upper-roman) ". "; }
+h2::before { content: counter(chap) "." counter(sec, lower-alpha) " "; }
+h2.jump { counter-set: sec 5; }
+ol { counter-reset: item; list-style: none; }
+li { counter-increment: item; }
+li::before { content: counters(item, ".") ") "; }
+p.note::after { counter-increment: note; content: " [" counter(note) "]"; }
+</style></head><body>
+<h1>Intro</h1>
+<h2>Scope</h2>
+<h2>Terms</h2>
+<h1>Usage</h1>
+<h2>Setup</h2>
+<h2 class="jump">Jumped ahead</h2>
+<h2>After the jump</h2>
+<ol>
+  <li>Apple</li>
+  <li>Banana
+    <ol>
+      <li>Bread</li>
+      <li>Butter</li>
+    </ol>
+  </li>
+  <li>Cherry</li>
+</ol>
+<p class="note">First note</p>
+<p class="note">Second note</p>
+<p class="note">Third note</p>
+</body></html>

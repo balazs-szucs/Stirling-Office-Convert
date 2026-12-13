@@ -1,0 +1,1 @@
+CSS counters and generated content. Headings are numbered with counter-reset/counter-increment on h1/h2 and counter() in ::before (I. Intro, 2.e Jumped ahead after a counter-set to 5, 2.f After the jump); the nested list is numbered with counters() in li::before (2.1) Bread); the notes are numbered by a counter-increment in p.note::after ([1], [2], [3]).

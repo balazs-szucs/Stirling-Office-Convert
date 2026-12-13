@@ -144,8 +144,10 @@ final class Generated {
             if (counting || strings) {
                 Map<String, String> d = cascade.declared(e);
                 if (counting) {
-                    counters.reset(d.get("counter-reset"), scope);
-                    counters.increment(d.get("counter-increment"), scope);
+                    Map<String, String> values = counterValues(cascade, e, d);
+                    counters.reset(values.get("counter-reset"), scope);
+                    counters.increment(values.get("counter-increment"), scope);
+                    counters.set(values.get("counter-set"), scope);
                 }
                 if (strings && d.containsKey("string-set")) {
                     declared.put(e, d);
@@ -172,7 +174,7 @@ final class Generated {
                 }
             }
             if (before != null) {
-                Element span = build(before, true, e, pages, targets, counters);
+                Element span = build(cascade, before, true, e, pages, targets, counters);
                 if (span != null) {
                     pending.add(new Pending(e, span, before, true));
                     boxes++;
@@ -187,7 +189,7 @@ final class Generated {
             Map<String, String> after = afters.remove(e);
             Element afterSpan = null;
             if (after != null) {
-                afterSpan = build(after, false, e, pages, targets, counters);
+                afterSpan = build(cascade, after, false, e, pages, targets, counters);
                 if (afterSpan != null) {
                     pending.add(new Pending(e, afterSpan, after, false));
                     boxes++;
@@ -300,14 +302,48 @@ final class Generated {
         return c.toLowerCase(Locale.ROOT).contains("counter");
     }
 
-    private static Element build(Map<String, String> d, boolean first, Element e, Map<String, Integer> pages,
-            Set<String> targets, Counters counters) {
-        String increment = d.containsKey(Css.IMPORTANT_MARK + "counter-increment")
-                ? d.get(Css.IMPORTANT_MARK + "counter-increment") : d.get("counter-increment");
-        String reset = d.containsKey(Css.IMPORTANT_MARK + "counter-reset")
-                ? d.get(Css.IMPORTANT_MARK + "counter-reset") : d.get("counter-reset");
-        counters.reset(reset, e);
-        counters.increment(increment, e);
+    /** The counter-reset/increment/set values of one box, with any var() substituted from what the box inherits. */
+    private static Map<String, String> counterValues(Cascade cascade, Element e, Map<String, String> declared) {
+        Map<String, String> values = new HashMap<>();
+        boolean vars = false;
+        for (String key : new String[] {"counter-reset", "counter-increment", "counter-set"}) {
+            String v = declared.get(key);
+            if (v != null) {
+                values.put(key, v);
+                vars |= v.contains("var(");
+            }
+        }
+        if (vars) {
+            Vars.resolve(values, varScope(cascade, e));
+        }
+        return values;
+    }
+
+    private static Vars.Scope varScope(Cascade cascade, Element e) {
+        Deque<Element> chain = new ArrayDeque<>();
+        for (Element a = e; a != null; a = a.parent()) {
+            chain.push(a);
+        }
+        Vars.Scope scope = Vars.Scope.root();
+        while (!chain.isEmpty()) {
+            scope = Vars.scope(scope, cascade.declared(chain.pop()));
+        }
+        return scope;
+    }
+
+    private static Element build(Cascade cascade, Map<String, String> d, boolean first, Element e,
+            Map<String, Integer> pages, Set<String> targets, Counters counters) {
+        Map<String, String> declared = new HashMap<>();
+        for (String key : new String[] {"counter-reset", "counter-increment", "counter-set"}) {
+            String v = d.containsKey(Css.IMPORTANT_MARK + key) ? d.get(Css.IMPORTANT_MARK + key) : d.get(key);
+            if (v != null) {
+                declared.put(key, v);
+            }
+        }
+        Map<String, String> values = counterValues(cascade, e, declared);
+        counters.reset(values.get("counter-reset"), e);
+        counters.increment(values.get("counter-increment"), e);
+        counters.set(values.get("counter-set"), e);
         String content = d.containsKey(Css.IMPORTANT_MARK + "content") ? d.get(Css.IMPORTANT_MARK + "content")
                 : d.get("content");
         String display = d.getOrDefault("display", "").strip().toLowerCase(Locale.ROOT);

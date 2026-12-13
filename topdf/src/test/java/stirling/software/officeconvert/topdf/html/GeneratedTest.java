@@ -91,6 +91,85 @@ class GeneratedTest {
     }
 
     @Test
+    void counterSetJumpsAnExistingCounterAfterIncrementingIt() throws IOException {
+        String text = convert("setjump", "<html><head><style>body{counter-reset:chap 0}"
+                + "h2{counter-increment:chap}h2.jump{counter-set:chap 10}"
+                + "h2::before{content:counter(chap) '. '}</style></head><body>"
+                + "<h2>One</h2><h2 class=jump>Jump</h2><h2>Next</h2></body></html>").text();
+        assertTrue(text.contains("1. One"), text);
+        assertTrue(text.contains("10. Jump"), text);
+        assertTrue(text.contains("11. Next"), text);
+    }
+
+    @Test
+    void counterSetCreatesACounterWhenNoneIsInScope() throws IOException {
+        String text = convert("setcreate", "<html><head><style>p{counter-increment:item}"
+                + "p.first{counter-set:item 7}p::before{content:counter(item) ') '}</style></head><body>"
+                + "<p class=first>First</p><p>Second</p><p>Third</p></body></html>").text();
+        assertTrue(text.contains("7) First"), text);
+        assertTrue(text.contains("8) Second"), text);
+        assertTrue(text.contains("9) Third"), text);
+    }
+
+    @Test
+    void counterSetDefaultsToZeroAndTakesSeveralPairs() throws IOException {
+        String text = convert("setpairs", "<html><head><style>body{counter-reset:a 5 b 0}"
+                + "p{counter-increment:a 1 b 1}p.zero{counter-set:a}"
+                + "p.both{counter-set:a 10 b 20}p::before{content:counter(a) '/' counter(b) ' '}"
+                + "</style></head><body><p>First</p><p class=zero>Zero</p><p class=both>Both</p><p>Next</p>"
+                + "</body></html>").text();
+        assertTrue(text.contains("6/1 First"), text);
+        assertTrue(text.contains("0/2 Zero"), text);
+        assertTrue(text.contains("10/20 Both"), text);
+        assertTrue(text.contains("11/21 Next"), text);
+    }
+
+    @Test
+    void counterSetWorksOnBeforeAndAfterBoxes() throws IOException {
+        String before = convert("setbefore", "<html><head><style>ol{counter-reset:item 0}"
+                + "li::before{counter-increment:item;content:counter(item) ') '}"
+                + "li.special::before{counter-set:item 20}</style></head><body><ol><li>One</li>"
+                + "<li class=special>Special</li><li>Three</li></ol></body></html>").text();
+        assertTrue(before.contains("20) Special"), before);
+        assertTrue(before.contains("21) Three"), before);
+        String after = convert("setafter", "<html><head><style>body{counter-reset:note 0}"
+                + "p{counter-increment:note}p::after{content:' (' counter(note) ')'}"
+                + "p.special::after{counter-set:note 30}</style></head><body><p>Alpha</p>"
+                + "<p class=special>Beta</p><p>Gamma</p></body></html>").text();
+        assertTrue(after.contains("Alpha (1)"), after);
+        assertTrue(after.contains("Beta (30)"), after);
+        assertTrue(after.contains("Gamma (31)"), after);
+        String created = convert("setpseudo", "<html><head><style>"
+                + "p::before{counter-set:item 4;content:counter(item) ' '}</style></head><body>"
+                + "<p>Alpha</p><p>Beta</p></body></html>").text();
+        assertTrue(created.contains("4 Alpha"), created);
+        assertTrue(created.contains("4 Beta"), created);
+    }
+
+    @Test
+    void commaSeparatedCounterListsAreInvalid() throws IOException {
+        String text = convert("commalist", "<html><head><style>body{counter-reset:a 5, b -2}"
+                + "p{counter-increment:a 1, b 2}p::before{content:counter(a) '/' counter(b) ' '}"
+                + "</style></head><body><p>First</p><p>Second</p></body></html>").text();
+        assertTrue(text.contains("0/0 First"), text);
+        assertTrue(text.contains("0/0 Second"), text);
+    }
+
+    @Test
+    void signedAndVariableCounterValuesAreRead() throws IOException {
+        String signed = convert("signed", "<html><head><style>body{counter-reset:item +5}"
+                + "p{counter-increment:item +2}p::before{content:counter(item) ' '}</style></head><body>"
+                + "<p>First</p><p>Second</p></body></html>").text();
+        assertTrue(signed.contains("7 First"), signed);
+        assertTrue(signed.contains("9 Second"), signed);
+        String variable = convert("varcounter", "<html><head><style>body{--step:2;counter-reset:item 0}"
+                + "p{counter-increment:item var(--step)}p::before{content:counter(item) ' '}</style></head><body>"
+                + "<p>First</p><p>Second</p></body></html>").text();
+        assertTrue(variable.contains("2 First"), variable);
+        assertTrue(variable.contains("4 Second"), variable);
+    }
+
+    @Test
     void englishTextWithHyphensAutoIsHyphenated() throws IOException {
         String words = "International organisations communicate responsibilities internationally, "
                 .repeat(12);

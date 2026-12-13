@@ -21,16 +21,27 @@ final class Counters {
     private final Map<String, Deque<Instance>> live = new HashMap<>();
     private final Map<Element, List<Instance>> owned = new IdentityHashMap<>();
 
+    private enum Mode {
+        RESET,
+        INCREMENT,
+        SET
+    }
+
     void reset(String value, Element scope) {
-        change(value, scope, true);
+        change(value, scope, Mode.RESET);
     }
 
     void increment(String value, Element scope) {
-        change(value, scope, false);
+        change(value, scope, Mode.INCREMENT);
     }
 
-    private void change(String value, Element scope, boolean reset) {
-        if (value == null) {
+    void set(String value, Element scope) {
+        change(value, scope, Mode.SET);
+    }
+
+    private void change(String value, Element scope, Mode mode) {
+        if (value == null || topLevelComma(value)) {
+            // a comma makes the whole declaration invalid (the lists are space-separated), as in CSS
             return;
         }
         String[] tokens = value.strip().split("\\s+");
@@ -40,17 +51,21 @@ final class Counters {
                     && name.charAt(0) != '-' && name.charAt(0) != '_') {
                 continue;
             }
-            int n = reset ? 0 : 1;
-            if (i + 1 < tokens.length && tokens[i + 1].matches("-?\\d{1,9}")) {
+            int n = mode == Mode.INCREMENT ? 1 : 0;
+            if (i + 1 < tokens.length && tokens[i + 1].matches("[+-]?\\d{1,9}")) {
                 n = Integer.parseInt(tokens[++i]);
             }
             Deque<Instance> stack = live.get(name);
             if (stack == null && live.size() >= MAX_NAMES) {
                 continue;
             }
-            if (reset || stack == null || stack.isEmpty()) {
+            if (mode == Mode.SET && stack != null && !stack.isEmpty()) {
+                stack.peek().value()[0] = n;
+                continue;
+            }
+            if (mode == Mode.RESET || stack == null || stack.isEmpty()) {
                 Instance top = stack == null ? null : stack.peek();
-                if (top != null && top.owner() == scope) {
+                if (mode == Mode.RESET && top != null && top.owner() == scope) {
                     top.value()[0] = n;
                     continue;
                 }
@@ -61,15 +76,37 @@ final class Counters {
                 if (stack.size() >= MAX_DEPTH) {
                     continue;
                 }
-                Instance made = new Instance(name, scope, new int[] {reset ? n : 0});
+                Instance made = new Instance(name, scope, new int[] {mode == Mode.INCREMENT ? 0 : n});
                 stack.push(made);
                 owned.computeIfAbsent(scope, k -> new ArrayList<>()).add(made);
-                if (reset) {
+                if (mode != Mode.INCREMENT) {
                     continue;
                 }
             }
             stack.peek().value()[0] += n;
         }
+    }
+
+    private static boolean topLevelComma(String v) {
+        int depth = 0;
+        char quote = 0;
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')' && depth > 0) {
+                depth--;
+            } else if (c == ',' && depth == 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void close(Element scope) {
