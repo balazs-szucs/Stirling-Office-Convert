@@ -92,7 +92,10 @@ final class UnicodeRecovery {
             if (!drawn.isEmpty()) {
                 return drawn;
             }
-            return !Character.isWhitespace(unicode.codePointAt(0)) && lookup.blank(code) ? " " : unicode;
+            // A blank glyph is a space stand-in, unless the code already says no-break space:
+            // collapsing that one would lose the non-breaking meaning, outline or not.
+            return unicode.codePointAt(0) != 0xA0 && !Character.isWhitespace(unicode.codePointAt(0))
+                    && lookup.blank(code) ? " " : unicode;
         }
         String found = lookup.text(code);
         return found == null ? unicode : found;

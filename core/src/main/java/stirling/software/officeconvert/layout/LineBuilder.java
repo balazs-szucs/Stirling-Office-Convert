@@ -25,7 +25,7 @@ public final class LineBuilder {
         List<Glyph> ink = new ArrayList<>(glyphs.size());
         List<Glyph> spaces = new ArrayList<>();
         for (Glyph g : glyphs) {
-            (g.isSpace() ? spaces : ink).add(g);
+            (separator(g) ? spaces : ink).add(g);
         }
         if (ink.isEmpty()) {
             return List.of();
@@ -36,6 +36,20 @@ public final class LineBuilder {
         }
         segments.sort(BY_BASELINE_THEN_X);
         return segments;
+    }
+
+    // A no-break space is content, not a breakable gap: keep it with the neighbouring
+    // glyphs so it survives as U+00A0 instead of being rebuilt as a plain space.
+    private static boolean separator(Glyph g) {
+        if (!g.isSpace() || g.text.isEmpty()) {
+            return g.isSpace();
+        }
+        for (int i = 0; i < g.text.length(); i++) {
+            if (g.text.charAt(i) != '\u00A0') {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<Line> segment(GlyphRows.Row row) {

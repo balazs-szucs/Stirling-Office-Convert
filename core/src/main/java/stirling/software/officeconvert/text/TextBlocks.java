@@ -181,7 +181,7 @@ final class TextBlocks {
     private static void clean(StringBuilder sb, String s) {
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
-            if (c != '\u00AD' && c != '\0' && c != '\r' && c != '\uFFFE' && c != '\uFFFF') {
+            if (c != '\0' && c != '\r' && c != '\uFFFE' && c != '\uFFFF') {
                 sb.append(c);
             }
         }
