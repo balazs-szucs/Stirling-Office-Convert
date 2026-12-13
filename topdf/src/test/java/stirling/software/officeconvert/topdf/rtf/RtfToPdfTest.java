@@ -44,6 +44,18 @@ class RtfToPdfTest {
     }
 
     @Test
+    void trackedAndKernedRunsConvertToPdf() throws IOException {
+        String text = convert("tracked.rtf", "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0\\froman Times New Roman;}}"
+                + "\\pard {\\fs24\\expnd8\\expndtw40 Wide tracked} end\\par"
+                + "\\pard {\\fs36\\kerning24 AV} and {\\fs24\\expnd500000000 Huge} end\\par}");
+        assertTrue(text.startsWith("1\n"), text);
+        // Tracked runs extract letter-spaced ("W i d e ..."), which is what
+        // the expansion does to the PDF; compare with the gaps removed.
+        String flat = text.replace(" ", "").replace("\n", "");
+        assertTrue(flat.contains("Widetracked") && flat.contains("AVand") && flat.contains("Huge"), text);
+    }
+
+    @Test
     void aDocThatIsReallyRtfConverts() throws IOException {
         assertEquals(OfficeToPdf.Format.DOCX, OfficeToPdf.Format.of(Files.write(dir.resolve("old.doc"),
                 "{\\rtf1 x}".getBytes(StandardCharsets.US_ASCII))));

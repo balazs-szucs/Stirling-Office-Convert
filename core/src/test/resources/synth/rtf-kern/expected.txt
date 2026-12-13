@@ -1,0 +1,16 @@
+RTF tracked text and kerning thresholds -> DOCX run properties
+Units: w:spacing is twips (1/20 pt); w:kern is half-points (the RTF \kerning threshold).
+
+Wide       spacing 40     expnd8 (8 quarter-points) + expndtw40; twips win, both say 2pt
+Narrow     spacing -10    expndtw-10 + expnd-2; both say -0.5pt (condensed)
+QpOnly     spacing 20     expnd4 alone = 4 quarter-points = 20 twips = 1pt
+MacNeg     spacing -15    expnd61 alone: MacWord 5 encoded -3 quarter-points as 61, = -15 twips
+KernBig    kern 24        kerning24 at 18pt (fs36): threshold 12pt met, pair kerning on
+KernOff    kern 0         kerning0 at 18pt: kerning turned off outright
+KernSmall  kern 24        kerning24 at 10pt (fs20): threshold 12pt not met, no kerning in PDF
+HugeExpnd  spacing 31680  expnd500000000 clamped to the RTF-wide 31680 twips, never overflowed
+
+Writer direction (core RTF writer, sheet.kerning=true, spacing 1pt / -0.5pt):
+expanded run carries \kerning1\expnd4\expndtw20
+condensed run carries \kerning1\expnd-2\expndtw-10
+with sheet.kerning=false every run instead carries \kerning0 and no pair kerning is implied.

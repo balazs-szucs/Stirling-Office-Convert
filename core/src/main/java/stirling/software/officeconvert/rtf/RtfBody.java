@@ -268,7 +268,11 @@ final class RtfBody {
         } else if (s.vertAlign() < 0) {
             common.append("\\sub");
         }
+        common.append("\\kerning").append(sheet.kerning ? 1 : 0);
         if (Math.abs(s.spacing()) >= 0.05f) {
+            // Both words carry the same expansion: quarter-points for old
+            // readers, then twips last so last-wins readers keep the finer value.
+            common.append("\\expnd").append(Math.max(-6336, Math.min(6336, Math.round(s.spacing() * 4f))));
             common.append("\\expndtw").append(RtfText.twips(s.spacing()));
         }
         if (s.scale() != 100) {

@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -22,6 +23,14 @@ import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.Test;
 
+import stirling.software.officeconvert.build.DocSink;
+import stirling.software.officeconvert.model.Inline;
+import stirling.software.officeconvert.model.Numbering;
+import stirling.software.officeconvert.model.Paragraph;
+import stirling.software.officeconvert.model.RunStyle;
+import stirling.software.officeconvert.model.Section;
+import stirling.software.officeconvert.model.StyleSheet;
+import stirling.software.officeconvert.rtf.RtfWriter;
 import stirling.software.officeconvert.topdf.io.PictureDecoder;
 import stirling.software.officeconvert.topdf.testing.Allocation;
 import stirling.software.officeconvert.topdf.testing.Fixtures;
@@ -86,6 +95,71 @@ class RtfPackageTest {
         assertTrue(b.contains("caf\u00e9") && b.contains("\u041f\u0440\u0438") && b.contains("\u4f60") && b.contains("\u20ac\u4e2d"), b);
         assertFalse(b.contains("\u20ac?") || b.contains("\u4e2d?"), b);
         assertTrue(b.contains("\uF0B7"), b);
+    }
+
+    private static String runWith(String body, String text) {
+        int at = body.indexOf(">" + text + "<");
+        assertTrue(at >= 0, text + " in " + body);
+        return body.substring(body.lastIndexOf("<w:r>", at), at);
+    }
+
+    // The cases in core/src/test/resources/synth/rtf-kern/input.rtf, spelled out here.
+    @Test
+    void trackedTextAndKerningThresholdsBecomeRunProperties() throws IOException {
+        String b = convert(HEAD + "\\pard Wide {\\fs24\\expnd8\\expndtw40 Wide tracked} end\\par"
+                + "\\pard Narrow {\\fs24\\expndtw-10\\expnd-2 Narrow tracked} end\\par"
+                + "\\pard QpOnly {\\fs24\\expnd4 Quarter points only} end\\par"
+                + "\\pard MacNeg {\\fs24\\expnd61 Mac negative} end\\par"
+                + "\\pard KernBig {\\fs36\\kerning24 AV} end\\par"
+                + "\\pard KernOff {\\fs36\\kerning0 AV} end\\par"
+                + "\\pard KernSmall {\\fs20\\kerning24 AV} end\\par"
+                + "\\pard HugeExpnd {\\fs24\\expnd500000000 Huge} end\\par}").body();
+        assertTrue(runWith(b, "Wide tracked").contains("<w:spacing w:val=\"40\"/>"), b);
+        assertTrue(runWith(b, "Narrow tracked").contains("<w:spacing w:val=\"-10\"/>"), b);
+        assertTrue(runWith(b, "Quarter points only").contains("<w:spacing w:val=\"20\"/>"), b);
+        assertTrue(runWith(b, "Mac negative").contains("<w:spacing w:val=\"-15\"/>"), b);
+        assertTrue(runWith(b, "Huge").contains("<w:spacing w:val=\"31680\"/>"), b);
+        int big = runWith(b, "AV").indexOf("<w:kern w:val=\"24\"/>");
+        assertTrue(big >= 0, b);
+        int off = b.indexOf("<w:kern w:val=\"0\"/>");
+        assertTrue(off >= 0, b);
+        assertEquals(2, b.split("<w:kern w:val=\"24\"/>", -1).length - 1, "kern24 on the big and small runs");
+    }
+
+    private static byte[] writerRtf(boolean kerning, float spacing) throws IOException {
+        RunStyle body = new RunStyle("Arial", 11, false, false, false, false, 0, -1, 0, false);
+        RunStyle tracked = new RunStyle("Arial", 11, false, false, false, false, 0, -1, 0, false, spacing, 100,
+                false);
+        StyleSheet styles = new StyleSheet(body);
+        styles.kerning = kerning;
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (RtfWriter w = new RtfWriter(out)) {
+            w.begin(styles, new DocSink.HeaderFooterSet(List.of(), List.of(), List.of(), List.of(), false));
+            Paragraph p = new Paragraph();
+            p.inlines.add(new Inline.Text("plain ", body, null, -1));
+            p.inlines.add(new Inline.Text("TRACKED", tracked, null, -1));
+            w.block(p);
+            Section s = new Section();
+            s.pageWidth = 612;
+            s.pageHeight = 792;
+            s.marginTop = s.marginBottom = s.marginLeft = s.marginRight = 72;
+            s.headerDistance = s.footerDistance = 36;
+            s.columns.add(new float[] {468, 0});
+            w.finish(s, null, new Numbering(), styles, "title", "author");
+        }
+        return out.toByteArray();
+    }
+
+    @Test
+    void trackedTextRoundTripsThroughTheCoreWriter() throws IOException {
+        String on = convert(writerRtf(true, 1f)).body();
+        String run = runWith(on, "TRACKED");
+        assertTrue(run.contains("<w:spacing w:val=\"20\"/>"), run);
+        assertTrue(run.contains("<w:kern w:val=\"1\"/>"), run);
+        String off = convert(writerRtf(false, -0.5f)).body();
+        String condensed = runWith(off, "TRACKED");
+        assertTrue(condensed.contains("<w:spacing w:val=\"-10\"/>"), condensed);
+        assertTrue(condensed.contains("<w:kern w:val=\"0\"/>"), condensed);
     }
 
     @Test

@@ -157,7 +157,14 @@ final class CharWords {
                 c.mark(CharProps.SPACING);
             }
             case "expnd" -> {
-                c.spacing = Math.max(-31680, Math.min(31680, p * 5));
+                // Quarter-points to twips, in long arithmetic so a huge
+                // parameter clamps instead of overflowing. MacWord 5 wrote
+                // negative values -7..-1 as 57..63; the specification says
+                // readers decode that range back to negative. Writers that
+                // emit both words put twips last, so this cannot shadow a
+                // modern \expndtw value.
+                int quarter = p >= 57 && p <= 63 ? p - 64 : p;
+                c.spacing = (int) Math.max(-31680L, Math.min(31680L, (long) quarter * 5));
                 c.mark(CharProps.SPACING);
             }
             case "charscalex" -> {
