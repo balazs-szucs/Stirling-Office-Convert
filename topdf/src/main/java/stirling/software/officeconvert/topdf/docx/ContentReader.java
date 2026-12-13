@@ -20,6 +20,9 @@ final class ContentReader {
         String name = "";
         Inline.Link link;
         boolean computed;
+        boolean dirty;
+        boolean refresh;
+        String refreshed;
         RunProps rp;
         final StringBuilder cached = new StringBuilder();
         List<Inline> resultOut;
@@ -495,6 +498,17 @@ final class ContentReader {
             return;
         }
         Inline.Link inner = name.equals("HYPERLINK") ? fieldLink(instr) : null;
+        // A dirty simple field, or updateFields in the settings, refreshes a stored field whose
+        // value is known; with no computable value the cached result below stands
+        if (refreshTrigger(dirtyAttr(k)) && !inInstruction() && computedParentAllowsOutput()) {
+            String value = storedValue(instr);
+            if (value != null) {
+                XEl firstRun = k.child("w:r");
+                RunProps rp = runProps(firstRun == null ? null : firstRun.child("w:rPr"), paraRun);
+                text(value, rp, out, link);
+                return;
+            }
+        }
         if (k.child("w:r") == null && !inInstruction() && computedParentAllowsOutput()) {
             String value = storedValue(instr);
             if (value != null) {
@@ -522,6 +536,15 @@ final class ContentReader {
 
     private String storedValue(String instr) {
         return pkg == null ? null : pkg.fieldValues().text(tokens(instr));
+    }
+
+    private static boolean dirtyAttr(XEl k) {
+        return Ooxml.flag(k.attr("dirty"), false);
+    }
+
+    // Word recomputes a field marked w:dirty, and every field when the settings ask for it
+    private boolean refreshTrigger(boolean dirty) {
+        return dirty || pkg != null && pkg.settings.updateFields;
     }
 
     // A page field's format switch picks its number format; applying it is formatting, not execution
@@ -669,12 +692,16 @@ final class ContentReader {
                 if (fields.size() < 32) {
                     FieldState f = new FieldState();
                     f.rp = rp;
+                    f.dirty = dirtyAttr(k);
                     fields.push(f);
                 }
             }
             case "separate" -> {
                 if (!fields.isEmpty()) {
                     FieldState f = fields.peek();
+                    if (dirtyAttr(k)) {
+                        f.dirty = true;
+                    }
                     separate(f);
                     f.resultOut = out;
                     f.resultSize = out.size();
@@ -690,6 +717,8 @@ final class ContentReader {
                     boolean empty = !result || f.resultOut == out && out.size() == f.resultSize;
                     if (empty && "EQ".equals(f.name) && !inInstruction() && computedParentAllowsOutput()) {
                         equation(f, out, fieldLinkInScope(link));
+                    } else if (result && f.refresh && !inInstruction() && computedParentAllowsOutput()) {
+                        text(f.refreshed, f.rp, out, fieldLinkInScope(link));
                     } else if (!result && "AUTONUM".equals(f.name) && !inInstruction() && computedParentAllowsOutput()) {
                         text(++autonum + autonumSeparator(f.instr.toString()), f.rp, out, fieldLinkInScope(link));
                     } else if (!result && !f.computed && !inInstruction() && computedParentAllowsOutput()) {
@@ -711,7 +740,7 @@ final class ContentReader {
 
     private boolean computedParentAllowsOutput() {
         for (FieldState f : fields) {
-            if (f.computed) {
+            if (f.computed || f.refresh) {
                 return false;
             }
         }
@@ -723,6 +752,16 @@ final class ContentReader {
         String instr = f.instr.toString();
         f.name = ActiveContent.fieldName(instr);
         f.computed = ActiveContent.computedField(instr);
+        // A triggered stored field with a computable value suppresses its stale cached result;
+        // the value is settled here, where the instruction is complete, so a field whose value
+        // is unknown keeps its cached result instead of being blanked at the end
+        if (!f.computed && refreshTrigger(f.dirty)) {
+            String value = storedValue(instr);
+            if (value != null) {
+                f.refresh = true;
+                f.refreshed = value;
+            }
+        }
         if (f.name.equals("HYPERLINK")) {
             f.link = fieldLink(instr);
         }
@@ -736,7 +775,7 @@ final class ContentReader {
             return true;
         }
         for (FieldState f : fields) {
-            if (f.computed) {
+            if (f.computed || f.refresh) {
                 return true;
             }
         }
@@ -745,7 +784,7 @@ final class ContentReader {
 
     private void cache(String text, RunProps rp) {
         for (FieldState f : fields) {
-            if (f.computed) {
+            if (f.computed || f.refresh) {
                 if (f.cached.length() == 0) {
                     f.rp = rp;
                 }

@@ -23,6 +23,7 @@ final class Settings {
     int consecutiveHyphenLimit;
     boolean doNotHyphenateCaps;
     boolean overrideTableStyleFontSize;
+    boolean updateFields;
     boolean displayBackgroundShape;
     boolean adjustLineHeightInTable;
 
@@ -39,6 +40,7 @@ final class Settings {
                     }
                 }
                 case "w:evenAndOddHeaders" -> evenAndOddHeaders = Ooxml.on(k);
+                case "w:updateFields" -> updateFields = Ooxml.on(k);
                 case "w:mirrorMargins" -> mirrorMargins = Ooxml.on(k);
                 case "w:displayBackgroundShape" -> displayBackgroundShape = Ooxml.on(k);
                 case "w:autoHyphenation" -> autoHyphenation = Ooxml.on(k);
