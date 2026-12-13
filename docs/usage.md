@@ -401,7 +401,11 @@ fonts.problems();                                     // files that were skipped
   its folders to the set.
 - Order. The set's own fonts come before the system fonts, so a family in both is drawn from the set's file.
 - Substitutions. `substitute` wins over the converter's built-in table, without a warning. If the target is not
-  installed, the built-in table is used and the usual warning is given. The stand-in keeps the requested Office
+  installed, the built-in table is used and the usual warning is given. A missing family is drawn with its
+  stand-in, never left blank, and the warning names the family, the stand-in and how many runs were drawn with
+  it, such as `Foo is not installed; using Liberation Sans; 3 affected runs`. A metric-compatible stand-in
+  (Carlito for Calibri) also draws without a warning, because its advances are the requested font's own.
+  The stand-in keeps the requested Office
   font's widths and line metrics when the converter has a table for it (Aptos, Calibri, Verdana and about 140
   others), so pages break where Word breaks them; `widthScale` replaces that with one fixed scale for the family. A
   family that is installed is never scaled.

@@ -49,6 +49,9 @@ public final class PdfFonts implements Closeable {
 
     private final Set<String> noted = new HashSet<>();
 
+    // Runs drawn with each substitution note, in first-use order, for the count in its warning
+    private final Map<String, Long> affectedRuns = new LinkedHashMap<>();
+
     private final Map<COSDictionary, Use> uses = new IdentityHashMap<>();
 
     private final Map<COSDictionary, SubsetFont> subsets = new IdentityHashMap<>();
@@ -142,8 +145,11 @@ public final class PdfFonts implements Closeable {
             throw new IllegalStateException("The fonts were closed");
         }
         String note = face.note();
-        if (note != null && noted.add(note)) {
-            substitutions.add(note);
+        if (note != null) {
+            affectedRuns.merge(note, 1L, Long::sum);
+            if (noted.add(note)) {
+                substitutions.add(note);
+            }
         }
         Embedded known = loaded.get(face.program());
         if (known != null) {
@@ -268,8 +274,14 @@ public final class PdfFonts implements Closeable {
     }
 
     public List<String> substitutions() {
+        List<String> counted = new ArrayList<>(substitutions.size());
+        for (String s : substitutions) {
+            Long runs = affectedRuns.get(s);
+            counted.add(runs == null ? s
+                    : s + "; " + runs + (runs == 1 ? " affected run" : " affected runs"));
+        }
         if (uncovered.isEmpty()) {
-            return Collections.unmodifiableList(substitutions);
+            return Collections.unmodifiableList(counted);
         }
         StringBuilder b = new StringBuilder("No installed font has ").append(uncovered.size())
                 .append(uncovered.size() == MAX_UNCOVERED ? " or more" : "").append(" of the characters, drawn ")
@@ -285,9 +297,8 @@ public final class PdfFonts implements Closeable {
                 b.append(' ').appendCodePoint(cp);
             }
         }
-        List<String> all = new ArrayList<>(substitutions);
-        all.add(b.toString());
-        return Collections.unmodifiableList(all);
+        counted.add(b.toString());
+        return Collections.unmodifiableList(counted);
     }
 
     public int encoded(Embedded font, int glyph, int codePoint) {
