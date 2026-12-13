@@ -1,0 +1,7 @@
+Tracked Heading (Helvetica-Bold 24pt, Tc 3: expect letter-spacing about 3pt)
+Tracking widens every glyph advance here (Times 12pt, Tc 2: expect about 2pt)
+A second tracked line follows the first (Times 12pt, Tc 2: same paragraph, about 2pt)
+And a third tracked line closes the set (Times 12pt, Tc 2: same paragraph, about 2pt)
+Normal body text follows here now (Times 12pt, Tc 0: expect no letter-spacing)
+A second normal line of body text (Times 12pt, Tc 0: same paragraph, no letter-spacing)
+Tight tracking pulls glyphs together (Times 12pt, Tc -1: expect about -1pt)

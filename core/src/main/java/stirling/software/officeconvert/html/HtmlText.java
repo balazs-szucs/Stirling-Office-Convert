@@ -99,6 +99,9 @@ final class HtmlText {
         if ((s.rgb() & 0xFFFFFF) != 0) {
             sb.append(";color:").append(hex(s.rgb()));
         }
+        if (Math.abs(s.spacing()) >= 0.05f) {
+            sb.append(";letter-spacing:").append(pt(s.spacing()));
+        }
         return sb.toString();
     }
 
@@ -128,6 +131,8 @@ final class HtmlText {
         }
         if (Math.abs(s.spacing()) >= 0.05f) {
             sb.append("letter-spacing:").append(pt(s.spacing())).append(';');
+        } else if (Math.abs(base.spacing()) >= 0.05f) {
+            sb.append("letter-spacing:normal;");
         }
         return sb.toString();
     }

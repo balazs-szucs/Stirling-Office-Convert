@@ -51,4 +51,14 @@ class CondensedDisplayTextTest {
     void bodyTextKeepsTheTwoPointLimit() {
         assertEquals(-2f, spacing(CALIBRI, 11, 6f, 3f), 0.001f);
     }
+
+    @Test
+    void largeLooselySetTextKeepsItsTrackingAsSpacing() {
+        assertEquals(4f, spacing(ARIAL, 100, 55.6f, 61.6f), 0.001f);
+    }
+
+    @Test
+    void stronglyTightenedTextKeepsItsTrackingAsSpacingNotScale() {
+        assertEquals(-10f, spacing(ARIAL, 100, 55.6f, 44.6f), 0.001f);
+    }
 }

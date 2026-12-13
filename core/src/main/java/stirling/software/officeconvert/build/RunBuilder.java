@@ -451,10 +451,22 @@ final class RunBuilder {
                 }
                 continue;
             }
-            boolean placedApart = a[5] == 0 && a[4] > 0 && a[3] / a[4] < 1 - (a[6] * 2 > a[2] ? CJK_SQUEEZED : SQUEEZED);
+            float placedRatio = a[4] > 0 ? a[3] / a[4] : 1f;
+            boolean placedApart = a[5] == 0 && a[4] > 0 && placedRatio < 1 - (a[6] * 2 > a[2] ? CJK_SQUEEZED : SQUEEZED);
+            boolean placedOff = a[4] > 0 && (placedRatio > 1 + SQUEEZED
+                    || placedRatio < 1 - (a[6] * 2 > a[2] ? CJK_SQUEEZED : SQUEEZED));
             boolean otherFace = a[5] == 0 && !placedApart && a[0] < OTHER_FACE * a[8];
-            if (a[2] < 3 || a[5] == 0 && !placedApart && !otherFace && a[7] < ROUNDED_SIZE) {
+            if (a[2] < 3 || a[5] == 0 && !placedApart && !placedOff && !otherFace && a[7] < ROUNDED_SIZE) {
                 continue;
+            }
+            if (placedOff) {
+                float perChar = (a[0] * placedRatio - a[1]) / a[2];
+                if (Math.abs(perChar) >= TRACKED_BY) {
+                    float steps = Math.clamp(perChar, -Math.max(2f, MOST_CONDENSED * a[13]), 4f) * 20f;
+                    boolean rtl = e.getKey().endsWith("|ar") || e.getKey().endsWith("|he");
+                    out.put(e.getKey(), new WidthFix((rtl ? Math.round(steps) : (float) Math.floor(steps)) / 20f, 100));
+                    continue;
+                }
             }
             float pdf = placedApart ? a[0] * a[3] / a[4] : a[5] == 0 && !otherFace ? a[8] : a[0];
             if (pdf < SCALE_BELOW * a[1]) {
