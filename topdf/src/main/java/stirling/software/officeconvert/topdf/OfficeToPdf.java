@@ -158,10 +158,12 @@ public final class OfficeToPdf {
     }
 
     /** {@code password} opens a password protected document; it is never written anywhere, nor printed by
-     * {@link #toString()}. A null {@code locale}, {@code zone} or {@code clock} means the host's. */
+     * {@link #toString()}. A null {@code locale}, {@code zone} or {@code clock} means the host's.
+     * {@code debug} switches on diagnostic warnings that are off by default, such as the DOCX geometry checks. */
     public record Options(Duration timeout, List<Path> fontDirs, int maxPages, long maxScratchBytes, FontSet fonts,
             String displayName, String password, HtmlAssets htmlAssets, boolean allowPackages, boolean tableOfContents,
-            boolean pageNumbers, float zoom, Locale locale, ZoneId zone, Clock clock, MailAttachments mailAttachments) {
+            boolean pageNumbers, float zoom, Locale locale, ZoneId zone, Clock clock, MailAttachments mailAttachments,
+            boolean debug) {
 
         public static final float MIN_ZOOM = 0.1f;
 
@@ -196,6 +198,14 @@ public final class OfficeToPdf {
             if (!(zoom >= MIN_ZOOM && zoom <= MAX_ZOOM)) {
                 throw new IllegalArgumentException("The zoom must be " + MIN_ZOOM + " to " + MAX_ZOOM + ", was " + zoom);
             }
+        }
+
+        public Options(Duration timeout, List<Path> fontDirs, int maxPages, long maxScratchBytes, FontSet fonts,
+                String displayName, String password, HtmlAssets htmlAssets, boolean allowPackages,
+                boolean tableOfContents, boolean pageNumbers, float zoom, Locale locale, ZoneId zone, Clock clock,
+                MailAttachments mailAttachments) {
+            this(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets, allowPackages,
+                    tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, false);
         }
 
         public Options(Duration timeout, List<Path> fontDirs, int maxPages, long maxScratchBytes, FontSet fonts,
@@ -247,87 +257,93 @@ public final class OfficeToPdf {
 
         public Options timeout(Duration limit) {
             return new Options(limit, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, debug);
         }
 
         public Options fontDirs(List<Path> dirs) {
             return new Options(timeout, dirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, debug);
         }
 
         public Options fonts(FontSet set) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, set, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, debug);
         }
 
         public Options maxPages(int pages) {
             return new Options(timeout, fontDirs, pages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, debug);
         }
 
         /** Bounds the PDF being written; temporary copies of the input are not counted. */
         public Options maxScratchBytes(long bytes) {
             return new Options(timeout, fontDirs, maxPages, bytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, debug);
         }
 
         public Options displayName(String name) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, name, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, debug);
         }
 
         public Options password(String secret) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, secret, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, debug);
         }
 
         public Options htmlAssets(HtmlAssets assets) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, assets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, debug);
         }
 
         /** Gates a plain .zip of a page; .htmlz, .fbz and .epub are their own formats and need no flag. */
         public Options allowPackages(boolean allow) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allow, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allow, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, debug);
         }
 
         public Options tableOfContents(boolean add) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, add, pageNumbers, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, add, pageNumbers, zoom, locale, zone, clock, mailAttachments, debug);
         }
 
         public Options pageNumbers(boolean add) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, add, zoom, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, add, zoom, locale, zone, clock, mailAttachments, debug);
         }
 
         public Options zoom(float scale) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, scale, locale, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, scale, locale, zone, clock, mailAttachments, debug);
         }
 
         public Options mailAttachments(MailAttachments limits) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, limits);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, limits, debug);
         }
 
         /** The short date order of built-in spreadsheet date formats. */
         public Options locale(Locale formats) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, formats, zone, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, formats, zone, clock, mailAttachments, debug);
         }
 
         /** The time zone of header dates and the PDF's creation date. */
         public Options zone(ZoneId id) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, id, clock, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, id, clock, mailAttachments, debug);
+        }
+
+        /** Switches on diagnostic warnings that are off by default, such as the DOCX geometry checks. */
+        public Options debug(boolean on) {
+            return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, clock, mailAttachments, on);
         }
 
         /** The conversion's time; a given clock also fixes the PDF's /ID, so the same input gives the same bytes. */
         public Options clock(Clock time) {
             return new Options(timeout, fontDirs, maxPages, maxScratchBytes, fonts, displayName, password, htmlAssets,
-                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, time, mailAttachments);
+                    allowPackages, tableOfContents, pageNumbers, zoom, locale, zone, time, mailAttachments, debug);
         }
 
         /** The locale whose short date order built-in spreadsheet formats follow: {@code locale}, else the host's. */
@@ -353,7 +369,7 @@ public final class OfficeToPdf {
                     + (htmlAssets == HtmlAssets.NONE ? "none" : "given") + ", allowPackages=" + allowPackages
                     + ", tableOfContents=" + tableOfContents + ", pageNumbers=" + pageNumbers + ", zoom=" + zoom
                     + ", locale=" + locale + ", zone=" + zone + ", clock=" + clock
-                    + ", mailAttachments=" + mailAttachments + "]";
+                    + ", mailAttachments=" + mailAttachments + ", debug=" + debug + "]";
         }
     }
 

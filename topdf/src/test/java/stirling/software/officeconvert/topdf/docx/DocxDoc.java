@@ -151,10 +151,13 @@ final class DocxDoc {
     }
 
     static Rendered render(Path dir, String name, byte[] docx) throws IOException {
+        return render(dir, name, docx, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+    }
+
+    static Rendered render(Path dir, String name, byte[] docx, OfficeToPdf.Options options) throws IOException {
         Path in = Fixtures.write(dir, name + ".docx", docx);
         Path out = dir.resolve(name + ".pdf");
-        OfficeToPdf.Result result = OfficeToPdf.convert(in, out,
-                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        OfficeToPdf.Result result = OfficeToPdf.convert(in, out, options);
         return new Rendered(out, result);
     }
 
