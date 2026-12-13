@@ -41,6 +41,7 @@ import stirling.software.officeconvert.extract.ImageBudget;
 import stirling.software.officeconvert.extract.Jpeg;
 import stirling.software.officeconvert.extract.PageGraphics.ImageDraw;
 import stirling.software.officeconvert.extract.PageGraphics;
+import stirling.software.officeconvert.extract.PageTokens;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.extract.StreamGuard;
 import stirling.software.officeconvert.extract.Warnings;
@@ -78,9 +79,10 @@ final class MediaEncoder {
     private final PDDocument document;
     private final float figureDpi;
     private final boolean lossless;
-    private PDFRenderer renderer;
-    private PDFRenderer textFreeRenderer;
-    private FigureRenderer paperRenderer;
+    PDFRenderer renderer;
+    PDFRenderer textFreeRenderer;
+    FigureRenderer paperRenderer;
+    final PageTokens tokens = new PageTokens();
     private int lastFigurePage = -1;
     private BufferedImage pageRender;
     private int textFreePage = -1;
@@ -351,7 +353,7 @@ final class MediaEncoder {
 
     private PDFRenderer renderer() {
         if (renderer == null) {
-            renderer = new FigureRenderer(document, true);
+            renderer = new FigureRenderer(document, true, false, tokens);
             renderer.setSubsamplingAllowed(true);
         }
         return renderer;
@@ -359,7 +361,7 @@ final class MediaEncoder {
 
     private FigureRenderer paperRenderer() {
         if (paperRenderer == null) {
-            paperRenderer = new FigureRenderer(document, false, true).withSlantedText(slanted);
+            paperRenderer = new FigureRenderer(document, false, true, tokens).withSlantedText(slanted);
             paperRenderer.setSubsamplingAllowed(true);
         }
         return paperRenderer;
@@ -367,7 +369,7 @@ final class MediaEncoder {
 
     private PDFRenderer textFree() {
         if (textFreeRenderer == null) {
-            textFreeRenderer = new FigureRenderer(document, false).withSlantedText(slanted);
+            textFreeRenderer = new FigureRenderer(document, false, false, tokens).withSlantedText(slanted);
             textFreeRenderer.setSubsamplingAllowed(true);
         }
         return textFreeRenderer;

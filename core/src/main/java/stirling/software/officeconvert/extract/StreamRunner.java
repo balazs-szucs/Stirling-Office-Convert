@@ -227,7 +227,8 @@ final class StreamRunner {
                 token = tokens.next();
             }
             if (recording != null) {
-                recording.keep(parsed, key, !(stream instanceof PDPage));
+                // Every stream, pages included, is kept for the next pass over it; ParsedStreams bounds the total
+                recording.keep(parsed, key, true, stream instanceof PDPage);
             }
         } finally {
             colors = parentColors;
@@ -259,9 +260,9 @@ final class StreamRunner {
             return token;
         }
 
-        void keep(ParsedStreams parsed, COSBase key, boolean reusable) {
+        void keep(ParsedStreams parsed, COSBase key, boolean reusable, boolean page) {
             if (tokens != null && !tokens.isEmpty()) {
-                parsed.put(key, tokens.toArray(), bytes, reusable && !inline);
+                parsed.put(key, tokens.toArray(), bytes, reusable && !inline, page);
             }
         }
     }

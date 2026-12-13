@@ -83,12 +83,13 @@ public final class PageReader {
     public void read(int first, int last, boolean withGraphics, PageConsumer consumer)
             throws IOException {
         reading = true;
+        // Recorded even without graphics, so a later complete() replays instead of parsing again
         GlyphCollector.read(
                 document,
                 first,
                 last,
                 fonts,
-                withGraphics ? parsed : null,
+                parsed,
                 slantAsArt,
                 (index, page, raw, annotationSeq) -> consumer.accept(build(index, page, raw, annotationSeq, withGraphics)));
     }

@@ -1,7 +1,7 @@
 package stirling.software.officeconvert.extract;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.awt.Color;
 import java.awt.geom.AffineTransform;
@@ -47,7 +47,7 @@ class StreamSharingTest {
     }
 
     @Test
-    void aParsedPageIsKeptOnceForTheNextPass() throws IOException {
+    void aParsedPageIsKeptForLaterPasses() throws IOException {
         try (PDDocument document = new PDDocument()) {
             PDPage page = new PDPage(PDRectangle.LETTER);
             document.addPage(page);
@@ -58,10 +58,11 @@ class StreamSharingTest {
             ParsedStreams parsed = new ParsedStreams();
             GraphicsCollector.read(page, PageReader.displayTransform(page.getCropBox(), 0), 612, 792, parsed);
 
+            // Pages stay recorded like forms now, so a later pass replays this array instead of parsing again
             Object[] kept = parsed.take(page.getCOSObject());
             assertEquals(6, kept.length);
             assertEquals(op("f"), kept[5]);
-            assertNull(parsed.take(page.getCOSObject()));
+            assertSame(kept, parsed.take(page.getCOSObject()));
         }
     }
 

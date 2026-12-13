@@ -9,6 +9,9 @@ import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSString;
 
+// Token lists parsed once per stream object and shared by every later pass over that stream in one conversion.
+// Consumers only read the tokens (StreamRunner hands each operator a fresh operand list), so sharing is safe;
+// the totals below bound what is held however many streams a conversion passes over.
 final class ParsedStreams {
 
     static final int MAX_TOKENS = 500_000;
@@ -17,7 +20,9 @@ final class ParsedStreams {
 
     private static final int TOKEN_BYTES = 32;
 
-    private record Parsed(Object[] tokens, long bytes, boolean reusable) {}
+    // Page entries are only reused by a later pass over the same page, forms by every placement, so under
+    // pressure the eldest page goes before any older form: evicting a form loses more than evicting a page.
+    private record Parsed(Object[] tokens, long bytes, boolean reusable, boolean page) {}
 
     private final Map<COSBase, Parsed> parsed = new LinkedHashMap<>(16, 0.75f, true);
     private long heldTokens;
@@ -28,10 +33,14 @@ final class ParsedStreams {
         for (Object token : tokens) {
             bytes += weight(token);
         }
-        put(key, tokens, bytes, reusable);
+        put(key, tokens, bytes, reusable, false);
     }
 
     void put(COSBase key, Object[] tokens, long bytes, boolean reusable) {
+        put(key, tokens, bytes, reusable, false);
+    }
+
+    void put(COSBase key, Object[] tokens, long bytes, boolean reusable, boolean page) {
         Parsed old = parsed.remove(key);
         if (old != null) {
             release(old);
@@ -39,14 +48,32 @@ final class ParsedStreams {
         if (tokens.length > MAX_TOKENS || bytes > MAX_BYTES) {
             return;
         }
-        parsed.put(key, new Parsed(tokens, bytes, reusable));
+        parsed.put(key, new Parsed(tokens, bytes, reusable, page));
         heldTokens += tokens.length;
         heldBytes += bytes;
+        while (heldTokens > MAX_TOKENS || heldBytes > MAX_BYTES) {
+            if (!evictEldestPage()) {
+                break;
+            }
+        }
         Iterator<Parsed> eldest = parsed.values().iterator();
         while ((heldTokens > MAX_TOKENS || heldBytes > MAX_BYTES) && eldest.hasNext()) {
             release(eldest.next());
             eldest.remove();
         }
+    }
+
+    private boolean evictEldestPage() {
+        Iterator<Map.Entry<COSBase, Parsed>> entries = parsed.entrySet().iterator();
+        while (entries.hasNext()) {
+            Parsed candidate = entries.next().getValue();
+            if (candidate.page()) {
+                entries.remove();
+                release(candidate);
+                return true;
+            }
+        }
+        return false;
     }
 
     Object[] take(COSBase key) {

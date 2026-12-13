@@ -39,7 +39,7 @@ final class FigureRenderer extends PDFRenderer {
 
     private final boolean text;
     private final boolean paper;
-    private final PageTokens tokens = new PageTokens();
+    final PageTokens tokens;
     private Rectangle2D span;
 
     FigureRenderer(PDDocument document, boolean text) {
@@ -47,9 +47,16 @@ final class FigureRenderer extends PDFRenderer {
     }
 
     FigureRenderer(PDDocument document, boolean text, boolean paper) {
+        this(document, text, paper, new PageTokens());
+    }
+
+    // Renderers of one conversion share the tokens, so a page drawn for a figure, its paper and its text-free
+    // backdrop back to back is parsed once, not once per renderer
+    FigureRenderer(PDDocument document, boolean text, boolean paper, PageTokens tokens) {
         super(document);
         this.text = text && !paper;
         this.paper = paper;
+        this.tokens = tokens;
     }
 
     private boolean slanted;
