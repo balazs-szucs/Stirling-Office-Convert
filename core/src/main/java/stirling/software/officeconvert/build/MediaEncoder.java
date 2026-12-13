@@ -496,7 +496,7 @@ final class MediaEncoder {
     }
 
     static Encoded jpeg(BufferedImage bi, float quality) throws IOException {
-        BufferedImage rgb = RgbPixels.onWhite(bi);
+        BufferedImage rgb = RgbPixels.forJpeg(bi);
         Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
         if (!writers.hasNext()) {
             return png(bi);

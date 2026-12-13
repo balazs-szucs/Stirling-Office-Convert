@@ -88,4 +88,57 @@ class RgbPixelsTest {
         BufferedImage rgb = noise(BufferedImage.TYPE_INT_RGB, 10, 10, false);
         assertSamePixels(rgb, RgbPixels.forJpeg(rgb), 0);
     }
+
+    @Test
+    void allGreyRgbImagesBecomeSingleComponentGreyForJpeg() throws Exception {
+        BufferedImage img = new BufferedImage(173, 61, BufferedImage.TYPE_INT_RGB);
+        Random r = new Random(367);
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int v = r.nextInt(256);
+                img.setRGB(x, y, v << 16 | v << 8 | v);
+            }
+        }
+        BufferedImage grey = RgbPixels.forJpeg(img);
+        assertEquals(BufferedImage.TYPE_BYTE_GRAY, grey.getType());
+        assertEquals(1, jpegComponents(jpeg(grey)));
+        java.awt.image.DataBufferByte samples =
+                (java.awt.image.DataBufferByte) grey.getRaster().getDataBuffer();
+        for (int i = 0; i < samples.getData().length; i++) {
+            assertEquals(img.getRGB(i % img.getWidth(), i / img.getWidth()) & 0xFF,
+                    samples.getData()[i] & 0xFF, "sample " + i);
+        }
+    }
+
+    @Test
+    void translucentGreyImagesStayColourForJpeg() throws Exception {
+        BufferedImage img = new BufferedImage(97, 43, BufferedImage.TYPE_INT_ARGB);
+        Random r = new Random(367);
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int v = r.nextInt(256);
+                img.setRGB(x, y, r.nextInt(255) << 24 | v << 16 | v << 8 | v);
+            }
+        }
+        assertEquals(3, jpegComponents(jpeg(RgbPixels.forJpeg(img))));
+    }
+
+    static int jpegComponents(byte[] jpeg) {
+        for (int i = 2; i + 9 < jpeg.length;) {
+            if ((jpeg[i] & 0xFF) != 0xFF) {
+                i++;
+                continue;
+            }
+            int marker = jpeg[i + 1] & 0xFF;
+            if (marker == 0xC0 || marker == 0xC1 || marker == 0xC2) {
+                return jpeg[i + 9] & 0xFF;
+            }
+            if (marker == 0xD9 || marker == 0xDA) {
+                break;
+            }
+            int length = (jpeg[i + 2] & 0xFF) << 8 | jpeg[i + 3] & 0xFF;
+            i += 2 + length;
+        }
+        return -1;
+    }
 }

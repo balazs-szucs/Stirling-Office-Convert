@@ -21,7 +21,32 @@ public final class RgbPixels {
     private RgbPixels() {}
 
     public static BufferedImage forJpeg(BufferedImage img) {
-        return img.getType() == BufferedImage.TYPE_BYTE_GRAY ? img : onWhite(img);
+        if (img.getType() == BufferedImage.TYPE_BYTE_GRAY) {
+            return img;
+        }
+        BufferedImage grey = grey(img);
+        return grey == null ? onWhite(img) : grey;
+    }
+
+    private static BufferedImage grey(BufferedImage img) {
+        int w = img.getWidth();
+        int h = img.getHeight();
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_BYTE_GRAY);
+        byte[] data = ((DataBufferByte) out.getRaster().getDataBuffer()).getData();
+        int[] row = new int[w];
+        for (int y = 0; y < h; y++) {
+            img.getRGB(0, y, w, 1, row, 0, w);
+            int at = y * w;
+            for (int x = 0; x < w; x++) {
+                int p = row[x];
+                int v = p >> 16 & 0xFF;
+                if ((p >>> 24) != 0xFF || v != (p >> 8 & 0xFF) || v != (p & 0xFF)) {
+                    return null;
+                }
+                data[at++] = (byte) v;
+            }
+        }
+        return out;
     }
 
     public static BufferedImage onWhite(BufferedImage img) {
