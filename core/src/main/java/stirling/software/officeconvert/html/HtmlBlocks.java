@@ -3,10 +3,13 @@ package stirling.software.officeconvert.html;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import stirling.software.officeconvert.fonts.SymbolCodes;
 import stirling.software.officeconvert.model.Block;
@@ -39,6 +42,7 @@ final class HtmlBlocks {
     private PictureFiles files;
     private PdfWebFonts fonts;
     private float cellRoom = Float.NaN;
+    private final Set<String> usedStyles = new LinkedHashSet<>();
 
     interface PictureFiles {
         String source(Picture.MediaRef ref) throws IOException;
@@ -50,6 +54,11 @@ final class HtmlBlocks {
 
     void styles(StyleSheet styles) {
         this.styles = styles;
+    }
+
+    /** Style ids actually emitted as classes so far; sheets may define more than any paragraph uses. */
+    Set<String> usedStyles() {
+        return Collections.unmodifiableSet(usedStyles);
     }
 
     void pictureFiles(PictureFiles files) {
@@ -99,8 +108,9 @@ final class HtmlBlocks {
             HtmlText.escape(sb, p.bookmark);
             sb.append('"');
         }
-        if (!"Normal".equals(p.style)) {
+        if (!"Normal".equals(p.style) && styles != null && styles.has(p.style)) {
             sb.append(" class=\"").append(styleClass(p.style)).append('"');
+            usedStyles.add(p.style);
         }
         if (p.bidi) {
             sb.append(" dir=\"rtl\"");

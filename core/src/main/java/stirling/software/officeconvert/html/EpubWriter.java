@@ -469,7 +469,7 @@ public final class EpubWriter implements DocSink, Closeable {
                 .append(".footnotes{font-size:0.85em}\n")
                 .append(".page-break{page-break-after:always}\n");
         for (StyleSheet.Style s : styles.all()) {
-            if (!"Normal".equals(s.id())) {
+            if (!"Normal".equals(s.id()) && blocks.usedStyles().contains(s.id())) {
                 sb.append('.').append(HtmlBlocks.styleClass(s.id())).append('{').append(HtmlText.css(s.run(), base))
                         .append("}\n");
             }

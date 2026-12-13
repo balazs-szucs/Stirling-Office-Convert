@@ -3,6 +3,7 @@ package stirling.software.officeconvert.html;
 import java.util.Locale;
 import java.util.Map;
 
+import stirling.software.officeconvert.extract.FontNames;
 import stirling.software.officeconvert.model.RunStyle;
 import stirling.software.officeconvert.sink.ColourHex;
 
@@ -68,7 +69,7 @@ final class HtmlText {
         if (font == null || font.isBlank()) {
             return "sans-serif";
         }
-        String clean = name(font);
+        String clean = name(FontNames.stripSubset(font));
         String lower = clean.toLowerCase(Locale.ROOT);
         return "'" + clean + "', " + SAME_WIDTHS.getOrDefault(lower, "") + generic(lower);
     }

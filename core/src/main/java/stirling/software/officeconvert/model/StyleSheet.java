@@ -44,6 +44,10 @@ public final class StyleSheet {
         return s != null ? s : styles.get("Normal");
     }
 
+    public boolean has(String id) {
+        return id != null && styles.containsKey(id);
+    }
+
     public Iterable<Style> all() {
         return styles.values();
     }

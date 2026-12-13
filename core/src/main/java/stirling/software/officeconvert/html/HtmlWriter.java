@@ -242,7 +242,7 @@ public final class HtmlWriter implements DocSink, Closeable {
             fonts.faces(faces);
         }
         Writer w = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8), 1 << 16);
-        w.write(head(sections, styles, title, author, faces));
+        w.write(head(sections, styles, title, author, faces, blocks.usedStyles()));
         w.write(top.toString().replaceAll("\0[^\0]*\0", ""));
         this.numbering = numbering == null ? new Numbering() : numbering;
         ListLabels labels = new ListLabels(this.numbering);
@@ -331,7 +331,7 @@ public final class HtmlWriter implements DocSink, Closeable {
     }
 
     private static String head(List<Section> sections, StyleSheet styles, String title, String author,
-            CharSequence faces) {
+            CharSequence faces, java.util.Set<String> usedStyles) {
         Section page = sections.get(0);
         StringBuilder sb = new StringBuilder(2048);
         sb.append("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n")
@@ -376,7 +376,7 @@ public final class HtmlWriter implements DocSink, Closeable {
                 .append("white-space:pre-wrap}\n")
                 .append("@media print{html{background:none}main{max-width:none;padding:0}.running{display:none}}\n");
         for (StyleSheet.Style s : styles.all()) {
-            if (!"Normal".equals(s.id())) {
+            if (!"Normal".equals(s.id()) && usedStyles.contains(s.id())) {
                 sb.append('.').append(HtmlBlocks.styleClass(s.id())).append('{').append(HtmlText.css(s.run())).append("}\n");
             }
         }
