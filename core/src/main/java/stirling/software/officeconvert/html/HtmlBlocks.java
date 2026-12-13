@@ -191,13 +191,13 @@ final class HtmlBlocks {
         length(sb, "text-indent", p.indentFirst);
         length(sb, "margin-top", p.spaceBefore);
         length(sb, "margin-bottom", p.spaceAfter);
+        // CSS has no minimum line height, so atLeast takes its pitch as the line height
         if (relative) {
-            if (p.lineRule == Paragraph.LineRule.EXACT && p.lineHeight > 0 && textSize > 0) {
+            if (p.lineRule != Paragraph.LineRule.AUTO && p.lineHeight > 0 && textSize > 0) {
                 sb.append("line-height:").append(HtmlText.ratio(Math.clamp(p.lineHeight / textSize, 1f, 2f))).append(';');
             }
         } else if (p.lineRule != Paragraph.LineRule.AUTO && p.lineHeight > 0) {
-            sb.append(p.lineRule == Paragraph.LineRule.EXACT ? "line-height:" : "min-height:")
-                    .append(HtmlText.pt(p.lineHeight)).append(';');
+            sb.append("line-height:").append(HtmlText.pt(p.lineHeight)).append(';');
         }
         if (p.shading >= 0) {
             sb.append("background-color:").append(HtmlText.hex(p.shading)).append(';');

@@ -8,6 +8,7 @@ import java.util.Objects;
 import org.apache.pdfbox.pdmodel.PDDocument;
 
 import stirling.software.officeconvert.html.EpubWriter;
+import stirling.software.officeconvert.html.PdfWebFonts;
 
 public final class PdfToEpub {
 
@@ -20,8 +21,8 @@ public final class PdfToEpub {
     public static void convert(Path pdf, Path epub, PdfToDocx.Options options, EbookOptions book)
             throws IOException {
         Objects.requireNonNull(book, "book");
-        PdfToDocx.convertWithDocument(pdf, epub, options,
-                doc -> out -> new EpubWriter(out, options.pictures(), PdfBook.of(doc, options, book, true)));
+        PdfToDocx.convertWithDocument(pdf, epub, options, doc -> out -> new EpubWriter(out, options.pictures(),
+                PdfBook.of(doc, options, book, true, PdfWebFonts.of(doc, options.firstPage(), options.lastPage()))));
     }
 
     public static void convert(PDDocument doc, OutputStream out, PdfToDocx.Options options) throws IOException {
@@ -31,6 +32,7 @@ public final class PdfToEpub {
     public static void convert(PDDocument doc, OutputStream out, PdfToDocx.Options options, EbookOptions book)
             throws IOException {
         Objects.requireNonNull(book, "book");
-        PdfToDocx.convert(doc, out, options, o -> new EpubWriter(o, options.pictures(), PdfBook.of(doc, options, book, true)));
+        PdfToDocx.convert(doc, out, options, o -> new EpubWriter(o, options.pictures(), PdfBook.of(doc, options, book,
+                true, PdfWebFonts.of(doc, options.firstPage(), options.lastPage()))));
     }
 }

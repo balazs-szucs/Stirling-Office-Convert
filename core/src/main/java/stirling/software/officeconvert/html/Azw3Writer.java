@@ -36,7 +36,9 @@ public final class Azw3Writer implements DocSink, Closeable {
             Files.deleteIfExists(epub);
             throw e;
         }
-        this.book = new EpubWriter(epubOut, pictures, book);
+        // KF8 carries no font files yet, so the intermediate book embeds none
+        this.book = new EpubWriter(epubOut, pictures,
+                new EpubWriter.Book(book.cover(), book.language(), book.options(), null));
     }
 
     @Override
