@@ -11,6 +11,7 @@ import java.util.function.IntFunction;
 import org.apache.fontbox.ttf.CmapSubtable;
 import org.apache.fontbox.ttf.CmapTable;
 import org.apache.fontbox.ttf.GlyphData;
+import org.apache.fontbox.ttf.GlyphTable;
 import org.apache.fontbox.ttf.PostScriptTable;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.fontbox.ttf.WGL4Names;
@@ -132,7 +133,7 @@ final class UnicodeRecovery {
     }
 
     private record Lookup(PDFont font, TrueTypeFont ttf, CmapSubtable cmap, PostScriptTable post,
-            boolean standardOrder, Map<Integer, Boolean> blanks, Map<Integer, String> drawn) {
+            boolean standardOrder, boolean outlineless, Map<Integer, Boolean> blanks, Map<Integer, String> drawn) {
 
         static Lookup of(PDFont font) {
             try {
@@ -140,9 +141,30 @@ final class UnicodeRecovery {
                 if (ttf == null) {
                     return null;
                 }
-                return new Lookup(font, ttf, unicodeCmap(ttf), ttf.getPostScript(), standardOrder(ttf), new HashMap<>(), new HashMap<>());
+                return new Lookup(font, ttf, unicodeCmap(ttf), ttf.getPostScript(), standardOrder(ttf),
+                        outlineless(ttf), new HashMap<>(), new HashMap<>());
             } catch (IOException | RuntimeException e) {
                 return null;
+            }
+        }
+
+        // Some subset fonts keep every glyph's advance and ToUnicode map but strip all outlines
+        // (and the cmap), so a blank outline there says nothing about the character showing.
+        private static boolean outlineless(TrueTypeFont ttf) {
+            try {
+                GlyphTable glyphs = ttf.getGlyph();
+                if (glyphs == null) {
+                    return false;
+                }
+                for (int gid = 1; gid < ttf.getNumberOfGlyphs(); gid++) {
+                    GlyphData data = glyphs.getGlyph(gid);
+                    if (data != null && data.getNumberOfContours() != 0) {
+                        return false;
+                    }
+                }
+                return true;
+            } catch (IOException | RuntimeException e) {
+                return false;
             }
         }
 
@@ -218,6 +240,9 @@ final class UnicodeRecovery {
         }
 
         private boolean isBlank(int c) {
+            if (outlineless) {
+                return false;
+            }
             try {
                 int gid = gid(c);
                 if (gid <= 0 || ttf.getGlyph() == null) {
