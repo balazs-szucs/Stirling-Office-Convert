@@ -1,0 +1,8 @@
+FD408 Justified Book Title epub=left docx=left
+Chapter One epub=left docx=left
+P4LINEFD408 epub=justify docx=both
+P3LINEFD408 epub=justify docx=both
+P2LINEFD408 epub=justify docx=both
+P1LINEFD408 epub=left docx=left
+CENTREFD408 epub=center docx=center
+RIGHTFD408 epub=right docx=right

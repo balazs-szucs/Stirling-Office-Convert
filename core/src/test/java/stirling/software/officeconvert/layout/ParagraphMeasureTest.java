@@ -30,6 +30,19 @@ class ParagraphMeasureTest {
         }
     }
 
+    private static void rowAt(List<Glyph> out, int r, float start, float gap, String... words) {
+        float x = start;
+        for (String w : words) {
+            for (char c : w.toCharArray()) {
+                float width = c == ',' ? 2.2f : 5f;
+                out.add(new Glyph(String.valueOf(c), x, width, 100 + 12 * r, 10, 7f, 2f, CALIBRI, 0, out.size(), 2.5f,
+                        false, false));
+                x += width;
+            }
+            x += gap;
+        }
+    }
+
     private static ParaDraft measure(List<Glyph> glyphs) {
         List<Line> lines = LineBuilder.build(glyphs);
         ParaDraft p = new ParaDraft(72, 200);
@@ -60,6 +73,39 @@ class ParagraphMeasureTest {
         row(glyphs, 3, 2.5f, "aaaa", "aaa");
         ParaDraft p = measure(glyphs);
         assertEquals(RIGHT + 2.2f, p.lines.get(2).right, 0.01f);
+        assertEquals(Align.LEFT, p.align);
+    }
+
+    @Test
+    void twoFlushRightLinesOfDifferentWidthsAreRightAligned() {
+        List<Glyph> glyphs = new ArrayList<>();
+        rowAt(glyphs, 0, 117, 2.5f, "aaaaa", "aaaa", "aaaaa");
+        rowAt(glyphs, 1, 144.5f, 2.5f, "aaaa", "aaaaa");
+        ParaDraft p = measure(glyphs);
+        assertEquals(2, p.lines.size());
+        assertEquals(RIGHT, p.lines.get(0).right, 0.01f);
+        assertEquals(RIGHT, p.lines.get(1).right, 0.01f);
+        assertEquals(Align.RIGHT, p.align);
+    }
+
+    @Test
+    void aStretchedTwoLineParagraphWithFirstLineIndentStaysJustified() {
+        List<Glyph> glyphs = new ArrayList<>();
+        rowAt(glyphs, 0, 94.5f, 4.5f, "aaaaa", "aaaa", "aaaaa", "aaaa");
+        rowAt(glyphs, 1, 72, 2.5f, "aaaa", "aaa");
+        ParaDraft p = measure(glyphs);
+        assertEquals(2, p.lines.size());
+        assertEquals(198, p.lines.get(0).right, 0.01f);
+        assertEquals(Align.JUSTIFY, p.align);
+    }
+
+    @Test
+    void twoIndentedLinesStartingTogetherStayLeft() {
+        List<Glyph> glyphs = new ArrayList<>();
+        rowAt(glyphs, 0, 167, 2.5f, "aaaaa");
+        rowAt(glyphs, 1, 167, 2.5f, "aaaaa");
+        ParaDraft p = measure(glyphs);
+        assertEquals(2, p.lines.size());
         assertEquals(Align.LEFT, p.align);
     }
 }

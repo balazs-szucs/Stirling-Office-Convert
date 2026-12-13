@@ -91,7 +91,13 @@ final class ParagraphMeasure {
             centreIndents(p, centreRef, colLeft, colRight);
             return;
         }
-        if (!wrapped && flushRight && !flushLeft && Math.abs(p.last().right - maxRight) <= EDGE) {
+        // Two flush-right lines of different widths: flushLeft is vacuous with a
+        // single continuation line, so also require both lines to start inside
+        // the column at different offsets (a first-line indent starts at bodyRel).
+        boolean rightPair = lines.size() == 2 && !wrapped && bodyRel > EDGE
+                && Math.abs(room.rel(first) - bodyRel) > EDGE
+                && Math.abs(p.last().right - maxRight) <= EDGE;
+        if (!wrapped && flushRight && (!flushLeft || rightPair) && Math.abs(p.last().right - maxRight) <= EDGE) {
             p.align = Align.RIGHT;
             p.left = 0;
             p.first = 0;
