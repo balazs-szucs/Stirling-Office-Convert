@@ -54,38 +54,48 @@ final class Layout {
             return null;
         }
         List<Element> items = new ArrayList<>();
-        if (!items(e, look, ctx, items, 0)) {
+        // One contribution pass over the items: each item's declarations are resolved while it is
+        // collected and shared by every sizing question below (contents unwrapping, the span-all
+        // check, named areas, flex bases), instead of each question resolving them again.
+        List<Map<String, String>> decls = new ArrayList<>();
+        if (!items(e, look, ctx, items, decls, 0)) {
             return null;
         }
         if (items.size() < 2) {
             return null;
         }
         float gap = gap(d, look);
-        if (flex && allShort(items) && (inCell || !framed(items, look, ctx) || !placed(items, look, ctx))) {
+        if (flex && allShort(items) && (inCell || !framedDecls(decls) || !placedDecls(decls, look))) {
             return new Plan(items, true, items.size(), null, gap);
         }
-        int columns = grid ? gridColumns(d.get("grid-template-columns"), look, room) : items.size();
+        // The track template is tokenised once for this plan and the same tokens size the tracks:
+        // counting the columns and distributing the fr lengths no longer parse it separately.
+        String template = grid ? d.get("grid-template-columns") : null;
+        String normalized = template == null ? null : template.strip().toLowerCase(Locale.ROOT);
+        List<String> trackList = normalized == null ? null : ctx.trackTokens(normalized);
+        int columns = grid ? gridColumns(trackList, normalized, look, room, ctx) : items.size();
         if (grid && columns < 2) {
-            return areas(items, d.get("grid-template-areas"), look, room, ctx, gap);
+            return areas(items, decls, d.get("grid-template-areas"), look, room, ctx, gap);
         }
-        if (columns < 2 || grid && spanAll(items, columns, look, ctx)) {
+        if (columns < 2 || grid && spanAll(decls, columns)) {
             return null;
         }
         boolean wraps = d.getOrDefault("flex-wrap", "nowrap").strip().toLowerCase(Locale.ROOT).startsWith("wrap");
         columns = Math.min(Math.min(columns, items.size()), flex && !wraps ? MAX_COLUMNS * 2 : MAX_COLUMNS);
         if (flex) {
             // a row too wide for the page, like a carousel, wraps on paper instead of overflowing
-            int fit = wrapColumns(items, look, room, ctx, columns, wraps ? 3 : columns);
+            int fit = wrapColumns(items, decls, look, room, columns, wraps ? 3 : columns);
             // a row that never wraps shrinks its items in a browser rather than stacking them
             columns = wraps ? fit : Math.max(Math.min(2, columns), fit);
         }
-        // each item's words are measured once, so trying fewer columns costs only arithmetic
-        List<Words> words = items.stream().map(Layout::words).toList();
+        // each item's words are measured once (and cached per conversion), so trying fewer
+        // columns costs only arithmetic; the words themselves do not depend on the room
+        List<Words> words = items.stream().map(item -> words(item, ctx)).toList();
         for (; columns >= 2; columns--) {
             if (room / columns < 36) {
                 continue;
             }
-            float[] widths = widths(items, columns, look, room, ctx, grid ? d : null);
+            float[] widths = widths(items, decls, columns, look, room, ctx, grid ? trackList : null);
             if (widths == null) {
                 return null;
             }
@@ -99,9 +109,8 @@ final class Layout {
         return null;
     }
 
-    private static boolean spanAll(List<Element> items, int columns, Look look, HtmlContext ctx) {
-        for (Element item : items) {
-            Map<String, String> d = ctx.declared(item, look);
+    private static boolean spanAll(List<Map<String, String>> decls, int columns) {
+        for (Map<String, String> d : decls) {
             String placed = d.get("grid-column");
             if (placed == null && d.get("grid-column-start") != null) {
                 placed = d.get("grid-column-start") + "/" + d.getOrDefault("grid-column-end", "auto");
@@ -152,22 +161,30 @@ final class Layout {
         }
     }
 
-    // The visible children, with display: contents wrappers replaced by their own children as browsers do
-    private static boolean items(Element e, Look look, HtmlContext ctx, List<Element> into, int depth) {
+    // The visible children, with display: contents wrappers replaced by their own children as browsers do.
+    // Each child's declarations are resolved once here (for the visibility and contents questions)
+    // and, for the children that become items, kept in declsInto beside them for the sizing passes.
+    private static boolean items(Element e, Look look, HtmlContext ctx, List<Element> into,
+            List<Map<String, String>> declsInto, int depth) {
         for (Node n : e.childNodes()) {
             if (n instanceof TextNode t && !t.isBlank()) {
                 return false;
             }
-            if (!(n instanceof Element c) || !visible(c, look, ctx)) {
+            if (!(n instanceof Element c) || c.hasAttr("hidden") || Flow.SKIPPED.contains(c.normalName())) {
                 continue;
             }
-            String display = ctx.declared(c, look).getOrDefault("display", "").strip().toLowerCase(Locale.ROOT);
+            Map<String, String> cd = ctx.declared(c, look);
+            if (!visible(c, cd, look)) {
+                continue;
+            }
+            String display = cd.getOrDefault("display", "").strip().toLowerCase(Locale.ROOT);
             if (display.equals("contents") && depth < 8) {
-                if (!items(c, look, ctx, into, depth + 1)) {
+                if (!items(c, look, ctx, into, declsInto, depth + 1)) {
                     return false;
                 }
             } else {
                 into.add(c);
+                declsInto.add(cd);
             }
         }
         return true;
@@ -176,8 +193,8 @@ final class Layout {
     /** The longest word of an item's text, and how long that text is, both capped at 2,000 characters. */
     private record Words(int longest, int length) {}
 
-    private static Words words(Element item) {
-        String text = text(item, 2_000);
+    private static Words words(Element item, HtmlContext ctx) {
+        String text = text(item, 2_000, ctx);
         int longest = 0;
         int run = 0;
         for (int i = 0; i < text.length(); i++) {
@@ -202,7 +219,8 @@ final class Layout {
     }
 
     // Rows of named areas: an item spans the columns and rows its name fills, as the page's grid places it
-    private static Plan areas(List<Element> items, String template, Look look, float room, HtmlContext ctx, float gap) {
+    private static Plan areas(List<Element> items, List<Map<String, String>> decls, String template, Look look,
+            float room, HtmlContext ctx, float gap) {
         List<String[]> rows = new ArrayList<>();
         if (template != null) {
             Matcher m = AREA_ROW.matcher(template);
@@ -214,7 +232,7 @@ final class Layout {
         if (n < 2 || n > MAX_COLUMNS || rows.size() > 24 || rows.stream().anyMatch(r -> r.length != n)) {
             return null;
         }
-        Map<String, Integer> owner = owners(items, rows, look, ctx);
+        Map<String, Integer> owner = owners(items, decls, rows);
         if (owner.isEmpty()) {
             return null;
         }
@@ -234,7 +252,7 @@ final class Layout {
                 } else if (!started.add(row[c])) {
                     cells.add(new int[] {-1, span, 2});
                 } else {
-                    if (cramped(words(items.get(item)), room * span / n, look)) {
+                    if (cramped(words(items.get(item), ctx), room * span / n, look)) {
                         return null;
                     }
                     boolean down = r + 1 < rows.size() && Arrays.asList(rows.get(r + 1)).contains(row[c]);
@@ -263,7 +281,8 @@ final class Layout {
     }
 
     // Each area's item: one naming it in grid-area, else the next unplaced item in the order the names appear
-    private static Map<String, Integer> owners(List<Element> items, List<String[]> rows, Look look, HtmlContext ctx) {
+    private static Map<String, Integer> owners(List<Element> items, List<Map<String, String>> decls,
+            List<String[]> rows) {
         Set<String> names = new LinkedHashSet<>();
         for (String[] row : rows) {
             for (String t : row) {
@@ -275,7 +294,7 @@ final class Layout {
         Map<String, Integer> owner = new HashMap<>();
         boolean[] placed = new boolean[items.size()];
         for (int i = 0; i < items.size(); i++) {
-            String area = ctx.declared(items.get(i), look).getOrDefault("grid-area", "").split("/")[0].strip();
+            String area = decls.get(i).getOrDefault("grid-area", "").split("/")[0].strip();
             if (names.contains(area) && !owner.containsKey(area)) {
                 owner.put(area, i);
                 placed[i] = true;
@@ -294,7 +313,24 @@ final class Layout {
         return owner;
     }
 
-    // At most cap characters of an element's text: a deep page asks this of every container, so it stops early
+    // At most cap characters of an element's text: a deep page asks this of every container, so it stops early.
+    // With a context, the longest prefix measured so far answers any smaller cap (the walk is in
+    // document order, so a shorter prefix is a prefix of a longer one) and a complete text answers
+    // every cap; element text does not change during a conversion, so nothing needs invalidating.
+    static String text(Element e, int cap, HtmlContext ctx) {
+        if (ctx == null) {
+            return text(e, cap);
+        }
+        HtmlContext.TextPrefix known = ctx.cachedText(e);
+        if (known != null && (known.complete() || known.text().length() >= cap)) {
+            String t = known.text();
+            return t.length() <= cap ? t : t.substring(0, cap);
+        }
+        String computed = text(e, cap);
+        ctx.cacheText(e, new HtmlContext.TextPrefix(computed, computed.length() < cap));
+        return computed;
+    }
+
     static String text(Element e, int cap) {
         StringBuilder sb = new StringBuilder();
         java.util.ArrayDeque<Node> stack = new java.util.ArrayDeque<>();
@@ -312,11 +348,10 @@ final class Layout {
         return sb.length() > cap ? sb.substring(0, cap) : sb.toString();
     }
 
-    private static boolean visible(Element c, Look look, HtmlContext ctx) {
+    private static boolean visible(Element c, Map<String, String> cd, Look look) {
         if (c.hasAttr("hidden") || Flow.SKIPPED.contains(c.normalName())) {
             return false;
         }
-        Map<String, String> cd = ctx.declared(c, look);
         if ("none".equalsIgnoreCase(cd.getOrDefault("display", "").strip())) {
             return false;
         }
@@ -327,6 +362,15 @@ final class Layout {
     static boolean framed(List<Element> items, Look look, HtmlContext ctx) {
         for (Element c : items) {
             if (framed(ctx.declared(c, look))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean framedDecls(List<Map<String, String>> decls) {
+        for (Map<String, String> cd : decls) {
+            if (framed(cd)) {
                 return true;
             }
         }
@@ -344,9 +388,8 @@ final class Layout {
                 || !shadow.isEmpty() && !shadow.equals("none") && !shadow.startsWith("inset");
     }
 
-    private static boolean placed(List<Element> items, Look look, HtmlContext ctx) {
-        for (Element c : items) {
-            Map<String, String> cd = ctx.declared(c, look);
+    private static boolean placedDecls(List<Map<String, String>> decls, Look look) {
+        for (Map<String, String> cd : decls) {
             if (grows(cd) || size(cd.getOrDefault("flex-basis", cd.get("width")), look, 1000) != null) {
                 return true;
             }
@@ -377,12 +420,12 @@ final class Layout {
     }
 
     // Wrapping rows hold as many items as fit at their basis or width
-    private static int wrapColumns(List<Element> items, Look look, float room, HtmlContext ctx, int most,
-            int unsized) {
+    private static int wrapColumns(List<Element> items, List<Map<String, String>> decls, Look look, float room,
+            int most, int unsized) {
         float used = 0;
         int fit = 0;
-        for (Element item : items) {
-            Map<String, String> cd = ctx.declared(item, look);
+        for (int i = 0; i < items.size(); i++) {
+            Map<String, String> cd = decls.get(i);
             Float basis = size(cd.getOrDefault("flex-basis", cd.get("width")), look, room);
             if (basis == null || basis <= 0) {
                 basis = size(cd.get("min-width"), look, room);
@@ -407,8 +450,17 @@ final class Layout {
         if (t.isEmpty() || t.equals("none") || t.startsWith("subgrid")) {
             return 1;
         }
+        return gridColumns(Css.tokens(t), t, look, room, null);
+    }
+
+    // The tokenised form of the above, shared with the track sizing below so one plan parses
+    // the template once; a null token list or template is the no-template case, one column.
+    private static int gridColumns(List<String> tokens, String t, Look look, float room, HtmlContext ctx) {
+        if (tokens == null || t == null || t.isEmpty() || t.equals("none") || t.startsWith("subgrid")) {
+            return 1;
+        }
         int count = 0;
-        for (String token : tracks(t)) {
+        for (String token : tokens) {
             if (token.startsWith("repeat(") && token.endsWith(")") && token.length() > 8) {
                 String inner = token.substring(7, token.length() - 1);
                 List<String> parts = Css.splitTopLevel(inner, ',');
@@ -416,7 +468,7 @@ final class Layout {
                     continue;
                 }
                 String n = parts.get(0).strip();
-                int tracksEach = Math.max(1, tracks(parts.get(1).strip()).size());
+                int tracksEach = Math.max(1, tracks(parts.get(1).strip(), ctx).size());
                 if (n.matches("[0-9]{1,3}")) {
                     count += Integer.parseInt(n) * tracksEach;
                 } else {
@@ -440,19 +492,22 @@ final class Layout {
         return pt == null || pt <= 0 ? 1 : Math.max(1, (int) Math.floor(room / pt));
     }
 
-    private static List<String> tracks(String t) {
-        return Css.tokens(t);
+    private static List<String> tracks(String t, HtmlContext ctx) {
+        return ctx == null ? Css.tokens(t) : ctx.trackTokens(t);
     }
 
-    private static float[] widths(List<Element> items, int columns, Look look, float room, HtmlContext ctx,
-            Map<String, String> grid) {
+    // Track sizing. A grid plan passes its already-tokenised template (null when the grid has
+    // none, which sizes like flex); fixed track lengths are read at this plan's room, fr weights
+    // are the numbers before "fr", and every other track (auto, minmax, fit-content) sizes as
+    // before: no fixed length, unit weight in the distribution below.
+    private static float[] widths(List<Element> items, List<Map<String, String>> decls, int columns, Look look,
+            float room, HtmlContext ctx, List<String> trackList) {
         float[] w = new float[columns];
         float[] weight = new float[columns];
-        if (grid != null && grid.get("grid-template-columns") != null) {
-            List<String> list = tracks(grid.get("grid-template-columns").strip().toLowerCase(Locale.ROOT));
-            if (list.size() == columns) {
+        if (trackList != null) {
+            if (trackList.size() == columns) {
                 for (int c = 0; c < columns; c++) {
-                    String tr = list.get(c);
+                    String tr = trackList.get(c);
                     if (tr.endsWith("fr")) {
                         weight[c] = number(tr.substring(0, tr.length() - 2));
                     } else {
@@ -463,7 +518,7 @@ final class Layout {
             }
         } else {
             for (int c = 0; c < columns && c < items.size(); c++) {
-                Map<String, String> cd = ctx.declared(items.get(c), look);
+                Map<String, String> cd = decls.get(c);
                 Float pt = size(cd.getOrDefault("flex-basis", cd.get("width")), look, room);
                 if (pt != null && pt >= room * 0.8f) {
                     // an item as wide as the row means a column layout in practice
@@ -472,7 +527,8 @@ final class Layout {
                 if (pt != null && pt > 0) {
                     w[c] = pt;
                 } else {
-                    weight[c] = grows(cd) ? 3f : Math.max(0.5f, Math.min(3f, text(items.get(c), 200).length() / 60f));
+                    weight[c] = grows(cd) ? 3f
+                            : Math.max(0.5f, Math.min(3f, text(items.get(c), 200, ctx).length() / 60f));
                 }
             }
         }
@@ -653,13 +709,14 @@ final class Layout {
             return null;
         }
         List<Element> items = new ArrayList<>();
-        if (!items(e, look, ctx, items, 0) || items.size() < 2) {
+        List<Map<String, String>> decls = new ArrayList<>();
+        if (!items(e, look, ctx, items, decls, 0) || items.size() < 2) {
             return null;
         }
         float[] own = new float[items.size()];
         for (int i = 0; i < items.size(); i++) {
             Element item = items.get(i);
-            if (!"inline-block".equals(display(item, look, ctx))) {
+            if (!"inline-block".equals(decls.get(i).getOrDefault("display", "").strip().toLowerCase(Locale.ROOT))) {
                 return null;
             }
             Float w = boxWidth(item, look, ctx, room, 0);

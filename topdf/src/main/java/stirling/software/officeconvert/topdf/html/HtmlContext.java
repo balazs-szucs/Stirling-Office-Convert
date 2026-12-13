@@ -43,6 +43,72 @@ final class HtmlContext {
     private final Map<Element, Integer> rows = new IdentityHashMap<>();
     private Map<String, Element> labels;
 
+    // Memoised per conversion, for the grid/flex sizing questions that sizing passes ask of the
+    // same item again and again: what it declares (its grid placement, basis, display), how much
+    // text it holds, and how its container's track template tokenises. The parsed tree and the
+    // cascade are frozen before a context exists (Generated.apply runs in HtmlDocument.convert),
+    // and a Look is never mutated once child() has built it, so (element x parent Look) pins a
+    // declared map and the element alone pins its text and (by string) its template tokens.
+    // Room-dependent results are never cached here: a track's fixed length is computed per plan
+    // from the cached tokens at that plan's room. Callers mutate declared maps, so the cached
+    // master is copied on every return; a result computed after the var() budget ran out is not
+    // cached, since it may read differently on a fresh budget.
+    private static final int MAX_CACHE_ENTRIES = 262_144;
+    private final Map<Element, Map<Look, Map<String, String>>> declaredCache = new IdentityHashMap<>();
+    private int declaredCached;
+    private long declaredComputations;
+
+    /** A text prefix of an element, and whether it is the element's whole text. */
+    record TextPrefix(String text, boolean complete) {}
+
+    private final Map<Element, TextPrefix> textCache = new IdentityHashMap<>();
+    private long textComputations;
+
+    private final Map<String, List<String>> trackCache = new HashMap<>();
+    private long trackComputations;
+
+    long declaredComputations() {
+        return declaredComputations;
+    }
+
+    long textComputations() {
+        return textComputations;
+    }
+
+    long trackComputations() {
+        return trackComputations;
+    }
+
+    TextPrefix cachedText(Element e) {
+        return textCache.get(e);
+    }
+
+    void cacheText(Element e, TextPrefix prefix) {
+        TextPrefix known = textCache.get(e);
+        if (known != null && known.text().length() >= prefix.text().length()) {
+            return;
+        }
+        textComputations++;
+        if (known == null && textCache.size() >= MAX_CACHE_ENTRIES) {
+            return;
+        }
+        textCache.put(e, prefix);
+    }
+
+    /** The whitespace-separated tokens of a (normalised) track template, tokenised once. */
+    List<String> trackTokens(String normalized) {
+        List<String> known = trackCache.get(normalized);
+        if (known != null) {
+            return known;
+        }
+        trackComputations++;
+        List<String> tokens = List.copyOf(Css.tokens(normalized));
+        if (normalized.length() <= 512 && trackCache.size() < MAX_CACHE_ENTRIES) {
+            trackCache.put(normalized, tokens);
+        }
+        return tokens;
+    }
+
     private static final int MAX_VISITS = 400_000;
 
     private static final int MAX_ALIAS_DEPTH = 64;
@@ -127,8 +193,17 @@ final class HtmlContext {
 
     /** What {@code e} declares, with the custom properties it inherits from {@code parent} filled in. */
     Map<String, String> declared(Element e, Look parent) {
+        Map<Look, Map<String, String>> byLook = declaredCache.get(e);
+        if (byLook != null) {
+            Map<String, String> known = byLook.get(parent);
+            if (known != null) {
+                return new HashMap<>(known);
+            }
+        }
+        declaredComputations++;
         Map<String, String> d = cascade.declared(e);
-        Vars.resolve(d, Vars.scope(parent.vars, d));
+        Vars.Scope scope = Vars.scope(parent.vars, d);
+        Vars.resolve(d, scope);
         Css.expandShorthands(d);
         float own = Css.opacity(d.get("opacity"));
         boolean inheritsColor = !d.containsKey("color");
@@ -147,6 +222,11 @@ final class HtmlContext {
             if (end != null) {
                 d.putIfAbsent(box + (rtl ? "-left" : "-right"), end);
             }
+        }
+        if (!scope.spent() && declaredCached < MAX_CACHE_ENTRIES) {
+            declaredCache.computeIfAbsent(e, k -> new IdentityHashMap<>()).put(parent, d);
+            declaredCached++;
+            return new HashMap<>(d);
         }
         return d;
     }
