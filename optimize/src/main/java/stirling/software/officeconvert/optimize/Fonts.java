@@ -4,9 +4,13 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -26,8 +30,10 @@ import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNull;
 import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.cos.COSStream;
+import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.pdmodel.font.PDCIDFontType0;
 import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
 import org.apache.pdfbox.pdmodel.font.PDFont;
@@ -69,9 +75,9 @@ final class Fonts {
         MacOSRomanEncoding.INSTANCE.getCodeToNameMap().forEach((code, name) -> MAC_ROMAN.putIfAbsent(name, code));
     }
 
-    private record User(int font, Roles.Loc descriptor, List<Integer> chain) {}
+    private record User(int font, Roles.Loc descriptor, List<Integer> chain, int program) {}
 
-    private record Program(COSName key, List<User> users) {}
+    private record Program(int program, COSName key, List<User> users) {}
 
     private record Chain(int program, COSName key, Roles.Loc descriptor, List<Integer> objects) {}
 
@@ -288,7 +294,7 @@ final class Fonts {
             }
             int program = found.program();
             COSName key = found.key();
-            User user = new User(id, found.descriptor(), List.copyOf(found.objects()));
+            User user = new User(id, found.descriptor(), List.copyOf(found.objects()), program);
             COSName before = keys.putIfAbsent(program, key);
             if (before != null && !before.equals(key)) {
                 mixed.add(program);
@@ -319,9 +325,254 @@ final class Fonts {
                 }
             }
             if (closed) {
-                programs.put(e.getKey(), new Program(keys.get(e.getKey()), e.getValue()));
+                programs.put(e.getKey(), new Program(e.getKey(), keys.get(e.getKey()), e.getValue()));
             }
         }
+        dedup();
+    }
+
+    // Fonts merged from separate documents often embed the same program once per source
+    // document, as separate FontFile streams behind separate descriptors. When the decoded
+    // programs are byte-identical and the fonts agree on subset naming and on how their
+    // shown codes map to glyphs, one shared stream subset to the union of the shown glyphs
+    // replaces them all. Anything less than that exact agreement leaves the programs alone.
+    private void dedup() throws IOException {
+        if (programs.size() < 2) {
+            return;
+        }
+        Map<String, List<Integer>> buckets = new LinkedHashMap<>();
+        for (int program : new ArrayList<>(programs.keySet())) {
+            PdfFiles.stopIfInterrupted();
+            String bucket = bucket(program);
+            if (bucket != null) {
+                buckets.computeIfAbsent(bucket, k -> new ArrayList<>()).add(program);
+            }
+        }
+        for (List<Integer> candidates : buckets.values()) {
+            if (candidates.size() < 2) {
+                continue;
+            }
+            Map<String, List<Integer>> byContent = new LinkedHashMap<>();
+            for (int program : candidates) {
+                PdfFiles.stopIfInterrupted();
+                String content;
+                try {
+                    content = contentKey(program);
+                } catch (InterruptedIOException e) {
+                    throw e;
+                } catch (IOException | RuntimeException e) {
+                    PdfFiles.stopIfInterrupted();
+                    continue;
+                }
+                if (content != null) {
+                    byContent.computeIfAbsent(content, k -> new ArrayList<>()).add(program);
+                }
+            }
+            for (List<Integer> group : byContent.values()) {
+                if (group.size() < 2) {
+                    continue;
+                }
+                PdfFiles.stopIfInterrupted();
+                try {
+                    List<Integer> sorted = new ArrayList<>(group);
+                    Collections.sort(sorted);
+                    if (!compatible(sorted)) {
+                        continue;
+                    }
+                    int rep = sorted.get(0);
+                    COSName key = programs.get(rep).key;
+                    List<User> union = new ArrayList<>();
+                    for (int program : sorted) {
+                        Program p = programs.get(program);
+                        if (p == null || !key.equals(p.key)) {
+                            union = null;
+                            break;
+                        }
+                        union.addAll(p.users);
+                    }
+                    if (union == null || union.isEmpty()) {
+                        continue;
+                    }
+                    for (int program : sorted) {
+                        if (program != rep) {
+                            programs.remove(program);
+                        }
+                    }
+                    programs.put(rep, new Program(rep, key, List.copyOf(union)));
+                } catch (InterruptedIOException e) {
+                    throw e;
+                } catch (IOException | RuntimeException e) {
+                    PdfFiles.stopIfInterrupted();
+                }
+            }
+        }
+    }
+
+    private String bucket(int program) {
+        Program p = programs.get(program);
+        if (p == null || !(source(program) instanceof COSStream stream)) {
+            return null;
+        }
+        return p.key.getName() + '\0' + stream.getNameAsString(COSName.SUBTYPE) + '\0'
+                + stream.getInt(COSName.LENGTH1) + '\0' + stream.getInt(COSName.LENGTH2) + '\0'
+                + stream.getInt(COSName.LENGTH3);
+    }
+
+    private String contentKey(int program) throws IOException {
+        if (!(source(program) instanceof COSStream stream)) {
+            return null;
+        }
+        byte[] data = Recoder.decoded(stream, budget);
+        if (data == null) {
+            return null;
+        }
+        byte[] digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256").digest(data);
+        } catch (NoSuchAlgorithmException e) {
+            return null;
+        }
+        StringBuilder hash = new StringBuilder(digest.length * 2);
+        for (byte b : digest) {
+            hash.append(Character.forDigit(b >> 4 & 0xF, 16));
+            hash.append(Character.forDigit(b & 0xF, 16));
+        }
+        return bucket(program) + '\0' + hash;
+    }
+
+    private boolean compatible(List<Integer> group) throws IOException {
+        Set<String> names = new HashSet<>();
+        List<User> users = new ArrayList<>();
+        for (int program : group) {
+            Program p = programs.get(program);
+            if (p == null) {
+                return false;
+            }
+            users.addAll(p.users);
+        }
+        for (User user : users) {
+            String name = fontName(user);
+            if (name == null) {
+                return false;
+            }
+            names.add(name);
+        }
+        if (names.size() != 1) {
+            return false;
+        }
+        Map<Integer, String> glyphs = new HashMap<>();
+        for (User user : users) {
+            Set<Integer> used = codes.get(user.font);
+            if (used == null || used.isEmpty() || !(source(user.font) instanceof COSDictionary top)) {
+                return false;
+            }
+            PDFont font = PDFontFactory.createFont(top);
+            if (font.isDamaged()) {
+                return false;
+            }
+            for (int code : used) {
+                String token;
+                if (font instanceof PDType0Font t0) {
+                    token = "cid:" + t0.codeToCID(code) + ":gid:" + t0.codeToGID(code);
+                } else if (font instanceof PDTrueTypeFont t) {
+                    Encoding enc = t.getEncoding();
+                    token = "name:" + (enc == null ? null : enc.getName(code)) + ":gid:" + t.codeToGID(code);
+                } else if (font instanceof PDType1Font t1) {
+                    token = "name:" + t1.codeToName(code);
+                } else if (font instanceof PDType1CFont c) {
+                    token = "name:" + c.codeToName(code);
+                } else {
+                    return false;
+                }
+                String before = glyphs.putIfAbsent(code, token);
+                if (before != null && !before.equals(token)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private String fontName(User user) throws IOException {
+        if (!(source(user.font) instanceof COSDictionary top) || top instanceof COSStream) {
+            return null;
+        }
+        COSDictionary descendant = descendant(top);
+        COSDictionary fd = descriptor(user);
+        if (fd == null) {
+            return null;
+        }
+        String topName = subsetName(top.getNameAsString(COSName.BASE_FONT));
+        String descName = descendant == null ? "" : subsetName(descendant.getNameAsString(COSName.BASE_FONT));
+        String fontName = subsetName(fd.getNameAsString(COSName.FONT_NAME));
+        if (topName == null || descName == null || fontName == null) {
+            return null;
+        }
+        return top.getNameAsString(COSName.SUBTYPE) + '\0' + topName + '\0'
+                + (descendant == null ? "" : descendant.getNameAsString(COSName.SUBTYPE)) + '\0' + descName + '\0'
+                + fontName + '\0' + fd.getInt(COSName.FLAGS) + '\0' + describe(top.getItem(COSName.ENCODING)) + '\0'
+                + (descendant == null ? "none" : describe(descendant.getItem(COSName.CID_TO_GID_MAP)));
+    }
+
+    // A subset name is only the same name when its tag and the font after it both match,
+    // so ABCDEF+Foo, GHIJKL+Foo and Foo are three different names here.
+    private static String subsetName(String name) {
+        return name == null || name.isEmpty() ? null : name;
+    }
+
+    private COSDictionary descendant(COSDictionary top) {
+        if (!(top.getItem(COSName.DESCENDANT_FONTS) instanceof COSArray kids) || kids.size() != 1) {
+            return null;
+        }
+        COSBase kid = kids.get(0);
+        if (kid instanceof COSObject o && o.getKey() != null) {
+            kid = source(index.id(o.getKey()));
+        }
+        return kid instanceof COSDictionary d && !(kid instanceof COSStream) ? d : null;
+    }
+
+    private COSDictionary descriptor(User user) throws IOException {
+        COSBase v = source.load(index.key(user.descriptor.holder()));
+        for (Object step : user.descriptor.path()) {
+            v = step instanceof COSName k && v instanceof COSDictionary d ? d.getItem(k)
+                    : step instanceof Integer i && v instanceof COSArray a && i < a.size() ? a.get(i) : null;
+            if (v == null) {
+                return null;
+            }
+        }
+        return v instanceof COSDictionary fd ? fd : null;
+    }
+
+    private String describe(COSBase v) {
+        if (v == null || v instanceof COSNull) {
+            return "none";
+        }
+        if (v instanceof COSName n) {
+            return "name:" + n.getName();
+        }
+        if (v instanceof COSObject o && o.getKey() != null) {
+            return "ref:" + index.id(o.getKey());
+        }
+        if (v instanceof COSDictionary d) {
+            List<Map.Entry<COSName, COSBase>> entries = new ArrayList<>(d.entrySet());
+            entries.sort((a, b) -> a.getKey().getName().compareTo(b.getKey().getName()));
+            StringBuilder out = new StringBuilder("dict:{");
+            for (Map.Entry<COSName, COSBase> e : entries) {
+                out.append(e.getKey().getName()).append('=').append(describe(e.getValue())).append(';');
+            }
+            return out.append('}').toString();
+        }
+        if (v instanceof COSArray a) {
+            StringBuilder out = new StringBuilder("array:[");
+            for (COSBase e : a) {
+                out.append(describe(e)).append(';');
+            }
+            return out.append(']').toString();
+        }
+        if (v instanceof COSString s) {
+            return "string:" + Base64.getEncoder().encodeToString(s.getBytes());
+        }
+        return v.getClass().getSimpleName() + ':' + v;
     }
 
     private interface Reference {
@@ -408,7 +659,7 @@ final class Fonts {
         return v == null ? null : new Step(at.child(key), v);
     }
 
-    record Rebuilt(COSStream stream, boolean cff, List<User> users) {}
+    record Rebuilt(COSStream stream, boolean cff, List<User> users, int program, COSName key) {}
 
     record Work(long decoded, java.util.function.Supplier<Rebuilt> task) {
 
@@ -441,8 +692,58 @@ final class Fonts {
     }
 
     void apply(Rebuilt rebuilt) throws IOException {
+        share(rebuilt);
         if (rebuilt.cff()) {
             rename(rebuilt.users());
+        }
+    }
+
+    // Point every duplicate descriptor at the one rebuilt program. This runs only after
+    // the union subset above was built, so a failed subset leaves the descriptors on
+    // their own byte-identical programs instead of on a stream missing their glyphs.
+    private void share(Rebuilt rebuilt) throws IOException {
+        Map<Integer, List<User>> byHolder = new LinkedHashMap<>();
+        for (User u : rebuilt.users) {
+            if (u.program == rebuilt.program) {
+                continue;
+            }
+            List<User> users = byHolder.computeIfAbsent(u.descriptor.holder(), k -> new ArrayList<>());
+            if (users.stream().noneMatch(other -> Arrays.equals(other.descriptor.path(), u.descriptor.path()))) {
+                users.add(u);
+            }
+        }
+        for (Map.Entry<Integer, List<User>> e : byHolder.entrySet()) {
+            int holder = e.getKey();
+            try {
+                COSBase fresh = source.load(index.key(holder));
+                boolean changed = false;
+                for (User u : e.getValue()) {
+                    COSBase v = fresh;
+                    for (Object step : u.descriptor.path()) {
+                        v = step instanceof COSName k && v instanceof COSDictionary d ? d.getItem(k)
+                                : step instanceof Integer i && v instanceof COSArray a && i < a.size() ? a.get(i)
+                                        : null;
+                    }
+                    if (v instanceof COSDictionary fd
+                            && fd.getItem(rebuilt.key) instanceof COSObject o && o.getKey() != null
+                            && o.getKey().equals(index.key(u.program))) {
+                        fd.setItem(rebuilt.key, new COSObject(COSNull.NULL, index.key(rebuilt.program)));
+                        changed = true;
+                    }
+                }
+                if (!changed) {
+                    continue;
+                }
+                List<Cleanup.Removal> drop = removals.get(holder);
+                if (drop != null) {
+                    Cleanup.apply(fresh, drop);
+                }
+                recorder.record(holder, fresh, null);
+            } catch (InterruptedIOException ex) {
+                throw ex;
+            } catch (IOException | RuntimeException ex) {
+                PdfFiles.stopIfInterrupted();
+            }
         }
     }
 
@@ -511,7 +812,7 @@ final class Fonts {
                 try (OutputStream o = rebuilt.createRawOutputStream()) {
                     o.write(t.data);
                 }
-                return new Rebuilt(rebuilt, t.cff, p.users);
+                return new Rebuilt(rebuilt, t.cff, p.users, p.program, p.key);
             } catch (IOException | RuntimeException e) {
                 return null;
             }
