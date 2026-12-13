@@ -403,8 +403,25 @@ public final class LineArt {
         Source source = Source.of(image, f.resources(), matte);
         Admission.Ticket ticket = Admission.jvm().enter(pixels / 8 * 4 + band + kept);
         try {
+            if ((options.codec() == Codec.JBIG2 || options.codec() == Codec.SMALLEST) && !alreadyBilevel
+                    && Census.of(source, rows).photoLike()) {
+                warnings.add("Page " + f.page()
+                        + ": the image is a continuous-tone photo; JBIG2 line art would destroy its tones"
+                        + " and was left as it was");
+                return null;
+            }
             Bitmap bitmap = Binarizer.binarize(source, options, rows, rows >= h || kept > 0);
             Codecs.Encoded encoded = Codecs.encode(bitmap, options.codec());
+            // Below 4 KiB the waste is bounded by JBIG2's fixed segment overhead
+            // (a blank 77x33 image encodes to 70 bytes against an 11-byte source),
+            // so the size guard only fires where the blowup is material.
+            if (encoded.codec() == Codec.JBIG2 && encoded.data().length > 4_096
+                    && encoded.data().length >= stream.getLength()) {
+                warnings.add("Page " + f.page() + ": JBIG2 encoding (" + encoded.data().length
+                        + " bytes) is not smaller than the source image (" + stream.getLength()
+                        + " bytes) and was left as it was");
+                return null;
+            }
             if (alreadyBilevel && encoded.data().length >= stream.getLength()) {
                 return null;
             }
