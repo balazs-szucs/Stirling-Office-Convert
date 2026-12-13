@@ -74,6 +74,8 @@ class SubstitutionTest {
         assertEquals(new FontNames.Alias("Courier New", false, false), FontNames.alias("CourierNewPSMT"));
         assertEquals(new FontNames.Alias("Times New Roman", true, false), FontNames.alias("Times New Roman Grassetto"));
         assertEquals(new FontNames.Alias("Arial", false, true), FontNames.alias("Arial Italic"));
+        assertEquals(new FontNames.Alias("Arial", true, false), FontNames.alias("Arial-SemiBold"));
+        assertEquals(new FontNames.Alias("Montserrat", true, false), FontNames.alias("Montserrat-ExtraBold"));
         assertEquals(new FontNames.Alias("MS Gothic", false, false), FontNames.alias("MSGothic"));
         assertEquals(new FontNames.Alias("Symbol", false, false), FontNames.alias("SymbolMT"));
         assertNull(FontNames.alias("Wingdings 2"));
@@ -529,6 +531,11 @@ class SubstitutionTest {
         assertEquals(new FontNames.Alias("Calibri Light", false, false), FontNames.alias("Calibri-Light"));
         assertEquals(new FontNames.Alias("Segoe UI Semilight", false, true),
                 FontNames.alias("SegoeUI-SemilightItalic"));
+        assertEquals(new FontNames.Alias("Segoe UI Semi Light", false, true),
+                FontNames.alias("SegoeUI-SemiLightItalic"));
+        assertEquals(new FontNames.Alias("Inter Extra Light", false, false), FontNames.alias("Inter-ExtraLight"));
+        assertEquals(new FontNames.Alias("Archivo Semi Condensed", false, false),
+                FontNames.alias("Archivo-SemiCondensed"));
         assertEquals(new FontNames.Alias("Aptos Display", true, false), FontNames.alias("Aptos-DisplayBold"));
         assertEquals(new FontNames.Alias("Century Gothic", true, false), FontNames.alias("CenturyGothic-Bold"));
         assertEquals(new FontNames.Alias("Arial Narrow", true, true), FontNames.alias("ArialNarrow-BoldItalic"));

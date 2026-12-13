@@ -12,8 +12,8 @@ final class FontNames {
     record Alias(String family, boolean bold, boolean italic) {}
 
     private static final Set<String> BOLD = Set.of("bold", "bd", "semibold", "demibold", "demi", "heavy", "black",
-            "grassetto", "fett", "gras", "negrita", "negrito", "vet", "pogrubiony", "fet", "lihavoitu", "félkövér",
-            "tučné", "полужирный");
+            "extrabold", "ultrabold", "extrablack", "ultrablack", "grassetto", "fett", "gras", "negrita", "negrito",
+            "vet", "pogrubiony", "fet", "lihavoitu", "félkövér", "tučné", "полужирный");
 
     private static final Set<String> ITALIC = Set.of("italic", "it", "oblique", "grassettocorsivo", "kursiv",
             "italique", "cursiva", "corsivo", "itálico", "cursief", "kursywa", "kursivoitu", "dőlt", "kurzíva",
@@ -74,9 +74,19 @@ final class FontNames {
         if (n.indexOf(' ') < 0 && dash > 0) {
             String[] style = spaced(stripVendor(n.substring(dash + 1))).split("\s+");
             boolean known = true;
-            for (String w : style) {
+            // Spacing splits compound style words ("SemiBold" arrives as "Semi Bold"), so match the
+            // compound forms in BOLD and NAMED as word pairs before their parts, as Weights does
+            for (int s = 0; s < style.length; s++) {
+                String w = style[s];
                 String l = w.toLowerCase(Locale.ROOT);
-                if (BOLD.contains(l) || l.equals("bolditalic") || l.equals("boldoblique")) {
+                String pair = s + 1 < style.length ? l + style[s + 1].toLowerCase(Locale.ROOT) : null;
+                if (pair != null && BOLD.contains(pair)) {
+                    bold = true;
+                    s++;
+                } else if (pair != null && NAMED.contains(pair)) {
+                    named.append(' ').append(w).append(' ').append(style[s + 1]);
+                    s++;
+                } else if (BOLD.contains(l) || l.equals("bolditalic") || l.equals("boldoblique")) {
                     bold = true;
                 } else if (NAMED.contains(l)) {
                     named.append(' ').append(w);
