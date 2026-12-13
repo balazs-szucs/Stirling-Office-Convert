@@ -2,6 +2,7 @@ package stirling.software.officeconvert.jpx;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -54,7 +55,7 @@ class JpxIndexedPaletteTest {
             }
             describe(stream, 6, 4);
             PDImageXObject image = new PDImageXObject(new PDStream(stream), new PDResources());
-            assertEquals(image, ImageBudget.fitted(image));
+            assertTrue(ImageBudget.plain(image));
         }
     }
 

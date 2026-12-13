@@ -331,7 +331,8 @@ final class Downsample {
             return false;
         }
         PDImage source = onlyJpx(stream) && ImageBudget.affordable(readable) ? ImageBudget.fitted(readable) : readable;
-        BufferedImage decoded = source != readable ? source.getImage(null, subsampling)
+        BufferedImage decoded = onlyJpx(stream) && ImageBudget.affordable(readable)
+                && ImageBudget.jpxSamples(readable) ? source.getImage(null, subsampling)
                 : readable.getOpaqueImage(null, subsampling);
         if (decoded == null) {
             return false;

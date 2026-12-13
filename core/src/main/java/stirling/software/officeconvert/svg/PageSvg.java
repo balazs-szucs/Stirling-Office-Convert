@@ -1203,12 +1203,12 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         StringBuilder sb = defs;
         String smaskId = null;
         Pictures.Encoded enc = null;
-        if (!stencil && fitted == image && image instanceof PDImageXObject x && x.getMask() == null) {
+        if (!stencil && ImageBudget.plain(image) && image instanceof PDImageXObject x && x.getMask() == null) {
             enc = Pictures.jpeg(x);
             PDImageXObject smask = enc == null ? null : x.getSoftMask();
             if (smask != null) {
                 long mpx = (long) smask.getWidth() * smask.getHeight();
-                if (ImageBudget.fitted(smask) != smask || smask.getCOSObject().containsKey(MATTE)
+                if (!ImageBudget.plain(smask) || smask.getCOSObject().containsKey(MATTE)
                         || imagePixels + mpx > MAX_PAGE_IMAGE_PIXELS) {
                     enc = null;
                     smask = null;
@@ -1217,7 +1217,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                 }
             }
             if (smask != null) {
-                BufferedImage m = smask.getOpaqueImage();
+                BufferedImage m = ImageBudget.opaqueImage(smask);
                 Pictures.Encoded menc = Pictures.encode(Pictures.gray(m));
                 smaskId = id("m");
                 sb.append("<mask id=\"").append(smaskId).append("\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"")

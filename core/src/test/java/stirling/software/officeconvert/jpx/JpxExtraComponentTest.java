@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.jpx;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -50,7 +51,7 @@ class JpxExtraComponentTest {
         try (PDDocument doc = new PDDocument()) {
             PDImageXObject plain = image(doc, COSName.DEVICEGRAY);
 
-            assertEquals(plain, ImageBudget.fitted(plain));
+            assertTrue(ImageBudget.plain(plain));
             BufferedImage shown = plain.getImage();
             for (int y = 0; y < 4; y++) {
                 for (int x = 0; x < 8; x++) {

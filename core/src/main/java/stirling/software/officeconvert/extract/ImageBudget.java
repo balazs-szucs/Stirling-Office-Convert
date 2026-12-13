@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.extract;
 
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Paint;
 import java.awt.Rectangle;
@@ -12,15 +13,25 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSBoolean;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSFloat;
+import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNull;
+import org.apache.pdfbox.cos.COSNumber;
+import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.cos.COSStream;
+import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.filter.DecodeOptions;
 import org.apache.pdfbox.filter.FilterFactory;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
@@ -54,12 +65,336 @@ public final class ImageBudget {
         int step = step(image);
         if (step == 1) {
             PDColorSpace space = componentsOverridden(image);
-            return space == null ? image : new JpxSamplesImage((PDImageXObject) image, space);
+            PDImage base = space == null ? image : new JpxSamplesImage((PDImageXObject) image, space);
+            return cached(image, base, space == null ? "raw" : "jpxsamples");
         }
         if (step < 1 || !(image instanceof PDImageXObject x) || x.getCOSObject().containsKey(COSName.OC)) {
             return null;
         }
-        return new Subsampled(x, step);
+        return cached(image, new Subsampled(x, step), "subsampled" + step);
+    }
+
+    /** Whether {@link #fitted} hands back the image itself rather than a wrapper that changes the decode. */
+    public static boolean plain(PDImage image) {
+        try {
+            return step(image) == 1 && componentsOverridden(image) == null;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Whether {@link #fitted} reads this JPX image through its own sample decoder. */
+    public static boolean jpxSamples(PDImage image) {
+        try {
+            return step(image) == 1 && componentsOverridden(image) != null;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** The image without its mask applied, through the decoded-image cache when the image is plain. */
+    public static BufferedImage opaqueImage(PDImageXObject image) throws IOException {
+        if (plain(image) && fitted(image) instanceof CachedImage cached) {
+            return cached.opaque();
+        }
+        return image.getOpaqueImage();
+    }
+
+    private static PDImage cached(PDImage input, PDImage base, String kind) {
+        // PageDrawer recognises optional-content images by type; leave those unwrapped.
+        if (!(input instanceof PDImageXObject x) || x.getCOSObject().containsKey(COSName.OC)) {
+            return base;
+        }
+        String fingerprint = fingerprint(x);
+        if (fingerprint == null) {
+            return base;
+        }
+        DecodedImageCache.Key key =
+                new DecodedImageCache.Key(x.getCOSObject(), fingerprint, kind, 0, null, 1, 0);
+        return new CachedImage(base, key);
+    }
+
+    private static String fingerprint(PDImageXObject image) {
+        try {
+            StringBuilder sb = new StringBuilder(512);
+            appendSpace(sb, image);
+            sb.append('|');
+            appendDict(sb, image.getCOSObject(), newSeen(), 0);
+            PDImageXObject softMask = image.getSoftMask();
+            if (softMask != null) {
+                sb.append("|smask");
+                appendSpace(sb, softMask);
+                appendDict(sb, softMask.getCOSObject(), newSeen(), 0);
+            }
+            PDImageXObject mask = image.getMask();
+            if (mask != null) {
+                sb.append("|mask");
+                appendSpace(sb, mask);
+                appendDict(sb, mask.getCOSObject(), newSeen(), 0);
+            }
+            return sb.toString();
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static Set<Object> newSeen() {
+        return Collections.newSetFromMap(new IdentityHashMap<>());
+    }
+
+    private static void appendSpace(StringBuilder sb, PDImage image) throws IOException {
+        PDColorSpace space = image.getColorSpace();
+        sb.append(space.getClass().getName()).append(':').append(space.getNumberOfComponents()).append(':');
+        appendCos(sb, space.getCOSObject(), newSeen(), 0);
+    }
+
+    private static void appendDict(StringBuilder sb, COSDictionary dict, Set<Object> seen, int depth) {
+        if (!seen.add(dict)) {
+            sb.append("@cycle").append(System.identityHashCode(dict));
+            return;
+        }
+        sb.append('{');
+        List<COSName> keys = new ArrayList<>(dict.keySet());
+        keys.sort(Comparator.comparing(COSName::getName));
+        int limit = Math.min(keys.size(), 256);
+        for (int i = 0; i < limit; i++) {
+            COSName key = keys.get(i);
+            sb.append(key.getName()).append('=');
+            appendCos(sb, dict.getItem(key), seen, depth + 1);
+            sb.append(';');
+        }
+        if (keys.size() > limit) {
+            sb.append("@big").append(System.identityHashCode(dict));
+        }
+        sb.append('}');
+        seen.remove(dict);
+    }
+
+    private static void appendCos(StringBuilder sb, COSBase base, Set<Object> seen, int depth) {
+        if (base == null || base instanceof COSNull) {
+            sb.append('~');
+        } else if (depth > 12) {
+            sb.append('@').append(System.identityHashCode(base));
+        } else if (base instanceof COSObject indirect) {
+            appendCos(sb, indirect.getObject(), seen, depth + 1);
+        } else if (base instanceof COSStream stream) {
+            sb.append("@s").append(System.identityHashCode(stream)).append(':').append(stream.getLength());
+        } else if (base instanceof COSName name) {
+            sb.append('/').append(name.getName());
+        } else if (base instanceof COSInteger integer) {
+            sb.append('i').append(integer.intValue());
+        } else if (base instanceof COSFloat number) {
+            sb.append('f').append(Float.floatToRawIntBits(number.floatValue()));
+        } else if (base instanceof COSNumber number) {
+            sb.append('n').append(number);
+        } else if (base instanceof COSString string) {
+            byte[] bytes = string.getBytes();
+            sb.append("s\"").append(bytes.length).append(':').append(hash(bytes)).append('"');
+        } else if (base instanceof COSBoolean bool) {
+            sb.append(bool.getValue() ? 't' : 'f');
+        } else if (base instanceof COSDictionary dict) {
+            appendDict(sb, dict, seen, depth);
+        } else if (base instanceof COSArray array) {
+            if (!seen.add(array)) {
+                sb.append("@cycle").append(System.identityHashCode(array));
+                return;
+            }
+            sb.append('[');
+            int limit = Math.min(array.size(), 1024);
+            for (int i = 0; i < limit; i++) {
+                appendCos(sb, array.get(i), seen, depth + 1);
+                sb.append(',');
+            }
+            if (array.size() > limit) {
+                sb.append("@big").append(System.identityHashCode(array));
+            }
+            sb.append(']');
+            seen.remove(array);
+        } else {
+            sb.append('@').append(System.identityHashCode(base));
+        }
+    }
+
+    private static String hash(byte[] bytes) {
+        long h = 0xcbf29ce484222325L;
+        for (byte b : bytes) {
+            h ^= b & 0xFF;
+            h *= 0x100000001b3L;
+        }
+        return Long.toHexString(h);
+    }
+
+    private static final class CachedImage implements PDImage {
+
+        private final PDImage base;
+        private final DecodedImageCache.Key key;
+
+        private CachedImage(PDImage base, DecodedImageCache.Key key) {
+            this.base = base;
+            this.key = key;
+        }
+
+        private BufferedImage rgb(Rectangle region, int subsampling) throws IOException {
+            DecodedImageCache.Key variant =
+                    key.variant(DecodedImageCache.RGB, region, subsampling, 0);
+            BufferedImage hit = DecodedImageCache.DEFAULT.get(variant);
+            if (hit != null) {
+                return hit;
+            }
+            BufferedImage decoded =
+                    region == null && subsampling == 1 ? base.getImage() : base.getImage(region, subsampling);
+            DecodedImageCache.DEFAULT.put(variant, decoded);
+            return decoded;
+        }
+
+        private BufferedImage opaque() throws IOException {
+            DecodedImageCache.Key variant =
+                    key.variant(DecodedImageCache.OPAQUE, null, 1, 0);
+            BufferedImage hit = DecodedImageCache.DEFAULT.get(variant);
+            if (hit != null) {
+                return hit;
+            }
+            BufferedImage decoded =
+                    base instanceof PDImageXObject x ? x.getOpaqueImage() : base.getImage();
+            DecodedImageCache.DEFAULT.put(variant, decoded);
+            return decoded;
+        }
+
+        @Override
+        public BufferedImage getImage() throws IOException {
+            return rgb(null, 1);
+        }
+
+        @Override
+        public BufferedImage getImage(Rectangle region, int subsampling) throws IOException {
+            return rgb(region, subsampling);
+        }
+
+        @Override
+        public BufferedImage getStencilImage(Paint paint) throws IOException {
+            if (!(paint instanceof Color color)) {
+                return base.getStencilImage(paint);
+            }
+            DecodedImageCache.Key variant =
+                    key.variant(DecodedImageCache.STENCIL, null, 1, color.getRGB());
+            BufferedImage hit = DecodedImageCache.DEFAULT.get(variant);
+            if (hit != null) {
+                return hit;
+            }
+            BufferedImage decoded = base.getStencilImage(paint);
+            DecodedImageCache.DEFAULT.put(variant, decoded);
+            return decoded;
+        }
+
+        @Override
+        public WritableRaster getRawRaster() throws IOException {
+            return base.getRawRaster();
+        }
+
+        @Override
+        public BufferedImage getRawImage() throws IOException {
+            return base.getRawImage();
+        }
+
+        @Override
+        public InputStream createInputStream() throws IOException {
+            return base.createInputStream();
+        }
+
+        @Override
+        public InputStream createInputStream(List<String> stopFilters) throws IOException {
+            return base.createInputStream(stopFilters);
+        }
+
+        @Override
+        public InputStream createInputStream(DecodeOptions options) throws IOException {
+            return base.createInputStream(options);
+        }
+
+        @Override
+        public boolean isEmpty() {
+            return base.isEmpty();
+        }
+
+        @Override
+        public boolean isStencil() {
+            return base.isStencil();
+        }
+
+        @Override
+        public void setStencil(boolean stencil) {
+            base.setStencil(stencil);
+        }
+
+        @Override
+        public int getBitsPerComponent() {
+            return base.getBitsPerComponent();
+        }
+
+        @Override
+        public void setBitsPerComponent(int bits) {
+            base.setBitsPerComponent(bits);
+        }
+
+        @Override
+        public PDColorSpace getColorSpace() throws IOException {
+            return base.getColorSpace();
+        }
+
+        @Override
+        public void setColorSpace(PDColorSpace space) {
+            base.setColorSpace(space);
+        }
+
+        @Override
+        public int getHeight() {
+            return base.getHeight();
+        }
+
+        @Override
+        public void setHeight(int height) {
+            base.setHeight(height);
+        }
+
+        @Override
+        public int getWidth() {
+            return base.getWidth();
+        }
+
+        @Override
+        public void setWidth(int width) {
+            base.setWidth(width);
+        }
+
+        @Override
+        public void setDecode(COSArray decode) {
+            base.setDecode(decode);
+        }
+
+        @Override
+        public COSArray getDecode() {
+            return base.getDecode();
+        }
+
+        @Override
+        public boolean getInterpolate() {
+            return base.getInterpolate();
+        }
+
+        @Override
+        public void setInterpolate(boolean interpolate) {
+            base.setInterpolate(interpolate);
+        }
+
+        @Override
+        public String getSuffix() {
+            return base.getSuffix();
+        }
+
+        @Override
+        public COSStream getCOSObject() {
+            return (COSStream) base.getCOSObject();
+        }
     }
 
     static int step(PDImage image) {

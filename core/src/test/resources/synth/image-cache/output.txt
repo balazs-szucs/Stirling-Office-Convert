@@ -1,0 +1,20 @@
+FD106 image-cache fixture expected output (captured from the pre-change converter).
+
+input.pdf sha256 d436dfa6423e43812ee902d9aed20a1f0d28b98a95ce90fdaa4ab37a7f6123a4
+12 pages; every page draws the same JPEG XObject (2400x1800, with an 800x600
+grey SMask), the same CCITT Group 4 XObject (1728x2200) and the same 1-bit
+image-mask XObject (800x600). Each page has its own resources carrying a
+/DefaultRGB CalRGB and a /DefaultGray CalGray entry, so PDFBox builds a fresh
+image wrapper per page.
+
+docxMediaSha256 b2aa92c518694224344c1fb7e66cdf2bec6cb13f17a40b3879f5887829f12f35
+  SHA-256 over the concatenated bytes of word/media/* in name order, from
+  PdfToDocx.convert(input, defaults). One media part: the masked JPEG decoded
+  and re-encoded as JPEG (363659 bytes).
+
+svgPages1To4Sha256 b3297264588bfc2533ba270e238ff9de83929fb433fdb5c85bcdefb2d4033f60
+  SHA-256 over the concatenated bytes of the first four page SVGs in page
+  order, from PdfToSvg.convert(input, defaults.pages(1, 4)). Each page embeds
+  the JPEG and mask as PNG (the CalRGB colour space is not a plain device
+  space, so no raw JPEG pass-through), the CCITT image as PNG and the stencil
+  as PNG.
