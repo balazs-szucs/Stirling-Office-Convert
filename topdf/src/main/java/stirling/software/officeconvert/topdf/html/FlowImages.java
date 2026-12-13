@@ -38,7 +38,7 @@ final class FlowImages {
             w = Integer.parseInt(e.attr("width")) * 0.75f;
         }
         if (w != null && w > frame.width()) {
-            ctx.wants(frame.left() + w);
+            ctx.wants(frame.left() + w, "an image");
         }
     }
 

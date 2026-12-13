@@ -88,7 +88,7 @@ final class TextFit {
         }
         widest = Math.max(widest, line);
         // the paragraph's indent already counts from the text area's left edge
-        ctx.wants(p.indentLeft + widest);
+        ctx.wants(p.indentLeft + widest, ws.equals("pre") ? "a preformatted line" : "an unwrapped line");
     }
 
     // An average character's advance in ems: fixed-pitch faces are wider
@@ -114,7 +114,7 @@ final class TextFit {
             w = capped ? (max == null ? null : Math.min(width, max)) : width;
         }
         if (w != null && w > frame.width() - left - right) {
-            ctx.wants(frame.left() + left + w + right);
+            ctx.wants(frame.left() + left + w + right, "a " + e.normalName());
         }
     }
 

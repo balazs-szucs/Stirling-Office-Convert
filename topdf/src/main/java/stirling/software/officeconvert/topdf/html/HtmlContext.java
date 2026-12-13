@@ -30,6 +30,10 @@ final class HtmlContext {
     private int blocks;
     // how far right of the text area's left edge any content wanted to reach, in points
     private float wanted;
+    private String wantedKind = "content";
+    // the largest amount clipped from one kind of box, and where its warning stands in warnings
+    private final Map<String, Float> clippedMax = new HashMap<>();
+    private final Map<String, Integer> clippedAt = new HashMap<>();
     private int scrollers;
     private String pageName = "";
     private boolean continuing;
@@ -219,8 +223,47 @@ final class HtmlContext {
     /** Content that cannot wrap, like a preformatted line or a fixed width, wants to reach {@code pt} from the
      * left edge of the text area. */
     void wants(float pt) {
+        wants(pt, null);
+    }
+
+    /** As {@link #wants(float)}, naming what wanted widest so a warning for it can name the same. */
+    void wants(float pt, String kind) {
         if (scrollers == 0) {
-            wanted = Math.max(wanted, Math.min(pt, 1e6f));
+            float capped = Math.min(pt, 1e6f);
+            if (capped > wanted) {
+                wanted = capped;
+                if (kind != null) {
+                    wantedKind = kind;
+                }
+            }
+        }
+    }
+
+    String wantedKind() {
+        return wantedKind;
+    }
+
+    /** Content of a box past the height it shows was not shown ({@code dropped}) or cut there: one warning per
+     * kind of box, naming the most that went in any one place, in points. */
+    void clipped(String tag, float overflowPt, boolean dropped) {
+        if (!(overflowPt > 0.5f) || !Float.isFinite(overflowPt)) {
+            return;
+        }
+        String kind = tag == null || tag.isBlank() ? "box" : tag;
+        String key = kind + "|" + dropped;
+        if (overflowPt <= clippedMax.getOrDefault(key, 0f)) {
+            return;
+        }
+        clippedMax.put(key, overflowPt);
+        String message = (dropped ? "Clipped" : "Cut") + " about " + Math.round(overflowPt)
+                + " pt of content in a " + kind + " past the height it shows"
+                + (dropped ? "; that content is not shown" : "");
+        Integer at = clippedAt.get(key);
+        if (at != null && at < warnings.size()) {
+            warnings.set(at, message);
+        } else {
+            clippedAt.put(key, warnings.size());
+            warnings.add(message);
         }
     }
 

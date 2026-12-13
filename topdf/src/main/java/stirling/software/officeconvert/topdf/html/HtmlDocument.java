@@ -360,6 +360,14 @@ public final class HtmlDocument {
         if (!ownPaper && ctx.wanted() > printed * 1.02f) {
             // widths here are estimates, so a little slack keeps a measured line from wrapping after all
             fit = Math.max(LEAST_FIT, printed / Math.min(ctx.wanted() * 1.03f, printed / LEAST_FIT));
+            float smallest = printed / LEAST_FIT;
+            if (ctx.wanted() * 1.03f > smallest) {
+                ctx.warn("Clipped about " + Math.round(ctx.wanted() - smallest) + " pt of " + ctx.wantedKind()
+                        + " past the page edge, even at the smallest scale");
+            }
+        } else if (ownPaper && ctx.wanted() > printed * 1.02f) {
+            ctx.warn("Clipped about " + Math.round(ctx.wanted() - printed) + " pt of " + ctx.wantedKind()
+                    + " past the page edge");
         }
         // a second layout on larger paper is printed at the zoom it was laid out for
         float printAt = zoom < 1 ? (ownPaper ? 1f : zoom) : fit;
@@ -422,7 +430,7 @@ public final class HtmlDocument {
             String v = d.get(key);
             Float pt = v == null || v.contains("%") || v.contains("vw") ? null : Css.length(v, look.size, 0);
             if (pt != null) {
-                ctx.wants(pt);
+                ctx.wants(pt, "the width set on html or body");
             }
         }
     }

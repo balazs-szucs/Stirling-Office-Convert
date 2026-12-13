@@ -378,7 +378,7 @@ final class HtmlTables {
         }
         need = Math.max(need, given == null ? 0 : given);
         if (need > room) {
-            ctx.wants(frame.left() + need);
+            ctx.wants(frame.left() + need, "a table");
         }
         float fixedSum = 0;
         float naturalSum = 0;

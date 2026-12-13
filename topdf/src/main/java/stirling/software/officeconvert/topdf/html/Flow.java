@@ -133,6 +133,8 @@ final class Flow {
     private RunStyle rightStyle;
     // the height left in a box that clips its overflow, as a browser shows only what fits
     private float clipLeft = Float.MAX_VALUE;
+    // the box holding that height, for the warning when content past it is not shown
+    private String clipTag;
 
     Flow(HtmlContext ctx, Out out, boolean inCell) {
         this(ctx, out, inCell, false);
@@ -1010,6 +1012,7 @@ final class Flow {
             floatOf = d.getOrDefault("float", "none");
         }
         float outerClip = clipLeft;
+        String outerClipTag = clipTag;
         String shown = d.getOrDefault("display", "block").strip().toLowerCase(Locale.ROOT);
         boolean stacked = (shown.endsWith("flex") || shown.endsWith("grid")) && plan == null
                 && !d.getOrDefault("flex-direction", "row").strip().toLowerCase(Locale.ROOT).startsWith("column");
@@ -1017,6 +1020,9 @@ final class Flow {
         float clip = stacked ? -1 : BoxCss.clipHeight(d, look);
         if (clip >= 0) {
             flush();
+            if (clip < clipLeft) {
+                clipTag = tag;
+            }
             clipLeft = Math.min(clipLeft, clip);
         }
         float inside = clipLeft;
@@ -1052,6 +1058,7 @@ final class Flow {
         }
         if (clip >= 0) {
             clipLeft = outerClip == Float.MAX_VALUE ? outerClip : outerClip - (inside - clipLeft);
+            clipTag = outerClipTag;
         }
         if (list) {
             lists.close();
@@ -1672,6 +1679,7 @@ final class Flow {
             }
             Flow inner = new Flow(ctx, cell::add, true);
             inner.clipLeft = clipLeft;
+            inner.clipTag = clipTag;
             inner.sized = item;
             inner.besideLeft = besideLeft;
             inner.besideRight = besideRight;
@@ -1695,6 +1703,7 @@ final class Flow {
         cell.shading = frame.shading();
         Flow inner = new Flow(ctx, cell::add, true);
         inner.clipLeft = clipLeft;
+        inner.clipTag = clipTag;
         inner.besideLeft = besideLeft;
         inner.besideRight = besideRight;
         ctx.enterCell();
@@ -2049,8 +2058,10 @@ final class Flow {
             return true;
         }
         int keep = (int) Math.floor(clipLeft / line);
+        boolean dropped = keep < 1 || tallest > 0;
+        ctx.clipped(clipTag, height - clipLeft, dropped);
         clipLeft = 0;
-        if (keep < 1 || tallest > 0) {
+        if (dropped) {
             return false;
         }
         TextFit.cut(p, (int) (keep * width / (size * 0.5f)));
