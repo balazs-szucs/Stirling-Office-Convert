@@ -179,9 +179,10 @@ final class Fonts {
         String name = switch (slot) {
             case ASCII -> pick(rp.asciiTheme, rp.ascii);
             case HANSI -> pick(rp.hAnsiTheme, rp.hAnsi);
-            case EAST_ASIA -> pick(rp.eastAsiaTheme, rp.eastAsia, rp.eastAsiaLang != null ? rp.eastAsiaLang
-                    : defaultLang);
-            case COMPLEX -> pick(rp.csTheme, rp.cs, rp.bidiLang != null ? rp.bidiLang : bidiLang);
+            case EAST_ASIA -> pick(rp.eastAsiaTheme, rp.eastAsia,
+                    rp.eastAsiaLang != null ? rp.eastAsiaLang : defaultLang != null ? defaultLang : rp.lang);
+            case COMPLEX -> pick(rp.csTheme, rp.cs,
+                    rp.bidiLang != null ? rp.bidiLang : bidiLang != null ? bidiLang : rp.lang);
         };
         if (name == null && slot == Slot.HANSI) {
             name = pick(rp.asciiTheme, rp.ascii);
@@ -199,13 +200,27 @@ final class Fonts {
     }
 
     private String pick(String themeName, String name) {
-        boolean bidi = themeName != null && themeName.toLowerCase(Locale.ROOT).endsWith("bidi");
+        boolean bidi = bidiRef(themeName) || bidiRef(name);
         return pick(themeName, name, bidi && bidiLang != null ? bidiLang : defaultLang);
+    }
+
+    private static boolean bidiRef(String ref) {
+        if (ref == null) {
+            return false;
+        }
+        String t = ref.strip().toLowerCase(Locale.ROOT);
+        return t.endsWith("bidi") || t.endsWith("-cs");
     }
 
     private String pick(String themeName, String name, String lang) {
         if (themeName != null) {
             String t = theme.font(themeName, lang);
+            if (t != null) {
+                return t;
+            }
+        }
+        if (name != null) {
+            String t = theme.font(name, lang);
             if (t != null) {
                 return t;
             }

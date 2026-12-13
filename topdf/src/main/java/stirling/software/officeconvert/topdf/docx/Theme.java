@@ -204,19 +204,37 @@ final class Theme {
         };
     }
 
+    private static String slotOf(String t) {
+        if (t.endsWith("eastasia")) {
+            return "ea";
+        }
+        if (t.endsWith("bidi")) {
+            return "cs";
+        }
+        return "latin";
+    }
+
     String font(String themeFont, String lang) {
         if (themeFont == null) {
             return null;
         }
-        String t = themeFont.toLowerCase(Locale.ROOT);
-        String which = t.startsWith("major") ? "major" : "minor";
+        String t = themeFont.strip().toLowerCase(Locale.ROOT);
+        String which;
         String slot;
-        if (t.endsWith("eastasia")) {
-            slot = "ea";
-        } else if (t.endsWith("bidi")) {
-            slot = "cs";
+        if (t.startsWith("+mj-") || t.startsWith("+mn-")) {
+            which = t.charAt(2) == 'j' ? "major" : "minor";
+            String part = t.substring(4);
+            slot = part.equals("ea") ? "ea" : part.equals("cs") ? "cs" : "latin";
+        } else if (t.equals("majorascii") || t.equals("majorhansi") || t.equals("majoreastasia")
+                || t.equals("majorbidi")) {
+            which = "major";
+            slot = slotOf(t);
+        } else if (t.equals("minorascii") || t.equals("minorhansi") || t.equals("minoreastasia")
+                || t.equals("minorbidi")) {
+            which = "minor";
+            slot = slotOf(t);
         } else {
-            slot = "latin";
+            return null;
         }
         String f = fonts.get(which + "." + slot);
         if ((f == null || f.isEmpty()) && slot.equals("ea")) {

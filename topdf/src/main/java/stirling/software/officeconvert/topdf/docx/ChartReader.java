@@ -964,9 +964,9 @@ final class ChartReader {
         if (face == null || face.isBlank()) {
             return null;
         }
-        if (face.equals("+mn-lt")) {
-            return theme.font("minorHAnsi");
+        if (face.startsWith("+mj-") || face.startsWith("+mn-")) {
+            return theme.font(face);
         }
-        return face.equals("+mj-lt") ? theme.font("majorHAnsi") : face;
+        return face;
     }
 }

@@ -47,7 +47,7 @@ final class Settings {
                 case "w:doNotHyphenateCaps" -> doNotHyphenateCaps = Ooxml.on(k);
                 case "w:clrSchemeMapping" -> colorMapping = k;
                 case "w:themeFontLang" -> {
-                    eastAsiaLang = k.attr("eastAsia");
+                    eastAsiaLang = k.attr("eastAsia") != null ? k.attr("eastAsia") : k.val();
                     bidiLang = k.attr("bidi");
                 }
                 case "w:footnotePr" -> {

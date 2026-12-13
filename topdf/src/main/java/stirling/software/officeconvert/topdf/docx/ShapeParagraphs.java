@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 // DrawingML text (a:p runs, as in SmartArt shapes) turned into Word paragraphs for the text box layout
@@ -82,8 +83,11 @@ final class ShapeParagraphs {
         RunProps base = new RunProps();
         base.asciiTheme = themeFont;
         base.hAnsiTheme = themeFont;
-        base.eastAsiaTheme = themeFont.startsWith("major") ? "majorEastAsia" : "minorEastAsia";
-        base.csTheme = themeFont.startsWith("major") ? "majorBidi" : "minorBidi";
+        boolean major = themeFont != null
+                && (themeFont.toLowerCase(Locale.ROOT).startsWith("major")
+                        || themeFont.toLowerCase(Locale.ROOT).startsWith("+mj-"));
+        base.eastAsiaTheme = major ? "majorEastAsia" : "minorEastAsia";
+        base.csTheme = major ? "majorBidi" : "minorBidi";
         base.size = 18f;
         base.color = color;
         float[] spacing = new float[2];
@@ -285,6 +289,29 @@ final class ShapeParagraphs {
             } else {
                 rp.eastAsiaTheme = null;
                 rp.eastAsia = f;
+            }
+        }
+        XEl cs = rPr.child("a:cs");
+        if (cs != null && cs.attr("typeface") != null) {
+            String f = themeFace(cs.attr("typeface"));
+            if (f.startsWith("minor") || f.startsWith("major")) {
+                rp.csTheme = f;
+            } else {
+                rp.csTheme = null;
+                rp.cs = f;
+            }
+        }
+        if (rPr.attr("rtl") != null) {
+            rp.rtl = Ooxml.flag(rPr.attr("rtl"), false);
+        }
+        String lang = rPr.attr("lang");
+        if (lang != null && !lang.isBlank()) {
+            rp.lang = lang;
+            if (rp.eastAsiaLang == null) {
+                rp.eastAsiaLang = lang;
+            }
+            if (rp.bidiLang == null) {
+                rp.bidiLang = lang;
             }
         }
     }
