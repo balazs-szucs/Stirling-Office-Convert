@@ -17,7 +17,7 @@ final class TableBuilder {
 
     private static final float FIT_SPARE = 1f;
 
-    private static final int MIN_BODY_ROWS = 3;
+    private static final int MIN_BODY_ROWS = 1;
 
     private final ParagraphFactory paragraphs;
 
@@ -148,7 +148,14 @@ final class TableBuilder {
 
     private static void keepColumnHeaders(Table t) {
         boolean header = true;
+        boolean leading = true;
         for (Table.Row row : t.rows) {
+            if (leading && t.columnWidths.size() > 1 && row.cells.size() == 1
+                    && row.cells.getFirst().gridSpan >= t.columnWidths.size()) {
+                row.header = false;
+                continue;
+            }
+            leading = false;
             long filled = row.cells.stream().filter(c -> c.paragraphs.stream().anyMatch(p -> !p.inlines.isEmpty())).count();
             header &= row.header && row.cells.size() >= 2 && filled * 2 > row.cells.size();
             row.header = header;

@@ -376,7 +376,9 @@ final class BodyXml {
                 .append("<w:tblCellMar><w:top w:w=\"0\" w:type=\"dxa\"/><w:left w:w=\"")
                 .append(Xml.twips(t.cellMarginLeft)).append("\" w:type=\"dxa\"/><w:bottom w:w=\"0\" w:type=\"dxa\"/><w:right w:w=\"")
                 .append(Xml.twips(t.cellMarginRight)).append("\" w:type=\"dxa\"/></w:tblCellMar>")
-                .append("<w:tblLook w:val=\"0000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:noHBand=\"1\" w:noVBand=\"1\"/>")
+                .append("<w:tblLook w:val=\"").append(!t.rows.isEmpty() && t.rows.getFirst().header ? "0620" : "0000")
+                .append("\" w:firstRow=\"").append(!t.rows.isEmpty() && t.rows.getFirst().header ? "1" : "0")
+                .append("\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:noHBand=\"1\" w:noVBand=\"1\"/>")
                 .append("</w:tblPr><w:tblGrid>");
         for (float w : t.columnWidths) {
             sb.append("<w:gridCol w:w=\"").append(Xml.twips(w)).append("\"/>");

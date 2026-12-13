@@ -277,7 +277,7 @@ final class TableAssembler {
             bodyFills.merge(
                     Objects.requireNonNullElse(c.style().fillRgb(), NO_FILL), 1, Integer::sum);
         }
-        boolean boldHeader = bold == filled && (bodyFilled == 0 || bodyBold * 10 < bodyFilled * 6);
+        boolean boldHeader = bold * 2 > filled && (bodyFilled == 0 || bodyBold * 10 < bodyFilled * 6);
         int bodyFill = mode(bodyFills, NO_FILL);
         boolean fillHeader =
                 uniformFill && rowFill != null && (bodyFill == NO_FILL || rowFill != bodyFill);
