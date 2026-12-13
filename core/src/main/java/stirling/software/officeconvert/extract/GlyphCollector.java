@@ -1212,7 +1212,8 @@ final class GlyphCollector extends PDFStreamEngine {
                 boolean carrier = base.length() > 1 && (base.charAt(0) == ' ' || base.charAt(0) == '\u0640')
                         && combiningMarks(base.substring(1));
                 sb.append(carrier ? base.substring(1) : base);
-            } else if (c == '\t' || c == '\n' || c == '\r') {
+            } else if (c == '\t' || c == '\n' || c == '\r' || c == '\u0002') {
+                // STX stands in for a space glyph in some OCR-produced PDFs; dropping it would glue words.
                 sb.append(' ');
             } else if (c >= 0x80 && c <= 0x9F) {
                 char w = CP1252.charAt(c - 0x80);

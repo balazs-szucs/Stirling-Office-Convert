@@ -18,6 +18,8 @@ class GlyphCollectorTest {
     void dropsUndefinedAndControlCharacters() {
         assertNull(GlyphCollector.clean("\u0081"));
         assertEquals("a b", GlyphCollector.clean("a\tb"));
+        assertEquals("a b", GlyphCollector.clean("a\u0002b"));
+        assertEquals("ab", GlyphCollector.clean("a\u0001b"));
         assertNull(GlyphCollector.clean(""));
     }
 
