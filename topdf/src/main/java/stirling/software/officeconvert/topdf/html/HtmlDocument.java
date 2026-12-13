@@ -3,6 +3,8 @@ package stirling.software.officeconvert.topdf.html;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -15,6 +17,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -30,6 +34,7 @@ import stirling.software.officeconvert.model.StyleSheet;
 import stirling.software.officeconvert.memory.Admission;
 import stirling.software.officeconvert.topdf.HtmlAssets;
 import stirling.software.officeconvert.topdf.font.FontLibrary;
+import stirling.software.officeconvert.topdf.io.LegacyCharsets;
 import stirling.software.officeconvert.topdf.text.Converted;
 
 /** An HTML file as a Word package, for the Word renderer to draw. No script is run and nothing is fetched: links stay
@@ -213,11 +218,29 @@ public final class HtmlDocument {
         return (page.pageWidth - page.marginLeft - page.marginRight) / 0.75f;
     }
 
+    private static final Pattern DECLARED = Pattern.compile(
+            "<\\?xml[^>]*encoding\\s*=\\s*[\"']([A-Za-z0-9._:\\-]{1,40})[\"']"
+                    + "|<meta[^>]*?charset\\s*=\\s*[\"']?([A-Za-z0-9._:\\-]{1,40})",
+            Pattern.CASE_INSENSITIVE);
+
+    private static String charsetFor(byte[] bytes) {
+        if (LegacyCharsets.hasBom(bytes)) {
+            return null;
+        }
+        Matcher m = DECLARED.matcher(new String(bytes, 0, Math.min(bytes.length, 8192), StandardCharsets.ISO_8859_1));
+        if (m.find()) {
+            String name = m.group(1) != null ? m.group(1) : m.group(2);
+            Charset resolved = LegacyCharsets.resolveDeclared(name);
+            return resolved == null ? null : resolved.name();
+        }
+        return LegacyCharsets.sniff(bytes).map(Charset::name).orElse(null);
+    }
+
     private static Laid convert(Path source, DocSink writer, float zoom, float scale, Linked linked,
             Map<String, Integer> targetPages) throws IOException {
         // One bulk read: the parser's small reads are slow on network and container file systems
         byte[] bytes = Files.readAllBytes(source);
-        Document doc = Jsoup.parse(new ByteArrayInputStream(bytes), null, "");
+        Document doc = Jsoup.parse(new ByteArrayInputStream(bytes), charsetFor(bytes), "");
         for (Element image : doc.select("input[type=image]")) {
             image.tagName("img");
             image.attributes().userData(Cascade.IMAGE_INPUT, Boolean.TRUE);

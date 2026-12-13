@@ -4,10 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -342,6 +344,69 @@ class HtmlToPdfTest {
         assertTrue(p.result().warnings().stream().anyMatch(w -> w.contains("columns")), p.result().warnings().toString());
         assertTrue(convert("spans.html", "<table><tr><td rowspan=0 colspan=9999>x</td><td>z</td></tr><tr><td>y</td></tr></table>")
                 .text().contains("x"));
+    }
+
+    private static final String JP = "\u3053\u308c\u306f\u65e5\u672c\u8a9e\u306e\u30c6\u30b9\u30c8\u30c6\u30ad\u30b9\u30c8\u3067\u3059\u3002"
+            + "\u6a5f\u68b0\u5b66\u7fd2\u306f\u4e16\u754c\u3092\u5909\u3048\u3066\u3044\u307e\u3059\u3002";
+
+    private static final String ZH = "\u4e2d\u6587\u6d4b\u8bd5\u6587\u672c\u3002\u673a\u5668\u5b66\u4e60\u6b63\u5728\u6539\u53d8\u4e16\u754c\uff0c"
+            + "\u81ea\u7136\u8bed\u8a00\u5904\u7406\u9700\u8981\u5927\u91cf\u6570\u636e\u3002";
+
+    private static final String KO = "\uc774\uac83\uc740 \ud55c\uad6d\uc5b4 \ud14c\uc2a4\ud2b8 \ud14d\uc2a4\ud2b8\uc785\ub2c8\ub2e4. "
+            + "\uae30\uacc4 \ud559\uc2b5\uc774 \uc138\uacc4\ub97c \ubc14\uafb8\uace0 \uc788\uc2b5\ub2c8\ub2e4.";
+
+    private static byte[] page(String head, String text, String charset) {
+        String body = "<html><head>" + head + "</head><body><p>" + text.repeat(3) + "</p></body></html>";
+        return charset == null ? body.getBytes(StandardCharsets.UTF_8) : body.getBytes(java.nio.charset.Charset.forName(charset));
+    }
+
+    @Test
+    void legacyCjkHtmlReadsInTheEncodingItDeclaresOrSniffs() throws IOException {
+        String sjis = convert("cjk-declared-sjis.html",
+                page("<meta charset=\"Shift_JIS\">", JP, "Shift_JIS")).text();
+        assertTrue(sjis.contains(JP), sjis);
+        String gbk = convert("cjk-declared-gbk.html",
+                page("<meta http-equiv=\"Content-Type\" content=\"text/html; charset=GBK\">", ZH, "GBK")).text();
+        assertTrue(gbk.contains(ZH), gbk);
+        String eucKr = convert("cjk-declared-euckr.html",
+                page("<meta charset=\"EUC-KR\">", KO, "EUC-KR")).text();
+        assertTrue(eucKr.contains(KO), eucKr);
+        String alias = convert("cjk-declared-alias.html",
+                page("<meta charset=\"gb_2312-80\">",
+                        "\u8fd9\u4e2a\u5546\u54c1\u7684\u4ef7\u683c\u662f\u20ac100\u3002" + ZH, "GBK")).text();
+        assertTrue(alias.contains(ZH), alias);
+        assertTrue(convert("cjk-bare-sjis.html", page("", JP, "Shift_JIS")).text().contains(JP));
+        assertTrue(convert("cjk-bare-gbk.html", page("", ZH, "GBK")).text().contains(ZH));
+        assertTrue(convert("cjk-bare-iso2022jp.html", page("", JP, "ISO-2022-JP")).text().contains(JP));
+        assertTrue(convert("cjk-bare-eucjp.html", page("", JP, "EUC-JP")).text().contains(JP));
+        assertTrue(convert("cjk-bare-euckr.html", page("", KO, "EUC-KR")).text().contains(KO));
+        assertTrue(convert("cjk-bare-big5.html",
+                page("", "\u7e41\u9ad4\u4e2d\u6587\u6e2c\u8a66\u6587\u672c\u3002\u6a5f\u5668\u5b78\u7fd2\u6b63\u5728\u6539\u8b8a\u4e16\u754c\u3002",
+                        "Big5")).text().contains("\u7e41\u9ad4\u4e2d\u6587\u6e2c\u8a66\u6587\u672c"));
+    }
+
+    @Test
+    void synthCjkEncodingsTrioConvertsAndItsCommittedOutputReadsTheSame() throws IOException {
+        Path in = dir.resolve("trio.html");
+        try (InputStream resource = getClass().getResourceAsStream("/synth/cjk-encodings/input.html")) {
+            assumeTrue(resource != null, "synth/cjk-encodings/input.html missing");
+            Files.copy(resource, in);
+        }
+        Path out = dir.resolve("trio.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        String text;
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            text = new PDFTextStripper().getText(doc);
+        }
+        assertTrue(text.contains(JP), text);
+        Path committed = dir.resolve("trio-committed.pdf");
+        try (InputStream resource = getClass().getResourceAsStream("/synth/cjk-encodings/output.pdf")) {
+            assumeTrue(resource != null, "synth/cjk-encodings/output.pdf missing");
+            Files.copy(resource, committed);
+        }
+        try (PDDocument doc = Loader.loadPDF(committed.toFile())) {
+            assertTrue(new PDFTextStripper().getText(doc).contains(JP));
+        }
     }
 
     @Test

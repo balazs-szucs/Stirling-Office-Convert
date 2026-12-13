@@ -285,6 +285,41 @@ class EpubToPdfTest {
     }
 
     @Test
+    void chaptersReadInLegacyCjkEncodingsDeclaredOrSniffed() throws IOException {
+        String jp = "\u3053\u308c\u306f\u65e5\u672c\u8a9e\u306e\u30c6\u30b9\u30c8\u30c6\u30ad\u30b9\u30c8\u3067\u3059\u3002"
+                + "\u6a5f\u68b0\u5b66\u7fd2\u306f\u4e16\u754c\u3092\u5909\u3048\u3066\u3044\u307e\u3059\u3002";
+        String zh = "\u4e2d\u6587\u6d4b\u8bd5\u6587\u672c\u3002\u673a\u5668\u5b66\u4e60\u6b63\u5728\u6539\u53d8\u4e16\u754c\uff0c"
+                + "\u81ea\u7136\u8bed\u8a00\u5904\u7406\u9700\u8981\u5927\u91cf\u6570\u636e\u3002";
+        String ko = "\uc774\uac83\uc740 \ud55c\uad6d\uc5b4 \ud14c\uc2a4\ud2b8 \ud14d\uc2a4\ud2b8\uc785\ub2c8\ub2e4. "
+                + "\uae30\uacc4 \ud559\uc2b5\uc774 \uc138\uacc4\ub97c \ubc14\uafb8\uace0 \uc788\uc2b5\ub2c8\ub2e4.";
+        java.nio.charset.Charset gbk = java.nio.charset.Charset.forName("GBK");
+        String declaredGbk = converted("cjk-gbk", single(("<?xml version=\"1.0\" encoding=\"GBK\"?><html "
+                + "xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>" + zh.repeat(3) + "</p></body></html>")
+                .getBytes(gbk), "x", Map.of(), ""));
+        assertTrue(declaredGbk.contains(zh), declaredGbk);
+        String declaredAlias = converted("cjk-gbk-alias", single(("<?xml version=\"1.0\" encoding=\"gb_2312-80\"?>"
+                + "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>\u20ac100 " + zh.repeat(3)
+                + "</p></body></html>").getBytes(gbk), "x", Map.of(), ""));
+        assertTrue(declaredAlias.contains(zh), declaredAlias);
+        String declaredSjis = converted("cjk-sjis", single(("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
+                + "<meta charset=\"Shift_JIS\"/></head><body><p>" + jp.repeat(3) + "</p></body></html>")
+                .getBytes(java.nio.charset.Charset.forName("Shift_JIS")), "x", Map.of(), ""));
+        assertTrue(declaredSjis.contains(jp), declaredSjis);
+        String bareSjis = converted("cjk-bare-sjis", single(("<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>"
+                + jp.repeat(3) + "</p></body></html>")
+                .getBytes(java.nio.charset.Charset.forName("Shift_JIS")), "x", Map.of(), ""));
+        assertTrue(bareSjis.contains(jp), bareSjis);
+        String bareEucKr = converted("cjk-bare-euckr", single(("<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>"
+                + ko.repeat(3) + "</p></body></html>")
+                .getBytes(java.nio.charset.Charset.forName("EUC-KR")), "x", Map.of(), ""));
+        assertTrue(bareEucKr.contains(ko), bareEucKr);
+        String bareIso2022Jp = converted("cjk-bare-iso2022jp", single(
+                ("<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>" + jp.repeat(3) + "</p></body></html>")
+                        .getBytes(java.nio.charset.Charset.forName("ISO-2022-JP")), "x", Map.of(), ""));
+        assertTrue(bareIso2022Jp.contains(jp), bareIso2022Jp);
+    }
+
+    @Test
     void htmlzBooksConvertWithTheirPictures() throws IOException {
         Path in = dir.resolve("book.htmlz");
         try (OutputStream os = Files.newOutputStream(in); ZipOutputStream zip = new ZipOutputStream(os)) {

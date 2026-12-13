@@ -64,6 +64,22 @@ class TextToPdfTest {
     }
 
     @Test
+    void legacyCjkTextPrintsInItsOwnScript() throws IOException {
+        String zh = "\u4e2d\u6587\u6d4b\u8bd5\u6587\u672c\u3002\u673a\u5668\u5b66\u4e60\u6b63\u5728\u6539\u53d8\u4e16\u754c\uff0c"
+                + "\u81ea\u7136\u8bed\u8a00\u5904\u7406\u9700\u8981\u5927\u91cf\u6570\u636e\u3002\n";
+        String gbk = convert("cjk-gbk.txt", zh.getBytes(java.nio.charset.Charset.forName("GBK")), 0).text();
+        assertTrue(gbk.contains("\u4e2d\u6587\u6d4b\u8bd5\u6587\u672c"), gbk);
+        String jp = "\u3053\u308c\u306f\u65e5\u672c\u8a9e\u306e\u30c6\u30b9\u30c8\u30c6\u30ad\u30b9\u30c8\u3067\u3059\u3002"
+                + "\u6a5f\u68b0\u5b66\u7fd2\u306f\u4e16\u754c\u3092\u5909\u3048\u3066\u3044\u307e\u3059\u3002\n";
+        String sjis = convert("cjk-sjis.txt", jp.getBytes(java.nio.charset.Charset.forName("Shift_JIS")), 0).text();
+        assertTrue(sjis.contains("\u3053\u308c\u306f\u65e5\u672c\u8a9e"), sjis);
+        String ko = "\uc774\uac83\uc740 \ud55c\uad6d\uc5b4 \ud14c\uc2a4\ud2b8 \ud14d\uc2a4\ud2b8\uc785\ub2c8\ub2e4. "
+                + "\uae30\uacc4 \ud559\uc2b5\uc774 \uc138\uacc4\ub97c \ubc14\uafb8\uace0 \uc788\uc2b5\ub2c8\ub2e4.\n";
+        String eucKr = convert("cjk-euckr.txt", ko.getBytes(java.nio.charset.Charset.forName("EUC-KR")), 0).text();
+        assertTrue(eucKr.contains("\uc774\uac83\uc740 \ud55c\uad6d\uc5b4"), eucKr);
+    }
+
+    @Test
     void formFeedsStartNewPages() throws IOException {
         Pdf p = convert("ff.txt", "one\ftwo\n\f\fthree\n");
         assertEquals(4, p.pages());

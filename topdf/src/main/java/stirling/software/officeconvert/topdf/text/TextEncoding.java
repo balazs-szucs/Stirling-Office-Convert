@@ -14,6 +14,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 
+import stirling.software.officeconvert.topdf.io.LegacyCharsets;
 import stirling.software.officeconvert.topdf.io.SourceFile;
 
 record TextEncoding(Charset charset, int bom) {
@@ -28,7 +29,7 @@ record TextEncoding(Charset charset, int bom) {
 
     private static final Charset UTF_32LE = Charset.forName("UTF-32LE");
 
-    private static final int SAMPLE = 4096;
+    private static final int SAMPLE = 16384;
 
     static TextEncoding detect(Path file) throws IOException {
         byte[] head;
@@ -43,9 +44,17 @@ record TextEncoding(Charset charset, int bom) {
         if (wide != null) {
             return new TextEncoding(wide, 0);
         }
-        try (InputStream in = new BufferedInputStream(SourceFile.open(file), 1 << 16)) {
-            return strictUtf8(in) ? new TextEncoding(StandardCharsets.UTF_8, 0) : new TextEncoding(singleByte(head), 0);
+        var iso2022 = LegacyCharsets.iso2022(head);
+        if (iso2022.isPresent()) {
+            return new TextEncoding(iso2022.get(), 0);
         }
+        try (InputStream in = new BufferedInputStream(SourceFile.open(file), 1 << 16)) {
+            if (strictUtf8(in)) {
+                return new TextEncoding(StandardCharsets.UTF_8, 0);
+            }
+        }
+        var legacy = LegacyCharsets.sniff(head);
+        return new TextEncoding(legacy.isPresent() ? legacy.get() : singleByte(head), 0);
     }
 
     static Charset singleByte(byte[] h) {

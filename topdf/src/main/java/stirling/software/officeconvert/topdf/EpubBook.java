@@ -26,6 +26,7 @@ import org.jsoup.parser.Parser;
 import stirling.software.officeconvert.topdf.html.HtmlDocument;
 import stirling.software.officeconvert.topdf.html.HtmlRefs;
 import stirling.software.officeconvert.topdf.io.InterruptibleChars;
+import stirling.software.officeconvert.topdf.io.LegacyCharsets;
 
 final class EpubBook {
 
@@ -292,19 +293,16 @@ final class EpubBook {
         if (n >= 4 && bytes[0] == 0 && bytes[1] == '<') {
             return new String(bytes, StandardCharsets.UTF_16BE);
         }
-        Matcher m = DECLARED.matcher(new String(bytes, 0, Math.min(n, 2048), StandardCharsets.ISO_8859_1));
+        Matcher m = DECLARED.matcher(new String(bytes, 0, Math.min(n, 8192), StandardCharsets.ISO_8859_1));
         if (m.find()) {
             String name = m.group(1) != null ? m.group(1) : m.group(2);
-            try {
-                Charset charset = Charset.forName(name);
-                if (!charset.equals(StandardCharsets.UTF_8) && !name.toLowerCase(Locale.ROOT).startsWith("utf-16")) {
-                    return new String(bytes, charset);
-                }
-            } catch (IllegalArgumentException e) {
-                return new String(bytes, StandardCharsets.UTF_8);
+            Charset charset = LegacyCharsets.resolveDeclared(name);
+            if (charset != null && !name.trim().toLowerCase(Locale.ROOT).startsWith("utf-16")) {
+                return new String(bytes, charset);
             }
         }
-        return new String(bytes, StandardCharsets.UTF_8);
+        var legacy = LegacyCharsets.sniff(bytes);
+        return new String(bytes, legacy.isPresent() ? legacy.get() : StandardCharsets.UTF_8);
     }
 
     private static final String IDPF_FONTS = "http://www.idpf.org/2008/embedding";
