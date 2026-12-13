@@ -1859,6 +1859,7 @@ final class Flow {
         }
         String text = look.transform(raw);
         RunStyle style = look.run();
+        RunStyle spaceStyle = look.wordSpacing() == 0 ? style : look.wordRun();
         int from = 0;
         for (int i = 0; i <= text.length(); i++) {
             char c = i < text.length() ? text.charAt(i) : '\n';
@@ -1866,7 +1867,7 @@ final class Flow {
             boolean tab = c == '\t' && keepSpaces;
             if (i == text.length() || lineEnd || tab) {
                 if (i > from) {
-                    inline(new Inline.Text(text.substring(from, i), style, link, -1), look);
+                    inlineText(text, from, i, style, spaceStyle, look);
                 }
                 if (lineEnd) {
                     inline(new Inline.Break(), look);
@@ -1879,6 +1880,28 @@ final class Flow {
         }
         if (!text.isEmpty()) {
             lastSpace = text.endsWith(" ") || text.endsWith("\n");
+        }
+    }
+
+    // Word-spacing is extra spacing on space (and NBSP) glyphs only, so those runs carry it
+    // as character spacing while the words around them keep plain letter-spacing.
+    private void inlineText(String text, int from, int to, RunStyle style, RunStyle spaceStyle, Look look)
+            throws IOException {
+        if (style == spaceStyle) {
+            inline(new Inline.Text(text.substring(from, to), style, link, -1), look);
+            return;
+        }
+        int start = from;
+        for (int i = from; i <= to; i++) {
+            boolean boundary = i == to;
+            boolean space = !boundary && (text.charAt(i) == ' ' || text.charAt(i) == '\u00A0');
+            boolean inSpaces = text.charAt(start) == ' ' || text.charAt(start) == '\u00A0';
+            if (boundary || space != inSpaces) {
+                if (i > start) {
+                    inline(new Inline.Text(text.substring(start, i), inSpaces ? spaceStyle : style, link, -1), look);
+                }
+                start = i;
+            }
         }
     }
 
@@ -1924,6 +1947,7 @@ final class Flow {
         Frame f = blockFrame;
         Paragraph p = new Paragraph();
         p.align = l.visualAlign();
+        p.alignLast = "auto".equals(l.alignLast) ? null : l.alignLast;
         p.indentLeft = f.left();
         p.indentRight = f.right();
         p.indentFirst = l.textIndent;

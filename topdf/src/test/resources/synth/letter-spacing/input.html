@@ -1,0 +1,66 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body{margin:0}
+.mono{font-family:monospace;font-size:20px;white-space:nowrap}
+.no{letter-spacing:0;word-spacing:0}
+</style></head><body>
+<!-- Group A: letter-spacing values. Marker span resets spacing so the line can be found. -->
+<div class="mono"><span class="no">A01</span> <span style="letter-spacing:normal">WWWW</span></div>
+<div class="mono"><span class="no">A02</span> <span style="letter-spacing:2px">WWWW</span></div>
+<div class="mono"><span class="no">A03</span> <span style="letter-spacing:0.1em">WWWW</span></div>
+<div class="mono"><span class="no">A04</span> <span style="letter-spacing:10%">WWWW</span></div>
+<div class="mono"><span class="no">A05</span> <span style="letter-spacing:50%">WWWW</span></div>
+<div class="mono"><span class="no">A06</span> <span style="letter-spacing:-10%">WWWW</span></div>
+<div class="mono"><span class="no">A07</span> <span style="letter-spacing:-1px">WWWW</span></div>
+<div class="mono"><span class="no">A08</span> <span style="letter-spacing:calc(1px + 10%)">WWWW</span></div>
+<div class="mono"><span class="no">A09</span> <span style="letter-spacing:40px">WWWW</span></div>
+<div class="mono"><span class="no">A10</span> <span style="letter-spacing:min(3px, 10%)">WWWW</span></div>
+<div class="mono"><span class="no">A11</span> <span style="letter-spacing:2pt">WWWW</span></div>
+<div class="mono"><span class="no">A12</span> <span style="letter-spacing:calc(25%)">WWWW</span></div>
+<div style="font-family:monospace;font-size:40px;letter-spacing:4px"><div class="mono"><span class="no">A13</span> <span style="letter-spacing:2">WWWW</span></div></div>
+<div style="font-family:monospace;font-size:40px;letter-spacing:4px"><div class="mono"><span class="no">A14</span> <span style="letter-spacing:banana">WWWW</span></div></div>
+<div style="font-family:monospace;font-size:40px;letter-spacing:4px"><div class="mono"><span class="no">A15</span> <span style="letter-spacing:inherit">WWWW</span></div></div>
+<div style="font-family:monospace;font-size:40px;letter-spacing:4px"><div class="mono"><span class="no">A16</span> <span style="letter-spacing:unset">WWWW</span></div></div>
+<div style="font-family:monospace;font-size:40px;letter-spacing:4px"><div class="mono"><span class="no">A17</span> <span style="letter-spacing:normal">WWWW</span></div></div>
+<div style="font-family:monospace;font-size:40px;letter-spacing:4px"><div class="mono"><span class="no">A18</span> <span style="letter-spacing:initial">WWWW</span></div></div>
+<div style="font-family:monospace;font-size:40px;letter-spacing:10%"><div class="mono"><span class="no">A19</span> <span style="font-size:10px">WWWW</span></div></div>
+<div style="font-family:monospace;font-size:10px;letter-spacing:99px"><div class="mono"><span class="no">A20</span> <span style="font-size:40px;letter-spacing:10%">WWWW</span></div></div>
+<div class="mono"><span class="no">A21</span> <span style="font-size:40px">WWWW</span></div>
+<div class="mono"><span class="no">A22</span> <span style="font-size:10px;letter-spacing:0.2em">WWWW</span></div>
+<div class="mono"><span class="no">A23</span> <span style="font-size:10px">WWWW</span></div>
+<div style="font-family:monospace;font-size:40px;letter-spacing:10%"><div class="mono"><span class="no">A24</span> <span style="font-size:20px;letter-spacing:20%">WWWW</span></div></div>
+<!-- Group B: word-spacing -->
+<div class="mono"><span class="no">B01</span> <span>WW WW</span></div>
+<div class="mono"><span class="no">B02</span> <span style="word-spacing:3px">WW WW</span></div>
+<div class="mono"><span class="no">B03</span> <span style="word-spacing:50%">WW WW</span></div>
+<div class="mono"><span class="no">B04</span> <span style="word-spacing:-1px">WW WW</span></div>
+<div class="mono"><span class="no">B05</span> <span style="letter-spacing:2px;word-spacing:3px">W W</span></div>
+<div class="mono"><span class="no">B06</span> <span style="letter-spacing:2px">W W</span></div>
+<div class="mono"><span class="no">B07</span> <span style="word-spacing:5px">W&nbsp;W</span></div>
+<div style="font-family:monospace;font-size:20px;word-spacing:4px"><div class="mono"><span class="no">B08</span> <span style="word-spacing:banana">WW WW</span></div></div>
+<!-- Group C: alignment includes trailing letter-spacing -->
+<div style="font-family:monospace;font-size:20px;width:200px;text-align:center"><span class="no">C01</span> <span>WWWW</span></div>
+<div style="font-family:monospace;font-size:20px;width:200px;text-align:center"><span class="no">C02</span> <span style="letter-spacing:10px">WWWW</span></div>
+<div style="font-family:monospace;font-size:20px;width:200px;text-align:right"><span class="no">C03</span> <span>WWWW</span></div>
+<div style="font-family:monospace;font-size:20px;width:200px;text-align:right"><span class="no">C04</span> <span style="letter-spacing:10px">WWWW</span></div>
+<!-- Group D: justification and text-align-last (200px column) -->
+<div style="font-family:monospace;font-size:20px;width:200px;text-align:justify"><span class="no">D01</span> WW WW WW WW WW WW WW WW WW WW WW WW WW WW WW</div>
+<div style="font-family:monospace;font-size:20px;width:200px;text-align:justify;letter-spacing:1px;word-spacing:2px"><span class="no">D02</span> WW WW WW WW WW WW WW WW WW WW WW WW WW WW WW</div>
+<div style="font-family:monospace;font-size:20px;width:200px;text-align:justify;text-align-last:center"><span class="no">D03</span> WW WW WW WW WW WW WW WW WW WW WW WW WW WW WW</div>
+<div style="font-family:monospace;font-size:20px;width:200px;text-align:justify;text-align-last:right"><span class="no">D04</span> WW WW WW WW WW WW WW WW WW WW WW WW WW WW WW</div>
+<div style="font-family:monospace;font-size:20px;width:200px;text-align:justify;text-align-last:justify"><span class="no">D05</span> WW WW WW WW WW WW WW WW WW WW WW WW WW WW WW</div>
+<div style="font-family:monospace;font-size:20px;width:200px;text-align:justify"><span class="no">D06</span> WW WW WW<br>WW WW</div>
+<div style="font-family:monospace;font-size:20px;width:200px;text-align:justify;text-align-last:center"><span class="no">D07</span> WW WW WW<br>WW WW</div>
+<div style="font-family:monospace;font-size:20px;width:200px;text-align:left;text-align-last:center"><span class="no">D08</span> WW WW WW WW WW WW WW WW WW WW WW WW WW WW WW</div>
+<!-- Group E: inline span letter-spacing -->
+<div class="mono"><span class="no">E01</span> WW<span style="letter-spacing:10px">WW</span>WW</div>
+<!-- Group F: SVG text -->
+<svg width="300" height="90" viewBox="0 0 300 90">
+<text x="100" y="20" text-anchor="middle" font-size="20" font-family="monospace" letter-spacing="10px">WWWW</text>
+<text x="100" y="50" text-anchor="middle" font-size="20" font-family="monospace">WWWW</text>
+<text x="0" y="80" font-size="20" font-family="monospace" letter-spacing="10%">WWWW</text>
+</svg>
+<svg width="300" height="30" viewBox="0 0 300 30">
+<text x="0" y="20" font-size="20" font-family="monospace" letter-spacing="4px"><tspan letter-spacing="banana">WWWW</tspan><tspan letter-spacing="2">WWWW</tspan></text>
+</svg>
+</body></html>

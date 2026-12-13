@@ -34,6 +34,8 @@ public final class Paragraph implements Block {
     public final List<TabStop> tabs = new ArrayList<>();
     public String style = "Normal";
     public Align align = Align.LEFT;
+    /** text-align-last (left/right/center/justify/start/end), or null for auto. */
+    public String alignLast;
     public float indentLeft;
     public float indentRight;
     public float indentFirst;

@@ -151,8 +151,16 @@ final class BodyXml {
             case JUSTIFY -> "both";
             default -> p.bidi ? "right" : "left";
         };
-        if (jc != null) {
-            sb.append("<w:jc w:val=\"").append(jc).append("\"/>");
+        String alignLast = alignLast(p);
+        if (jc != null || alignLast != null) {
+            sb.append("<w:jc");
+            if (jc != null) {
+                sb.append(" w:val=\"").append(jc).append('"');
+            }
+            if (alignLast != null) {
+                sb.append(" so:alignLast=\"").append(alignLast).append('"');
+            }
+            sb.append("/>");
         }
         if (p.markStyle != null) {
             StringBuilder rpr = new StringBuilder();
@@ -181,6 +189,16 @@ final class BodyXml {
             sb.append("</w:sdtContent></w:sdt>");
         }
         sb.append("</w:p>");
+    }
+
+    private static String alignLast(Paragraph p) {
+        if (p.alignLast == null) {
+            return null;
+        }
+        return switch (p.alignLast) {
+            case "left", "right", "center", "justify", "start", "end" -> p.alignLast;
+            default -> null;
+        };
     }
 
     private static int clampTwips(float pt) {

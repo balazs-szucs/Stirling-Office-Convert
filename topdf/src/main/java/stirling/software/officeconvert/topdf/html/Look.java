@@ -17,6 +17,8 @@ final class Look {
 
     private static final Pattern PLAIN_NUMBER = Pattern.compile("[0-9]*[.]?[0-9]+");
 
+    private static final Pattern SIGNED_NUMBER = Pattern.compile("[+-]?[0-9]*[.]?[0-9]+");
+
     private static final Pattern WEIGHT = Pattern.compile("[0-9]{1,4}");
 
     private static final Pattern RELATIVE = Pattern.compile("[0-9]*[.]?[0-9]+(em|%)");
@@ -38,6 +40,12 @@ final class Look {
     int vertAlign;
     boolean smallCaps;
     float spacing;
+    // A percentage letter-spacing is inherited as a percentage of each element's own font-size,
+    // so the used spacing is spacing + spacingPct * size (likewise for word-spacing)
+    float spacingPct;
+    float wordSpacing;
+    float wordSpacingPct;
+    String alignLast = "auto";
     Paragraph.Align align = Paragraph.Align.LEFT;
     boolean alignFixed;
     float lineMultiple;
@@ -75,6 +83,10 @@ final class Look {
         l.vertAlign = vertAlign;
         l.smallCaps = smallCaps;
         l.spacing = spacing;
+        l.spacingPct = spacingPct;
+        l.wordSpacing = wordSpacing;
+        l.wordSpacingPct = wordSpacingPct;
+        l.alignLast = alignLast;
         l.align = align;
         l.alignFixed = alignFixed;
         l.lineMultiple = lineMultiple;
@@ -166,8 +178,13 @@ final class Look {
             };
         }
         if ((v = d.get("letter-spacing")) != null) {
-            Float pt = Css.length(v, l.size, l.size);
-            l.spacing = pt == null ? 0 : Math.max(-20, Math.min(20, pt));
+            l.spacing(v, false);
+        }
+        if ((v = d.get("word-spacing")) != null) {
+            l.spacing(v, true);
+        }
+        if ((v = d.get("text-align-last")) != null) {
+            l.applyAlignLast(v);
         }
         if ((v = d.get("text-align")) != null) {
             l.align = align(v, align);
@@ -235,6 +252,75 @@ final class Look {
         if (pt != null && pt > 0) {
             l.linePoints = pt;
             l.lineMultiple = 0;
+        }
+    }
+
+    /**
+     * letter-spacing / word-spacing: {@code normal}, a length, or a percentage of the element's own
+     * font-size. A percentage part is kept as a percentage (inherited percentages re-resolve per
+     * element); anything the value cannot be decomposed into stays an absolute length. Invalid
+     * declarations (including a unitless non-zero number) are dropped, leaving the inherited value.
+     */
+    private void spacing(String v, boolean word) {
+        String t = v.strip().toLowerCase(Locale.ROOT);
+        switch (t) {
+            case "normal", "initial", "revert", "revert-layer" -> setSpacing(word, 0, 0);
+            case "inherit", "unset" -> {
+            }
+            default -> {
+                if (SIGNED_NUMBER.matcher(t).matches()) {
+                    if (Float.parseFloat(t) == 0) {
+                        setSpacing(word, 0, 0);
+                    }
+                    return;
+                }
+                Float abs = Css.length(t, size, 0);
+                Float one = Css.length(t, size, size);
+                Float two = Css.length(t, size, 2 * size);
+                if (abs == null || one == null || two == null) {
+                    return;
+                }
+                boolean viewport = t.contains("vw") || t.contains("vh") || t.contains("vmin")
+                        || t.contains("vmax");
+                float tolerance = 0.001f * Math.max(1f, Math.abs(one));
+                if (viewport || size <= 0 || Math.abs(two - one - (one - abs)) > tolerance) {
+                    setSpacing(word, one, 0);
+                } else {
+                    setSpacing(word, abs, (one - abs) / size);
+                }
+            }
+        }
+    }
+
+    private void setSpacing(boolean word, float abs, float pct) {
+        if (word) {
+            wordSpacing = abs;
+            wordSpacingPct = pct;
+        } else {
+            spacing = abs;
+            spacingPct = pct;
+        }
+    }
+
+    float letterSpacing() {
+        return clampSpacing(spacing + size * spacingPct);
+    }
+
+    float wordSpacing() {
+        return clampSpacing(wordSpacing + size * wordSpacingPct);
+    }
+
+    private static float clampSpacing(float v) {
+        return Math.max(-14_400f, Math.min(14_400f, v));
+    }
+
+    private void applyAlignLast(String v) {
+        String t = v.strip().toLowerCase(Locale.ROOT);
+        switch (t) {
+            case "left", "right", "center", "justify", "start", "end" -> alignLast = t;
+            case "auto", "initial", "revert", "revert-layer" -> alignLast = "auto";
+            default -> {
+            }
         }
     }
 
@@ -427,8 +513,20 @@ final class Look {
     }
 
     RunStyle run() {
-        return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false, spacing, 100,
-                smallCaps);
+        return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false,
+                letterSpacing(), 100, smallCaps);
+    }
+
+    /** A run of spaces / NBSPs: word-spacing is extra character spacing on the space glyphs only. */
+    RunStyle wordRun() {
+        RunStyle r = run();
+        float extra = wordSpacing();
+        if (extra == 0) {
+            return r;
+        }
+        return new RunStyle(r.font(), r.size(), r.bold(), r.italic(), r.underline(), r.strike(), r.rgb(),
+                r.highlight(), r.vertAlign(), r.symbol(), letterSpacing() + extra, r.scale(), r.smallCaps(),
+                r.border(), r.lineHeight(), r.math());
     }
 
     String transform(String text) {

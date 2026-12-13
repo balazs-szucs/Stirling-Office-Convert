@@ -117,7 +117,7 @@ final class Controls {
         Paragraph shown = new Paragraph();
         shown.align = look.align == Paragraph.Align.JUSTIFY ? Paragraph.Align.LEFT : look.align;
         RunStyle style = new RunStyle(look.font, look.size, look.bold, look.italic, look.underline, look.strike,
-                look.color, -1, 0, false, look.spacing, 100, look.smallCaps);
+                look.color, -1, 0, false, look.letterSpacing(), 100, look.smallCaps);
         shown.markStyle = style;
         if (bottomOnly) {
             shown.borderBottom = borders[2].width();
@@ -451,7 +451,7 @@ final class Controls {
         float widest = 0;
         for (String line : text.split("\n")) {
             float measured = Glyphs.measured(line, look.size, look.font, look.bold, look.italic);
-            widest = Math.max(widest, measured > 0 ? measured + look.spacing * line.codePointCount(0, line.length())
+            widest = Math.max(widest, measured > 0 ? measured + look.letterSpacing() * line.codePointCount(0, line.length())
                     : Math.max(textWidth(line, look.size), drawnWidth(line, look)));
         }
         return widest;

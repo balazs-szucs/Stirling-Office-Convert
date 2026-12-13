@@ -100,8 +100,11 @@ final class SvgStyle {
             if (k.equals("dominant-baseline") && (lower.strip().equals("no-change") || lower.strip().equals("reset-size"))) {
                 continue;
             }
-            if (lower.equals("initial")) {
+            String keyword = lower.strip();
+            if (keyword.equals("initial") || keyword.equals("revert") || keyword.equals("revert-layer")) {
                 v = INITIAL.getOrDefault(k, "");
+            } else if ((k.equals("letter-spacing") || k.equals("word-spacing")) && !validSpacing(lower)) {
+                continue;
             } else if ((k.equals("fill") || k.equals("stroke")) && !validPaint(lower)) {
                 continue;
             } else if (k.equals("font-weight") && (lower.strip().equals("bolder") || lower.strip().equals("lighter"))) {
@@ -152,6 +155,22 @@ final class SvgStyle {
         }
         float px = SvgDraw.length(s, parent, 0, Float.NaN);
         return Float.isFinite(px) && px >= 0 ? px : parent;
+    }
+
+    // A letter/word-spacing that is not a length or percentage is dropped, keeping the inherited value.
+    // A bare number is a length in user units, as browsers parse it for SVG.
+    private static boolean validSpacing(String v) {
+        String s = v.strip();
+        if (s.isEmpty()) {
+            return false;
+        }
+        if (s.equals("normal")) {
+            return true;
+        }
+        if (s.startsWith("calc(") || s.startsWith("min(") || s.startsWith("max(") || s.startsWith("clamp(")) {
+            return Css.length(s, 16, 16) != null;
+        }
+        return Float.isFinite(SvgDraw.length(s, 16, 16, Float.NaN));
     }
 
     static boolean validPaint(String v) {

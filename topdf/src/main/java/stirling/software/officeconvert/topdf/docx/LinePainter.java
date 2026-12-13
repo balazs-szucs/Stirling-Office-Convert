@@ -48,6 +48,26 @@ final class LinePainter {
         if (free <= 0.01f) {
             return;
         }
+        // text-align-last replaces the paragraph alignment on the last line and on lines
+        // ending at a forced break; "auto" (absent) leaves the alignment below in charge
+        String last = pp.alignLast;
+        if (last != null && (line.last() || forced(line.breakType))) {
+            if (rtl) {
+                last = switch (last) {
+                    case "left", "start" -> "right";
+                    case "right", "end" -> "left";
+                    default -> last;
+                };
+            }
+            switch (last) {
+                case "center" -> shift(line, free / 2);
+                case "right", "end" -> shift(line, free);
+                case "justify" -> justify(line, free, false);
+                default -> {
+                }
+            }
+            return;
+        }
         switch (jc) {
             case "center" -> shift(line, free / 2);
             case "right", "end" -> shift(line, free);
@@ -66,6 +86,11 @@ final class LinePainter {
             default -> {
             }
         }
+    }
+
+    private static boolean forced(String breakType) {
+        return "textWrapping".equals(breakType) || "page".equals(breakType) || "column".equals(breakType)
+                || "clear".equals(breakType);
     }
 
     private static void shift(Line line, float dx) {

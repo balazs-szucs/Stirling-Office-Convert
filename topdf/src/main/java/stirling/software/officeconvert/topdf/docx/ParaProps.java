@@ -15,6 +15,7 @@ final class ParaProps {
 
     String styleId;
     String jc;
+    String alignLast;
     Float indLeft;
     Float indRight;
     Float indFirst;
@@ -65,6 +66,7 @@ final class ParaProps {
             return;
         }
         jc = o.jc != null ? o.jc : jc;
+        alignLast = o.alignLast != null ? o.alignLast : alignLast;
         indLeft = o.indLeft != null ? o.indLeft : indLeft;
         indRight = o.indRight != null ? o.indRight : indRight;
         indFirst = o.indFirst != null ? o.indFirst : indFirst;
@@ -144,7 +146,10 @@ final class ParaProps {
         for (XEl k : pPr.kids) {
             switch (k.name) {
                 case "w:pStyle" -> styleId = k.val();
-                case "w:jc" -> jc = k.val();
+                case "w:jc" -> {
+                    jc = k.val();
+                    alignLast = alignLast(k.attr("so:alignLast"));
+                }
                 case "w:ind" -> indent(k);
                 case "w:spacing" -> spacing(k);
                 case "w:contextualSpacing" -> contextualSpacing = Ooxml.on(k);
@@ -305,6 +310,16 @@ final class ParaProps {
 
     boolean hasBorders() {
         return visible(bdrTop) || visible(bdrBottom) || visible(bdrLeft) || visible(bdrRight) || visible(bdrBetween);
+    }
+
+    private static String alignLast(String v) {
+        if (v == null) {
+            return null;
+        }
+        return switch (v.strip()) {
+            case "left", "right", "center", "justify", "start", "end" -> v.strip();
+            default -> null;
+        };
     }
 
     private static Float autoSpaceEm(String v) {

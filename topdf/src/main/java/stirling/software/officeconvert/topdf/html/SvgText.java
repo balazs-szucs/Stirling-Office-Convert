@@ -464,6 +464,13 @@ final class SvgText {
         if (v.isEmpty() || v.equalsIgnoreCase("normal")) {
             return 0;
         }
+        String lower = v.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("calc(") || lower.startsWith("min(") || lower.startsWith("max(")
+                || lower.startsWith("clamp(")) {
+            // Css lengths are in points; SVG user units are CSS pixels (1pt = 4/3 units)
+            Float pt = Css.length(v, s.fontSize * 0.75f, s.fontSize * 0.75f);
+            return pt == null ? 0 : pt * 4f / 3f;
+        }
         return SvgDraw.length(v, s.fontSize, s.fontSize, 0);
     }
 
@@ -1065,13 +1072,29 @@ final class SvgText {
         }
         float min = Float.MAX_VALUE;
         float max = -Float.MAX_VALUE;
+        int lastKept = -1;
         for (int i = from; i <= to; i++) {
             Ch c = l.chars.get(i);
             if (c.skipped) {
                 continue;
             }
+            lastKept = i;
             min = Math.min(min, c.x);
             max = Math.max(max, c.x + c.advance);
+        }
+        // The trailing letter/word-spacing of the last glyph is part of the anchored width
+        if (lastKept >= 0) {
+            Ch c = l.chars.get(lastKept);
+            int head = lastKept;
+            while (head > from && l.chars.get(head).inUnit) {
+                head--;
+            }
+            Ch h = l.chars.get(head);
+            if (SvgDoc.lower(first.style.get("direction")).equals("rtl")) {
+                min = Math.min(min, h.x - extra(c));
+            } else {
+                max = Math.max(max, h.x + h.advance + extra(c));
+            }
         }
         if (min > max) {
             return;

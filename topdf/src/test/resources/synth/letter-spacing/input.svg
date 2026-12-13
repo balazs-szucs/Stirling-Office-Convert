@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120" viewBox="0 0 300 120">
+<text x="100" y="20" text-anchor="middle" font-size="20" font-family="monospace" letter-spacing="10px">WWWW</text>
+<text x="100" y="50" text-anchor="middle" font-size="20" font-family="monospace">WWWW</text>
+<text x="0" y="80" font-size="20" font-family="monospace" letter-spacing="10%">WWWW</text>
+<text x="0" y="110" font-size="20" font-family="monospace" letter-spacing="4px"><tspan letter-spacing="banana">WWWW</tspan><tspan letter-spacing="2">WWWW</tspan></text>
+</svg>
