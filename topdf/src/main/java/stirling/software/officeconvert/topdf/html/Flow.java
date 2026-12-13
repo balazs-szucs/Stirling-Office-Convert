@@ -2231,9 +2231,12 @@ final class Flow {
     private void table(Element e, Map<String, String> d, Look look, Frame frame, Paragraph.Align legacy, int depth)
             throws IOException {
         flush();
+        List<Element> captions = captionList(e);
         if (inCell && (paragraphsOnly || e.parents().stream().filter(p -> p.normalName().equals("table")).count() >= Table.MAX_NESTING
                 || HtmlTables.least(e, look) > frame.width())) {
+            emitCaptions(captions, false, d, look, frame, depth);
             nestedTable(e, look, frame, depth);
+            emitCaptions(captions, true, d, look, frame, depth);
             return;
         }
         if (HtmlTables.layoutOnly(e, d, ctx, look)) {
@@ -2246,6 +2249,7 @@ final class Flow {
             float slack = room - (margins < room ? Math.min(width, room - margins) : width);
             float left = StackedTables.stackIndent(e, d, look, legacy, room, slack);
             Frame inside = frame.inner(left, slack - left, fill == null ? -1 : fill);
+            emitCaptions(captions, false, d, look, inside, depth);
             for (Element tr : e.select(HtmlTables.ROW_QUERY)) {
                 for (Element cell : tr.select(HtmlTables.CELL_QUERY)) {
                     stackedCell = cell;
@@ -2253,27 +2257,85 @@ final class Flow {
                 }
             }
             flush();
+            if (emitCaptions(captions, true, d, look, inside, depth)) {
+                flush();
+            }
             return;
         }
         float em = look.size;
+        float bottomMargin = Math.max(0, BoxCss.length(d.get("margin-bottom"), em, frame.width()));
         margin(BoxCss.length(d.get("margin-top"), em, frame.width()));
         if (BoxCss.isPageBreak(d.get("break-before"))) {
             pendingBreak = true;
         }
         Table t = ctx.tables().table(e, d, look, frame, legacy, depth);
         if (t == null) {
+            boolean any = emitCaptions(captions, false, d, look, frame, depth);
+            any |= emitCaptions(captions, true, d, look, frame, depth);
+            if (any) {
+                flush();
+            }
             return;
         }
         boolean newPage = pendingBreak && !sectionStarted && !inCell;
-        pendingBreak = false;
-        sectionStarted = false;
-        if (pendingSpace > 0 && !newPage) {
-            spacer(pendingSpace, frame);
+        boolean topCaption = captions.stream().anyMatch(c -> !captionAtBottom(c, d, look));
+        int emittedBefore = emitted;
+        if (topCaption) {
+            // The caption is the first box of the table: it takes the table top margin and any page break already pending.
+            if (emitCaptions(captions, false, d, look, frame, depth)) {
+                flush();
+            }
         }
-        space(Math.max(0, BoxCss.length(d.get("margin-bottom"), em, frame.width())));
-        breakBefore(t, newPage, frame);
+        if (emitted == emittedBefore) {
+            pendingBreak = false;
+            sectionStarted = false;
+            if (pendingSpace > 0 && !newPage) {
+                spacer(pendingSpace, frame);
+            }
+            space(bottomMargin);
+            breakBefore(t, newPage, frame);
+        } else {
+            if (pendingSpace > 0) {
+                spacer(pendingSpace, frame);
+                space(0);
+            }
+            space(bottomMargin);
+            breakBefore(t, false, frame);
+        }
         ctx.count();
         emit(t);
+        if (emitCaptions(captions, true, d, look, frame, depth)) {
+            flush();
+        }
+    }
+
+    private static List<Element> captionList(Element table) {
+        List<Element> found = new ArrayList<>();
+        for (Element child : table.children()) {
+            if (child.normalName().equals("caption")) {
+                found.add(child);
+            }
+        }
+        return found;
+    }
+
+    private boolean captionAtBottom(Element caption, Map<String, String> tableDecl, Look look) {
+        String side = ctx.declared(caption, look).get("caption-side");
+        if (side == null || side.isBlank()) {
+            side = tableDecl.get("caption-side");
+        }
+        return side != null && side.strip().equalsIgnoreCase("bottom");
+    }
+
+    private boolean emitCaptions(List<Element> captions, boolean bottom, Map<String, String> tableDecl, Look look,
+            Frame frame, int depth) throws IOException {
+        int before = emitted;
+        for (Element caption : captions) {
+            if (captionAtBottom(caption, tableDecl, look) == bottom) {
+                element(caption, look, frame, depth + 1);
+            }
+        }
+        return emitted != before;
     }
 
     // A table nested past the limit: each row becomes a line, its cells side by side with their own formatting
