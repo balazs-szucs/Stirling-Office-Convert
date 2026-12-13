@@ -14,13 +14,16 @@ final class ShapeText {
     private ShapeText() {}
 
     // Classic WordArt (a VML text path, as in Word's watermarks) is set at the shape's height as its em size and its
-    // advance is stretched to the shape's width, the baseline where the font's Windows ascent puts it
+    // advance is stretched to the shape's width, the baseline where the font's Windows ascent puts it. A run that
+    // kerns does so at the size it is set at, the shape's height, and the stretch divides by the kerned advance
     static void wordArt(Drawing.WordArt a, float x, float y, float w, float h, List<Op> ops, Ctx ctx) {
         if (w <= 0 || h <= 0 || a.text().isEmpty()) {
             return;
         }
         FontFace face = ctx.fonts.face(a.family(), a.bold(), a.italic());
-        float advance = face.width(a.text(), SIZE);
+        boolean kern = a.kernAt() > 0 && h >= a.kernAt();
+        TextStyle base = TextStyle.of(face, SIZE).kerning(kern);
+        float advance = base.width(a.text());
         if (advance <= 0) {
             return;
         }
@@ -34,7 +37,7 @@ final class ShapeText {
         t.translate(x, y + h * ascent);
         t.scale(w / advance, h / SIZE);
         t.translate(-lead, 0);
-        TextStyle style = TextStyle.of(face, SIZE).color(a.fill());
+        TextStyle style = base.color(a.fill());
         ops.add(new Op.Group(0, 0, t, null, List.of(new Op.Text(0, 0, a.text(), style))));
     }
 }

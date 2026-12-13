@@ -69,8 +69,9 @@ final class Drawing {
 
     record Placeholder(String kind) implements Graphic {}
 
+    // kernAt: kern pairs from this set size in points, 0 when the run never kerns (a VML text path carries none)
     record WordArt(String text, String family, boolean bold, boolean italic, Color fill, float rotation, boolean flipH,
-            boolean flipV) implements Graphic {}
+            boolean flipV, float kernAt) implements Graphic {}
 
     record ChartGraphic(Chart chart) implements Graphic {}
 

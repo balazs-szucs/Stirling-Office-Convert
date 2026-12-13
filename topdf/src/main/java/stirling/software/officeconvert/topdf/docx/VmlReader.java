@@ -411,7 +411,7 @@ final class VmlReader {
         boolean bold = ts.getOrDefault("font-weight", "").startsWith("bold");
         boolean italic = "italic".equals(ts.get("font-style"));
         String flat = text.replace('\r', ' ').replace('\n', ' ').strip();
-        return new Drawing.WordArt(flat, family.isEmpty() ? "Arial" : family, bold, italic, fill, rot, fh, fv);
+        return new Drawing.WordArt(flat, family.isEmpty() ? "Arial" : family, bold, italic, fill, rot, fh, fv, 0);
     }
 
     private static float[] inset(String v) {
