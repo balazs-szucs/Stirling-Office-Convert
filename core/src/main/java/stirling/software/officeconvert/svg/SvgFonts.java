@@ -4,14 +4,18 @@ import java.awt.geom.GeneralPath;
 import java.awt.geom.Rectangle2D;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.fontbox.ttf.CmapLookup;
 import org.apache.fontbox.ttf.GlyphData;
@@ -36,13 +40,65 @@ final class SvgFonts {
 
     static final int MAX_CHECKED_GLYPHS = 65_536;
 
+    static final AtomicLong SUBSET_COMPUTATIONS = new AtomicLong();
+
+    static final AtomicLong PROGRAM_COMPUTATIONS = new AtomicLong();
+
+    static final int MAX_CACHED_SUBSETS = 64;
+
+    static final long MAX_CACHED_SUBSET_BYTES = 32L << 20;
+
     private static final List<String> KEEP_TABLES =
             List.of("head", "hhea", "loca", "maxp", "cvt ", "prep", "glyf", "hmtx", "fpgm", "name", "OS/2", "post", "cmap");
 
     private final FixedHtml.FontSource source;
     private final Map<Object, Face> faces = new HashMap<>();
+    private final Map<ProgramKey, Loaded> programs = new HashMap<>();
+    private final Map<SubsetKey, CachedSubset> subsets = new HashMap<>();
     private long bytes;
+    private long cachedSubsetBytes;
     private int checked;
+    private int nextProgram;
+
+    private record SubsetKey(int program, Set<Integer> used) {}
+
+    private static final class ProgramKey {
+        private final byte[] bytes;
+        private final int hash;
+
+        ProgramKey(byte[] bytes) {
+            this.bytes = bytes;
+            this.hash = Arrays.hashCode(bytes);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof ProgramKey key && Arrays.equals(bytes, key.bytes);
+        }
+    }
+
+    private record Loaded(TrueTypeFont font, CmapLookup cmap, float scale, int id) {}
+
+    private static final class CachedSubset {
+        private final byte[] bytes;
+        private String base64;
+
+        CachedSubset(byte[] bytes) {
+            this.bytes = bytes;
+        }
+
+        String base64() {
+            if (base64 == null) {
+                base64 = Base64.getEncoder().encodeToString(bytes);
+            }
+            return base64;
+        }
+    }
 
     SvgFonts(FixedHtml.FontSource source) {
         this.source = source;
@@ -59,16 +115,23 @@ final class SvgFonts {
         private final byte[] program;
         private final CmapLookup cmap;
         private final float scale;
+        private final int programId;
         private final Map<Long, Boolean> glyphs = new HashMap<>();
         final Set<Integer> used = new TreeSet<>();
 
         Face(PDFont font, String family, TrueTypeFont web, byte[] program, CmapLookup cmap, float scale) {
+            this(font, family, web, program, cmap, scale, -1);
+        }
+
+        Face(PDFont font, String family, TrueTypeFont web, byte[] program, CmapLookup cmap, float scale,
+                int programId) {
             this.font = font;
             this.family = family;
             this.web = web;
             this.program = program;
             this.cmap = cmap;
             this.scale = scale;
+            this.programId = programId;
             this.embedded = font.isEmbedded();
             this.fallback = FixedHtml.family(name(font)).replace("\"", "");
             String raw = name(font).toLowerCase(Locale.ROOT);
@@ -134,9 +197,37 @@ final class SvgFonts {
         }
 
         byte[] subset() {
+            CachedSubset cached = subsetEntry();
+            return cached == null ? null : cached.bytes;
+        }
+
+        CachedSubset subsetEntry() {
             if (used.isEmpty()) {
                 return null;
             }
+            SubsetKey key = programId < 0 ? null : new SubsetKey(programId, new TreeSet<>(used));
+            if (key != null) {
+                CachedSubset known = subsets.get(key);
+                if (known != null) {
+                    return known;
+                }
+            }
+            SUBSET_COMPUTATIONS.incrementAndGet();
+            byte[] computed = computeSubset();
+            if (computed == null) {
+                return null;
+            }
+            CachedSubset created = new CachedSubset(computed);
+            long charged = computed.length + ((computed.length + 2L) / 3) * 4;
+            if (key != null && subsets.size() < MAX_CACHED_SUBSETS
+                    && cachedSubsetBytes + charged <= MAX_CACHED_SUBSET_BYTES) {
+                subsets.put(key, created);
+                cachedSubsetBytes += charged;
+            }
+            return created;
+        }
+
+        private byte[] computeSubset() {
             try {
                 TTFSubsetter subsetter = new TTFSubsetter(web, KEEP_TABLES);
                 subsetter.addAll(used);
@@ -180,15 +271,22 @@ final class SvgFonts {
             if (ttf == null || ttf.length == 0 || ttf.length > MAX_FONT_BYTES || bytes + ttf.length > MAX_FONTS_BYTES) {
                 return new Face(font, family, null, null, null, 1);
             }
-            TrueTypeFont parsed = new TTFParser(true).parse(new RandomAccessReadBuffer(ttf));
-            CmapLookup cmap = parsed.getUnicodeCmapLookup(false);
-            if (cmap == null) {
-                parsed.close();
-                return new Face(font, family, null, null, null, 1);
+            ProgramKey programKey = new ProgramKey(ttf);
+            Loaded loaded = programs.get(programKey);
+            if (loaded == null) {
+                PROGRAM_COMPUTATIONS.incrementAndGet();
+                TrueTypeFont parsed = new TTFParser(true).parse(new RandomAccessReadBuffer(ttf));
+                CmapLookup cmap = parsed.getUnicodeCmapLookup(false);
+                if (cmap == null) {
+                    parsed.close();
+                    return new Face(font, family, null, null, null, 1);
+                }
+                int upem = parsed.getUnitsPerEm();
+                loaded = new Loaded(parsed, cmap, upem > 0 ? 1000f / upem : 1, nextProgram++);
+                programs.put(programKey, loaded);
             }
             bytes += ttf.length;
-            int upem = parsed.getUnitsPerEm();
-            return new Face(font, family, parsed, ttf, cmap, upem > 0 ? 1000f / upem : 1);
+            return new Face(font, family, loaded.font(), ttf, loaded.cmap(), loaded.scale(), loaded.id());
         } catch (IOException | RuntimeException e) {
             return new Face(font, family, null, null, null, 1);
         }
@@ -202,13 +300,13 @@ final class SvgFonts {
             if (!f.web() || seen.put(f.family, true) != null) {
                 continue;
             }
-            byte[] b = f.subset();
-            if (b == null || total + b.length > MAX_FONTS_BYTES) {
+            CachedSubset cached = f.subsetEntry();
+            if (cached == null || total + cached.bytes.length > MAX_FONTS_BYTES) {
                 continue;
             }
-            total += b.length;
+            total += cached.bytes.length;
             sb.append("@font-face{font-family:'").append(f.family).append("';src:url(data:font/ttf;base64,")
-                    .append(Base64.getEncoder().encodeToString(b)).append(") format('truetype')")
+                    .append(cached.base64()).append(") format('truetype')")
                     .append(f.bold ? ";font-weight:bold" : "").append(f.italic ? ";font-style:italic" : "").append("}\n");
         }
         return sb.toString();
@@ -221,8 +319,9 @@ final class SvgFonts {
     }
 
     void close() {
+        Set<TrueTypeFont> closed = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Face f : faces.values()) {
-            if (f.web != null) {
+            if (f.web != null && closed.add(f.web)) {
                 try {
                     f.web.close();
                 } catch (IOException ignored) {
@@ -231,6 +330,9 @@ final class SvgFonts {
             }
         }
         faces.clear();
+        programs.clear();
+        subsets.clear();
+        cachedSubsetBytes = 0;
     }
 
     static String name(PDFont font) {
