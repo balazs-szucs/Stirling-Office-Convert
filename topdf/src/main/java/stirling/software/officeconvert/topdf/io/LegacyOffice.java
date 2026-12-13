@@ -58,7 +58,9 @@ public final class LegacyOffice {
         }
         try (POIFSFileSystem fs = new POIFSFileSystem(file.toFile(), true)) {
             return fs.getRoot().hasEntryCaseInsensitive(POWERPOINT_STREAM);
-        } catch (RuntimeException e) {
+        } catch (InterruptedIOException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
             return false;
         }
     }

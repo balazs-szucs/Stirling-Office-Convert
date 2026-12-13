@@ -134,6 +134,14 @@ class OleThumbnailTest {
         Path junk = Files.write(dir.resolve("junk.vsd"), new byte[] {1, 2, 3});
         e = assertThrows(IOException.class, () -> OfficeToPdf.memoryEstimate(junk));
         assertTrue(e.getMessage().contains("Visio") && !e.getMessage().contains("not supported"), e.getMessage());
+        byte[] headerOnly = new byte[512];
+        System.arraycopy(new byte[] {(byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0, (byte) 0xA1, (byte) 0xB1, 0x1A,
+            (byte) 0xE1}, 0, headerOnly, 0, 8);
+        Path truncated = Files.write(dir.resolve("truncated.vsd"), headerOnly);
+        e = assertThrows(IOException.class, () -> OfficeToPdf.memoryEstimate(truncated));
+        assertTrue(e.getMessage().contains("Visio") && !e.getMessage().contains("blocksize"), e.getMessage());
+        e = assertThrows(IOException.class, () -> OfficeToPdf.convert(truncated, dir.resolve("truncated.pdf")));
+        assertTrue(e.getMessage().contains("Visio") && !e.getMessage().contains("blocksize"), e.getMessage());
         Path wordPerfect = Files.write(dir.resolve("letter.pub"), new byte[] {(byte) 0xFF, 'W', 'P', 'C', 16, 0, 0, 0,
             1, 10});
         e = assertThrows(IOException.class, () -> OfficeToPdf.memoryEstimate(wordPerfect));

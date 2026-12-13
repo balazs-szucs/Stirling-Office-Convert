@@ -2,6 +2,7 @@ package stirling.software.officeconvert.topdf.vsdx;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -47,6 +48,8 @@ public final class VsdxPackage {
 
     private static final String CUT = "Some shapes nested too deeply or too many were left out";
 
+    private static final String MISSING_PAGE = "A page in the drawing is missing its contents and was left blank";
+
     private static final long MAX_SLIDE_CHARS = 64L << 20;
 
     private static final long MAX_DRAWING_CHARS = 64L << 20;
@@ -90,13 +93,33 @@ public final class VsdxPackage {
     }
 
     public static Outcome write(Path source, OutputStream out) throws IOException {
-        try (OfficeZip zip = OfficeZip.open(source)) {
+        try (OfficeZip zip = open(source)) {
             return write(new Drawing(zip), new Parts(out));
+        }
+    }
+
+    // A package whose parts name no document at all is refused as the Visio drawing it claims to be,
+    // not as a generic Office package.
+    private static OfficeZip open(Path source) throws IOException {
+        try {
+            return OfficeZip.open(source);
+        } catch (InterruptedIOException e) {
+            throw e;
+        } catch (IOException e) {
+            if (e.getMessage() != null && e.getMessage().endsWith("it names no main document part")) {
+                throw new IOException("The Visio drawing has no document part", e);
+            }
+            throw e;
         }
     }
 
     private static Outcome write(Drawing drawing, Parts parts) throws IOException {
         List<String> warnings = new ArrayList<>();
+        for (Drawing.Page p : drawing.pages) {
+            if ((p.part() == null || !drawing.zip.exists(p.part())) && !warnings.contains(MISSING_PAGE)) {
+                warnings.add(MISSING_PAGE);
+            }
+        }
         List<Drawing.Page> printed = new ArrayList<>();
         for (Drawing.Page p : drawing.pages) {
             if (!p.background()) {

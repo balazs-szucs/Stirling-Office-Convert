@@ -28,6 +28,8 @@ public final class UnsupportedFormats {
                     + " from Publisher";
             case "vsd", "vss", "vst", "vsw" -> "The file is not a Visio 2003-2010 drawing that can be read; save the"
                     + " drawing as .vsdx or as PDF from Visio";
+            case "vsdx", "vsdm", "vssx", "vssm", "vstx", "vstm" -> "The file is not a Visio 2013 or later drawing that"
+                    + " can be read; save the drawing as PDF from Visio";
             case "vdx", "vsx", "vtx" -> "Visio XML drawings (.vdx, .vsx, .vtx) are not supported; save the drawing as"
                     + " .vsdx or as PDF from Visio";
             case "wk!", "wg1", "wg2" -> lotus();

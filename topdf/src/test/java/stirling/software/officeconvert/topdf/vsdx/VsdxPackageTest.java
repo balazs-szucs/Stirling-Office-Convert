@@ -328,6 +328,49 @@ class VsdxPackageTest {
     }
 
     @Test
+    void junkNamedAsVisioIsRefusedAsVisioAndAMissingPagePartIsWarned() throws IOException {
+        Path junk = Files.write(dir.resolve("junk.vsdx"), new byte[] {1, 2, 3});
+        IOException e = org.junit.jupiter.api.Assertions.assertThrows(IOException.class,
+                () -> OfficeToPdf.convert(junk, dir.resolve("junk.pdf")));
+        assertTrue(e.getMessage().contains("Visio 2013"), e.getMessage());
+        e = org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> OfficeToPdf.memoryEstimate(junk));
+        assertTrue(e.getMessage().contains("Visio 2013"), e.getMessage());
+        Path junkTemplate = Files.write(dir.resolve("junk.vstx"), new byte[] {9, 9, 9, 9});
+        e = org.junit.jupiter.api.Assertions.assertThrows(IOException.class,
+                () -> OfficeToPdf.convert(junkTemplate, dir.resolve("junk-template.pdf")));
+        assertTrue(e.getMessage().contains("Visio 2013"), e.getMessage());
+
+        Map<String, String> noMain = new LinkedHashMap<>();
+        noMain.put("[Content_Types].xml", "<Types xmlns='http://schemas.openxmlformats.org/package/2006/"
+                + "content-types'><Override PartName='/visio/document.xml' ContentType='application/vnd."
+                + "ms-visio.drawing.main+xml'/></Types>");
+        e = org.junit.jupiter.api.Assertions.assertThrows(IOException.class,
+                () -> OfficeToPdf.convert(file("nomain.vsdx", noMain), dir.resolve("nomain.pdf")));
+        assertTrue(e.getMessage().contains("Visio") && e.getMessage().contains("no document part"), e.getMessage());
+
+        Map<String, String> missingPage = drawing(INSTANCE, MASTER);
+        missingPage.remove("visio/pages/page1.xml");
+        Path missing = file("missing-page.vsdx", missingPage);
+        VsdxPackage.Outcome outcome = VsdxPackage.write(missing, new ByteArrayOutputStream());
+        assertTrue(outcome.lost(), outcome.warnings().toString());
+        assertTrue(outcome.warnings().stream().anyMatch(w -> w.contains("missing its contents")),
+                outcome.warnings().toString());
+        assertTrue(OfficeToPdf.convert(missing, dir.resolve("missing-page.pdf")).warnings().stream()
+                .anyMatch(w -> w.contains("missing its contents")));
+
+        Map<String, String> docx = new LinkedHashMap<>();
+        docx.put("[Content_Types].xml", "<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'>"
+                + "<Override PartName='/word/document.xml' ContentType='application/vnd.openxmlformats-officedocument."
+                + "wordprocessingml.document.main+xml'/></Types>");
+        docx.put("_rels/.rels", "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>"
+                + "<Relationship Id='rId1' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+                + "officeDocument' Target='word/document.xml'/></Relationships>");
+        docx.put("word/document.xml", "<w:document xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/"
+                + "main'><w:body><w:p><w:r><w:t>hi</w:t></w:r></w:p></w:body></w:document>");
+        assertEquals(1, OfficeToPdf.convert(file("named.vsdx", docx), dir.resolve("named.pdf")).pages());
+    }
+
+    @Test
     void roundsCornersByTheRoundingCell() throws IOException {
         String square = slide(pptx(file("s.vsdx", drawing(INSTANCE, MASTER))));
         assertFalse(square.contains("cubicBezTo"), square);
