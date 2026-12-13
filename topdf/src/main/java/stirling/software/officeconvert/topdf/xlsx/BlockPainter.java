@@ -52,6 +52,7 @@ final class BlockPainter {
             canvas.clipRect(-3, -3, (float) w + 6, (float) h + 6);
             fills(rows, cols);
             bars(rows, cols);
+            sparklines(rows, cols);
             if (gridlines) {
                 gridlines(rows, cols);
             }
@@ -150,6 +151,223 @@ final class BlockPainter {
         Fill fill = Fill.of(Gradient.linear((float) x0, 0, (float) (x0 + w), 0, List.of(
                 new Gradient.Stop(0, c), new Gradient.Stop(1, new Color(255, 255, 255)))));
         canvas.rect((float) x0, (float) y0, (float) w, (float) h, fill, Stroke.solid(0.5f, c));
+    }
+
+    // Sparklines sit in their cell over the fill, under any text that cell also holds
+    private void sparklines(Band rows, Band cols) throws IOException {
+        if (!grid.hasSparklines()) {
+            return;
+        }
+        for (int r = rows.first; r <= rows.last; r++) {
+            double y0 = rows.start(r);
+            double y1 = rows.end(r);
+            if (y1 <= y0) {
+                continue;
+            }
+            for (int c = cols.first; c <= cols.last; c++) {
+                Overlays.Spark s = grid.spark(r, c);
+                if (s == null) {
+                    continue;
+                }
+                double x0 = cols.start(c);
+                double x1 = cols.end(c);
+                if (x1 <= x0) {
+                    continue;
+                }
+                try {
+                    spark(s, x0, y0, x1, y1);
+                } catch (RuntimeException e) {
+                    failures++;
+                }
+            }
+        }
+    }
+
+    private void spark(Overlays.Spark s, double x0, double y0, double x1, double y1) throws IOException {
+        double[] v = s.values();
+        if ("zero".equals(s.emptyAs())) {
+            v = v.clone();
+            for (int i = 0; i < v.length; i++) {
+                if (!Double.isFinite(v[i])) {
+                    v[i] = 0;
+                }
+            }
+        }
+        double dataMin = Double.POSITIVE_INFINITY;
+        double dataMax = Double.NEGATIVE_INFINITY;
+        for (double d : v) {
+            if (Double.isFinite(d)) {
+                dataMin = Math.min(dataMin, d);
+                dataMax = Math.max(dataMax, d);
+            }
+        }
+        if (!Double.isFinite(dataMin)) {
+            return;
+        }
+        double px0 = x0 + 1.5;
+        double py0 = y0 + 1.5;
+        double pw = x1 - x0 - 3;
+        double ph = y1 - y0 - 3;
+        if (pw < 2 || ph < 2) {
+            return;
+        }
+        double min = s.manualMin() != null ? s.manualMin() : dataMin;
+        double max = s.manualMax() != null ? s.manualMax() : dataMax;
+        if (max < min) {
+            double t = min;
+            min = max;
+            max = t;
+        }
+        if (max == min) {
+            max += 0.5;
+            min -= 0.5;
+        }
+        switch (s.type()) {
+            case "column" -> columnSpark(s, v, px0, py0, pw, ph, min, max, dataMin, dataMax);
+            case "winloss" -> winLossSpark(s, v, px0, py0, pw, ph, dataMin, dataMax);
+            default -> lineSpark(s, v, px0, py0, pw, ph, min, max, dataMin, dataMax,
+                    "span".equals(s.emptyAs()));
+        }
+    }
+
+    private void lineSpark(Overlays.Spark s, double[] v, double x0, double y0, double w, double h,
+            double min, double max, double dataMin, double dataMax, boolean span) throws IOException {
+        int n = v.length;
+        int points = 0;
+        int previous = -1;
+        double lastX = 0;
+        double lastY = 0;
+        for (int i = 0; i < n; i++) {
+            if (!Double.isFinite(v[i])) {
+                continue;
+            }
+            points++;
+            double x = n == 1 ? x0 + w / 2 : x0 + w * i / (n - 1);
+            double y = y0 + h - (v[i] - min) / (max - min) * h;
+            if (previous >= 0 && (span || i == previous + 1)) {
+                canvas.line((float) lastX, (float) lastY, (float) x, (float) y,
+                        Stroke.solid((float) s.lineWeight(),
+                                pointColor(s, previous, v[previous], dataMin, dataMax)));
+            }
+            lastX = x;
+            lastY = y;
+            previous = i;
+        }
+        for (int i = 0; i < n; i++) {
+            if (!Double.isFinite(v[i])) {
+                continue;
+            }
+            Color marker = markerColor(s, i, v[i], dataMin, dataMax);
+            if (marker != null || points == 1) {
+                double x = n == 1 ? x0 + w / 2 : x0 + w * i / (n - 1);
+                double y = y0 + h - (v[i] - min) / (max - min) * h;
+                canvas.ellipse((float) (x - 1.5), (float) (y - 1.5), 3, 3,
+                        Fill.solid(marker != null ? marker : s.series()), null);
+            }
+        }
+    }
+
+    private void columnSpark(Overlays.Spark s, double[] v, double x0, double y0, double w, double h,
+            double min, double max, double dataMin, double dataMax) throws IOException {
+        int n = v.length;
+        double slot = w / n;
+        double barW = Math.max(1, slot * 0.8);
+        for (int i = 0; i < n; i++) {
+            if (!Double.isFinite(v[i])) {
+                continue;
+            }
+            double x = x0 + i * slot + (slot - barW) / 2;
+            double top;
+            double height;
+            if (min >= 0) {
+                double frac = max > 0 ? Math.max(0, Math.min(1, v[i] / max)) : 0;
+                height = frac * h;
+                top = y0 + h - height;
+            } else if (max <= 0) {
+                double frac = min < 0 ? Math.max(0, Math.min(1, v[i] / min)) : 0;
+                height = frac * h;
+                top = y0;
+            } else if (v[i] >= 0) {
+                double zero = y0 + h - (0 - min) / (max - min) * h;
+                height = max > 0 ? Math.max(0, Math.min(1, v[i] / max)) * (zero - y0) : 0;
+                top = zero - height;
+            } else {
+                double zero = y0 + h - (0 - min) / (max - min) * h;
+                height = min < 0 ? Math.max(0, Math.min(1, v[i] / min)) * (y0 + h - zero) : 0;
+                top = zero;
+            }
+            if (height > 0) {
+                canvas.rect((float) x, (float) top, (float) barW, (float) height,
+                        Fill.solid(pointColor(s, i, v[i], dataMin, dataMax)), null);
+            }
+        }
+    }
+
+    private void winLossSpark(Overlays.Spark s, double[] v, double x0, double y0, double w, double h,
+            double dataMin, double dataMax) throws IOException {
+        int n = v.length;
+        double slot = w / n;
+        double barW = Math.max(1, slot * 0.8);
+        double mid = y0 + h / 2;
+        for (int i = 0; i < n; i++) {
+            if (!Double.isFinite(v[i])) {
+                continue;
+            }
+            double x = x0 + i * slot + (slot - barW) / 2;
+            if (v[i] > 0) {
+                double height = dataMax > 0 ? v[i] / dataMax * (h / 2) : 0;
+                if (height > 0) {
+                    canvas.rect((float) x, (float) (mid - height), (float) barW, (float) height,
+                            Fill.solid(s.series()), null);
+                }
+            } else if (v[i] < 0) {
+                double height = dataMin < 0 ? v[i] / dataMin * (h / 2) : 0;
+                if (height > 0) {
+                    canvas.rect((float) x, (float) mid, (float) barW, (float) height,
+                            Fill.solid(s.negative()), null);
+                }
+            } else {
+                canvas.rect((float) x, (float) (mid - 0.5), (float) barW, 1, Fill.solid(s.series()), null);
+            }
+        }
+    }
+
+    private static Color pointColor(Overlays.Spark s, int i, double v, double dataMin, double dataMax) {
+        if (s.highShown() && v == dataMax) {
+            return s.high();
+        }
+        if (s.lowShown() && v == dataMin) {
+            return s.low();
+        }
+        if (s.negativeShown() && v < 0) {
+            return s.negative();
+        }
+        if (s.firstShown() && i == 0) {
+            return s.first();
+        }
+        if (s.lastShown() && i == s.values().length - 1) {
+            return s.last();
+        }
+        return s.series();
+    }
+
+    private static Color markerColor(Overlays.Spark s, int i, double v, double dataMin, double dataMax) {
+        if (s.highShown() && v == dataMax) {
+            return s.high();
+        }
+        if (s.lowShown() && v == dataMin) {
+            return s.low();
+        }
+        if (s.negativeShown() && v < 0) {
+            return s.negative();
+        }
+        if (s.firstShown() && i == 0) {
+            return s.first();
+        }
+        if (s.lastShown() && i == s.values().length - 1) {
+            return s.last();
+        }
+        return s.showMarkers() ? s.markers() : null;
     }
 
     private void rect(double x0, double y0, double x1, double y1, Color c) throws IOException {

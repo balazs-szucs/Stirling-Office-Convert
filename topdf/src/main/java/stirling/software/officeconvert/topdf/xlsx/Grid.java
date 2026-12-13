@@ -256,7 +256,7 @@ final class Grid {
         lastCol = Math.max(lastCol, -1);
         keepDefaultHeights();
         if (sheetPart != null) {
-            overlay(Overlays.read(book, sheetPart, ws, this, job));
+            overlay(Overlays.read(book, sheetPart, ws, sheetName, this, job));
         }
         extendForMerges();
         extendForOverflow();
@@ -508,6 +508,10 @@ final class Grid {
                 put(row, col, new CellEntry(row, col, old.format(), null));
             }
         }
+        // A sparkline's cell is usually empty, so nothing else may reach it; keep it in the printed area
+        for (Long k : o.sparks().keySet()) {
+            extend((int) (k >> 16), (int) (k & 0xFFFF));
+        }
     }
 
     private void put(int row, int col, CellEntry e) {
@@ -563,6 +567,22 @@ final class Grid {
 
     Overlays.Bar dataBar(int row, int col) {
         return overlays == null ? null : overlays.bar(row, col);
+    }
+
+    boolean hasSparklines() {
+        return overlays != null && overlays.hasSparklines();
+    }
+
+    Overlays.Spark spark(int row, int col) {
+        return overlays == null ? null : overlays.spark(row, col);
+    }
+
+    boolean cellHidden(int row, int col) {
+        if (row < 0 || row >= MAX_ROWS || col < 0 || col >= Columns.MAX) {
+            return true;
+        }
+        RowInfo r = row(row);
+        return (r == null ? defaultHidden : r.hidden) || columns.width(col) <= 0;
     }
 
     static final double SCREEN_PAD = 4;

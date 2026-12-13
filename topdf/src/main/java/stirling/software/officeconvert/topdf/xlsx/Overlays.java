@@ -33,6 +33,7 @@ import org.apache.xmlbeans.XmlObject;
 import org.apache.xmlbeans.XmlOptions;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTCfRule;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTCfvo;
+import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTColor;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTConditionalFormatting;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTDxf;
 import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTExtension;
@@ -66,6 +67,16 @@ final class Overlays {
 
     record Bar(double fraction, Color color, String iconSet, int icon, boolean valueHidden) {}
 
+    // One sparkline: the values read from its source range (NaN where a cell was blank or not a number),
+    // the group colours and point flags, the effective axis when the group set a custom or shared one,
+    // and how blanks are plotted ("gap", "span" or "zero")
+    record Spark(String type, double[] values, Color series, Color negative, Color markers, Color first,
+            Color last, Color high, Color low, boolean showMarkers, boolean highShown, boolean lowShown,
+            boolean firstShown, boolean lastShown, boolean negativeShown, double lineWeight,
+            Double manualMin, Double manualMax, String emptyAs, boolean rightToLeft) {}
+
+    private record Pending(long key, double[] values) {}
+
     private static final int MAX_CELLS = 500_000;
 
     private final Book book;
@@ -75,6 +86,8 @@ final class Overlays {
     private final Map<Long, Delta> over = new HashMap<>();
 
     private final Map<Long, Bar> bars = new HashMap<>();
+
+    private final Map<Long, Spark> sparks = new HashMap<>();
 
     private final Map<CTCfRule, CTDxf> inline = new IdentityHashMap<>();
 
@@ -96,8 +109,8 @@ final class Overlays {
         this.book = book;
     }
 
-    static Overlays read(Book book, String sheetPart, CTWorksheet ws, Grid grid, RenderJob job)
-            throws InterruptedIOException {
+    static Overlays read(Book book, String sheetPart, CTWorksheet ws, String sheetName, Grid grid,
+            RenderJob job) throws InterruptedIOException {
         Overlays o = new Overlays(book);
         try {
             o.tables(sheetPart, job);
@@ -105,6 +118,13 @@ final class Overlays {
             throw e;
         } catch (java.io.IOException | RuntimeException e) {
             job.warn("A table style could not be read");
+        }
+        try {
+            o.sparklines(ws, grid, sheetName, job);
+        } catch (InterruptedIOException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            job.warn("A sparkline could not be read");
         }
         try {
             o.conditional(ws, grid, job);
@@ -117,7 +137,7 @@ final class Overlays {
     }
 
     boolean isEmpty() {
-        return under.isEmpty() && over.isEmpty() && bars.isEmpty();
+        return under.isEmpty() && over.isEmpty() && bars.isEmpty() && sparks.isEmpty();
     }
 
     Map<Long, Delta> under() {
@@ -138,6 +158,18 @@ final class Overlays {
 
     Bar bar(int row, int col) {
         return bars.get(key(row, col));
+    }
+
+    boolean hasSparklines() {
+        return !sparks.isEmpty();
+    }
+
+    Spark spark(int row, int col) {
+        return sparks.get(key(row, col));
+    }
+
+    Map<Long, Spark> sparks() {
+        return sparks;
     }
 
     static long key(int row, int col) {
@@ -446,6 +478,306 @@ final class Overlays {
         CellReference ref = new CellReference(f);
         CellEntry e = grid.cell(ref.getRow(), ref.getCol());
         return e == null || e.text() == null ? "" : e.text().plain();
+    }
+
+    private static final int MAX_SPARK_POINTS = 1024;
+
+    private static final int MAX_SPARKS = 10_000;
+
+    // Sparkline groups live in the sheet's extLst beside the extended conditional formats; the values
+    // come from the cached cells of this sheet, so a group whose source is another sheet is left out
+    private void sparklines(CTWorksheet ws, Grid grid, String sheetName, RenderJob job)
+            throws InterruptedIOException {
+        if (ws == null || !ws.isSetExtLst()) {
+            return;
+        }
+        int visited = 0;
+        for (CTExtension ext : ws.getExtLst().getExtArray()) {
+            for (XmlObject grp : ext.selectPath(NS + "./x14:sparklineGroups/x14:sparklineGroup")) {
+                job.checkpoint();
+                String type = attribute(grp, "type").strip().toLowerCase(Locale.ROOT);
+                if (type.isEmpty()) {
+                    type = "line";
+                }
+                if (type.equals("stacked") || type.equals("winloss")) {
+                    type = "winloss";
+                }
+                if (!type.equals("line") && !type.equals("column") && !type.equals("winloss")) {
+                    continue;
+                }
+                Color theme = book.colors().themeColor(4);
+                Color series = sparkColor(grp, "colorSeries", theme != null ? theme : new Color(0x44, 0x72, 0xC4));
+                double weight = numberAttr(grp, "lineWeight", 0.75);
+                weight = Math.max(0.25, Math.min(6, weight));
+                String minAxis = attribute(grp, "minAxisType").strip().toLowerCase(Locale.ROOT);
+                String maxAxis = attribute(grp, "maxAxisType").strip().toLowerCase(Locale.ROOT);
+                double minValue = numberAttr(grp, "manualMin", Double.NaN);
+                double maxValue = numberAttr(grp, "manualMax", Double.NaN);
+                String emptyAs = attribute(grp, "displayEmptyCellsAs").strip().toLowerCase(Locale.ROOT);
+                if (emptyAs.isEmpty()) {
+                    emptyAs = attribute(grp, "displayEmpty").strip().toLowerCase(Locale.ROOT);
+                }
+                if (!emptyAs.equals("gap") && !emptyAs.equals("span")) {
+                    emptyAs = "zero";
+                }
+                Spark proto = new Spark(type, new double[0], series,
+                        sparkColor(grp, "colorNegative", Color.RED),
+                        sparkColor(grp, "colorMarkers", series),
+                        sparkColor(grp, "colorFirst", Color.BLACK),
+                        sparkColor(grp, "colorLast", Color.BLACK),
+                        sparkColor(grp, "colorHigh", new Color(0x00, 0xB0, 0x50)),
+                        sparkColor(grp, "colorLow", Color.RED),
+                        flagAttr(grp, "markers"),
+                        flagAttr(grp, "high"), flagAttr(grp, "low"), flagAttr(grp, "first"),
+                        flagAttr(grp, "last"), flagAttr(grp, "negative"), weight,
+                        minAxis.equals("custom") && Double.isFinite(minValue) ? minValue : null,
+                        maxAxis.equals("custom") && Double.isFinite(maxValue) ? maxValue : null,
+                        emptyAs, flagAttr(grp, "rightToLeft"));
+                boolean showHidden = flagAttr(grp, "displayHidden");
+                List<Pending> pending = new ArrayList<>();
+                for (XmlObject sp : grp.selectPath(NS
+                        + "./x14:sparklines/x14:sparkline")) {
+                    if (++visited > MAX_SPARKS || sparks.size() + pending.size() >= MAX_SPARKS) {
+                        return;
+                    }
+                    XmlObject[] f = sp.selectPath(NS + "./xm:f");
+                    XmlObject[] sqref = sp.selectPath(NS + "./xm:sqref");
+                    if (f.length == 0 || sqref.length == 0) {
+                        continue;
+                    }
+                    spark(proto, text(f[0]), text(sqref[0]), grid, sheetName, showHidden, pending);
+                }
+                double groupMin = Double.POSITIVE_INFINITY;
+                double groupMax = Double.NEGATIVE_INFINITY;
+                for (Pending p : pending) {
+                    for (double d : p.values()) {
+                        double v = Double.isFinite(d) ? d : emptyAs.equals("zero") ? 0 : Double.NaN;
+                        if (Double.isFinite(v)) {
+                            groupMin = Math.min(groupMin, v);
+                            groupMax = Math.max(groupMax, v);
+                        }
+                    }
+                }
+                for (Pending p : pending) {
+                    Double axisMin = proto.manualMin();
+                    if (minAxis.equals("group") && Double.isFinite(groupMin)) {
+                        axisMin = groupMin;
+                    }
+                    Double axisMax = proto.manualMax();
+                    if (maxAxis.equals("group") && Double.isFinite(groupMax)) {
+                        axisMax = groupMax;
+                    }
+                    sparks.put(p.key(), new Spark(proto.type(), p.values(), proto.series(), proto.negative(),
+                            proto.markers(), proto.first(), proto.last(), proto.high(), proto.low(),
+                            proto.showMarkers(), proto.highShown(), proto.lowShown(), proto.firstShown(),
+                            proto.lastShown(), proto.negativeShown(), proto.lineWeight(), axisMin, axisMax,
+                            proto.emptyAs(), proto.rightToLeft()));
+                }
+            }
+        }
+    }
+
+    private void spark(Spark proto, String formula, String sqref, Grid grid, String sheetName,
+            boolean showHidden, List<Pending> out) {
+        String f = formula == null ? "" : formula.strip();
+        int bang = sheetBang(f);
+        String sheet = bang >= 0 ? f.substring(0, bang).strip() : "";
+        String ref = (bang >= 0 ? f.substring(bang + 1) : f).replace("$", "").strip();
+        if (sheet.length() >= 2 && sheet.startsWith("'") && sheet.endsWith("'")) {
+            sheet = sheet.substring(1, sheet.length() - 1).replace("''", "'");
+        }
+        if (!sheet.isEmpty() && sheetName != null && !sheet.equalsIgnoreCase(sheetName)) {
+            return;
+        }
+        CellRangeAddress range;
+        List<int[]> targets = cells(sqref);
+        try {
+            range = CellRangeAddress.valueOf(ref);
+        } catch (RuntimeException e) {
+            return;
+        }
+        if (targets == null || targets.isEmpty()
+                || range.getFirstRow() < 0 || range.getFirstColumn() < 0
+                || range.getLastRow() >= Grid.MAX_ROWS || range.getLastColumn() >= Columns.MAX) {
+            return;
+        }
+        int rows = range.getLastRow() - range.getFirstRow() + 1;
+        int cols = range.getLastColumn() - range.getFirstColumn() + 1;
+        if ((long) rows * cols > MAX_SPARK_POINTS) {
+            return;
+        }
+        List<double[]> series = new ArrayList<>();
+        if (range.getFirstRow() == range.getLastRow()) {
+            series.add(rowValues(grid, range.getFirstRow(), range.getFirstColumn(),
+                    range.getLastColumn(), showHidden));
+        } else if (range.getFirstColumn() == range.getLastColumn()) {
+            series.add(columnValues(grid, range.getFirstColumn(), range.getFirstRow(),
+                    range.getLastRow(), showHidden));
+        } else if (targets.size() == rows) {
+            for (int r = range.getFirstRow(); r <= range.getLastRow(); r++) {
+                series.add(rowValues(grid, r, range.getFirstColumn(), range.getLastColumn(), showHidden));
+            }
+        } else if (targets.size() == 1) {
+            double[] all = new double[rows * cols];
+            int at = 0;
+            for (int r = range.getFirstRow(); r <= range.getLastRow(); r++) {
+                for (int c = range.getFirstColumn(); c <= range.getLastColumn(); c++) {
+                    all[at++] = value(grid, r, c, showHidden);
+                }
+            }
+            series.add(all);
+        } else {
+            return;
+        }
+        for (int i = 0; i < targets.size(); i++) {
+            double[] values = (series.size() == 1 ? series.get(0) : series.get(i)).clone();
+            if (proto.rightToLeft()) {
+                for (int a = 0, b = values.length - 1; a < b; a++, b--) {
+                    double t = values[a];
+                    values[a] = values[b];
+                    values[b] = t;
+                }
+            }
+            int[] t = targets.get(i);
+            out.add(new Pending(key(t[0], t[1]), values));
+        }
+    }
+
+    private static int sheetBang(String f) {
+        int bang = -1;
+        boolean quoted = false;
+        for (int i = 0; i < f.length(); i++) {
+            char c = f.charAt(i);
+            if (c == '\'') {
+                if (quoted && i + 1 < f.length() && f.charAt(i + 1) == '\'') {
+                    i++;
+                } else {
+                    quoted = !quoted;
+                }
+            } else if (c == '!' && !quoted) {
+                bang = i;
+            }
+        }
+        return bang;
+    }
+
+    private static List<int[]> cells(String sqref) {
+        if (sqref == null) {
+            return null;
+        }
+        List<int[]> out = new ArrayList<>();
+        for (String part : sqref.strip().split("\\s+")) {
+            if (part.isEmpty()) {
+                continue;
+            }
+            try {
+                CellRangeAddress r = CellRangeAddress.valueOf(part.replace("$", ""));
+                if (r.getFirstRow() < 0 || r.getFirstColumn() < 0 || r.getLastRow() >= Grid.MAX_ROWS
+                        || r.getLastColumn() >= Columns.MAX) {
+                    return null;
+                }
+                for (int row = r.getFirstRow(); row <= r.getLastRow(); row++) {
+                    for (int col = r.getFirstColumn(); col <= r.getLastColumn(); col++) {
+                        out.add(new int[] {row, col});
+                        if (out.size() > MAX_SPARKS) {
+                            return null;
+                        }
+                    }
+                }
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+        return out;
+    }
+
+    private static double[] rowValues(Grid grid, int row, int first, int last, boolean showHidden) {
+        double[] out = new double[last - first + 1];
+        for (int c = first; c <= last; c++) {
+            out[c - first] = value(grid, row, c, showHidden);
+        }
+        return out;
+    }
+
+    private static double[] columnValues(Grid grid, int col, int first, int last, boolean showHidden) {
+        double[] out = new double[last - first + 1];
+        for (int r = first; r <= last; r++) {
+            out[r - first] = value(grid, r, col, showHidden);
+        }
+        return out;
+    }
+
+    private static double value(Grid grid, int row, int col, boolean showHidden) {
+        if (!showHidden && grid.cellHidden(row, col)) {
+            return Double.NaN;
+        }
+        CellText t = grid.storedValue(row, col);
+        return t != null && t.numeric() && Double.isFinite(t.number()) ? t.number() : Double.NaN;
+    }
+
+    private static boolean flagAttr(XmlObject o, String name) {
+        String v = attribute(o, name).strip();
+        return v.equals("1") || v.equalsIgnoreCase("true");
+    }
+
+    private static double numberAttr(XmlObject o, String name, double fallback) {
+        try {
+            double d = Double.parseDouble(attribute(o, name).strip());
+            return Double.isFinite(d) ? d : fallback;
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    private Color sparkColor(XmlObject group, String child, Color fallback) {
+        XmlObject[] found = group.selectPath(NS + "./x14:" + child + "/xm:color");
+        if (found.length == 0) {
+            // The colour element itself carries the CT_Color attributes in files that do not wrap xm:color
+            XmlObject[] direct = group.selectPath(NS + "./x14:" + child);
+            if (direct.length == 0 || attribute(direct[0], "rgb").strip().isEmpty()
+                    && attribute(direct[0], "theme").strip().isEmpty()) {
+                return fallback;
+            }
+            found = direct;
+        }
+        try {
+            XmlObject el = found[0];
+            CTColor c = CTColor.Factory.newInstance();
+            String rgb = attribute(el, "rgb").strip();
+            if (rgb.length() == 8) {
+                byte[] v = new byte[4];
+                for (int i = 0; i < 4; i++) {
+                    v[i] = (byte) Integer.parseInt(rgb.substring(i * 2, i * 2 + 2), 16);
+                }
+                c.setRgb(v);
+            } else if (rgb.length() == 6) {
+                byte[] v = new byte[4];
+                v[0] = (byte) 0xFF;
+                for (int i = 0; i < 3; i++) {
+                    v[i + 1] = (byte) Integer.parseInt(rgb.substring(i * 2, i * 2 + 2), 16);
+                }
+                c.setRgb(v);
+            }
+            String theme = attribute(el, "theme").strip();
+            if (!theme.isEmpty()) {
+                c.setTheme(Long.parseLong(theme));
+            }
+            String tint = attribute(el, "tint").strip();
+            if (!tint.isEmpty()) {
+                c.setTint(Double.parseDouble(tint));
+            }
+            String indexed = attribute(el, "indexed").strip();
+            if (!indexed.isEmpty()) {
+                c.setIndexed(Long.parseLong(indexed));
+            }
+            String auto = attribute(el, "auto").strip();
+            if (!auto.isEmpty()) {
+                c.setAuto(auto.equals("1") || auto.equalsIgnoreCase("true"));
+            }
+            return book.colors().resolve(c, fallback);
+        } catch (RuntimeException e) {
+            return fallback;
+        }
     }
 
     private record Value(int row, int col, CellEntry entry) {
