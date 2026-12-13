@@ -197,7 +197,7 @@ implementation 'com.stirling:stirling-office-convert:<version>'             // G
 
 Then one class does it all, `stirling.software.officeconvert.OfficeConvert`. The output file's extension picks the
 format: `.docx`, `.odt`, `.fodt`, `.xml` (flat ODT, what LibreOffice writes for PDF to XML), `.rtf`, `.txt`, `.html`,
-`.json`, `.md`, `.epub`, `.azw3`, `.pptx`, `.odp`, `.xlsx` or `.ods`. Word 97-2003 `.doc` output is not supported:
+`.json`, `.md`, `.epub`, `.azw3`, `.mobi`, `.pptx`, `.odp`, `.xlsx` or `.ods`. Word 97-2003 `.doc` output is not supported:
 `OfficeConvert.Format.supports(path)` answers whether a name has a format, and `convert` refuses any other with an
 `UnsupportedFormatException`.
 
@@ -748,6 +748,7 @@ PdfToHtml.convertFixed(pdf, Path.of("page.html"), FixedHtml.Options.defaults(), 
 PdfToJson.convert(pdf, Path.of("out.json"), options);      // the document model as JSON
 PdfToEpub.convert(pdf, Path.of("out.epub"), options);      // a reflowing EPUB 3 book
 PdfToAzw3.convert(pdf, Path.of("out.azw3"), options);      // the same book for Kindle (KF8)
+PdfToMobi.convert(pdf, Path.of("out.mobi"), options);      // a classic MOBI6 book (PalmDOC, version 6)
 PdfToSvg.convert(pdf, Path.of("out.svg"), PdfToSvg.Options.defaults().fonts(WebFonts::toTrueType)); // each page as SVG
 ```
 
@@ -775,6 +776,10 @@ PdfToSvg.convert(pdf, Path.of("out.svg"), PdfToSvg.Options.defaults().fonts(WebF
 - AZW3 is the EPUB's book as a Kindle KF8 file: the same chapters, pictures, style sheet, footnotes and links
   (`kindle:pos`), PalmDOC-compressed text, the table of contents as an NCX index, and the title, author and
   language (`und`) in its metadata. It has no cover picture and no DRM.
+- MOBI (`.mobi`) is the same book as a classic MOBI6 file for pre-KF8 readers: a `BOOKMOBI` Palm database with
+  PalmDOC-compressed HTML text records (no HuffCDIC), pictures as image records named by `recindex`, guide and
+  link targets as `filepos` byte offsets, and author, title, `EBOK` type, identifier and cover (`201`) in the
+  EXTH metadata. It is not the KF8 book under a `.mobi` name.
 - Fixed-layout HTML keeps every page as it looks instead of reflowing it, like `pdftohtml -c`: one self-contained
   file with a box per page at the page's size. `Text.LIVE` (the default) draws the page's graphics and pictures without
   its text as a picture (left out when the page has nothing else) and places the text over it as real SVG text at its

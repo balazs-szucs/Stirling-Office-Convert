@@ -38,6 +38,7 @@ public final class OfficeConvert {
         MARKDOWN,
         EPUB,
         AZW3,
+        MOBI,
         PPTX,
         ODP,
         XLSX,
@@ -55,7 +56,7 @@ public final class OfficeConvert {
                         + ": Word 97-2003 .doc output is not supported; use .docx or .rtf");
             }
             throw new IllegalArgumentException("No output format for " + file.getFileName()
-                    + ": use .docx, .odt, .fodt, .xml, .rtf, .txt, .html, .htm, .json, .md, .epub, .azw3, .pptx, .odp, .xlsx, .ods or .csv");
+                    + ": use .docx, .odt, .fodt, .xml, .rtf, .txt, .html, .htm, .json, .md, .epub, .azw3, .mobi, .pptx, .odp, .xlsx, .ods or .csv");
         }
 
         public static boolean supports(Path file) {
@@ -76,6 +77,7 @@ public final class OfficeConvert {
                 case "md", "markdown" -> MARKDOWN;
                 case "epub" -> EPUB;
                 case "azw3" -> AZW3;
+                case "mobi" -> MOBI;
                 case "pptx" -> PPTX;
                 case "odp" -> ODP;
                 case "xlsx" -> XLSX;
@@ -281,6 +283,7 @@ public final class OfficeConvert {
                 case MARKDOWN -> PdfToMarkdown.convert(pdf, out, settings.document());
                 case EPUB -> PdfToEpub.convert(pdf, out, settings.document(), settings.ebook());
                 case AZW3 -> PdfToAzw3.convert(pdf, out, settings.document(), settings.ebook());
+                case MOBI -> PdfToMobi.convert(pdf, out, settings.document(), settings.ebook());
                 case PPTX -> PdfToPptx.convert(pdf, out, settings.slides());
                 case ODP -> PdfToOdp.convert(pdf, out, settings.slides());
                 case XLSX, ODS, CSV -> PdfToXlsx.convertAs(pdf, out, settings.workbook(format));
@@ -337,6 +340,7 @@ public final class OfficeConvert {
             case MARKDOWN -> PdfToMarkdown.convert(pdf, out, settings.document());
             case EPUB -> PdfToEpub.convert(pdf, out, settings.document(), settings.ebook());
             case AZW3 -> PdfToAzw3.convert(pdf, out, settings.document(), settings.ebook());
+            case MOBI -> PdfToMobi.convert(pdf, out, settings.document(), settings.ebook());
             case PPTX -> PdfToPptx.convert(pdf, out, settings.slides());
             case ODP -> PdfToOdp.convert(pdf, out, settings.slides());
             case XLSX, ODS, CSV -> PdfToXlsx.convert(pdf, out, settings.workbook(format));
