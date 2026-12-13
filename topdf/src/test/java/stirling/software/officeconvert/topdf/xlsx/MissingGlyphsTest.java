@@ -51,6 +51,13 @@ class MissingGlyphsTest {
         assertFalse(MissingGlyphs.breakBetween('株', '。'));
         assertFalse(MissingGlyphs.breakBetween('（', '株'));
         assertFalse(MissingGlyphs.breakBetween('a', 'b'));
+        // The JIS X 4051 classes this table omitted (small ke, vertical iteration
+        // mark, wave dash, small semicolon, vertical opening corner bracket).
+        assertFalse(MissingGlyphs.breakBetween('株', 'ゖ'));
+        assertFalse(MissingGlyphs.breakBetween('株', '〻'));
+        assertFalse(MissingGlyphs.breakBetween('株', '〜'));
+        assertFalse(MissingGlyphs.breakBetween('株', '﹔'));
+        assertFalse(MissingGlyphs.breakBetween('﹁', '株'));
         FontSpec f = new FontSpec("Calibri", 10, false, false, null, false, Color.BLACK, null);
         List<CellLayout.Line> lines = CellLayout.wrap(List.of(new TextRun("株主資本以外。", f)), 35,
                 (s, font) -> s.codePointCount(0, s.length()) * 10.0);

@@ -103,14 +103,21 @@ final class MissingGlyphs {
                 || cp >= 0x1F900 && cp <= 0x1F9FF || cp >= 0x20000 && cp <= 0x3FFFD;
     }
 
+    // Kinsoku sets mirroring Breaks (strict tailoring); added the JIS X 4051 classes
+    // this table omitted: middle dot, iteration/voiced marks, halfwidth forms, the small
+    // katakana extensions, dividing punctuation and the small/vertical closing forms.
     static boolean noStart(int cp) {
-        return "、。，．：；？！）」』】〕〉》〗〙〛’”ヽヾーァィゥェォッャュョヮヵヶぁぃぅぇぉっゃゅょゎゕゖ々〻‐゠〜～）］｝"
-                .indexOf(cp) >= 0 || cp == ')' || cp == ']' || cp == '}' || cp == ',' || cp == '.' || cp == ';'
-                || cp == ':' || cp == '!' || cp == '?' || cp == '%';
+        return ("、。，．：；？！）」』】〕〉》〗〙〞〟〛’”ヽヾゝゞ゛゜ー・ァィゥェォッャュョヮヵヶぁぃぅぇぉっゃゅょゎゕゖ々〻〵‐–゠〜～）］｝‼⁇⁈⁉"
+                + "｡､｣･ｧｨｩｪｫｬｭｮｯｰﾞﾟ﹐﹒﹔﹕﹖﹗﹚﹜﹞‥…›»"
+                + "︐︑︒︓︔︕︖︘︙︶︸︺︼︾﹀﹂﹄﹈").indexOf(cp) >= 0 || cp == ')' || cp == ']' || cp == '}' || cp == ','
+                || cp == '.' || cp == ';'
+                || cp == ':' || cp == '!' || cp == '?' || cp == '%' || cp == 0x3099 || cp == 0x309A
+                || cp >= 0x31F0 && cp <= 0x31FF;
     }
 
     static boolean noEnd(int cp) {
-        return "（「『【〔〈《〖〘〚‘“（［｛".indexOf(cp) >= 0 || cp == '(' || cp == '[' || cp == '{';
+        return "（「『【〔〈《〖〘〚‘“（［｛｟｢‹«︗︵︷︹︻︽︿﹁﹃﹇﹙﹛﹝".indexOf(cp) >= 0 || cp == '(' || cp == '['
+                || cp == '{';
     }
 
     static boolean breakBetween(int prev, int cp) {
