@@ -646,7 +646,31 @@ final class ParaFlow {
         }
     }
 
-    float[] measure(Para p, float width, Block next, Region r) {
+    // The space before a paragraph as place() applies it against the paragraph before it, ready for the caller to
+    // collapse against that paragraph's applied space after: contextual spacing against a paragraph of the same
+    // style takes the whole space before, and a predecessor whose applied space after contextual spacing took
+    // offsets this space before by the amount it took, as before() collapses it there
+    float measureBefore(Para p, Para prev, Region r) {
+        ParaProps pp = p.pp;
+        float b = pp.before == null ? 0 : pp.before;
+        if (Boolean.TRUE.equals(pp.beforeAuto) && !ctx.settings.htmlAutoSpacingOff) {
+            boolean top = prev == null && r.firstInFlow() && !(r instanceof StackLayout s && s.inNote());
+            b = top || listed(p) && listed(prev) ? 0 : AUTO_SPACING;
+        }
+        if (prev == null || !Objects.equals(prev.styleId, p.styleId)) {
+            return b;
+        }
+        if (Boolean.TRUE.equals(pp.contextualSpacing)) {
+            return 0;
+        }
+        if (!ctx.settings.htmlAutoSpacingOff && Boolean.TRUE.equals(prev.pp.contextualSpacing)
+                && !Boolean.TRUE.equals(prev.pp.afterAuto) && prev.pp.after != null) {
+            return Math.max(0, b - prev.pp.after);
+        }
+        return b;
+    }
+
+    float[] measure(Para p, float width, Block next, Region r, Para prev) {
         if (hidden(p)) {
             return new float[] {0, 0, 0, 0};
         }
@@ -680,7 +704,7 @@ final class ParaFlow {
                 break;
             }
         }
-        float before = p.pp.before == null ? 0 : p.pp.before;
+        float before = measureBefore(p, prev, r);
         float after = after(p, next, r);
         // Widow control splits a paragraph shorter than its orphans and widows together nowhere, so it keeps with
         // the paragraph before only whole

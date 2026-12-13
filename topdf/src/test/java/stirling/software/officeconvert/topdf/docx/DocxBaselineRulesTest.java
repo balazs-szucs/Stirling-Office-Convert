@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,10 @@ class DocxBaselineRulesTest {
 
     private DocxDoc.Rendered plain(String name, String body) throws IOException {
         return DocxDoc.render(dir, name, new DocxDoc().styles(STYLES).body(body).bytes());
+    }
+
+    private DocxDoc.Rendered plain(String name, String body, String styles) throws IOException {
+        return DocxDoc.render(dir, name, new DocxDoc().styles(styles).body(body).bytes());
     }
 
     private static String para(String pPr, String text) {
@@ -54,6 +59,96 @@ class DocxBaselineRulesTest {
         float gap = r.word("Two").y() - r.word("One").y();
         float pitch = r.word("Three").y() - r.word("Two").y();
         assertEquals(pitch + 12, gap, 0.2f, "18 pt before less the 6 pt after it collapses against");
+    }
+
+    private static final String NAMED_STYLES = STYLES
+            + "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Alpha\"><w:name w:val=\"Alpha\"/></w:style>"
+            + "<w:style w:type=\"paragraph\" w:styleId=\"Beta\"><w:name w:val=\"Beta\"/></w:style>"
+            + "<w:style w:type=\"paragraph\" w:styleId=\"Spaced\"><w:name w:val=\"Spaced\"/><w:pPr>"
+            + "<w:spacing w:before=\"240\" w:after=\"240\"/><w:contextualSpacing/></w:pPr></w:style>";
+
+    private static String styledPara(String style, String pPr, String text) {
+        return para("<w:pStyle w:val=\"" + style + "\"/>" + pPr, text);
+    }
+
+    @Test
+    void contextualSpacingOnBothParagraphsOnlyAppliesBetweenTheSameStyle() throws IOException {
+        String after = "<w:spacing w:after=\"240\"/><w:contextualSpacing/>";
+        String before = "<w:spacing w:before=\"240\"/><w:contextualSpacing/>";
+        String plainPair = styledPara("Alpha", "", "PlainOne") + styledPara("Alpha", "", "PlainTwo");
+        DocxDoc.Rendered same = plain("ctxbothsame",
+                styledPara("Alpha", after, "One") + styledPara("Alpha", before, "Two") + plainPair, NAMED_STYLES);
+        float pitch = same.word("PlainTwo").y() - same.word("PlainOne").y();
+        assertEquals(pitch, same.word("Two").y() - same.word("One").y(), 0.2f,
+                "both paragraphs suppress their spacing between paragraphs of the same style");
+        DocxDoc.Rendered diff = plain("ctxbothdiff",
+                styledPara("Alpha", after, "One") + styledPara("Beta", before, "Two") + plainPair, NAMED_STYLES);
+        assertEquals(pitch + 12, diff.word("Two").y() - diff.word("One").y(), 0.2f,
+                "between different styles the 12 pt spacing stays");
+    }
+
+    @Test
+    void contextualSpacingInAStyleOnlyAppliesBetweenParagraphsOfThatStyle() throws IOException {
+        String plainPair = styledPara("Alpha", "", "PlainOne") + styledPara("Alpha", "", "PlainTwo");
+        DocxDoc.Rendered same = plain("ctxstylesame",
+                styledPara("Spaced", "", "One") + styledPara("Spaced", "", "Two") + plainPair, NAMED_STYLES);
+        float pitch = same.word("PlainTwo").y() - same.word("PlainOne").y();
+        assertEquals(pitch, same.word("Two").y() - same.word("One").y(), 0.2f,
+                "the Spaced style spacing and contextual spacing are both taken from the style");
+        DocxDoc.Rendered diffAfter = plain("ctxstylediffafter",
+                styledPara("Spaced", "", "One") + styledPara("Alpha", "", "Two") + plainPair, NAMED_STYLES);
+        assertEquals(pitch + 12, diffAfter.word("Two").y() - diffAfter.word("One").y(), 0.2f,
+                "the style space after stays before a paragraph of another style");
+        DocxDoc.Rendered diffBefore = plain("ctxstylediffbefore",
+                styledPara("Alpha", "", "One") + styledPara("Spaced", "", "Two") + plainPair, NAMED_STYLES);
+        assertEquals(pitch + 12, diffBefore.word("Two").y() - diffBefore.word("One").y(), 0.2f,
+                "the style space before stays after a paragraph of another style");
+    }
+
+    @Test
+    void aKeepNextHeadingWithContextualSpacingStaysWithItsTextWhenTheyFit() throws IOException {
+        String head = "<w:spacing w:before=\"240\" w:after=\"240\"/><w:contextualSpacing/><w:keepNext/>";
+        String body = "<w:spacing w:before=\"240\" w:after=\"240\"/><w:contextualSpacing/>";
+        for (int fillers : new int[] {54, 55}) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < fillers; i++) {
+                sb.append(para("", "Fill" + i));
+            }
+            DocxDoc.Rendered r = plain("ctxkeep" + fillers,
+                    sb.toString() + para(head, "Head") + para(body, "Body") + para("", "Three"));
+            float pitch = r.word("Fill1").y() - r.word("Fill0").y();
+            assertEquals(pitch, r.word("Body").y() - r.word("Head").y(), 0.2f,
+                    "no contextual spacing stands between the heading and its text");
+            if (fillers == 54) {
+                assertEquals(1, r.word("Head").page(), "heading and text fit the first page");
+                assertEquals(1, r.word("Body").page(), "heading and text fit the first page");
+            } else {
+                assertEquals(2, r.word("Head").page(), "one more filler line pushes the kept pair over");
+                assertEquals(2, r.word("Body").page(), "one more filler line pushes the kept pair over");
+            }
+        }
+    }
+
+    @Test
+    void synthContextualSpacing() throws IOException {
+        byte[] docx;
+        try (InputStream in = getClass().getResourceAsStream("/synth/contextual-spacing/input.docx")) {
+            docx = in.readAllBytes();
+        }
+        DocxDoc.Rendered r = DocxDoc.render(dir, "synthctx", docx);
+        float pitch = r.word("PlainTwo").y() - r.word("PlainOne").y();
+        assertEquals(pitch, r.word("SameTwo").y() - r.word("SameOne").y(), 0.2f,
+                "both paragraphs carry contextual spacing between the same style");
+        assertEquals(pitch + 12, r.word("UpperTwo").y() - r.word("UpperOne").y(), 0.2f,
+                "the 18 pt before less the 6 pt after contextual spacing took");
+        assertEquals(pitch + 12, r.word("LowerTwo").y() - r.word("LowerOne").y(), 0.2f,
+                "the lower contextual spacing takes its space before; the 12 pt after above stays");
+        assertEquals(pitch + 12, r.word("DiffTwo").y() - r.word("DiffOne").y(), 0.2f,
+                "contextual spacing does not cross between different styles");
+        assertEquals(pitch + 12, r.word("CtrlTwo").y() - r.word("CtrlOne").y(), 0.2f,
+                "without contextual spacing the 12 pt spacing stays");
+        assertEquals(pitch, r.word("SpacedTwo").y() - r.word("SpacedOne").y(), 0.2f,
+                "spacing and contextual spacing from the paragraph style");
     }
 
     @Test

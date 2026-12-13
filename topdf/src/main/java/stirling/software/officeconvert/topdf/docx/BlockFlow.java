@@ -70,13 +70,15 @@ public final class BlockFlow {
         float width = r.width();
         float chain = 0;
         float after = r.lastAfter;
+        Para prev = r.lastPara;
         int j = i;
         while (j < blocks.size() && j - i < CHAIN_LIMIT && blocks.get(j) instanceof Para p
                 && Boolean.TRUE.equals(p.pp.keepNext) && hardBreak(p) == NO_BREAK && (j == i || !startsPage(p))) {
             Block next = j + 1 < blocks.size() ? blocks.get(j + 1) : null;
-            float[] m = paras.measure(p, width, next, r);
+            float[] m = paras.measure(p, width, next, r, prev);
             chain += paras.collapse(m[0], after) + m[1] + m[2];
             after = m[2];
+            prev = p;
             j++;
             if (chain > r.frameHeight()) {
                 return;
@@ -86,7 +88,7 @@ public final class BlockFlow {
         if (j < blocks.size()) {
             Block last = blocks.get(j);
             if (last instanceof Para p && !startsPage(p)) {
-                float[] m = paras.measure(p, width, null, r);
+                float[] m = paras.measure(p, width, null, r, prev);
                 chain += paras.collapse(m[0], after) + (Boolean.TRUE.equals(p.pp.keepLines) ? m[1] : m[3]);
             } else if (last instanceof TableBlock t) {
                 chain += tables.firstRowHeight(t, width);
@@ -162,7 +164,8 @@ public final class BlockFlow {
             Block b = blocks.get(k);
             float before;
             if (b instanceof Para p && !hasNotes(p)) {
-                float[] m = paras.measure(p, tailWidth, k + 1 < end ? blocks.get(k + 1) : null, pf);
+                Para prevPara = k > 0 && blocks.get(k - 1) instanceof Para pp ? pp : null;
+                float[] m = paras.measure(p, tailWidth, k + 1 < end ? blocks.get(k + 1) : null, pf, prevPara);
                 sum += m[1] + (k == end - 1 ? 0 : m[2] + paras.collapse(nextBefore, m[2]));
                 before = m[0];
             } else if (b instanceof TableBlock t && t.rows.size() <= TAIL_ROWS && t.tp.floating == null) {
