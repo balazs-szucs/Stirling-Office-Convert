@@ -219,7 +219,26 @@ final class ChartReader {
     private Chart.Text title(XEl chart, List<Chart.Group> groups, XEl global) {
         XEl t = chart.child("c:title");
         if (t == null) {
-            return null;
+            // autoTitleDeleted=0 with no c:title titles a one-series chart with the series name,
+            // as LibreOffice and PowerPoint do; =1, absent element and multi-series show no title
+            XEl deleted = chart.child("c:autoTitleDeleted");
+            if (deleted == null || Ooxml.flag(deleted.val(), true)) {
+                return null;
+            }
+            int series = 0;
+            String name = null;
+            for (Chart.Group g : groups) {
+                series += g.series().size();
+                if (!g.series().isEmpty()) {
+                    name = g.series().get(0).name();
+                }
+            }
+            if (series != 1 || name == null || name.isBlank()) {
+                return null;
+            }
+            float base = size(global, -1);
+            float size = base > 0 ? base * 1.2f : 14;
+            return new Chart.Text(capped(name), size, base > 0, color(global, Color.BLACK));
         }
         float base = size(global, -1);
         return base > 0 ? titleText(t, base * 1.2f, true, groups) : titleText(t, 14, false, groups);

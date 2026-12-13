@@ -83,6 +83,41 @@ class DocxChartTest {
         assertFalse(text.contains("Feb-18"), "labels too crowded to fit are skipped: " + text);
     }
 
+    private static String autoTitleChart(String deleted, String... seriesNames) {
+        StringBuilder sers = new StringBuilder();
+        for (int i = 0; i < seriesNames.length; i++) {
+            sers.append("<c:ser><c:idx val=\"").append(i).append("\"/><c:order val=\"").append(i)
+                    .append("\"/><c:tx>").append(cache("str", null, seriesNames[i]))
+                    .append("</c:tx><c:cat>").append(cache("str", null, "One", "Two", "Three"))
+                    .append("</c:cat><c:val>").append(cache("num", "General", 1, 6, 3))
+                    .append("</c:val><c:smooth val=\"1\"/></c:ser>");
+        }
+        return "<c:chartSpace " + C + "><c:chart>"
+                + (deleted == null ? "" : "<c:autoTitleDeleted val=\"" + deleted + "\"/>")
+                + "<c:plotArea><c:layout/><c:lineChart><c:grouping val=\"standard\"/>" + sers
+                + "<c:axId val=\"1\"/><c:axId val=\"2\"/></c:lineChart>"
+                + "<c:catAx><c:axId val=\"1\"/><c:delete val=\"0\"/><c:axPos val=\"b\"/><c:crossAx val=\"2\"/></c:catAx>"
+                + "<c:valAx><c:axId val=\"2\"/><c:delete val=\"0\"/><c:axPos val=\"l\"/><c:majorGridlines/>"
+                + "<c:crossAx val=\"1\"/></c:valAx></c:plotArea></c:chart></c:chartSpace>";
+    }
+
+    @Test
+    void anAutoTitleShowsTheSingleSeriesName() throws IOException {
+        String text = render("autotitle", autoTitleChart("0", "SeriesAutoXYZ")).text();
+        assertTrue(text.contains("SeriesAutoXYZ"), text);
+    }
+
+    @Test
+    void noAutoTitleWhenDeletedAbsentOrMultiSeries() throws IOException {
+        assertFalse(render("autotitle-deleted", autoTitleChart("1", "SeriesDeletedXYZ")).text()
+                .contains("SeriesDeletedXYZ"));
+        assertFalse(render("autotitle-absent", autoTitleChart(null, "SeriesAbsentXYZ")).text()
+                .contains("SeriesAbsentXYZ"));
+        String multi = render("autotitle-multi", autoTitleChart("0", "SeriesMultiA", "SeriesMultiB")).text();
+        assertFalse(multi.contains("SeriesMultiA"), multi);
+        assertFalse(multi.contains("SeriesMultiB"), multi);
+    }
+
     @Test
     void theValueAxisPicksARoundUnitThatKeepsItsLabelsApart() throws IOException {
         String catAx = "<c:catAx><c:axId val=\"1\"/><c:delete val=\"0\"/><c:axPos val=\"b\"/><c:crossAx"
