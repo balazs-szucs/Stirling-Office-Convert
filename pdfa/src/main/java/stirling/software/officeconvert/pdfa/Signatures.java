@@ -21,6 +21,8 @@ final class Signatures {
 
     private static final COSName SIG_FLAGS = COSName.getPDFName("SigFlags");
 
+    private static final COSName DSS = COSName.getPDFName("DSS");
+
     private Signatures() {}
 
     static void run(PDDocument doc, Census census, Report report) throws IOException {
@@ -46,11 +48,19 @@ final class Signatures {
             d.removeItem(COSName.V);
         }
         cat.removeItem(COSName.PERMS);
+        // The DSS/VRI revocation information is keyed by the removed signatures' Contents hashes;
+        // keeping it would leave LTV data pointing at signatures that are no longer in the file.
+        boolean dss = cat.getDictionaryObject(DSS) != null;
+        if (dss) {
+            cat.removeItem(DSS);
+        }
         COSDictionary acro = ContentGraph.dict(cat.getDictionaryObject(COSName.ACRO_FORM));
         if (acro != null) {
             acro.removeItem(SIG_FLAGS);
         }
-        report.warn("Removed digital signatures, which no longer match the file once it is rewritten as PDF/A, and "
+        report.warn("Removed digital signatures" + (dss
+                ? " and their document security store (DSS/LTV revocation information)" : "")
+                + ", which no longer match the file once it is rewritten as PDF/A, and "
                 + (drawn ? "drew their appearances into the pages" : "could not draw their appearances into the pages"));
     }
 

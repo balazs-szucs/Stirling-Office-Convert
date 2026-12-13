@@ -125,9 +125,10 @@ final class Rewrite {
             int recovered = r.index(order, roles);
             source.release();
             if (roles.signed) {
-                return new Run(new PdfOptimizer.Result(inputBytes, 0, false, 0, 0, 0,
-                        List.of("The PDF is signed; it was left unchanged because rewriting it would invalidate its"
-                                + " signatures")), false);
+                String warning = "The PDF is signed; it was left unchanged because rewriting it would invalidate its"
+                        + " signatures" + (roles.dss
+                                ? " and its document security store (DSS/LTV revocation information)" : "");
+                return new Run(new PdfOptimizer.Result(inputBytes, 0, false, 0, 0, 0, List.of(warning)), false);
             }
             if (index.kind(root) != Index.DICT) {
                 throw new IOException("The PDF has no document catalog");

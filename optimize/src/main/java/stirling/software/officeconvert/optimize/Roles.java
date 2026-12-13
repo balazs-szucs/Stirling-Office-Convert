@@ -60,6 +60,8 @@ final class Roles {
 
     private static final COSName BYTE_RANGE = COSName.getPDFName("ByteRange");
 
+    private static final COSName DSS = COSName.getPDFName("DSS");
+
     private static final COSName PG = COSName.getPDFName("Pg");
 
     private static final COSName FT = COSName.getPDFName("FT");
@@ -68,7 +70,7 @@ final class Roles {
             COSName.ANNOT, COSName.STRUCT_ELEM, COSName.getPDFName("StructTreeRoot"), COSName.getPDFName("OBJR"),
             COSName.getPDFName("MCR"), COSName.OUTLINES, COSName.SIG, COSName.OCG, COSName.getPDFName("OCMD"),
             COSName.getPDFName("Thread"), COSName.getPDFName("Bead"), COSName.getPDFName("Template"),
-            COSName.getPDFName("ObjStm"), COSName.XREF, COSName.getPDFName("DocTimeStamp"));
+            COSName.getPDFName("ObjStm"), COSName.XREF, DSS, COSName.getPDFName("DocTimeStamp"));
 
     private static final Set<COSName> IDENTITY_KEYS = Set.of(COSName.PARENT, COSName.P, COSName.KIDS, PG, FT,
             COSName.T, COSName.RECT, BYTE_RANGE);
@@ -108,6 +110,8 @@ final class Roles {
     boolean fontPrograms;
 
     boolean signed;
+
+    boolean dss;
 
     Roles(Index index) {
         this.index = index;
@@ -231,6 +235,9 @@ final class Roles {
         if (COSName.SIG.equals(d.getCOSName(COSName.TYPE)) || d.containsKey(BYTE_RANGE)
                 && d.containsKey(COSName.CONTENTS)) {
             signed = true;
+        }
+        if (DSS.equals(d.getCOSName(COSName.TYPE)) || d.containsKey(DSS)) {
+            dss = true;
         }
         if (TYPE3.equals(d.getCOSName(COSName.SUBTYPE)) && d.containsKey(CHAR_PROCS)) {
             type3.add(new Type3(ref(at, d, CHAR_PROCS), res));
