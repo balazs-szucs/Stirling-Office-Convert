@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.zip.Deflater;
 
 import org.apache.fontbox.ttf.CmapLookup;
@@ -159,27 +160,137 @@ public final class PdfWebFonts implements FixedHtml.FontSource {
     void faces(StringBuilder css) {
         long total = 0;
         for (Map.Entry<String, Set<Integer>> e : used.entrySet()) {
-            Face face = faces.get(e.getKey());
-            byte[] woff;
+            for (Slice slice : slices(e.getKey(), e.getValue())) {
+                Face face = slice.face();
+                byte[] woff;
+                try {
+                    woff = woff(slice.sfnt());
+                } catch (RuntimeException ex) {
+                    continue;
+                }
+                if (woff == null || woff.length > FixedHtml.MAX_FONT_BYTES
+                        || total + woff.length > FixedHtml.MAX_FONTS_BYTES) {
+                    continue;
+                }
+                total += woff.length;
+                css.append("@font-face{font-family:'").append(HtmlText.name(face.family())).append("';font-weight:")
+                        .append(face.bold() ? "bold" : "normal").append(";font-style:")
+                        .append(face.italic() ? "italic" : "normal").append(";src:");
+                String local = HtmlText.name(face.postScriptName());
+                if (!local.isBlank()) {
+                    css.append("local('").append(local).append("'),");
+                }
+                css.append("url(data:font/woff;base64,").append(Base64.getEncoder().encodeToString(woff))
+                        .append(") format('woff');unicode-range:").append(unicodeRange(slice.codePoints()))
+                        .append("}\n");
+            }
+        }
+    }
+
+    private record Slice(Face face, byte[] sfnt, Set<Integer> codePoints) {}
+
+    // One embedded subset per face, each cut down to the used codepoints it can actually draw
+    // and that no earlier face for the same family and style has claimed yet. Codepoints no
+    // face covers stay out of every slice, so a reader falls back per character instead of
+    // taking a missing glyph from a subset that never had it.
+    private List<Slice> slices(String key, Set<Integer> usedSet) {
+        List<Slice> out = new ArrayList<>();
+        Set<Integer> remaining = new TreeSet<>(usedSet);
+        for (Face face : subsets.getOrDefault(key, List.of())) {
+            if (remaining.isEmpty()) {
+                break;
+            }
             try {
-                woff = woff(webFont(face.font(), e.getValue()));
+                byte[] sfnt = webFont(face.font(), remaining);
+                if (sfnt == null || sfnt.length < 12) {
+                    continue;
+                }
+                boolean cff = cff(sfnt);
+                Set<Integer> covered = covered(sfnt, cff, remaining);
+                if (covered == null || covered.isEmpty()) {
+                    continue;
+                }
+                if (!covered.equals(remaining)) {
+                    byte[] shrunk = webFont(face.font(), new TreeSet<>(covered));
+                    if (shrunk != null && shrunk.length >= 12) {
+                        Set<Integer> kept = covered(shrunk, cff(shrunk), covered);
+                        if (kept != null && !kept.isEmpty()) {
+                            sfnt = shrunk;
+                            covered = kept;
+                        }
+                    }
+                }
+                out.add(new Slice(face, sfnt, covered));
+                remaining.removeAll(covered);
             } catch (IOException | RuntimeException ex) {
                 continue;
             }
-            if (woff == null || woff.length > FixedHtml.MAX_FONT_BYTES || total + woff.length > FixedHtml.MAX_FONTS_BYTES) {
-                continue;
-            }
-            total += woff.length;
-            css.append("@font-face{font-family:'").append(HtmlText.name(face.family())).append("';font-weight:")
-                    .append(face.bold() ? "bold" : "normal").append(";font-style:")
-                    .append(face.italic() ? "italic" : "normal").append(";src:");
-            String local = HtmlText.name(face.postScriptName());
-            if (!local.isBlank()) {
-                css.append("local('").append(local).append("'),");
-            }
-            css.append("url(data:font/woff;base64,").append(Base64.getEncoder().encodeToString(woff))
-                    .append(") format('woff')}\n");
         }
+        return out;
+    }
+
+    public record FaceSubset(String family, boolean bold, boolean italic, byte[] sfnt, Set<Integer> codePoints) {}
+
+    public List<FaceSubset> faceSubsets() {
+        List<FaceSubset> out = new ArrayList<>();
+        long total = 0;
+        for (Map.Entry<String, Set<Integer>> e : used.entrySet()) {
+            for (Slice slice : slices(e.getKey(), e.getValue())) {
+                byte[] sfnt = slice.sfnt();
+                if (sfnt.length < 12 || restricted(sfnt)) {
+                    continue;
+                }
+                if (cff(sfnt) && sfnt.length > MAX_WHOLE_FONT_BYTES) {
+                    continue;
+                }
+                Face face = slice.face();
+                byte[] named = named(sfnt, face.family(), face.bold(), face.italic());
+                if (total + named.length > MAX_EMBEDDED_BYTES) {
+                    continue;
+                }
+                total += named.length;
+                out.add(new FaceSubset(face.family(), face.bold(), face.italic(), named, slice.codePoints()));
+            }
+        }
+        return out;
+    }
+
+    static String unicodeRange(Set<Integer> codePoints) {
+        List<Integer> sorted = new ArrayList<>(codePoints);
+        sorted.sort(Integer::compareTo);
+        StringBuilder sb = new StringBuilder();
+        int start = 0;
+        int end = 0;
+        boolean open = false;
+        for (int cp : sorted) {
+            if (!open) {
+                start = end = cp;
+                open = true;
+            } else if (cp == end + 1) {
+                end = cp;
+            } else {
+                appendRange(sb, start, end);
+                start = end = cp;
+            }
+        }
+        if (open) {
+            appendRange(sb, start, end);
+        }
+        return sb.toString();
+    }
+
+    private static void appendRange(StringBuilder sb, int start, int end) {
+        if (sb.length() > 0) {
+            sb.append(',');
+        }
+        sb.append("U+").append(String.format(Locale.ROOT, "%04X", start));
+        if (end != start) {
+            sb.append("-").append(String.format(Locale.ROOT, "%04X", end));
+        }
+    }
+
+    private static boolean cff(byte[] sfnt) {
+        return sfnt.length >= 4 && sfnt[0] == 'O' && sfnt[1] == 'T' && sfnt[2] == 'T' && sfnt[3] == 'O';
     }
 
     public record Embedded(String family, boolean bold, boolean italic, byte[] sfnt) {}
@@ -227,20 +338,34 @@ public final class PdfWebFonts implements FixedHtml.FontSource {
     }
 
     private static boolean covers(byte[] sfnt, boolean cff, Set<Integer> codePoints) throws IOException {
+        Set<Integer> drawn = covered(sfnt, cff, codePoints);
+        if (drawn == null) {
+            return false;
+        }
+        for (int cp : codePoints) {
+            if (!Character.isWhitespace(cp) && !Character.isISOControl(cp) && cp != 0xAD && cp != 0xA0
+                    && !drawn.contains(cp)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Set<Integer> covered(byte[] sfnt, boolean cff, Set<Integer> candidates) throws IOException {
         TrueTypeFont font = cff ? new OTFParser(true).parse(new RandomAccessReadBuffer(sfnt))
                 : new TTFParser(true).parse(new RandomAccessReadBuffer(sfnt));
         try (font) {
             CmapLookup cmap = font.getUnicodeCmapLookup(false);
             if (cmap == null) {
-                return false;
+                return null;
             }
-            for (int cp : codePoints) {
-                if (!Character.isWhitespace(cp) && !Character.isISOControl(cp) && cp != 0xAD && cp != 0xA0
-                        && cmap.getGlyphId(cp) == 0) {
-                    return false;
+            Set<Integer> drawn = new TreeSet<>();
+            for (int cp : candidates) {
+                if (cmap.getGlyphId(cp) > 0) {
+                    drawn.add(cp);
                 }
             }
-            return true;
+            return drawn;
         }
     }
 

@@ -102,8 +102,9 @@ class PdfWebFontsTest {
             html = html(doc);
         }
         Matcher face = Pattern.compile("@font-face\\{font-family:'Arial';font-weight:normal;font-style:normal;src:"
-                + "local\\('[^']*'\\),url\\(data:font/woff;base64,([A-Za-z0-9+/=]+)\\) format\\('woff'\\)\\}").matcher(html);
+                + "local\\('[^']*'\\),url\\(data:font/woff;base64,([A-Za-z0-9+/=]+)\\) format\\('woff'\\);unicode-range:[^}]+\\}").matcher(html);
         assertTrue(face.find(), html.substring(0, Math.min(html.length(), 2000)));
+        assertTrue(face.group().contains("unicode-range:") && face.group().contains("U+0051"), face.group());
         assertTrue(html.contains("'Arial', 'Liberation Sans', 'Arimo', sans-serif"), html);
         byte[] woff = Base64.getDecoder().decode(face.group(1));
         assertTrue(woff.length < liberation().length / 4, "only the used glyphs are kept: " + woff.length);
