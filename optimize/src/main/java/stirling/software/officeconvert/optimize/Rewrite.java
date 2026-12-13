@@ -984,18 +984,32 @@ final class Rewrite {
             put(rows, p + 1, w2, inStream ? containerOf[k] : offsets[k]);
             put(rows, p + 1 + w2, w3, inStream ? indexIn[k] : 0);
         }
-        byte[] data = Deflate.best(Predictors.encodePng(rows, new Predictors.Layout(1, 8, row), Predictors.UP),
-                options.effort() == PdfOptimizer.Effort.MAX ? PdfOptimizer.Effort.MAX : PdfOptimizer.Effort.FAST);
-        boolean usePredictor = true;
+        // The PNG predictor costs one tag byte per row plus the DecodeParms entry, which
+        // loses on small files where the rows already compress well on their own; the
+        // predictor only pays for itself once there are enough rows with rising offsets.
+        // Pick by total size so the table never carries a hint-style overhead for tiny docs.
+        String parms = "/DecodeParms<</Predictor 12/Columns " + row + ">>";
+        byte[] predicted = xrefData(
+                Predictors.encodePng(rows, new Predictors.Layout(1, 8, row), Predictors.UP));
+        byte[] plain = xrefData(rows);
+        boolean usePredictor = predicted.length + parms.length() < plain.length;
+        byte[] data = usePredictor ? predicted : plain;
         out.ascii(self + " 0 obj\n<</Type/XRef" + head + "/W[1 " + w2 + " " + w3 + "]");
         if (id.size() > 0) {
             out.ascii("/ID");
             id.writeTo(out);
         }
-        out.ascii("/Filter/FlateDecode" + (usePredictor ? "/DecodeParms<</Predictor 12/Columns " + row + ">>" : "")
-                + "/Length " + data.length + ">>stream\n");
+        out.ascii("/Filter/FlateDecode" + (usePredictor ? parms : "") + "/Length " + data.length + ">>stream\n");
         out.write(data);
         out.ascii("\nendstream\nendobj\nstartxref\n" + start + "\n%%EOF\n");
+    }
+
+    // Smallest of the effort's best compression and the plain levels, so picking between
+    // predictor and raw rows can never lose to either encoding at any single level.
+    private byte[] xrefData(byte[] data) throws IOException {
+        byte[] best = Deflate.best(data, options.effort());
+        best = Deflate.smaller(best, Deflate.quick(data));
+        return Deflate.smaller(best, Deflate.zlib(data, 9, java.util.zip.Deflater.DEFAULT_STRATEGY));
     }
 
     private void xrefTable(CountingOutput out, int size, long[] offsets, String head, Bytes id) throws IOException {
