@@ -48,7 +48,8 @@ import stirling.software.officeconvert.topdf.io.OfficeZip;
 import stirling.software.officeconvert.topdf.io.Relationship;
 
 // Formatting Excel draws on top of the cell styles: table styles (under direct formatting) and conditional formats
-// whose rules need only cached values and constants (over it); formula rules are never evaluated
+// whose rules need only cached values and constants (over it); formula rules run on stored values only, and a rule
+// calling a volatile function is not applied at all, since recalculating it could give a different answer each time
 final class Overlays {
 
     record Delta(Color fill, Color font, boolean bold, boolean italic, BorderLine top, BorderLine bottom,
@@ -67,6 +68,9 @@ final class Overlays {
     record Bar(double fraction, Color color, String iconSet, int icon, boolean valueHidden) {}
 
     private static final int MAX_CELLS = 500_000;
+
+    private static final String VOLATILE_WARNING = "Some conditional formats were not applied: their formulas use "
+            + "volatile functions (" + VolatileFormulas.NAMES + "), which are not recalculated";
 
     private final Book book;
 
@@ -499,7 +503,7 @@ final class Overlays {
                     return;
                 }
                 List<Value> hits = type.equals("expression")
-                        ? expression(rule, ranges, grid, values, job) : matches(rule, type, values);
+                        ? expression(rule, ranges, grid, values, job) : matches(rule, type, values, job);
                 for (Value v : hits) {
                     over.merge(key(v.row, v.col), d, Delta::then);
                 }
@@ -511,6 +515,10 @@ final class Overlays {
             RenderJob job) throws InterruptedIOException {
         List<Value> out = new ArrayList<>();
         String[] f = rule.getFormulaArray();
+        if (f.length > 0 && VolatileFormulas.contains(f[0])) {
+            job.warn(VOLATILE_WARNING);
+            return out;
+        }
         CfFormula.Node node = f.length > 0 ? CfFormula.parse(f[0]) : null;
         if (node == null || !grid.storedValuesComplete()) {
             return out;
@@ -531,7 +539,7 @@ final class Overlays {
         return out;
     }
 
-    private List<Value> matches(CTCfRule rule, String type, List<Value> values) {
+    private List<Value> matches(CTCfRule rule, String type, List<Value> values, RenderJob job) {
         List<Value> out = new ArrayList<>();
         switch (type) {
             case "cellIs" -> {
@@ -540,6 +548,10 @@ final class Overlays {
                 Object a = f.length > 0 ? constant(f[0]) : null;
                 Object b = f.length > 1 ? constant(f[1]) : null;
                 if (a == null || (op.endsWith("etween") && b == null)) {
+                    if ((f.length > 0 && VolatileFormulas.contains(f[0]))
+                            || (f.length > 1 && VolatileFormulas.contains(f[1]))) {
+                        job.warn(VOLATILE_WARNING);
+                    }
                     return out;
                 }
                 for (Value v : values) {

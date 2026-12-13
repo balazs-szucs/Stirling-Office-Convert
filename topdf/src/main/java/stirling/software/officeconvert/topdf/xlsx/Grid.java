@@ -189,6 +189,8 @@ final class Grid {
 
     private int damagedRows;
 
+    private boolean volatileFormulas;
+
     private int lastCol = -1;
 
     private int styledCol = -1;
@@ -264,6 +266,10 @@ final class Grid {
             job.warn("Sheet " + sheetName + " is damaged; some rows could not be read");
             job.losePart();
         }
+        if (volatileFormulas) {
+            job.warn("Sheet " + sheetName + " contains volatile formulas (" + VolatileFormulas.NAMES
+                    + "); their stored values are shown and were not recalculated");
+        }
     }
 
     private void keepDefaultHeights() {
@@ -330,6 +336,7 @@ final class Grid {
         FontSpec base = style >= 0 ? book.styles().at(style).font() : book.styles().defaultFont();
         double descent = 0;
         for (RawRow.Cell cell : row.cells()) {
+            volatileFormulas |= cell.volatileFormula();
             int col = cell.col();
             CellFormat format = book.styles().at(cell.style());
             CellText text = book.formatter().display(cell, format);

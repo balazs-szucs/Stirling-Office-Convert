@@ -133,11 +133,15 @@ final class WorksheetReader {
         return new RawRow(index, ht, custom, hidden, style, cells, edges);
     }
 
+    // Excel caps a cell formula at 8,192 characters; twice that bounds what is kept to look for volatile calls
+    private static final int MAX_FORMULA_CHARS = 16_384;
+
     private static RawRow.Cell cell(XMLStreamReader r, int col) throws XMLStreamException {
         int style = (int) Math.max(0, number(RunProps.attr(r, "s"), 0));
         String type = RunProps.attr(r, "t");
         String value = null;
         RichText inline = null;
+        boolean volatileFormula = false;
         int depth = 1;
         while (r.hasNext() && depth > 0) {
             int ev = r.next();
@@ -145,6 +149,9 @@ final class WorksheetReader {
                 String name = r.getLocalName();
                 if (depth == 1 && name.equals("v")) {
                     value = r.getElementText();
+                } else if (depth == 1 && name.equals("f")) {
+                    // Only whether the formula is volatile is kept; the stored <v> is the value that is drawn
+                    volatileFormula |= VolatileFormulas.contains(formula(r));
                 } else if (depth == 1 && name.equals("is")) {
                     inline = RichText.read(r);
                 } else {
@@ -154,7 +161,28 @@ final class WorksheetReader {
                 depth--;
             }
         }
-        return new RawRow.Cell(col, style, type, value, inline);
+        return new RawRow.Cell(col, style, type, value, inline, volatileFormula);
+    }
+
+    // The text of the <f> the reader is on, consumed whole like RichText.skip but kept (up to a bound)
+    private static String formula(XMLStreamReader r) throws XMLStreamException {
+        StringBuilder kept = new StringBuilder();
+        int depth = 1;
+        while (r.hasNext() && depth > 0) {
+            int ev = r.next();
+            if (ev == XMLStreamConstants.START_ELEMENT) {
+                depth++;
+            } else if (ev == XMLStreamConstants.END_ELEMENT) {
+                depth--;
+            } else if (ev == XMLStreamConstants.CHARACTERS || ev == XMLStreamConstants.CDATA) {
+                String text = r.getText();
+                int room = MAX_FORMULA_CHARS - kept.length();
+                if (room > 0 && text != null) {
+                    kept.append(text, 0, Math.min(room, text.length()));
+                }
+            }
+        }
+        return kept.toString();
     }
 
     static int column(String ref, int fallback) {
