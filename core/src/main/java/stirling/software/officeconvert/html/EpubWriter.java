@@ -92,6 +92,7 @@ public final class EpubWriter implements DocSink, Closeable {
     private int headings;
     private final byte[] cover;
     private final EbookOptions options;
+    private final List<String> subjects;
     private String language;
     private int paragraphs;
     private int rightToLeft;
@@ -100,15 +101,26 @@ public final class EpubWriter implements DocSink, Closeable {
     private StyleSheet styles;
     private boolean started;
 
-    public record Book(byte[] cover, String language, EbookOptions options) {
+    public record Book(byte[] cover, String language, EbookOptions options, List<String> subjects) {
 
-        public static final Book NONE = new Book(null, null, EbookOptions.defaults());
+        public static final Book NONE = new Book(null, null, EbookOptions.defaults(), List.of());
 
         private static final Pattern TAG = Pattern.compile("[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,7}");
 
         public Book {
             language = language == null || !TAG.matcher(language.strip()).matches() ? "und" : language.strip();
             Objects.requireNonNull(options, "options");
+            subjects = subjects == null ? List.of() : subjects.stream()
+                    .filter(Objects::nonNull)
+                    .map(String::strip)
+                    .filter(s -> !s.isEmpty())
+                    .distinct()
+                    .limit(32)
+                    .toList();
+        }
+
+        public Book(byte[] cover, String language, EbookOptions options) {
+            this(cover, language, options, List.of());
         }
     }
 
@@ -123,6 +135,7 @@ public final class EpubWriter implements DocSink, Closeable {
         this.cover = book.cover();
         this.language = book.language();
         this.options = book.options();
+        this.subjects = book.subjects();
         blocks.relativeSizes(options.device() == EbookOptions.Device.KINDLE);
         blocks.pictureFiles(this::pictureFile);
     }
@@ -584,6 +597,9 @@ public final class EpubWriter implements DocSink, Closeable {
                 .append("<dc:language>").append(language).append("</dc:language>\n");
         if (author != null && !author.isBlank()) {
             sb.append("<dc:creator>").append(escaped(author.strip())).append("</dc:creator>\n");
+        }
+        for (String subject : subjects) {
+            sb.append("<dc:subject>").append(escaped(subject)).append("</dc:subject>\n");
         }
         sb.append("<meta property=\"dcterms:modified\">")
                 .append(Timestamps.now().toString()).append("</meta>\n")

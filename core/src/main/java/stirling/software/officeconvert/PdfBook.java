@@ -4,6 +4,9 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -42,7 +45,34 @@ final class PdfBook {
         } catch (RuntimeException e) {
             LOG.debug("No language for the book", e);
         }
-        return new EpubWriter.Book(cover(doc, options, paletteCover), language, book);
+        List<String> subjects = List.of();
+        try {
+            var info = doc.getDocumentInformation();
+            if (info != null) {
+                subjects = subjectsOf(info.getSubject(), info.getKeywords());
+            }
+        } catch (RuntimeException e) {
+            LOG.debug("No subject metadata for the book", e);
+        }
+        return new EpubWriter.Book(cover(doc, options, paletteCover), language, book, subjects);
+    }
+
+    // PDF /Subject becomes one dc:subject; /Keywords splits on commas/semicolons, as readers expect.
+    private static List<String> subjectsOf(String subject, String keywords) {
+        Set<String> seen = new LinkedHashSet<>();
+        addSubject(seen, PdfFiles.property(subject));
+        if (keywords != null) {
+            for (String keyword : keywords.split("[,;]")) {
+                addSubject(seen, PdfFiles.property(keyword));
+            }
+        }
+        return List.copyOf(seen);
+    }
+
+    private static void addSubject(Set<String> seen, String value) {
+        if (value != null && !value.isBlank()) {
+            seen.add(value.strip());
+        }
     }
 
     static byte[] cover(PDDocument doc, PdfToDocx.Options options, boolean palette) throws IOException {
