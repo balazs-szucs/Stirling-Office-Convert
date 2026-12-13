@@ -87,7 +87,11 @@ final class MobiBook {
 
     static String unsupported(byte[] head) {
         return switch (PalmDatabase.type(head)) {
-            case "PNRdPPrs", "PDctPPrs" -> "eReader (PNRd) books are not supported; convert it to EPUB or MOBI first";
+            case "PNRdPPrs", "PDctPPrs", "DataPPrs" ->
+                "eReader (PNRd) books are not supported; convert it to EPUB or MOBI first";
+            case "DataPlkr" -> "Plucker books are not supported; convert it to EPUB or MOBI first";
+            case "ToGoToGo", "SDocSilX" -> "iSilo books are not supported; convert it to EPUB or MOBI first";
+            case "TEXtTlDc" -> "TealDoc books are not supported; convert it to EPUB or MOBI first";
             default -> "The file is not a Kindle or Mobipocket book: it has no BOOKMOBI header";
         };
     }

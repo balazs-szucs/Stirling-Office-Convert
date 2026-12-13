@@ -58,6 +58,9 @@ public final class UnsupportedFormats {
                     + " document";
             case "odb" -> "OpenDocument databases are not supported";
             case "odc", "odi", "otc", "oti" -> "OpenDocument charts and images on their own are not supported";
+            case "txtz", "txtrz" -> zippedText();
+            case "cbc" -> comicCollection();
+            case "cbz", "cbr", "cb7", "cbt", "cba" -> comicArchive();
             default -> null;
         };
     }
@@ -86,9 +89,15 @@ public final class UnsupportedFormats {
         if (wps != null) {
             return wps;
         }
-        if (head.length >= 2 && head[0] == 'P' && head[1] == 'K' && uof2(file)) {
-            return "The file is a UOF 2.0 package, which is not supported yet; save it as UOF 1.0 (.uot, .uos or .uop)"
-                    + " or as .docx, .xlsx or .pptx";
+        if (head.length >= 2 && head[0] == 'P' && head[1] == 'K') {
+            String zip = zipKind(file);
+            if (zip != null) {
+                return zip;
+            }
+        }
+        String palm = palmBook(head);
+        if (palm != null) {
+            return palm;
         }
         try {
             if (!LegacyOffice.ole2(file)) {
@@ -114,19 +123,114 @@ public final class UnsupportedFormats {
         }
     }
 
-    private static boolean uof2(Path file) {
+    /** The kind of a zip package that is not converted, from the entries it holds; null when none is known. */
+    private static String zipKind(Path file) {
         try (BoundedZip z = BoundedZip.open(file)) {
-            ZipEntry e = z.entry("uof.xml");
-            if (e == null || e.isDirectory()) {
-                return false;
+            boolean comics = false;
+            boolean nested = false;
+            boolean comicInfo = false;
+            boolean opf = false;
+            boolean text = false;
+            boolean html = false;
+            boolean container = false;
+            int scanned = 0;
+            for (ZipEntry e : z.entries()) {
+                if (e.isDirectory() || ++scanned > 8192) {
+                    break;
+                }
+                String name = BoundedZip.normalised(e.getName());
+                while (name.startsWith("./")) {
+                    name = name.substring(2);
+                }
+                String base = name.substring(name.lastIndexOf('/') + 1);
+                String lower = base.toLowerCase(Locale.ROOT);
+                if (lower.equals("uof.xml") && uof2Entry(z, e)) {
+                    return uof2();
+                }
+                if (name.equalsIgnoreCase("META-INF/container.xml")) {
+                    container = true;
+                } else if (lower.equals("comics.txt")) {
+                    comics = true;
+                } else if (lower.equals("comicinfo.xml")) {
+                    comicInfo = true;
+                } else if (lower.equals("metadata.opf")) {
+                    opf = true;
+                } else if (isComicFile(lower)) {
+                    nested = true;
+                } else if (lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".xhtml")) {
+                    html = true;
+                } else if (!name.contains("__MACOSX/")
+                        && (lower.endsWith(".txt") || lower.endsWith(".text") || lower.endsWith(".textile")
+                                || lower.endsWith(".md") || lower.endsWith(".markdown"))) {
+                    text = true;
+                }
             }
-            try (InputStream in = z.open(e, 1 << 20)) {
-                String head = new String(in.readNBytes(8192), StandardCharsets.UTF_8);
-                return head.contains("schemas.uof.org/cn/2009/uof");
+            if (scanned > 8192) {
+                return null;
             }
+            if (comics) {
+                return comicCollection();
+            }
+            if (nested) {
+                return comicFiles();
+            }
+            if (comicInfo) {
+                return comicArchive();
+            }
+            if (opf && text && !html && !container) {
+                return zippedText();
+            }
+            return null;
         } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static boolean isComicFile(String lower) {
+        return lower.endsWith(".cbz") || lower.endsWith(".cbr") || lower.endsWith(".cb7") || lower.endsWith(".cbt")
+                || lower.endsWith(".cba");
+    }
+
+    private static boolean uof2Entry(BoundedZip z, ZipEntry e) {
+        try (InputStream in = z.open(e, 1 << 20)) {
+            String head = new String(in.readNBytes(8192), StandardCharsets.UTF_8);
+            return head.contains("schemas.uof.org/cn/2009/uof");
+        } catch (IOException | RuntimeException ex) {
             return false;
         }
+    }
+
+    private static String palmBook(byte[] head) {
+        return switch (PalmDatabase.type(head)) {
+            case "PNRdPPrs", "PDctPPrs", "DataPPrs", "DataPlkr", "ToGoToGo", "SDocSilX", "TEXtTlDc" ->
+                MobiBook.unsupported(head);
+            default -> null;
+        };
+    }
+
+    private static String uof2() {
+        return "The file is a UOF 2.0 package, which is not supported yet; save it as UOF 1.0 (.uot, .uos or .uop)"
+                + " or as .docx, .xlsx or .pptx";
+    }
+
+    private static String zippedText() {
+        return "The file is a zipped text (.txtz) archive, which is not supported; unzip it and convert the .txt"
+                + " file inside";
+    }
+
+    private static String comicCollection() {
+        return "The file is a Calibre comic book collection (.cbc), which is not supported; convert each comic"
+                + " in it on its own";
+    }
+
+    private static String comicFiles() {
+        return "The file holds comic archives (.cbz/.cbr/.cb7/.cbt), which are not supported; convert each comic"
+                + " in it on its own";
+    }
+
+    private static String comicArchive() {
+        return "The file is a comic archive (.cbz/.cbr/.cb7/.cbt), which is not supported; save its pages as a"
+                + " PDF or as pictures from a comic reader";
     }
 
     private static String kingsoft(Path file, byte[] head) {
