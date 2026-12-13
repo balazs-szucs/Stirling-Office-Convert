@@ -65,8 +65,8 @@ final class FlowImages {
         RunStyle base = look.run();
         String family = label.family() == null ? null : Look.family(label.family());
         float size = Math.max(1, Math.min(label.size(), 400));
-        RunStyle style = new RunStyle(family == null ? base.font() : family, size, label.bold(), false, false, false,
-                label.rgb(), -1, 0, false);
+        RunStyle style = new RunStyle(family == null ? base.font() : family, size, label.bold(), label.italic(),
+                false, false, label.rgb(), -1, 0, false);
         float width = label.width() * 1.3f + size;
         float x = label.x() - width * switch (label.anchor()) {
             case "middle" -> 0.5f;

@@ -1,0 +1,16 @@
+input.html converted with systemFonts(false) (Arial -> bundled Liberation Sans Regular).
+
+Extracted text (PDFTextStripper, newlines shown as \n):
+plain italicword plain\n \n svgital\nsvgplain\n
+
+Text-matrix shear c (third component of each Tm, in content order):
+  Tm 1  c=0       plain
+  Tm 2  c=0.2126  <em>italicword</em> (synthesized oblique)
+  Tm 3  c=0       plain
+  Tm 4  c=0       (spacer line above the SVG picture)
+  Tm 5  c=0.2126  svgital (inline-SVG <text font-style="italic"> label)
+  Tm 6  c=0       svgplain (inline-SVG upright <text> label)
+
+Exactly two runs are sheared: the <em> run and the inline-SVG italic label.
+Chrome shears the same runs at 0.25; LibreOffice shears DOCX italic at
+0.3462535606. SOC's constant is PdfCanvas.ITALIC_SKEW = 0.2126.

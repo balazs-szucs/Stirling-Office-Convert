@@ -46,8 +46,8 @@ final class Svg {
     /** A painted picture and the size it is shown at, in points. */
     record Painted(byte[] png, int pixelWidth, int pixelHeight, float width, float height, List<Label> labels) {}
 
-    record Label(String text, float x, float baseline, float size, int rgb, boolean bold, String family, String anchor,
-            float width) {}
+    record Label(String text, float x, float baseline, float size, int rgb, boolean bold, boolean italic,
+            String family, String anchor, float width) {}
 
     static final int MAX_LABELS = 400;
 
@@ -174,12 +174,12 @@ final class Svg {
     }
 
     private record Style(Color fill, Color stroke, float strokeWidth, float opacity, boolean evenOdd, int color,
-            float fontSize, String fontFamily, boolean bold, String anchor) {
+            float fontSize, String fontFamily, boolean bold, boolean italic, String anchor) {
 
         static final String INHERITED_FAMILY = "SansSerif";
 
         static Style initial(int color) {
-            return new Style(Color.BLACK, null, 1, 1, false, color, 16, INHERITED_FAMILY, false, "start");
+            return new Style(Color.BLACK, null, 1, 1, false, color, 16, INHERITED_FAMILY, false, false, "start");
         }
     }
 
@@ -273,8 +273,22 @@ final class Svg {
         if (text.isEmpty() || style.fill() == null || spent()) {
             return;
         }
+        // A lone <tspan> wrapping the whole text carries the text's own font style (weight, slant, family)
+        Element only = null;
+        boolean mixed = false;
+        for (Element c : e.children()) {
+            if (only != null || !"tspan".equals(SvgDoc.local(c))) {
+                mixed = true;
+                break;
+            }
+            only = c;
+        }
+        if (only != null && !mixed) {
+            style = style(style, props(only));
+        }
         Font font = new Font(Look.family(style.fontFamily()) == null ? "SansSerif" : Look.family(style.fontFamily()),
-                style.bold() ? Font.BOLD : Font.PLAIN, 1).deriveFont(Math.max(1f, style.fontSize()));
+                (style.bold() ? Font.BOLD : Font.PLAIN) | (style.italic() ? Font.ITALIC : Font.PLAIN), 1)
+                        .deriveFont(Math.max(1f, style.fontSize()));
         g.setFont(font);
         float x = first(e.attr("x"));
         float y = first(e.attr("y"));
@@ -321,8 +335,8 @@ final class Svg {
         float scale = (float) t.getScaleY() * pointsPerPixel;
         String family = style.fontFamily().equals(Style.INHERITED_FAMILY) ? null : style.fontFamily();
         labels.add(new Label(text, (float) at.getX() * pointsPerPixel, (float) at.getY() * pointsPerPixel,
-                style.fontSize() * scale, style.fill().getRGB() & 0xFFFFFF, style.bold(), family, style.anchor(),
-                width * (float) t.getScaleX() * pointsPerPixel));
+                style.fontSize() * scale, style.fill().getRGB() & 0xFFFFFF, style.bold(), style.italic(), family,
+                style.anchor(), width * (float) t.getScaleX() * pointsPerPixel));
         return true;
     }
 
@@ -410,7 +424,7 @@ final class Svg {
         Map<String, String> out = new HashMap<>();
         for (String name : new String[] {"fill", "stroke", "stroke-width", "opacity", "fill-opacity", "stroke-opacity",
                 "fill-rule", "display", "visibility", "transform", "color", "font-size", "font-family", "font-weight",
-                "text-anchor"}) {
+                "font-style", "text-anchor"}) {
             if (e.hasAttr(name)) {
                 out.put(name, e.attr(name).strip());
             }
@@ -436,9 +450,13 @@ final class Svg {
         Float size = props.containsKey("font-size") ? Css.length(props.get("font-size"), p.fontSize(), p.fontSize())
                 : null;
         String weight = props.getOrDefault("font-weight", p.bold() ? "bold" : "normal");
+        String slant = props.getOrDefault("font-style", p.italic() ? "italic" : "normal").strip()
+                .toLowerCase(java.util.Locale.ROOT);
         return new Style(fill, stroke, width, p.opacity(), evenOdd, color, size == null ? p.fontSize() : size / 0.75f,
                 props.getOrDefault("font-family", p.fontFamily()),
-                weight.equals("bold") || weight.matches("[6-9]00"), props.getOrDefault("text-anchor", p.anchor()));
+                weight.equals("bold") || weight.matches("[6-9]00"),
+                slant.startsWith("italic") || slant.startsWith("oblique"),
+                props.getOrDefault("text-anchor", p.anchor()));
     }
 
     private static Color paint(String v, Color inherited, int currentColor, float opacity) {

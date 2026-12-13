@@ -390,7 +390,8 @@ final class CanvasText {
             }
             if (room > 0 && natural > 0 && seen) {
                 Numbers.append(b, 100 * room / natural).append(" Tz ");
-                matrix(b, 1, 0, -1, pen, baseline).setLength(b.length() - 1);
+                matrix(b, 1, boxFace.syntheticItalic() ? PdfCanvas.ITALIC_SKEW : 0, -1, pen, baseline)
+                        .setLength(b.length() - 1);
                 b.append(" [<");
                 Numbers.hex(b, output.fonts().missingCode(tofu, text.substring(i, end)), 4).append(">] TJ\n");
                 carried = true;
@@ -534,8 +535,8 @@ final class CanvasText {
                     }
                     float tz = Math.min(100, 100 * room / natural);
                     Numbers.append(run, tz).append(" Tz ");
-                    matrix(run, 1, 0, -1, pen + (room - natural * tz / 100) / 2, baseline)
-                            .setLength(run.length() - 1);
+                    matrix(run, 1, boxFace.syntheticItalic() ? PdfCanvas.ITALIC_SKEW : 0, -1,
+                            pen + (room - natural * tz / 100) / 2, baseline).setLength(run.length() - 1);
                     run.append(" [<");
                     Numbers.hex(run, output.fonts().missingCode(tofu, cluster), 4).append(">] TJ\n");
                     any = true;
@@ -553,7 +554,8 @@ final class CanvasText {
                     current = tofu;
                 }
                 Numbers.append(run, 100 * left / natural).append(" Tz ");
-                matrix(run, 1, 0, -1, carried, baseline).setLength(run.length() - 1);
+                matrix(run, 1, boxFace.syntheticItalic() ? PdfCanvas.ITALIC_SKEW : 0, -1, carried, baseline)
+                        .setLength(run.length() - 1);
                 run.append(" [<");
                 Numbers.hex(run, output.fonts().missingCode(tofu, cluster), 4).append(">] TJ\n");
                 any = true;
@@ -626,7 +628,7 @@ final class CanvasText {
         float size = style.size();
         float th = style.horizontalScale() / 100f;
         float natural = boxFace.glyphAdvance(0) * size / boxFace.unitsPerEm();
-        float skew = face.syntheticItalic() ? PdfCanvas.ITALIC_SKEW : 0;
+        float skew = boxFace.syntheticItalic() ? PdfCanvas.ITALIC_SKEW : 0;
         StringBuilder b = new StringBuilder("0 Tc\n");
         boolean any = false;
         float drawn = 0;
@@ -665,7 +667,10 @@ final class CanvasText {
         FontFace drawn = embedded.face();
         float size = style.size();
         float th = style.horizontalScale() / 100f;
-        float skew = face.syntheticItalic() ? PdfCanvas.ITALIC_SKEW : 0;
+        // The borrowed glyph is drawn from {@code drawn}: skew follows its own synthesis, not the primary face's
+        // (a genuine italic primary borrowing a regular glyph still needs the slant; a synthetic primary borrowing
+        // a genuine italic glyph must not slant it twice)
+        float skew = drawn.syntheticItalic() ? PdfCanvas.ITALIC_SKEW : 0;
         int[] glyphs = new int[text.length()];
         int[] codes = new int[text.length()];
         int n = 0;
