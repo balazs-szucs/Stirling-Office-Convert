@@ -27,6 +27,7 @@ final class ParagraphFactory {
     private final Numbering numbering;
     private final ListTracker lists = new ListTracker();
     private int misses;
+    private boolean afterChapterLabel;
     private boolean fitting;
     private boolean innerColumn;
 
@@ -58,7 +59,14 @@ final class ParagraphFactory {
     }
 
     Paragraph detached(ParaDraft d, float colLeft, float colRight, float spaceBefore) {
+        afterChapterLabel = false;
         return paragraph(d, colLeft, colRight, spaceBefore, false, false, true);
+    }
+
+    private static boolean plainTitle(String text, ParaDraft d) {
+        return d.lines.size() == 1 && !text.isEmpty() && text.length() <= 90
+                && text.split("\\s+").length <= 10 && Character.isLetterOrDigit(text.codePointAt(0))
+                && !text.matches(".*[.!?][\"\\u201D\\u2019']?$") && !text.endsWith(",") && !text.endsWith(";");
     }
 
     private Paragraph paragraph(
@@ -260,6 +268,8 @@ final class ParagraphFactory {
         if (d.role != ParaDraft.Role.BODY) {
             return;
         }
+        boolean followTitle = afterChapterLabel;
+        afterChapterLabel = false;
         Line first = d.first();
         if (first.words.size() >= 2 && startsWithMarker(first)) {
             Marker m = Marker.leading(first);
@@ -278,10 +288,21 @@ final class ParagraphFactory {
         float size = d.size();
         boolean bold = d.allBold();
         int level = stats.headingLevel(size, bold);
+        String text = d.text().strip();
         if (level == 0) {
+            // A book whose chapter labels are set at body size, with no display tier, still has
+            // chapters: a repeated whole-line label ("Chapter 3") opens one, and the short
+            // unpunctuated line right after it is its title.
+            if (d.lines.size() == 1 && stats.plainChapterLabels() >= 2 && DocStats.chapterLabel(text)) {
+                d.role = ParaDraft.Role.HEADING;
+                d.headingLevel = 1;
+                afterChapterLabel = true;
+            } else if (followTitle && plainTitle(text, d)) {
+                d.role = ParaDraft.Role.HEADING;
+                d.headingLevel = 2;
+            }
             return;
         }
-        String text = d.text().strip();
         if (text.isEmpty() || !Character.isLetterOrDigit(text.codePointAt(0)) && !Character.isLetter(text.codePointAt(0))) {
             return;
         }

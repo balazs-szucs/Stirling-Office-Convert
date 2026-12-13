@@ -257,6 +257,24 @@ public final class DocStats {
         return null;
     }
 
+    /** Whole-line chapter labels ("Chapter 3") at sizes that carry no heading tier of their own. */
+    public int plainChapterLabels() {
+        int labels = 0;
+        for (Map.Entry<String, Integer> e : tierLabels.entrySet()) {
+            String key = e.getKey();
+            boolean bold = key.endsWith("b");
+            float size = Float.parseFloat(key.substring(0, key.length() - 1));
+            if (headingLevel(size, bold) == 0) {
+                labels += e.getValue();
+            }
+        }
+        return labels;
+    }
+
+    public static boolean chapterLabel(String text) {
+        return LABEL.matcher(text).matches();
+    }
+
     public int headingLevel(float size, boolean bold) {
         for (int i = 0; i < tiers.size(); i++) {
             Tier t = tiers.get(i);

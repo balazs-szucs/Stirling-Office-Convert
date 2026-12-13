@@ -239,6 +239,97 @@ class PdfToEpubTest {
         }
     }
 
+    private static Map<String, String> epubParts(Path epub) throws IOException {
+        Map<String, String> out = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                out.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        return out;
+    }
+
+    private static Path headedPdf(String name, boolean styled, String[][] chapters) throws IOException {
+        Path pdf = dir.resolve(name);
+        try (PDDocument doc = new PDDocument()) {
+            for (String[] chapter : chapters) {
+                PDPage page = new PDPage(PDRectangle.LETTER);
+                doc.addPage(page);
+                try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                    if (styled) {
+                        text(cs, BOLD, 14, 72, 690, chapter[0]);
+                        text(cs, BOLD, 18, 72, 656, chapter[1]);
+                    } else {
+                        text(cs, REGULAR, 12, 72, 690, chapter[0]);
+                        text(cs, REGULAR, 12, 72, 668, chapter[1]);
+                    }
+                    float y = styled ? 612 : 638;
+                    for (int line = 0; line < 8; line++, y -= 16) {
+                        text(cs, REGULAR, 12, 72, y, chapter[2] + " body line " + (line + 1) + " explains the steps.");
+                    }
+                }
+            }
+            doc.save(pdf.toFile());
+        }
+        return pdf;
+    }
+
+    private static List<String> textFiles(Map<String, String> book) {
+        return book.keySet().stream().filter(n -> n.startsWith("OEBPS/text/ch")).toList();
+    }
+
+    @Test
+    void styledChapterLabelAndTitleShareOneChapterFile() throws IOException {
+        Path pdf = headedPdf("labelled.pdf", true, new String[][] {
+                {"Chapter 1", "The Beginning", "Alpha"}, {"Chapter 2", "The Middle", "Beta"},
+                {"Chapter 3", "The End", "Gamma"}});
+        Path epub = dir.resolve("labelled.epub");
+        OfficeConvert.convert(pdf, epub);
+        Map<String, String> book = epubParts(epub);
+        assertEquals(List.of("OEBPS/text/ch1.xhtml", "OEBPS/text/ch2.xhtml", "OEBPS/text/ch3.xhtml"),
+                textFiles(book), book.keySet().toString());
+        String first = book.get("OEBPS/text/ch1.xhtml");
+        assertTrue(first.contains("Chapter 1"), first);
+        assertTrue(first.contains("The Beginning"), first);
+        assertTrue(first.contains("Alpha body line 8"), first);
+        assertFalse(first.contains("Beta body line"), first);
+        String nav = book.get("OEBPS/nav.xhtml");
+        assertTrue(nav.contains("Chapter 1"), nav);
+        assertTrue(nav.contains("The Beginning"), nav);
+        assertTrue(book.get("OEBPS/text/ch2.xhtml").contains("Beta body line 8"));
+    }
+
+    @Test
+    void plainChapterLabelsOpenChapters() throws IOException {
+        Path pdf = headedPdf("plain-labels.pdf", false, new String[][] {
+                {"Chapter 1", "The Beginning", "Alpha"}, {"Chapter 2", "The Middle", "Beta"},
+                {"Chapter 3", "The End", "Gamma"}});
+        Path epub = dir.resolve("plain-labels.epub");
+        OfficeConvert.convert(pdf, epub);
+        Map<String, String> book = epubParts(epub);
+        assertEquals(List.of("OEBPS/text/ch1.xhtml", "OEBPS/text/ch2.xhtml", "OEBPS/text/ch3.xhtml"),
+                textFiles(book), book.keySet().toString());
+        String nav = book.get("OEBPS/nav.xhtml");
+        for (String label : List.of("Chapter 1", "Chapter 2", "Chapter 3")) {
+            assertTrue(nav.contains(label), nav);
+        }
+        assertTrue(book.get("OEBPS/text/ch1.xhtml").contains("The Beginning"));
+        assertTrue(book.get("OEBPS/text/ch3.xhtml").contains("Gamma body line 8"));
+        assertFalse(book.get("OEBPS/text/ch3.xhtml").contains("Alpha body line"));
+    }
+
+    @Test
+    void singlePlainLabelStaysBodyText() throws IOException {
+        Path pdf = headedPdf("one-label.pdf", false, new String[][] {{"Chapter 1", "The Beginning", "Alpha"}});
+        Path epub = dir.resolve("one-label.epub");
+        OfficeConvert.convert(pdf, epub);
+        Map<String, String> book = epubParts(epub);
+        assertEquals(List.of("OEBPS/text/ch1.xhtml"), textFiles(book), book.keySet().toString());
+        String nav = book.get("OEBPS/nav.xhtml");
+        assertFalse(nav.contains(">Chapter 1<"), nav);
+        assertTrue(book.get("OEBPS/text/ch1.xhtml").contains("Chapter 1"));
+    }
+
     @Test
     void kindleBooksSizeTextRelativeToTheReadersFont() throws IOException {
         Map<String, String> kindle = convertWith(EbookOptions.defaults().device(EbookOptions.Device.KINDLE));

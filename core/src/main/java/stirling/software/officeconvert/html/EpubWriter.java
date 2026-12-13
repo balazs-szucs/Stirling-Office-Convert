@@ -89,6 +89,8 @@ public final class EpubWriter implements DocSink, Closeable {
     private final List<Entry> toc = new ArrayList<>();
     private final Map<String, String> idFile = new HashMap<>();
     private int chapterChars;
+    private boolean chapterBody;
+    private int chapterHeadings;
     private int headings;
     private final byte[] cover;
     private final EbookOptions options;
@@ -174,10 +176,31 @@ public final class EpubWriter implements DocSink, Closeable {
         int level = h.find() ? Integer.parseInt(h.group(1)) : 0;
         if (chapters.isEmpty()) {
             chapters.add(new Chapter(chapterFile(1), null));
-        } else if (options.chapters() && level == 1 && chapterChars > 0 || chapterChars > CHAPTER_CHARS) {
+        } else if (chapterChars > CHAPTER_CHARS
+                || options.chapters() && level == 1 && chapterChars > 0 && chapterBody) {
             body.placeholder("C");
             chapters.add(new Chapter(chapterFile(chapters.size() + 1), null));
             chapterChars = 0;
+            chapterBody = false;
+            chapterHeadings = 0;
+        }
+        // A chapter label followed at once by its title ("Chapter 1" / "The Beginning") is one
+        // chapter, not two: a second top heading before any body text is demoted below it.
+        if (options.chapters() && level == 1 && chapterChars > 0 && chapterHeadings > 0 && !chapterBody) {
+            int open = html.indexOf("<h1");
+            int close = html.lastIndexOf("</h1>");
+            if (open >= 0 && close > open) {
+                html = html.substring(0, open) + "<h3" + html.substring(open + 3, close) + "</h3>"
+                        + html.substring(close + 5);
+                level = 3;
+            }
+        }
+        if (level >= 1) {
+            chapterHeadings++;
+        } else if (!MARKUP.matcher(html).replaceAll("").isBlank() || html.contains("<img")
+                || html.contains("<table")) {
+            // An empty page-break paragraph ahead of the first heading is not chapter body.
+            chapterBody = true;
         }
         String file = chapters.get(chapters.size() - 1).file();
         if (level >= 1 && level <= 3) {
@@ -192,7 +215,7 @@ public final class EpubWriter implements DocSink, Closeable {
                     html = html.substring(0, h.end() - 1) + " id=\"" + anchor + "\"" + html.substring(h.end() - 1);
                 }
                 toc.add(new Entry(level, title, file, anchor, h.group(2).contains("class=\"s-Title\"")));
-                if (chapterChars == 0 && chapters.get(chapters.size() - 1).title() == null) {
+                if (chapterHeadings == 1 && !chapterBody && chapters.get(chapters.size() - 1).title() == null) {
                     chapters.set(chapters.size() - 1, new Chapter(file, title));
                 }
             }
