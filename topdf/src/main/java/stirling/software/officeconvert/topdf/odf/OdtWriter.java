@@ -132,9 +132,10 @@ final class OdtWriter {
             }
         }
         out.xml("word/_rels/document.xml.rels", null, main.rels.xml());
+        boolean core = out.core(doc.meta());
         out.xml("_rels/.rels", null, Xml.HEAD + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/"
                 + "relationships\"><Relationship Id=\"rId1\" Type=\"" + Xml.REL_TYPE + "officeDocument\" Target=\""
-                + "word/document.xml\"/></Relationships>");
+                + "word/document.xml\"/>" + (core ? PackageOut.CORE_REL : "") + "</Relationships>");
         out.finish();
         List<String> warnings = new ArrayList<>();
         if (externalSkipped) {

@@ -10,12 +10,22 @@ import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import org.w3c.dom.Element;
+
+import stirling.software.officeconvert.topdf.io.Dom;
 import stirling.software.officeconvert.topdf.io.OfficeZip;
 import stirling.software.officeconvert.topdf.io.PictureDecoder;
 
 final class PackageOut {
 
     static final long MAX_TOTAL_BYTES = 960L << 20;
+
+    static final String CORE_REL = "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/"
+            + "relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/>";
+
+    private static final String DC = "http://purl.org/dc/elements/1.1/";
+
+    private static final String META = "urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
 
     private final ZipOutputStream zip;
 
@@ -47,6 +57,64 @@ final class PackageOut {
         put(name, data);
         if (contentType != null) {
             overrides.put("/" + name, contentType);
+        }
+    }
+
+    // The ODF meta title and creator, as the core properties the PDF writer reads for its Info dictionary;
+    // writers add CORE_REL to _rels/.rels when this wrote the part
+    boolean core(Element meta) throws IOException {
+        String xml = coreXml(meta);
+        if (xml == null) {
+            return false;
+        }
+        xml("docProps/core.xml", "application/vnd.openxmlformats-package.core-properties+xml", xml);
+        return true;
+    }
+
+    private static String coreXml(Element meta) {
+        if (meta == null) {
+            return null;
+        }
+        String title = text(meta, DC, "title");
+        String author = text(meta, DC, "creator");
+        if (author == null) {
+            author = text(meta, META, "initial-creator");
+        }
+        String subject = text(meta, DC, "subject");
+        StringBuilder keywords = new StringBuilder();
+        for (Element k : Dom.kids(meta, META, "keyword")) {
+            String word = Dom.text(k);
+            if (word != null && !word.isBlank()) {
+                if (keywords.length() > 0) {
+                    keywords.append(", ");
+                }
+                keywords.append(word.strip());
+            }
+        }
+        String language = text(meta, DC, "language");
+        if (title == null && author == null && subject == null && keywords.length() == 0 && language == null) {
+            return null;
+        }
+        StringBuilder b = new StringBuilder(Xml.HEAD).append("<cp:coreProperties xmlns:cp=\"http://schemas."
+                + "openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/"
+                + "elements/1.1/\">");
+        element(b, "dc:title", title);
+        element(b, "dc:subject", subject);
+        element(b, "dc:creator", author);
+        element(b, "cp:keywords", keywords.length() == 0 ? null : keywords.toString());
+        element(b, "dc:language", language);
+        return b.append("</cp:coreProperties>").toString();
+    }
+
+    private static String text(Element meta, String ns, String local) {
+        String value = Dom.text(Dom.kid(meta, ns, local));
+        return value == null || value.isBlank() ? null : value.strip();
+    }
+
+    private static void element(StringBuilder b, String tag, String value) {
+        if (value != null && !value.isBlank()) {
+            b.append('<').append(tag).append('>').append(Xml.esc(value.strip())).append("</").append(tag)
+                    .append('>');
         }
     }
 
