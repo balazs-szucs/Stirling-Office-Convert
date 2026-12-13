@@ -24,30 +24,35 @@ final class Substitutes {
             "Roboto Condensed", "DejaVu Sans Condensed");
 
     private static final List<String> JAPANESE_SANS = List.of("Yu Gothic", "Meiryo", "MS Gothic", "MS PGothic",
-            "Noto Sans JP", "Noto Sans CJK JP", "IPAexGothic", "IPAGothic", "TakaoGothic", "VL Gothic",
-            "Droid Sans Fallback");
+            "Noto Sans JP", "Noto Sans CJK JP", "Source Han Sans JP", "IPAexGothic", "IPAGothic", "TakaoGothic",
+            "VL Gothic", "Droid Sans Fallback");
 
     private static final List<String> JAPANESE_SERIF = List.of("Yu Mincho", "MS Mincho", "MS PMincho",
-            "Noto Serif JP", "Noto Serif CJK JP", "IPAexMincho", "IPAMincho", "TakaoMincho");
+            "Noto Serif JP", "Noto Serif CJK JP", "Source Han Serif JP", "IPAexMincho", "IPAMincho",
+            "TakaoMincho");
 
     private static final List<String> CHINESE_SANS = List.of("Microsoft YaHei", "DengXian", "SimHei",
-            "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei",
-            "Droid Sans Fallback");
+            "Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "Source Han Sans CN", "WenQuanYi Zen Hei",
+            "WenQuanYi Micro Hei", "Droid Sans Fallback");
 
     private static final List<String> CHINESE_SERIF = List.of("SimSun", "NSimSun", "Noto Serif SC",
-            "Noto Serif CJK SC", "AR PL UMing CN", "AR PL SungtiL GB");
+            "Noto Serif CJK SC", "Source Han Serif SC", "Source Han Serif CN", "AR PL UMing CN",
+            "AR PL SungtiL GB");
 
     private static final List<String> TAIWAN = List.of("Microsoft JhengHei", "PMingLiU", "MingLiU", "Noto Sans TC",
-            "Noto Sans CJK TC", "AR PL UMing TW", "WenQuanYi Zen Hei");
+            "Noto Sans CJK TC", "Source Han Sans TC", "Source Han Sans TW", "AR PL UMing TW",
+            "WenQuanYi Zen Hei");
 
     private static final List<String> TAIWAN_SERIF = List.of("PMingLiU", "MingLiU", "Noto Serif TC",
-            "Noto Serif CJK TC", "AR PL UMing TW", "Microsoft JhengHei", "Noto Sans TC", "WenQuanYi Zen Hei");
+            "Noto Serif CJK TC", "Source Han Serif TC", "Source Han Serif TW", "AR PL UMing TW",
+            "Microsoft JhengHei", "Noto Sans TC", "WenQuanYi Zen Hei");
 
     private static final List<String> KOREAN = List.of("Malgun Gothic", "Gulim", "Dotum", "Batang", "Noto Sans KR",
-            "Noto Sans CJK KR", "NanumGothic", "UnDotum", "Baekmuk Gulim");
+            "Noto Sans CJK KR", "Source Han Sans KR", "NanumGothic", "UnDotum", "Baekmuk Gulim");
 
     private static final List<String> KOREAN_SERIF = List.of("Batang", "Gungsuh", "Noto Serif KR", "Noto Serif CJK KR",
-            "NanumMyeongjo", "UnBatang", "Baekmuk Batang", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR");
+            "Source Han Serif KR", "NanumMyeongjo", "UnBatang", "Baekmuk Batang", "Malgun Gothic", "Noto Sans KR",
+            "Noto Sans CJK KR", "Source Han Sans KR");
 
     private static final List<String> HANGUL_CELLS = List.of("WenQuanYi Zen Hei", "WenQuanYi Micro Hei");
 
@@ -240,23 +245,75 @@ final class Substitutes {
             return true;
         }
         String english = FontNames.english(family);
-        return english != null || containsCjk(f);
+        return english != null || containsCjk(f) || cjkScript(f) != null
+                || containsAny(f, "yumincho", "yu mincho", "yugothic", "yu gothic", "malgun", "nanum", "hiragino",
+                        "pingfang", "source han", "cjk", "mincho", "meiryo", "kozuka", "ipaex", "ipagothic",
+                        "ipamincho", "wenquanyi");
+    }
+
+    // The CJK script a Noto, Source Han or PingFang name asks for, from its region code: CN is the SC face and TW
+    // the TC one, so "Source Han Sans CN" and "Noto Sans TC" name the scripts they draw, not a Japanese default
+    private static String cjkScript(String f) {
+        if (!containsAny(f, "noto", "source han", "cjk", "pingfang") && !f.replace(" ", "").contains("sourcehan")) {
+            return null;
+        }
+        for (String word : f.split("[^\\p{L}]+")) {
+            String script = region(word);
+            if (script != null) {
+                return script;
+            }
+            for (String[] pair : new String[][] {{"sc", "SC"}, {"cn", "SC"}, {"tc", "TC"}, {"tw", "TC"},
+                    {"jp", "JP"}, {"kr", "KR"}}) {
+                if (word.endsWith(pair[0])) {
+                    return pair[1];
+                }
+            }
+        }
+        String plain = f.replace(" ", "");
+        for (String[] pair : new String[][] {{"sc", "SC"}, {"cn", "SC"}, {"tc", "TC"}, {"tw", "TC"}, {"jp", "JP"},
+                {"kr", "KR"}}) {
+            if (plain.endsWith(pair[0])) {
+                return pair[1];
+            }
+        }
+        return null;
+    }
+
+    private static String region(String word) {
+        return switch (word) {
+            case "sc", "cn" -> "SC";
+            case "tc", "tw" -> "TC";
+            case "jp" -> "JP";
+            case "kr" -> "KR";
+            default -> null;
+        };
     }
 
     // The installed East Asian faces closest to a missing one: its own language and style first, then Latin serif
     private static List<String> eastAsianChain(String f) {
-        boolean serif = containsAny(f, "mincho", "明朝", "song", "sun", "宋", "ming", "明", "batang", "바탕", "gungsuh",
-                "궁서", "kai", "楷", "fang", "仿");
+        boolean serif = containsAny(f, "serif", "mincho", "明朝", "song", "sun", "宋", "ming", "明", "batang", "바탕",
+                "gungsuh", "궁서", "kai", "楷", "fang", "仿");
+        String script = cjkScript(f);
+        if (script == null
+                && containsAny(f, "batang", "gulim", "dotum", "gungsuh", "malgun", "nanum", "바탕", "굴림", "돋움", "궁서",
+                        "고딕")) {
+            script = "KR";
+        } else if (script == null && containsAny(f, "mingliu", "jhenghei", "dfkai", "明體", "正黑", "標楷")) {
+            script = "TC";
+        } else if (script == null && containsAny(f, "simsun", "simhei", "yahei", "dengxian", "kaiti", "fangsong", "宋",
+                "黑", "楷", "仿", "等线")) {
+            script = "SC";
+        }
         List<String> chain = new ArrayList<>();
-        if (containsAny(f, "batang", "gulim", "dotum", "gungsuh", "malgun", "nanum", "바탕", "굴림", "돋움", "궁서", "고딕")) {
+        if ("KR".equals(script)) {
             chain.addAll(serif ? KOREAN_SERIF : KOREAN);
             chain.addAll(serif ? KOREAN : KOREAN_SERIF);
-        } else if (containsAny(f, "mingliu", "jhenghei", "dfkai", "明體", "正黑", "標楷")) {
+        } else if ("TC".equals(script)) {
             chain.addAll(serif ? TAIWAN_SERIF : TAIWAN);
+            chain.addAll(serif ? TAIWAN : TAIWAN_SERIF);
             chain.addAll(CHINESE_SANS);
             chain.addAll(JAPANESE_SANS);
-        } else if (containsAny(f, "simsun", "simhei", "yahei", "dengxian", "kaiti", "fangsong", "宋", "黑", "楷", "仿",
-                "等线")) {
+        } else if ("SC".equals(script)) {
             chain.addAll(serif ? CHINESE_SERIF : CHINESE_SANS);
             chain.addAll(serif ? CHINESE_SANS : CHINESE_SERIF);
             chain.addAll(TAIWAN);
@@ -289,9 +346,10 @@ final class Substitutes {
         if (mono) {
             chain.addAll(MONO);
         } else if (eastAsian(family) || containsAny(f, "mincho", "ms gothic", "ms pgothic", "ms ui gothic",
-                "yu gothic", "ud gothic", "biz ud", "hiragino", "meiryo", "malgun", "nanum", "batang", "gulim", "dotum",
-                "gungsuh", "songti", "simsun", "simhei", "heiti", "yahei", "jhenghei", "mingliu", "dengxian",
-                "fangsong", "kaiti", "source han", " cjk", "wenquanyi", "kozuka", "ipagothic", "ipamincho", "ipaex")) {
+                "yu gothic", "yugothic", "yumincho", "ud gothic", "biz ud", "hiragino", "meiryo", "malgun", "nanum",
+                "batang", "gulim", "dotum", "gungsuh", "songti", "simsun", "simhei", "heiti", "yahei", "jhenghei",
+                "mingliu", "dengxian", "fangsong", "kaiti", "source han", " cjk", "wenquanyi", "kozuka", "ipagothic",
+                "ipamincho", "ipaex")) {
             String e = FontNames.english(family);
             chain.addAll(eastAsianChain(e == null ? f : FontLibrary.normalize(e) + " " + f));
         } else if (containsAny(f, "narrow", "condensed", "cond", "compressed")) {

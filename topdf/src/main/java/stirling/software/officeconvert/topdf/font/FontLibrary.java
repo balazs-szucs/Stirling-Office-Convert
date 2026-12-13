@@ -103,14 +103,14 @@ public final class FontLibrary {
         List<FontEntry> ok = new ArrayList<>();
         for (FontEntry e : this.entries) {
             for (String name : e.legacyFamilies()) {
-                legacy.computeIfAbsent(normalize(name), k -> new ArrayList<>()).add(e);
+                index(legacy, name, e, true);
             }
             for (String name : e.typographicFamilies()) {
-                typographic.computeIfAbsent(normalize(name), k -> new ArrayList<>()).add(e);
+                index(typographic, name, e, true);
             }
-            names.putIfAbsent(normalize(e.fullName()), e);
+            indexName(e.fullName(), e);
             if (e.postScriptName() != null) {
-                names.putIfAbsent(normalize(e.postScriptName()), e);
+                indexName(e.postScriptName(), e);
             }
             if (e.unusable() == null && !e.failedForGood()) {
                 ok.add(e);
@@ -737,21 +737,65 @@ public final class FontLibrary {
         return out;
     }
 
+    // A face is found under every name its program carries, under the English name of a local one ("宋体" is also
+    // SimSun) and with its spaces removed ("YuMincho" is also Yu Mincho), so a request in either form finds it
+    private static void index(Map<String, List<FontEntry>> map, String name, FontEntry e, boolean english) {
+        Set<String> keys = new LinkedHashSet<>();
+        keys.add(normalize(name));
+        keys.add(spaceless(name));
+        if (english) {
+            String en = FontNames.english(name);
+            if (en != null) {
+                keys.add(normalize(en));
+                keys.add(spaceless(en));
+            }
+        }
+        for (String key : keys) {
+            List<FontEntry> group = map.computeIfAbsent(key, k -> new ArrayList<>());
+            if (!group.contains(e)) {
+                group.add(e);
+            }
+        }
+    }
+
+    private void indexName(String name, FontEntry e) {
+        names.putIfAbsent(normalize(name), e);
+        names.putIfAbsent(spaceless(name), e);
+        String en = FontNames.english(name);
+        if (en != null) {
+            names.putIfAbsent(normalize(en), e);
+            names.putIfAbsent(spaceless(en), e);
+        }
+    }
+
+    private static String spaceless(String name) {
+        return normalize(name).replace(" ", "");
+    }
+
     private List<List<FontEntry>> groups(String n) {
         List<List<FontEntry>> out = new ArrayList<>();
-        List<FontEntry> l = legacy.get(n);
-        if (l != null) {
-            out.add(l);
-        }
-        List<FontEntry> t = typographic.get(n);
-        if (t != null) {
-            out.add(t);
-        }
+        addGroup(out, legacy.get(n));
+        addGroup(out, typographic.get(n));
         FontEntry named = names.get(n);
         if (named != null) {
             out.add(List.of(named));
         }
+        String plain = n.replace(" ", "");
+        if (!plain.equals(n)) {
+            addGroup(out, legacy.get(plain));
+            addGroup(out, typographic.get(plain));
+            FontEntry namedPlain = names.get(plain);
+            if (namedPlain != null && namedPlain != named) {
+                out.add(List.of(namedPlain));
+            }
+        }
         return out;
+    }
+
+    private static void addGroup(List<List<FontEntry>> out, List<FontEntry> group) {
+        if (group != null && !out.contains(group)) {
+            out.add(group);
+        }
     }
 
     private String unavailable(String family) {
