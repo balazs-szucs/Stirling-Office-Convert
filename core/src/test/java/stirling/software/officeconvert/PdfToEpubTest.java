@@ -74,6 +74,12 @@ class PdfToEpubTest {
             }
             doc.getDocumentInformation().setTitle("Field Manual");
             doc.getDocumentInformation().setAuthor("Ops Team");
+            doc.getDocumentInformation().setSubject("Field operations & safety");
+            doc.getDocumentInformation().setKeywords("ember, archive, testing");
+            var created = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+            created.clear();
+            created.set(2020, java.util.Calendar.JANUARY, 2, 3, 4, 5);
+            doc.getDocumentInformation().setCreationDate(created);
             doc.save(pdf.toFile());
         }
         Path epub = dir.resolve("manual.epub");
@@ -208,6 +214,16 @@ class PdfToEpubTest {
         assertTrue(opf.contains("href=\"images/cover.png\" media-type=\"image/png\" properties=\"cover-image\""), opf);
         assertTrue(opf.contains("<meta name=\"cover\" content=\"cover\"/>"), opf);
         assertFalse(opf.contains("<itemref idref=\"cover\""), opf);
+    }
+
+    @Test
+    void packageCarriesSubjectKeywordsAndDate() {
+        String opf = part("OEBPS/content.opf");
+        assertTrue(opf.contains("<dc:description>Field operations &amp; safety</dc:description>"), opf);
+        assertTrue(opf.contains("<dc:subject>ember</dc:subject>"), opf);
+        assertTrue(opf.contains("<dc:subject>archive</dc:subject>"), opf);
+        assertTrue(opf.contains("<dc:subject>testing</dc:subject>"), opf);
+        assertTrue(opf.contains("<dc:date>2020-01-02T03:04:05Z</dc:date>"), opf);
     }
 
     @Test

@@ -4,6 +4,8 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -42,7 +44,39 @@ final class PdfBook {
         } catch (RuntimeException e) {
             LOG.debug("No language for the book", e);
         }
-        return new EpubWriter.Book(cover(doc, options, paletteCover), language, book);
+        List<String> subjects = List.of();
+        String description = null;
+        String published = null;
+        try {
+            var info = doc.getDocumentInformation();
+            if (info != null) {
+                String subject = info.getSubject();
+                description = subject == null || subject.isBlank() ? null : subject.strip();
+                subjects = keywords(info.getKeywords());
+                var created = info.getCreationDate();
+                if (created != null) {
+                    published = created.toInstant().toString();
+                }
+            }
+        } catch (RuntimeException e) {
+            LOG.debug("No document information for the book", e);
+        }
+        return new EpubWriter.Book(cover(doc, options, paletteCover), language, book, subjects, description,
+                published);
+    }
+
+    private static List<String> keywords(String keywords) {
+        if (keywords == null || keywords.isBlank()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        for (String keyword : keywords.split("[,;]")) {
+            String trimmed = keyword.strip();
+            if (!trimmed.isEmpty()) {
+                out.add(trimmed);
+            }
+        }
+        return List.copyOf(out);
     }
 
     static byte[] cover(PDDocument doc, PdfToDocx.Options options, boolean palette) throws IOException {

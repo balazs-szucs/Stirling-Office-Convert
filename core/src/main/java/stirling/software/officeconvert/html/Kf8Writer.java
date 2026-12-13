@@ -40,7 +40,7 @@ final class Kf8Writer {
             "<navPoint\\b|</navPoint>|<navLabel><text>(.*?)</text></navLabel><content src=\"([^\"]*)\"", Pattern.DOTALL);
 
     private static final Pattern COVER = Pattern.compile(
-            "<item id=\"[^\"]+\" href=\"([^\"]+)\" media-type=\"image/jpeg\" properties=\"cover-image\"");
+            "<item id=\"[^\"]+\" href=\"([^\"]+)\" media-type=\"image/(?:jpeg|png|gif)\" properties=\"cover-image\"");
 
     private static final Pattern BODY_MATTER = Pattern.compile("epub:type=\"bodymatter\" href=\"([^\"]*)\"");
 
@@ -49,6 +49,16 @@ final class Kf8Writer {
     private static final Pattern LANGUAGE = Pattern.compile("<dc:language>([A-Za-z0-9-]{1,64})</dc:language>");
 
     private static final Pattern CREATOR = Pattern.compile("<dc:creator>(.*?)</dc:creator>", Pattern.DOTALL);
+
+    private static final Pattern DESCRIPTION = Pattern.compile("<dc:description>(.*?)</dc:description>",
+            Pattern.DOTALL);
+
+    private static final Pattern SUBJECT = Pattern.compile("<dc:subject>(.*?)</dc:subject>", Pattern.DOTALL);
+
+    private static final Pattern PUBLISHED = Pattern.compile("<dc:date>(.*?)</dc:date>", Pattern.DOTALL);
+
+    private static final Pattern IDENTIFIER = Pattern.compile("<dc:identifier[^>]*>(.*?)</dc:identifier>",
+            Pattern.DOTALL);
 
     private static final Pattern START_TAG = Pattern.compile("<([A-Za-z][A-Za-z0-9:-]*)(\\s[^<>]*?)?(/?)>");
 
@@ -82,6 +92,10 @@ final class Kf8Writer {
     private String language = "und";
     private boolean rightToLeft;
     private String author;
+    private String description;
+    private final List<String> subjects = new ArrayList<>();
+    private String published;
+    private String asin;
     private int aid;
 
     private Kf8Writer() {}
@@ -108,6 +122,31 @@ final class Kf8Writer {
         Matcher c = CREATOR.matcher(opf);
         if (c.find()) {
             author = unescape(c.group(1)).strip();
+        }
+        Matcher d = DESCRIPTION.matcher(opf);
+        if (d.find()) {
+            String text = unescape(d.group(1)).strip();
+            description = text.isEmpty() ? null : text;
+        }
+        Matcher s = SUBJECT.matcher(opf);
+        while (s.find()) {
+            String text = unescape(s.group(1)).strip();
+            if (!text.isEmpty()) {
+                subjects.add(text);
+            }
+        }
+        Matcher p = PUBLISHED.matcher(opf);
+        if (p.find()) {
+            String text = unescape(p.group(1)).strip();
+            published = text.isEmpty() ? null : text;
+        }
+        Matcher id = IDENTIFIER.matcher(opf);
+        if (id.find()) {
+            String text = unescape(id.group(1)).strip();
+            asin = text.regionMatches(true, 0, "urn:uuid:", 0, 9) ? text.substring(9) : text;
+            if (asin.isEmpty()) {
+                asin = null;
+            }
         }
         Map<String, String> hrefs = new HashMap<>();
         Matcher items = ITEM.matcher(opf);
@@ -655,6 +694,18 @@ final class Kf8Writer {
         int count = 0;
         if (author != null && !author.isEmpty()) {
             count += exth(body, 100, author.getBytes(StandardCharsets.UTF_8));
+        }
+        if (description != null) {
+            count += exth(body, 103, description.getBytes(StandardCharsets.UTF_8));
+        }
+        if (!subjects.isEmpty()) {
+            count += exth(body, 105, String.join("; ", subjects).getBytes(StandardCharsets.UTF_8));
+        }
+        if (published != null) {
+            count += exth(body, 106, published.getBytes(StandardCharsets.UTF_8));
+        }
+        if (asin != null) {
+            count += exth(body, 113, asin.getBytes(StandardCharsets.UTF_8));
         }
         count += exth(body, 503, title.getBytes(StandardCharsets.UTF_8));
         if (startOffset >= 0) {

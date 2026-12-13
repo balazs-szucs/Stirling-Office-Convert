@@ -7,6 +7,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -18,8 +19,10 @@ import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import stirling.software.officeconvert.EbookOptions;
 import stirling.software.officeconvert.Pictures;
 import stirling.software.officeconvert.html.Azw3Writer;
+import stirling.software.officeconvert.html.EpubWriter;
 import stirling.software.officeconvert.model.Inline;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.Picture;
@@ -112,6 +115,54 @@ class Azw3RoundTripTest {
         assertTrue(link.find(), html);
         int target = html.indexOf("id=\"" + link.group(1) + "\"");
         assertTrue(target >= 0 && html.substring(target).contains("The footnote explains it."), link.group(1));
+    }
+
+    private static int u16(byte[] b, int i) {
+        return (b[i] & 0xFF) << 8 | (b[i + 1] & 0xFF);
+    }
+
+    private static long u32(byte[] b, int i) {
+        return (long) (b[i] & 0xFF) << 24 | (b[i + 1] & 0xFF) << 16 | (b[i + 2] & 0xFF) << 8 | (b[i + 3] & 0xFF);
+    }
+
+    @Test
+    void pngCoverIsAKindleResource() throws IOException {
+        Path out = dir.resolve("pngcover.azw3");
+        BufferedImage img = new BufferedImage(8, 6, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        ImageIO.write(img, "png", png);
+        var cover = new EpubWriter.Book(png.toByteArray(), "en", EbookOptions.defaults());
+        try (OutputStream os = Files.newOutputStream(out);
+                Azw3Writer w = new Azw3Writer(os, Pictures.COMPACT, cover)) {
+            StyleSheet styles = new StyleSheet(BODY);
+            w.begin(styles, null);
+            w.block(paragraph("Cover words."));
+            w.finish(new Section(), null, null, styles, "Png Cover", "Kay Writer");
+        }
+        byte[] book = Files.readAllBytes(out);
+        int n = u16(book, 76);
+        java.util.function.IntFunction<byte[]> record = i -> {
+            int from = (int) u32(book, 78 + 8 * i);
+            int to = i + 1 < n ? (int) u32(book, 78 + 8 * (i + 1)) : book.length;
+            return java.util.Arrays.copyOfRange(book, from, to);
+        };
+        byte[] r0 = record.apply(0);
+        int at = 16 + (int) u32(r0, 20);
+        assertEquals("EXTH", new String(r0, at, 4, StandardCharsets.US_ASCII));
+        int p = at + 12;
+        Long coverOffset = null;
+        for (long i = 0, count = u32(r0, at + 8); i < count; i++) {
+            int type = (int) u32(r0, p);
+            int size = (int) u32(r0, p + 4);
+            if (type == 201) {
+                coverOffset = u32(r0, p + 8);
+            }
+            p += size;
+        }
+        assertTrue(coverOffset != null, "EXTH 201 names the cover");
+        byte[] picture = record.apply((int) (u32(r0, 108) + coverOffset));
+        assertEquals(0x89, picture[0] & 0xFF);
+        assertEquals('P', picture[1]);
     }
 
     @Test

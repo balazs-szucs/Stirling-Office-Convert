@@ -91,6 +91,9 @@ public final class EpubWriter implements DocSink, Closeable {
     private int chapterChars;
     private int headings;
     private final byte[] cover;
+    private final List<String> subjects;
+    private final String description;
+    private final String published;
     private final EbookOptions options;
     private String language;
     private int paragraphs;
@@ -100,7 +103,8 @@ public final class EpubWriter implements DocSink, Closeable {
     private StyleSheet styles;
     private boolean started;
 
-    public record Book(byte[] cover, String language, EbookOptions options) {
+    public record Book(byte[] cover, String language, EbookOptions options, List<String> subjects,
+            String description, String published) {
 
         public static final Book NONE = new Book(null, null, EbookOptions.defaults());
 
@@ -109,6 +113,13 @@ public final class EpubWriter implements DocSink, Closeable {
         public Book {
             language = language == null || !TAG.matcher(language.strip()).matches() ? "und" : language.strip();
             Objects.requireNonNull(options, "options");
+            subjects = subjects == null ? List.of() : List.copyOf(subjects);
+            description = description == null || description.isBlank() ? null : description.strip();
+            published = published == null || published.isBlank() ? null : published.strip();
+        }
+
+        public Book(byte[] cover, String language, EbookOptions options) {
+            this(cover, language, options, List.of(), null, null);
         }
     }
 
@@ -121,6 +132,9 @@ public final class EpubWriter implements DocSink, Closeable {
         this.media = new MediaStore(pictures);
         this.blocks = new HtmlBlocks(media);
         this.cover = book.cover();
+        this.subjects = book.subjects();
+        this.description = book.description();
+        this.published = book.published();
         this.language = book.language();
         this.options = book.options();
         blocks.relativeSizes(options.device() == EbookOptions.Device.KINDLE);
@@ -584,6 +598,15 @@ public final class EpubWriter implements DocSink, Closeable {
                 .append("<dc:language>").append(language).append("</dc:language>\n");
         if (author != null && !author.isBlank()) {
             sb.append("<dc:creator>").append(escaped(author.strip())).append("</dc:creator>\n");
+        }
+        for (String subject : subjects) {
+            sb.append("<dc:subject>").append(escaped(subject)).append("</dc:subject>\n");
+        }
+        if (description != null) {
+            sb.append("<dc:description>").append(escaped(description)).append("</dc:description>\n");
+        }
+        if (published != null) {
+            sb.append("<dc:date>").append(escaped(published)).append("</dc:date>\n");
         }
         sb.append("<meta property=\"dcterms:modified\">")
                 .append(Timestamps.now().toString()).append("</meta>\n")

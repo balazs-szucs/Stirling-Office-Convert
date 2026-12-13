@@ -70,6 +70,12 @@ class PdfToAzw3Test {
             }
             doc.getDocumentInformation().setTitle("Field Manual");
             doc.getDocumentInformation().setAuthor("Ops Team");
+            doc.getDocumentInformation().setSubject("Field operations & safety");
+            doc.getDocumentInformation().setKeywords("ember, archive, testing");
+            var created = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+            created.clear();
+            created.set(2020, java.util.Calendar.JANUARY, 2, 3, 4, 5);
+            doc.getDocumentInformation().setCreationDate(created);
             doc.save(pdf.toFile());
         }
         Path azw3 = dir.resolve("manual.azw3");
@@ -201,6 +207,15 @@ class PdfToAzw3Test {
         byte[] eof = records.get(records.size() - 1);
         assertEquals(4, eof.length);
         assertEquals(0xE9, eof[0] & 0xFF);
+    }
+
+    @Test
+    void subjectKeywordsDateAndIdentifierAreInTheExtendedHeader() {
+        Map<Integer, String> exth = exth();
+        assertEquals("Field operations & safety", exth.get(103));
+        assertEquals("ember; archive; testing", exth.get(105));
+        assertEquals("2020-01-02T03:04:05Z", exth.get(106));
+        assertTrue(exth.get(113).matches("[0-9a-f-]{36}"), exth.get(113));
     }
 
     @Test
