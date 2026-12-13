@@ -288,6 +288,79 @@ class JpxEncoderTest {
     }
 
     @Test
+    void encodeAsCloseUsesShallowerDecompositionWhenThatBeatsTheDeepestForScreens() throws Exception {
+        for (int size : new int[] {64, 128}) {
+            java.awt.image.BufferedImage image = screen(size, size);
+            JpxEncoder.Planes source = JpxEncoder.planes(image);
+            byte[] jpeg = jpeg(image, 0.9f);
+            JpxEncoder.Planes reference = JpxEncoder.planes(
+                    javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(jpeg)));
+            JpxEncoder.Target target = JpxEncoder.target(source, reference);
+
+            byte[] data = JpxEncoder.encodeAsClose(source, target, jpeg.length);
+            byte[] deepest = JpxEncoder.encode(source, JpxEncoder.Options.quality(target.psnr()));
+
+            assertNotNull(data, size + "px tuned copy");
+            assertTrue(data.length < jpeg.length, size + "px tuned " + data.length + " >= jpeg " + jpeg.length);
+            assertTrue(data.length < deepest.length * 3 / 4, size + "px tuned " + data.length
+                    + " not well under deepest-levels " + deepest.length);
+            JpxEncoder.Planes back = new JpxEncoder.Planes(size, size, decoded(data), source.depths(), null,
+                    source.colour(), -1);
+            assertTrue(source.psnr(back) >= target.psnr(), size + "px psnr " + source.psnr(back));
+            assertTrue(source.ssim(back) >= target.ssim(), size + "px ssim " + source.ssim(back));
+        }
+    }
+
+    static java.awt.image.BufferedImage screen(int w, int h) {
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h,
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        Random rnd = new Random(42);
+        int[] cols = {0xFFFFFF, 0x204060, 0xE8E0C8, 0x3080C0, 0x202020, 0xF0F0F0, 0xA03030, 0x306040};
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                img.setRGB(x, y, cols[0]);
+            }
+        }
+        for (int i = 0; i < w * h / 2500 + 4; i++) {
+            int rx = rnd.nextInt(Math.max(1, w - 20));
+            int ry = rnd.nextInt(Math.max(1, h - 12));
+            int rw = 8 + rnd.nextInt(60);
+            int rh = 4 + rnd.nextInt(30);
+            int col = cols[1 + rnd.nextInt(cols.length - 1)];
+            for (int y = ry; y < Math.min(h, ry + rh); y++) {
+                for (int x = rx; x < Math.min(w, rx + rw); x++) {
+                    img.setRGB(x, y, col);
+                }
+            }
+        }
+        for (int i = 0; i < h / 6; i++) {
+            int ry = 4 + i * 6;
+            for (int x = 4; x < w - 4 && x < 4 + 20 + rnd.nextInt(Math.max(1, w / 2)); x++) {
+                for (int y = ry; y < Math.min(h, ry + 2); y++) {
+                    img.setRGB(x, y, 0x101010);
+                }
+            }
+        }
+        return img;
+    }
+
+    static byte[] jpeg(java.awt.image.BufferedImage img, float quality) throws Exception {
+        javax.imageio.ImageWriter writer = javax.imageio.ImageIO.getImageWritersByFormatName("jpeg").next();
+        javax.imageio.ImageWriteParam param = writer.getDefaultWriteParam();
+        param.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
+        param.setCompressionQuality(quality);
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (javax.imageio.stream.ImageOutputStream out = new javax.imageio.stream.MemoryCacheImageOutputStream(
+                bytes)) {
+            writer.setOutput(out);
+            writer.write(null, new javax.imageio.IIOImage(img, null, null), param);
+        } finally {
+            writer.dispose();
+        }
+        return bytes.toByteArray();
+    }
+
+    @Test
     void colourOutsideThePartOneSetIsBrandedJpx() throws IOException {
         JpxEncoder.Planes cmyk = photo(16, 16, 4, 8, 2);
         JpxEncoder.Planes tagged = new JpxEncoder.Planes(16, 16, cmyk.samples(), cmyk.depths(), null,

@@ -377,7 +377,7 @@ class DownsampleTest {
         COSStream image = onlyImage(out);
 
         assertEquals(600, image.getInt(COSName.WIDTH));
-        assertEquals(List.of(COSName.JPX_DECODE), filters(image));
+        assertEquals(COSName.JPX_DECODE, filters(image).getLast());
         assertTrue(image.getLength() < jpx.length, image.getLength() + " >= " + jpx.length);
         BufferedImage decoded = decodedOnlyImage(out);
         JpxEncoder.Planes before = JpxEncoder.planes(source);

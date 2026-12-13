@@ -78,15 +78,31 @@ final class EncodeJob {
         }
         tileW = tile == 0 ? width : Math.min(tile, width);
         tileH = tile == 0 ? height : Math.min(tile, height);
-        int smallest = Integer.MAX_VALUE;
-        for (int c = 0; c < comps; c++) {
-            smallest = Math.min(smallest, Math.min(Math.ceilDiv(tileW, dx[c]), Math.ceilDiv(tileH, dy[c])));
-        }
-        levels = Math.min(options.levels(), 31 - Integer.numberOfLeadingZeros(Math.max(1, smallest)));
+        levels = effectiveLevels(options.levels(), tileW, tileH, dx, dy);
         blockLog = Integer.numberOfTrailingZeros(options.blockSize());
         order = options.order().ordinal();
         mct = colourTransform();
         fineness = fineness();
+    }
+
+    static int effectiveLevels(JpxEncoder.Planes planes, JpxEncoder.Options options) {
+        int tile = options.tileSize();
+        int w = planes.width();
+        int h = planes.height();
+        if (tile == 0 && (long) w * h > AUTO_TILE_PIXELS) {
+            tile = AUTO_TILE;
+        }
+        int tileW = tile == 0 ? w : Math.min(tile, w);
+        int tileH = tile == 0 ? h : Math.min(tile, h);
+        return effectiveLevels(options.levels(), tileW, tileH, planes.dx(), planes.dy());
+    }
+
+    private static int effectiveLevels(int requested, int tileW, int tileH, int[] dx, int[] dy) {
+        int smallest = Integer.MAX_VALUE;
+        for (int c = 0; c < dx.length; c++) {
+            smallest = Math.min(smallest, Math.min(Math.ceilDiv(tileW, dx[c]), Math.ceilDiv(tileH, dy[c])));
+        }
+        return Math.min(requested, 31 - Integer.numberOfLeadingZeros(Math.max(1, smallest)));
     }
 
     private boolean colourTransform() {

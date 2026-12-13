@@ -378,6 +378,8 @@ public final class JpxEncoder {
 
     private static final double MIN_PSNR = 1;
 
+    private static final double MAX_DOWNWARD = 8;
+
     private JpxEncoder() {}
 
     public static byte[] encode(BufferedImage image, Options options) throws IOException {
@@ -418,9 +420,48 @@ public final class JpxEncoder {
             return data.length < maxBytes ? data : null;
         }
         double ssim = goal.ssim();
-        EncodeJob job = new EncodeJob(source, Options.quality(Math.max(psnr, MIN_PSNR)));
-        job.prepare();
         TileDecoder.Scratch scratch = new TileDecoder.Scratch();
+        byte[] best = null;
+        for (int levels : levelCandidates(source)) {
+            EncodeJob job = new EncodeJob(source,
+                    Options.quality(Math.max(psnr, MIN_PSNR)).withLevels(levels));
+            job.prepare();
+            byte[] data = search(job, source, psnr, ssim, maxBytes, scratch);
+            if (data != null && (best == null || data.length < best.length)) {
+                best = data;
+            }
+        }
+        return best;
+    }
+
+    // The best decomposition depth depends on the picture: smooth photographs
+    // want the deepest levels, sharp-edged screens are smallest and closest
+    // with few or none (the packet and quantisation overhead of deep
+    // decompositions buys nothing there), and small images want shallower
+    // trees than the maximum their size allows. Try the deepest effective
+    // depth, a shallower one and none, and keep the smallest copy that a
+    // decode check confirms is as close as the target.
+    private static int[] levelCandidates(Planes source) {
+        int deepest = EncodeJob.effectiveLevels(source, Options.quality(1));
+        int[] picked = new int[3];
+        int n = 0;
+        for (int candidate : new int[] {deepest, deepest - 2, 0}) {
+            if (candidate < 0) {
+                continue;
+            }
+            boolean seen = false;
+            for (int i = 0; i < n; i++) {
+                seen |= picked[i] == candidate;
+            }
+            if (!seen) {
+                picked[n++] = candidate;
+            }
+        }
+        return Arrays.copyOf(picked, n);
+    }
+
+    private static byte[] search(EncodeJob job, Planes source, double psnr, double ssim, long maxBytes,
+            TileDecoder.Scratch scratch) throws IOException {
         byte[] best = null;
         double failed = Double.NEGATIVE_INFINITY;
         double passed = Double.POSITIVE_INFINITY;
@@ -450,7 +491,17 @@ public final class JpxEncoder {
                 target = failed + step;
                 step *= 2;
             } else if (failed == Double.NEGATIVE_INFINITY) {
-                break;
+                // Nothing has failed yet: either the first copy is already
+                // close or it overruns the size cap. A lower request may
+                // still decode as close (the rate estimate is cautious) in
+                // a smaller file, so step down until a copy fails instead
+                // of settling for the first result.
+                double next = passed - step;
+                if (next < Math.max(MIN_PSNR, psnr - MAX_DOWNWARD)) {
+                    break;
+                }
+                target = next;
+                step *= 2;
             } else {
                 target = (failed + passed) / 2;
             }
