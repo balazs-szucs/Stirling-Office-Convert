@@ -128,6 +128,7 @@ final class ContentReader {
                     block(k, out, layer);
                 }
             }
+            case "w:subDoc" -> subDocument(e);
             default -> {
             }
         }
@@ -273,6 +274,7 @@ final class ContentReader {
                     }
                 }
                 case "w:br", "w:cr", "w:tab" -> runChild(k, paraRun, out, link);
+                case "w:subDoc" -> subDocument(k);
                 default -> {
                 }
             }
@@ -469,6 +471,19 @@ final class ContentReader {
     private static boolean mathFlag(XEl pr, String name) {
         XEl c = pr == null ? null : pr.child(name);
         return c != null && Ooxml.flag(c.attr("m:val", c.attr("val")), true);
+    }
+
+    // A subdocument is never loaded. The active-content scan names it from its relationship; one whose link
+    // has no relationship, or one typed as something else, is named here instead of vanishing
+    private void subDocument(XEl k) {
+        if (pkg == null || pkg.job == null) {
+            return;
+        }
+        String id = k.attr("r:id");
+        Relationship r = id == null ? null : pkg.relationship(part, id);
+        if (r == null || ActiveContent.of(r) != ActiveContent.Kind.SUBDOCUMENT) {
+            pkg.job.warn("A subdocument was left out: linked documents are not loaded");
+        }
     }
 
     private Inline.Link hyperlink(XEl k) {
@@ -811,6 +826,7 @@ final class ContentReader {
                     inline(base.kids, out, rp, link);
                 }
             }
+            case "w:subDoc" -> subDocument(k);
             default -> {
             }
         }

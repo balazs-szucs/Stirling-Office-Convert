@@ -887,7 +887,7 @@ public final class OfficeToPdf {
         }
     }
 
-    private static final Pattern NO_CONTENT = Pattern.compile("^/(docprops|customxml|docmetadata|glossary)/"
+    private static final Pattern NO_CONTENT = Pattern.compile("^/(docprops|customxml|docmetadata)/|/(?:word/)?glossary/"
             + "|/(theme|printersettings|notesslides|notesmasters|handoutmasters|threadedcomments|persons)/"
             + "|/(settings|websettings|fonttable|styleswitheffects|presprops|viewprops|tablestyles|calcchain"
             + "|people|comments[a-z]*[0-9]*)[.]xml$|/(word|ppt)/styles[.]xml$");

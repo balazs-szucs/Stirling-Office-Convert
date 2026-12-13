@@ -538,20 +538,35 @@ public final class OfficeZip implements Closeable {
     }
 
     public String mainPart() throws IOException {
-        Relationship main = packageRelationships().first("officeDocument");
+        Relationship main = mainCandidate("officeDocument");
         if (main == null) {
-            main = packageRelationships().first("http://schemas.microsoft.com/visio/2010/relationships/document");
+            main = mainCandidate("http://schemas.microsoft.com/visio/2010/relationships/document");
         }
         if (main == null) {
-            main = packageRelationships().first("http://schemas.microsoft.com/xps/2005/06/fixedrepresentation");
+            main = mainCandidate("http://schemas.microsoft.com/xps/2005/06/fixedrepresentation");
         }
         if (main == null) {
-            main = packageRelationships().first("http://schemas.openxps.org/oxps/v1.0/fixedrepresentation");
+            main = mainCandidate("http://schemas.openxps.org/oxps/v1.0/fixedrepresentation");
         }
         if (main == null || main.part() == null || !exists(main.part())) {
             throw new IOException("The file is not an Office document: " + NO_MAIN);
         }
         return main.part();
+    }
+
+    // The glossary part (word/glossary/document.xml) shares the main part's content type but holds building
+    // blocks for the gallery, never the document: a package that names it as the main part names no main part
+    private Relationship mainCandidate(String type) throws IOException {
+        for (Relationship r : packageRelationships().ofType(type)) {
+            if (!isGlossaryPart(r.part())) {
+                return r;
+            }
+        }
+        return null;
+    }
+
+    public static boolean isGlossaryPart(String part) {
+        return part != null && canonical(part).toLowerCase(Locale.ROOT).contains("/glossary/");
     }
 
     @Override

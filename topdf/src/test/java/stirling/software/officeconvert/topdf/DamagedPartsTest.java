@@ -120,6 +120,9 @@ class DamagedPartsTest {
         assertFalse(OfficeToPdf.losesContent("/word/comments.xml"));
         assertFalse(OfficeToPdf.losesContent("/xl/comments1.xml"));
         assertFalse(OfficeToPdf.losesContent("/ppt/theme/_rels/theme1.xml.rels"));
+        assertFalse(OfficeToPdf.losesContent("/word/glossary/document.xml"));
+        assertFalse(OfficeToPdf.losesContent("/word/glossary/styles.xml"));
+        assertFalse(OfficeToPdf.losesContent("/word/glossary/_rels/document.xml.rels"));
     }
 
     @Test

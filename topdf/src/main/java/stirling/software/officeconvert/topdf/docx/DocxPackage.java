@@ -293,7 +293,7 @@ final class DocxPackage {
             return null;
         }
         Relationship r = relationship(main, relId);
-        if (r == null || !ActiveContent.mayFollow(r)) {
+        if (r == null || !ActiveContent.mayFollow(r) || OfficeZip.isGlossaryPart(r.part())) {
             return null;
         }
         return headerFooterCache.computeIfAbsent(r.part(), p -> {
@@ -324,8 +324,14 @@ final class DocxPackage {
 
     Relationship first(String sourcePart, String typeName) {
         try {
-            Relationship r = zip.relationships(sourcePart).first(typeName);
-            return r != null && ActiveContent.mayFollow(r) ? r : null;
+            // The glossary keeps its own styles, theme and numbering for its building blocks: the main
+            // document's parts are never the ones in its folder, even when a relationship points there
+            for (Relationship r : zip.relationships(sourcePart).ofType(typeName)) {
+                if (ActiveContent.mayFollow(r) && !OfficeZip.isGlossaryPart(r.part())) {
+                    return r;
+                }
+            }
+            return null;
         } catch (IOException e) {
             return null;
         }
