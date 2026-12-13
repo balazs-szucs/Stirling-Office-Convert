@@ -15,8 +15,8 @@ final class StackedTables {
 
     private StackedTables() {}
 
-    static boolean holdsContent(Element cell) {
-        return !Layout.text(cell, STACK_TEXT).replaceAll("[ \t\n\r\f]", "").isEmpty() || cell.selectFirst(
+    static boolean holdsContent(HtmlContext ctx, Element cell) {
+        return !ctx.text(cell, STACK_TEXT).replaceAll("[ \t\n\r\f]", "").isEmpty() || cell.selectFirst(
                 "img, svg, picture, video, canvas, iframe, object, embed, input, button, select, textarea, hr")
                 != null;
     }

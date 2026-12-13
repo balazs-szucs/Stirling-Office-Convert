@@ -818,7 +818,7 @@ final class HtmlTables {
                         || td.normalName().equals("th")) {
                     return false;
                 }
-                if (shrinks && filled(cd, td) && Layout.text(td, BUTTON_TEXT + 1).length() <= BUTTON_TEXT) {
+                if (shrinks && filled(cd, td) && ctx.text(td, BUTTON_TEXT + 1).length() <= BUTTON_TEXT) {
                     return false;
                 }
             }

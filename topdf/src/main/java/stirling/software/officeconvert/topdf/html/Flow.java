@@ -185,7 +185,7 @@ final class Flow {
         float left = page.marginLeft - ctx.insetLeft();
         float room = page.pageWidth - left - page.marginRight + ctx.insetRight();
         for (Positioned.Item item : Positioned.fixed(ctx, body, look, room)) {
-            text += Layout.text(item.element(), MAX_FIXED_TEXT + 1).length();
+            text += ctx.text(item.element(), MAX_FIXED_TEXT + 1).length();
             if (items.size() >= MAX_FIXED || text > MAX_FIXED_TEXT) {
                 ctx.warn(HtmlDocument.FIXED_LAYER_LIMIT_WARNING);
                 break;
@@ -760,15 +760,18 @@ final class Flow {
         }
     }
 
-    private static boolean padded(Element e, Map<String, String> d, Look look) {
+    private boolean padded(Element e, Map<String, String> d, Look look) {
         Integer fill = Css.color(d.get("background-color"));
         boolean filled = fill != null && fill >= 0 && fill != 0xFFFFFF;
         boolean wide = BoxCss.length(d.get("width"), look.size, 0) > 0;
         boolean framed = BoxCss.border(d, "top") > 0 && BoxCss.border(d, "bottom") > 0 && BoxCss.border(d, "left") > 0
                 && BoxCss.border(d, "right") > 0;
         boolean tall = BoxCss.height(d, look) > 0;
-        if (!filled && !framed && !tall && !(wide && e.normalName().equals("a")) || Layout.text(e, BUTTON_TEXT + 1).strip().isEmpty()
-                || Layout.text(e, BUTTON_TEXT + 1).length() > BUTTON_TEXT) {
+        if (!filled && !framed && !tall && !(wide && e.normalName().equals("a"))) {
+            return false;
+        }
+        String shown = ctx.text(e, BUTTON_TEXT + 1);
+        if (shown.strip().isEmpty() || shown.length() > BUTTON_TEXT) {
             return false;
         }
         for (Element c : e.getAllElements()) {
@@ -927,7 +930,7 @@ final class Flow {
         left += narrow[0];
         right += narrow[1];
         int fill = fill(d, look);
-        boolean paddedCell = e == stackedCell && BoxCss.hasPadding(d) && StackedTables.holdsContent(e);
+        boolean paddedCell = e == stackedCell && BoxCss.hasPadding(d) && StackedTables.holdsContent(ctx, e);
         if (paddedCell && fill < 0) {
             fill = frame.shading();
         }
@@ -1262,8 +1265,8 @@ final class Flow {
     private static final Set<String> SPACER_PARTS = Set.of("span", "font", "b", "i", "strong", "em", "u", "small",
             "sup", "sub", "br", "p", "div", "a");
 
-    private static boolean blankSpacer(Element e) {
-        if (!Layout.text(e, 64).replace('\u00a0', ' ').isBlank()) {
+    private boolean blankSpacer(Element e) {
+        if (!ctx.text(e, 64).replace('\u00a0', ' ').isBlank()) {
             return false;
         }
         int seen = 0;
@@ -1314,7 +1317,7 @@ final class Flow {
                 || Backgrounds.url(d) != null && Backgrounds.drawable(d, ctx.images());
         boolean bar = BoxCss.border(d, "left") > 0 || BoxCss.border(d, "right") > 0;
         boolean shadow = !BoxPaint.shadows(d.get("box-shadow"), Look.ROOT_SIZE, 0).isEmpty();
-        return (painted || edges >= 3 || bar || shadow) && Layout.text(e, BOX_TEXT).length() < BOX_TEXT;
+        return (painted || edges >= 3 || bar || shadow) && ctx.text(e, BOX_TEXT).length() < BOX_TEXT;
     }
 
     private float[] narrowed(Element e, Map<String, String> d, Look look, float room) {

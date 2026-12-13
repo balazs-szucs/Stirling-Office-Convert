@@ -41,6 +41,7 @@ final class HtmlContext {
     private final Map<String, String> aliases = new HashMap<>();
     // the most items of any row of columns in an element or inside it, 0 when none
     private final Map<Element, Integer> rows = new IdentityHashMap<>();
+    private final SubtreeText texts = new SubtreeText();
     private Map<String, Element> labels;
 
     private static final int MAX_VISITS = 400_000;
@@ -317,6 +318,16 @@ final class HtmlContext {
 
     void pageName(String name) {
         pageName = name;
+    }
+
+    /** At most {@code cap} characters of {@code e}'s text: memoised per element for this conversion, so a
+     * container measured on the way down is not walked again for every descendant it holds. */
+    String text(Element e, int cap) {
+        return texts.text(e, cap);
+    }
+
+    long textVisits() {
+        return texts.visits();
     }
 
     boolean stopped() {

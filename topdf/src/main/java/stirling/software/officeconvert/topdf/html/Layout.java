@@ -61,7 +61,7 @@ final class Layout {
             return null;
         }
         float gap = gap(d, look);
-        if (flex && allShort(items) && (inCell || !framed(items, look, ctx) || !placed(items, look, ctx))) {
+        if (flex && allShort(items, ctx) && (inCell || !framed(items, look, ctx) || !placed(items, look, ctx))) {
             return new Plan(items, true, items.size(), null, gap);
         }
         int columns = grid ? gridColumns(d.get("grid-template-columns"), look, room) : items.size();
@@ -80,7 +80,7 @@ final class Layout {
             columns = wraps ? fit : Math.max(Math.min(2, columns), fit);
         }
         // each item's words are measured once, so trying fewer columns costs only arithmetic
-        List<Words> words = items.stream().map(Layout::words).toList();
+        List<Words> words = items.stream().map(item -> words(item, ctx)).toList();
         for (; columns >= 2; columns--) {
             if (room / columns < 36) {
                 continue;
@@ -176,8 +176,8 @@ final class Layout {
     /** The longest word of an item's text, and how long that text is, both capped at 2,000 characters. */
     private record Words(int longest, int length) {}
 
-    private static Words words(Element item) {
-        String text = text(item, 2_000);
+    private static Words words(Element item, HtmlContext ctx) {
+        String text = ctx.text(item, 2_000);
         int longest = 0;
         int run = 0;
         for (int i = 0; i < text.length(); i++) {
@@ -234,7 +234,7 @@ final class Layout {
                 } else if (!started.add(row[c])) {
                     cells.add(new int[] {-1, span, 2});
                 } else {
-                    if (cramped(words(items.get(item)), room * span / n, look)) {
+                    if (cramped(words(items.get(item), ctx), room * span / n, look)) {
                         return null;
                     }
                     boolean down = r + 1 < rows.size() && Arrays.asList(rows.get(r + 1)).contains(row[c]);
@@ -294,24 +294,6 @@ final class Layout {
         return owner;
     }
 
-    // At most cap characters of an element's text: a deep page asks this of every container, so it stops early
-    static String text(Element e, int cap) {
-        StringBuilder sb = new StringBuilder();
-        java.util.ArrayDeque<Node> stack = new java.util.ArrayDeque<>();
-        stack.push(e);
-        while (!stack.isEmpty() && sb.length() < cap) {
-            Node n = stack.pop();
-            if (n instanceof TextNode t) {
-                sb.append(t.text());
-            } else {
-                for (int i = n.childNodeSize() - 1; i >= 0; i--) {
-                    stack.push(n.childNode(i));
-                }
-            }
-        }
-        return sb.length() > cap ? sb.substring(0, cap) : sb.toString();
-    }
-
     private static boolean visible(Element c, Look look, HtmlContext ctx) {
         if (c.hasAttr("hidden") || Flow.SKIPPED.contains(c.normalName())) {
             return false;
@@ -354,9 +336,10 @@ final class Layout {
         return false;
     }
 
-    private static boolean allShort(List<Element> items) {
+    private static boolean allShort(List<Element> items, HtmlContext ctx) {
         for (Element c : items) {
-            if (text(c, SHORT_ITEM + 1).length() > SHORT_ITEM || !c.select(BLOCKS).isEmpty() || Controls.holdsBox(c)) {
+            if (ctx.text(c, SHORT_ITEM + 1).length() > SHORT_ITEM || !c.select(BLOCKS).isEmpty()
+                    || Controls.holdsBox(c)) {
                 return false;
             }
         }
@@ -472,7 +455,7 @@ final class Layout {
                 if (pt != null && pt > 0) {
                     w[c] = pt;
                 } else {
-                    weight[c] = grows(cd) ? 3f : Math.max(0.5f, Math.min(3f, text(items.get(c), 200).length() / 60f));
+                    weight[c] = grows(cd) ? 3f : Math.max(0.5f, Math.min(3f, ctx.text(items.get(c), 200).length() / 60f));
                 }
             }
         }
