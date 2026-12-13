@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -123,13 +124,15 @@ public final class MarkdownWriter implements DocSink, Closeable {
             String author) throws IOException {
         StringBuilder sb = new StringBuilder();
         blocks.flush(sb);
-        List<Integer> referenced = new ArrayList<>(new LinkedHashSet<>(blocks.footnotes()));
+        // Snapshot the emission-time index: refs inside note bodies must not reorder definitions.
+        Set<Integer> referenced = new LinkedHashSet<>(blocks.footnotes());
+        List<Integer> ordered = new ArrayList<>(referenced);
         for (Integer id : notes.keySet()) {
-            if (!referenced.contains(id)) {
-                referenced.add(id);
+            if (referenced.add(id)) {
+                ordered.add(id);
             }
         }
-        for (Integer id : referenced) {
+        for (Integer id : ordered) {
             List<Paragraph> note = notes.get(id);
             if (note != null) {
                 blocks.note(sb, id, note);

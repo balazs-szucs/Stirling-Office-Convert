@@ -2,8 +2,10 @@ package stirling.software.officeconvert.markdown;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -40,7 +42,7 @@ final class MarkdownBlocks {
     private boolean codeBlocks = true;
     private float codeIndent = Float.NaN;
     private float codeChar = 6f;
-    private final List<Integer> footnotes = new ArrayList<>();
+    private final LinkedHashSet<Integer> footnotes = new LinkedHashSet<>();
     private boolean lastList;
     private boolean first = true;
 
@@ -52,7 +54,7 @@ final class MarkdownBlocks {
         codeBlocks = font == null || !MONO.matcher(font).matches();
     }
 
-    List<Integer> footnotes() {
+    Set<Integer> footnotes() {
         return footnotes;
     }
 
