@@ -109,6 +109,24 @@ public final class ContentTokens {
         }
     }
 
+    // Streaming variant of parse(byte[]) for callers that record a stream's
+    // tokens: stops and returns null as soon as a cap is passed, so a huge
+    // stream is neither buffered whole nor collected whole.
+    public static List<Object> parse(PDContentStream stream, int maxTokens, long maxWeight)
+            throws IOException {
+        StreamRunner.Tokens tokens = open(stream);
+        List<Object> out = new ArrayList<>(Math.min(maxTokens, 1024));
+        long weight = 0;
+        for (Object token; (token = tokens.next()) != null; ) {
+            out.add(token);
+            weight += ParsedStreams.weight(token);
+            if (out.size() > maxTokens || weight > maxWeight) {
+                return null;
+            }
+        }
+        return out;
+    }
+
     Object next() throws IOException {
         if (closed) {
             return null;

@@ -129,6 +129,8 @@ final class PageSvg extends PDFGraphicsStreamEngine {
     private final GeneralPath path = new GeneralPath();
     private int clipRule = -1;
     private final OperatorBudget budget = new OperatorBudget("drawing an SVG page");
+    private final SvgFormCache formCache;
+    private final Deque<Object[]> formReplay = new ArrayDeque<>();
     private final HiddenContent hidden;
     private int depth;
     private int ids;
@@ -146,12 +148,19 @@ final class PageSvg extends PDFGraphicsStreamEngine {
 
     PageSvg(org.apache.pdfbox.pdmodel.PDDocument document, PDPage page, SvgFonts fonts, HiddenContent hidden,
             float width, float height, AffineTransform toSvg) {
+        this(document, page, fonts, hidden, width, height, toSvg, true);
+    }
+
+    // cacheForms=false keeps the stock per-placement parse (used as the control in tests)
+    PageSvg(org.apache.pdfbox.pdmodel.PDDocument document, PDPage page, SvgFonts fonts, HiddenContent hidden,
+            float width, float height, AffineTransform toSvg, boolean cacheForms) {
         super(page);
         this.document = document;
         this.fonts = fonts;
         this.hidden = hidden;
         this.width = width;
         this.height = height;
+        this.formCache = cacheForms ? new SvgFormCache() : null;
         this.out = new Out(new StringBuilder(1 << 14), toSvg, new Rectangle2D.Double(0, 0, width, height), 1, 2);
     }
 
@@ -172,6 +181,10 @@ final class PageSvg extends PDFGraphicsStreamEngine {
 
     Stats stats() {
         return new Stats(textGlyphs, pathGlyphs, invisibleGlyphs, images, rasterShadings);
+    }
+
+    SvgFormCache formCache() {
+        return formCache;
     }
 
     void write(PDPage page, Writer w) throws IOException {
@@ -235,6 +248,10 @@ final class PageSvg extends PDFGraphicsStreamEngine {
 
     @Override
     protected void processOperator(Operator operator, List<COSBase> operands) throws IOException {
+        if (SvgFormCache.isReplay(operator)) {
+            replayForm();
+            return;
+        }
         if (!budget.run(operator)) {
             return;
         }
@@ -255,9 +272,80 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         if (budget.form() && !hidden.hidden(form) && depth < 64) {
             depth++;
             try {
-                super.showForm(form);
+                showFormRecorded(form);
             } finally {
                 depth--;
+            }
+        }
+    }
+
+    private Object[] recorded(PDFormXObject form) throws IOException {
+        return formCache == null ? null : formCache.recorded(form);
+    }
+
+    private void replayForm() throws IOException {
+        Object[] tokens = formReplay.poll();
+        if (tokens == null) {
+            return;
+        }
+        List<COSBase> arguments = new ArrayList<>();
+        for (Object token : tokens) {
+            if (token instanceof Operator operator) {
+                processOperator(operator, arguments);
+                arguments.clear();
+            } else {
+                arguments.add((COSBase) token);
+            }
+        }
+    }
+
+    private void showFormRecorded(PDFormXObject form) throws IOException {
+        Object[] tokens = recorded(form);
+        if (tokens == null) {
+            super.showForm(form);
+            return;
+        }
+        formReplay.push(tokens);
+        try {
+            super.showForm(SvgFormCache.wrap(form));
+        } finally {
+            if (formReplay.peek() == tokens) {
+                formReplay.pop();
+            }
+        }
+    }
+
+    private void showGroupRecorded(PDTransparencyGroup group) throws IOException {
+        Object[] tokens = recorded(group);
+        if (tokens == null) {
+            super.showTransparencyGroup(group);
+            return;
+        }
+        formReplay.push(tokens);
+        try {
+            super.showTransparencyGroup((PDTransparencyGroup) SvgFormCache.wrap(group));
+        } finally {
+            if (formReplay.peek() == tokens) {
+                formReplay.pop();
+            }
+        }
+    }
+
+    // Soft-mask groups reach the stream engine directly, bypassing showTransparencyGroup;
+    // replay their recorded tokens the same way so a reused mask form is parsed once per page
+    @Override
+    protected void processSoftMask(PDTransparencyGroup group) throws IOException {
+        Object[] tokens = recorded(group);
+        if (tokens == null) {
+            super.processSoftMask(group);
+            return;
+        }
+        formReplay.push(tokens);
+        try {
+            super.processSoftMask((PDTransparencyGroup) SvgFormCache.wrap(group));
+        } finally {
+            if (formReplay.peek() == tokens) {
+                formReplay.pop();
             }
         }
     }
@@ -276,7 +364,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         if (alpha >= 1 && mask == null && blend == null && !isolated) {
             depth++;
             try {
-                super.showTransparencyGroup(group);
+                showGroupRecorded(group);
             } finally {
                 depth--;
             }
@@ -308,7 +396,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         out.levels.push(new Level(gs.getCurrentClippingPaths().size()));
         depth++;
         try {
-            super.showTransparencyGroup(group);
+            showGroupRecorded(group);
         } finally {
             depth--;
             flushText();
