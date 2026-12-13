@@ -634,6 +634,9 @@ final class EpubBook {
                 out.append(head).append('{').append(scoped(inner, chapter, depth + 1)).append("}\n");
             } else if (at.startsWith("@font-face")) {
                 out.append(head).append('{').append(inner).append("}\n");
+            } else if (at.startsWith("@page")) {
+                // page rules describe the paper, not a chapter element, so they stay unscoped
+                out.append(head).append('{').append(inner).append("}\n");
             } else if (!at.startsWith("@") && !head.isEmpty()) {
                 boolean first = true;
                 int from = 0;
