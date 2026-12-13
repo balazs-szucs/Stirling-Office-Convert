@@ -58,6 +58,36 @@ final class VmlReader {
         }
     }
 
+    // A connector is a line between its from and to points, like v:line
+    private static boolean lineLike(XEl s) {
+        return s.is("v:line") || s.is("v:connector");
+    }
+
+    // The leading number, unit suffix ignored: group children are written in coord units with a unit, e.g. left:250pt
+    private static Float coord(String v) {
+        if (v == null) {
+            return null;
+        }
+        String s = v.trim();
+        int i = 0;
+        if (i < s.length() && (s.charAt(i) == '-' || s.charAt(i) == '+')) {
+            i++;
+        }
+        int digits = i;
+        while (i < s.length() && (Character.isDigit(s.charAt(i)) || s.charAt(i) == '.')) {
+            i++;
+        }
+        if (i == digits) {
+            return null;
+        }
+        try {
+            float f = Float.parseFloat(s.substring(0, i));
+            return Float.isFinite(f) ? f : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     private static Float number(String v) {
         if (v == null || v.isEmpty()) {
             return null;
@@ -84,7 +114,8 @@ final class VmlReader {
 
     private static boolean isShape(XEl k) {
         return switch (k.name) {
-            case "v:shape", "v:rect", "v:roundrect", "v:oval", "v:line", "v:group", "v:image", "v:polyline" -> true;
+            case "v:shape", "v:rect", "v:roundrect", "v:oval", "v:line", "v:connector", "v:group", "v:image",
+                    "v:polyline" -> true;
             default -> false;
         };
     }
@@ -97,7 +128,7 @@ final class VmlReader {
         Drawing d = new Drawing();
         Float w = length(st.get("width"));
         Float h = length(st.get("height"));
-        if (s.is("v:line")) {
+        if (lineLike(s)) {
             float[] from = pair(s.attr("from"));
             float[] to = pair(s.attr("to"));
             if (w == null) {
@@ -120,7 +151,7 @@ final class VmlReader {
             Float top = length(st.get("top"));
             d.hOffset = ml != null ? ml : left != null ? left : 0;
             d.vOffset = mt != null ? mt : top != null ? top : 0;
-            if (s.is("v:line")) {
+            if (lineLike(s)) {
                 // a line sits where its end points say, on top of any offset in its style
                 float[] from = pair(s.attr("from"));
                 float[] to = pair(s.attr("to"));
@@ -298,7 +329,7 @@ final class VmlReader {
         String flip = st.getOrDefault("flip", "");
         boolean fh = flip.contains("x");
         boolean fv = flip.contains("y");
-        if (s.is("v:line")) {
+        if (lineLike(s)) {
             float[] from = pair(s.attr("from"));
             float[] to = pair(s.attr("to"));
             fh ^= to[0] < from[0];
@@ -332,7 +363,8 @@ final class VmlReader {
             if (fill == null && fillEl != null) {
                 fill = Colors.vml(fillEl.attr("color"));
             }
-            if (fill == null && s.attr("fillcolor") == null && !s.is("v:line") && s.attr("type") == null) {
+            if (fill == null && s.attr("fillcolor") == null && !lineLike(s) && !s.is("v:polyline")
+                    && s.attr("type") == null) {
                 fill = Color.WHITE;
             }
             if (fill != null && fillEl != null && fillEl.attr("opacity") != null) {
@@ -368,7 +400,7 @@ final class VmlReader {
         String geometry = switch (s.name) {
             case "v:oval" -> "ellipse";
             case "v:roundrect" -> "roundRect";
-            case "v:line" -> "line";
+            case "v:line", "v:connector" -> "line";
             default -> "rect";
         };
         XEl outline = null;
@@ -382,6 +414,9 @@ final class VmlReader {
                 geometry = "vmlpath";
                 outline = s;
             }
+        } else if (s.is("v:polyline")) {
+            geometry = "vmlpolyline";
+            outline = s;
         }
         Drawing.TextBox text = null;
         XEl tb = s.child("v:textbox");
@@ -468,11 +503,11 @@ final class VmlReader {
                 continue;
             }
             Map<String, String> st = style(k.attr("style"));
-            float cl = orZero(number(st.get("left")));
-            float ct = orZero(number(st.get("top")));
-            float cw = orZero(number(st.get("width")));
-            float ch = orZero(number(st.get("height")));
-            if (k.is("v:line")) {
+            float cl = orZero(coord(st.get("left")));
+            float ct = orZero(coord(st.get("top")));
+            float cw = orZero(coord(st.get("width")));
+            float ch = orZero(coord(st.get("height")));
+            if (lineLike(k)) {
                 float[] from = numbers(k.attr("from"), 0, 0);
                 float[] to = numbers(k.attr("to"), 0, 0);
                 cl = Math.min(from[0], to[0]);
@@ -497,7 +532,7 @@ final class VmlReader {
         }
         String[] parts = v.split(",");
         for (int i = 0; i < Math.min(2, parts.length); i++) {
-            Float f = number(parts[i]);
+            Float f = coord(parts[i]);
             if (f != null) {
                 out[i] = f;
             }

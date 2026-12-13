@@ -121,7 +121,7 @@ final class ShapePath {
                         cmd = 0;
                         continue;
                     }
-                    case "m", "l", "c", "t", "r", "v" -> {
+                    case "m", "l", "c", "t", "r", "v", "q" -> {
                         cmd = word.charAt(0);
                     }
                     default -> {
@@ -132,7 +132,7 @@ final class ShapePath {
             if (cmd == 0) {
                 return null;
             }
-            int need = cmd == 'c' || cmd == 'v' ? 6 : 2;
+            int need = cmd == 'c' || cmd == 'v' ? 6 : cmd == 'q' ? 4 : 2;
             int got = 0;
             while (got < need) {
                 while (i < s.length() && (Character.isWhitespace(s.charAt(i)) || s.charAt(i) == ',')) {
@@ -177,6 +177,15 @@ final class ShapePath {
                     cx = cmd == 'r' ? cx + nums[0] : nums[0];
                     cy = cmd == 'r' ? cy + nums[1] : nums[1];
                     lineTo(out, x + (cx - origin[0]) * sx, y + (cy - origin[1]) * sy);
+                }
+                case 'q' -> {
+                    if (out.getCurrentPoint() == null) {
+                        out.moveTo(x + (cx - origin[0]) * sx, y + (cy - origin[1]) * sy);
+                    }
+                    out.quadTo(x + (nums[0] - origin[0]) * sx, y + (nums[1] - origin[1]) * sy,
+                            x + (nums[2] - origin[0]) * sx, y + (nums[3] - origin[1]) * sy);
+                    cx = nums[2];
+                    cy = nums[3];
                 }
                 default -> {
                     float bx = cmd == 'v' ? cx : 0;

@@ -430,6 +430,57 @@ class DocxGraphicsTest {
     }
 
     @Test
+    void vmlConnectorsAreDrawnBetweenTheirEndPoints() throws IOException {
+        String connector = "<w:p><w:r><w:pict><v:connector id=\"c\" style=\"position:absolute;z-index:5;"
+                + "mso-position-horizontal-relative:page;mso-position-vertical-relative:page\""
+                + " from=\"100pt,300pt\" to=\"300pt,400pt\" strokecolor=\"blue\" strokeweight=\"3pt\">"
+                + "<v:stroke endarrow=\"block\"/></v:connector></w:pict></w:r></w:p>";
+        BufferedImage page = raster(DocxDoc.render(dir, "vmlconnector", doc().body(connector).bytes()));
+        assertEquals(Color.BLUE, pixel(page, 200, 350));
+        assertEquals(Color.WHITE, pixel(page, 110, 390));
+        assertEquals(Color.WHITE, pixel(page, 290, 310));
+    }
+
+    @Test
+    void vmlPolylinesFollowTheirPoints() throws IOException {
+        String line = "<w:p><w:r><w:pict><v:polyline id=\"p\" points=\"0,500 500,0 1000,500\""
+                + " coordsize=\"1000,1000\" style=\"position:absolute;margin-left:100pt;margin-top:100pt;"
+                + "width:200pt;height:100pt;z-index:5;mso-position-horizontal-relative:page;"
+                + "mso-position-vertical-relative:page\" strokecolor=\"red\" strokeweight=\"4pt\" filled=\"f\"/>"
+                + "</w:pict></w:r></w:p>";
+        BufferedImage page = raster(DocxDoc.render(dir, "vmlpolyline", doc().body(line).bytes()));
+        assertEquals(Color.RED, pixel(page, 150, 125));
+        assertEquals(Color.RED, pixel(page, 250, 125));
+        assertEquals(Color.WHITE, pixel(page, 200, 175));
+        assertEquals(Color.WHITE, pixel(page, 200, 195));
+    }
+
+    @Test
+    void vmlGroupsMapChildrenWrittenInPoints() throws IOException {
+        String group = "<w:p><w:r><w:pict><v:group id=\"g\" coordsize=\"1000,500\""
+                + " style=\"position:absolute;margin-left:100pt;margin-top:100pt;width:200pt;height:100pt;"
+                + "z-index:5;mso-position-horizontal-relative:page;mso-position-vertical-relative:page\">"
+                + "<v:rect id=\"r\" style=\"position:absolute;left:250pt;top:125pt;width:500pt;height:250pt\""
+                + " fillcolor=\"red\" stroked=\"f\"/></v:group></w:pict></w:r></w:p>";
+        BufferedImage page = raster(DocxDoc.render(dir, "vmlgrouppt", doc().body(group).bytes()));
+        assertEquals(Color.RED, pixel(page, 200, 150));
+        assertEquals(Color.WHITE, pixel(page, 110, 110));
+    }
+
+    @Test
+    void vmlQuadraticPathsCurveInsteadOfFillingTheBox() throws IOException {
+        String shape = "<w:p><w:r><w:pict><v:shape id=\"q\" coordsize=\"1000,1000\""
+                + " path=\"m0,500q500,0 1000,500l1000,1000,0,1000xe\""
+                + " style=\"position:absolute;margin-left:100pt;margin-top:100pt;width:200pt;height:100pt;"
+                + "z-index:5;mso-position-horizontal-relative:page;mso-position-vertical-relative:page\""
+                + " fillcolor=\"blue\" stroked=\"f\"/></w:pict></w:r></w:p>";
+        BufferedImage page = raster(DocxDoc.render(dir, "vmlquad", doc().body(shape).bytes()));
+        assertEquals(Color.WHITE, pixel(page, 200, 108));
+        assertEquals(Color.BLUE, pixel(page, 200, 135));
+        assertEquals(Color.BLUE, pixel(page, 200, 190));
+    }
+
+    @Test
     void thinLinesGetArrowheadsSizedFromTwoPointsAndStopInsideThem() throws IOException {
         String arrow = "<w:p><w:r><w:drawing><wp:anchor distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" simplePos=\"0\""
                 + " relativeHeight=\"2\" behindDoc=\"0\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\"><wp:simplePos"

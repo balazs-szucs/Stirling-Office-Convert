@@ -108,8 +108,74 @@ final class Geometry {
             }
             case "custom" -> custom(geom, x, y, w, h, flipH, flipV);
             case "vmlpath" -> vmlPath(geom, x, y, w, h, flipH, flipV);
+            case "vmlpolyline" -> polyline(geom, x, y, w, h, flipH, flipV);
             default -> preset(prst, geom, x, y, w, h, flipH, flipV);
         };
+    }
+
+    // An open polyline through its points, mapped from its coordsize onto the box (points alone are already in pt)
+    private static Shape polyline(XEl shape, float x, float y, float w, float h, boolean flipH, boolean flipV) {
+        String pts = shape == null ? null : shape.attr("points");
+        if (pts == null || pts.isBlank()) {
+            return new Rectangle2D.Float(x, y, w, h);
+        }
+        String[] parts = pts.trim().split("[\\s,]+");
+        if (parts.length < 4 || parts.length > 20_000) {
+            return new Rectangle2D.Float(x, y, w, h);
+        }
+        float sx = 1;
+        float sy = 1;
+        float[] origin = ShapePath.pair(shape.attr("coordorigin"), 0, 0);
+        if (shape.attr("coordsize") != null) {
+            float[] size = ShapePath.pair(shape.attr("coordsize"), 1000, 1000);
+            if (size[0] == 0 || size[1] == 0) {
+                return new Rectangle2D.Float(x, y, w, h);
+            }
+            sx = w / size[0];
+            sy = h / size[1];
+        }
+        Path2D.Float p = new Path2D.Float();
+        for (int i = 0; i + 1 < parts.length; i += 2) {
+            Float px = leading(parts[i]);
+            Float py = leading(parts[i + 1]);
+            if (px == null || py == null) {
+                return new Rectangle2D.Float(x, y, w, h);
+            }
+            float mx = x + (px - origin[0]) * sx;
+            float my = y + (py - origin[1]) * sy;
+            if (i == 0) {
+                p.moveTo(mx, my);
+            } else {
+                p.lineTo(mx, my);
+            }
+        }
+        if (flipH || flipV) {
+            AffineTransform t = AffineTransform.getTranslateInstance(x + w / 2, y + h / 2);
+            t.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+            t.translate(-(x + w / 2), -(y + h / 2));
+            return t.createTransformedShape(p);
+        }
+        return p;
+    }
+
+    private static Float leading(String v) {
+        int i = 0;
+        if (i < v.length() && (v.charAt(i) == '-' || v.charAt(i) == '+')) {
+            i++;
+        }
+        int digits = i;
+        while (i < v.length() && (Character.isDigit(v.charAt(i)) || v.charAt(i) == '.')) {
+            i++;
+        }
+        if (i == digits) {
+            return null;
+        }
+        try {
+            float f = Float.parseFloat(v.substring(0, i));
+            return Float.isFinite(f) ? f : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private static Shape vmlPath(XEl shape, float x, float y, float w, float h, boolean flipH, boolean flipV) {
