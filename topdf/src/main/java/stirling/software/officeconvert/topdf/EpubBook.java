@@ -106,6 +106,9 @@ final class EpubBook {
             if (item == null) {
                 throw new IOException("The EPUB spine references a missing manifest item: " + ref.attr("idref"));
             }
+            if ("application/smil+xml".equals(item.attr("media-type").strip().toLowerCase(Locale.ROOT))) {
+                continue;
+            }
             String path = resolve(opfPath, item.attr("href"));
             if (path == null) {
                 throw new IOException("The EPUB spine references an invalid chapter path: " + item.attr("href"));

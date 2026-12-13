@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
@@ -560,6 +561,80 @@ class EpubToPdfTest {
             try (HtmlPackage pkg = HtmlPackage.open(epub(reference + ".epub", entries))) {
                 assertThrows(IOException.class, () -> EpubBook.read(pkg));
             }
+        }
+    }
+
+    private static final String SMIL = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+            + "<smil xmlns=\"http://www.w3.org/ns/SMIL\" version=\"3.0\"><body><seq id=\"s1\">"
+            + "<par id=\"par1\"><text src=\"../text/one.xhtml#sent1\"/>"
+            + "<audio src=\"../audio/read.mp3\" clipBegin=\"0s\" clipEnd=\"2.5s\"/></par>"
+            + "<par id=\"par2\"><text src=\"../text/one.xhtml#sent2\"/>"
+            + "<audio src=\"../audio/read.mp3\" clipBegin=\"2.5s\" clipEnd=\"5s\"/></par>"
+            + "</seq></body></smil>";
+
+    private Map<String, byte[]> overlayBook(boolean smilInSpine, boolean legacySpineAttr) throws IOException {
+        Map<String, byte[]> e = book();
+        String opf = new String(e.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("<item id=\"c1\" href=\"text/one.xhtml\" media-type=\"application/xhtml+xml\"/>",
+                        "<item id=\"c1\" href=\"text/one.xhtml\" media-type=\"application/xhtml+xml\""
+                                + (legacySpineAttr ? "" : " media-overlay=\"mo1\"") + "/>")
+                .replace("</manifest>", "<item id=\"mo1\" href=\"smil/mo1.smil\" "
+                        + "media-type=\"application/smil+xml\"/>"
+                        + "<item id=\"aud\" href=\"audio/read.mp3\" media-type=\"audio/mpeg\"/></manifest>");
+        if (smilInSpine) {
+            opf = opf.replace("<itemref idref=\"c2\"/>", "<itemref idref=\"mo1\"/><itemref idref=\"c2\"/>");
+        }
+        if (legacySpineAttr) {
+            opf = opf.replace("<itemref idref=\"c1\"/>", "<itemref idref=\"c1\" media-overlay=\"mo1\"/>");
+        }
+        e.put("OEBPS/content.opf", utf8(opf));
+        e.put("OEBPS/smil/mo1.smil", utf8(SMIL));
+        e.put("OEBPS/audio/read.mp3", utf8("not really mp3 bytes"));
+        e.put("OEBPS/text/one.xhtml", utf8(chapter("", "<h1 id=\"start\">Chapter One</h1>"
+                + "<p id=\"sent1\">Synced sentence one.</p><p id=\"sent2\">Synced sentence two.</p>"
+                + "<audio controls=\"controls\" src=\"../audio/read.mp3\">"
+                + "<p>Audio fallback caption</p></audio>")));
+        return e;
+    }
+
+    @Test
+    void aMediaOverlayInTheSpineIsNotReadAsAChapter() throws IOException {
+        Path in = epub("smil-spine.epub", overlayBook(true, false));
+        try (HtmlPackage pkg = HtmlPackage.open(in)) {
+            String html = EpubBook.read(pkg).html();
+            long sections = html.split("<section id=\"epub-c", -1).length - 1L;
+            assertEquals(3, sections, html);
+            assertFalse(html.toLowerCase(Locale.ROOT).contains("clipbegin"), html);
+            assertTrue(html.contains("Chapter Two"), html);
+        }
+    }
+
+    @Test
+    void aSyncedChapterReadsAsTextWithoutItsAudio() throws IOException {
+        Path out = dir.resolve("synced.pdf");
+        OfficeToPdf.convert(epub("synced.epub", overlayBook(false, false)), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            int one = text.indexOf("Synced sentence one");
+            int two = text.indexOf("Synced sentence two");
+            assertTrue(one >= 0 && two > one, text);
+            assertTrue(text.contains("Chapter Two"), text);
+            assertFalse(text.contains("Audio fallback caption"), text);
+            assertEquals(3, doc.getNumberOfPages());
+        }
+    }
+
+    @Test
+    void aLegacySpineMediaOverlayAttributeConvertsTheSameBook() throws IOException {
+        Path out = dir.resolve("legacy-overlay.pdf");
+        OfficeToPdf.convert(epub("legacy-overlay.epub", overlayBook(false, true)), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Synced sentence one") && text.contains("Chapter Two"), text);
+            assertFalse(text.contains("Audio fallback caption"), text);
+            assertEquals(3, doc.getNumberOfPages());
         }
     }
 

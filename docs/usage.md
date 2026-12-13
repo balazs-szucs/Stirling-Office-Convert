@@ -693,7 +693,9 @@ none. Links keep only `http`, `https`,
 
 EPUB (`.epub`, EPUB 2 and 3) is read in its reading order (the package document's spine) into one HTML page: each
 document starts a new page, its own `<style>` rules apply only to it, links between documents become links inside
-the PDF, and the cover picture (an SVG-wrapped cover page included) comes first. Pictures and style sheets come from
+the PDF, and the cover picture (an SVG-wrapped cover page included) comes first. Media overlays are not played: a
+media overlay (SMIL) item is ignored even when a book lists it in the spine, and `audio`/`video` elements in a
+document are left out, so read-aloud synced text reads as ordinary text. Pictures and style sheets come from
 the book. A style sheet that only some documents link applies only to those. A book converts by default when it is
 named `.epub` or streamed as `Format.EPUB`; a book inside any other `.zip`, or streamed as `Format.HTML`, is a package
 and needs `allowPackages`. DRM-protected books cannot be read.
@@ -771,7 +773,8 @@ PdfToSvg.convert(pdf, Path.of("out.svg"), PdfToSvg.Options.defaults().fonts(WebF
 - EPUB is an EPUB 3 book (with an EPUB 2 table of contents for older readers): a new chapter at each top-level
   heading or every 150,000 characters, pictures as files, footnotes in a notes chapter, links kept across chapters,
   and a table of contents from the headings. Running headers and footers are left out, as a reflowing book has no
-  pages; the title comes from the PDF's metadata, else its first heading.
+  pages; the title comes from the PDF's metadata, else its first heading. No media overlays are written: a PDF
+  carries no read-aloud audio to sync to the text.
 - AZW3 is the EPUB's book as a Kindle KF8 file: the same chapters, pictures, style sheet, footnotes and links
   (`kindle:pos`), PalmDOC-compressed text, the table of contents as an NCX index, and the title, author and
   language (`und`) in its metadata. It has no cover picture and no DRM.
@@ -1127,6 +1130,9 @@ further; the JDK default is 240 MB.
   JPEG 2000 when that is smaller at no lower quality, and where the optimizer would re-encode a JPEG 2000 photograph
   as JPEG it keeps it as JPEG 2000 instead when that is smaller at no lower quality. The MQ arithmetic coder moved from the line-art module to
   `stirling.software.officeconvert.mq.MqEncoder` in the core library, where JBIG2 and JPEG 2000 share it.
+- An EPUB media overlay (SMIL) item listed in the spine is skipped instead of being read as an empty chapter.
+  Media overlays and `audio`/`video` elements are not carried into the PDF: read-aloud synced text reads as
+  ordinary text.
 
 ### 0.2.0
 
