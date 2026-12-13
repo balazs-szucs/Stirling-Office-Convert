@@ -488,13 +488,14 @@ public final class Main {
 
     static boolean officeOrPage(Path file) {
         String name = file.getFileName() == null ? "" : file.getFileName().toString().toLowerCase(Locale.ROOT);
-        return isOffice(file) || name.endsWith(".zip") || name.endsWith(".epub") || name.endsWith(".pdb");
+        return isOffice(file) || name.endsWith(".zip") || name.endsWith(".epub") || name.endsWith(".pdb")
+                || name.endsWith(".updb");
     }
 
     private static boolean folderDocument(Path file, boolean packages) {
         return switch (extension(file)) {
             case "zip" -> packages;
-            case "pdb" -> palmBook(file);
+            case "pdb", "updb" -> palmBook(file);
             default -> officeOrPage(file);
         };
     }

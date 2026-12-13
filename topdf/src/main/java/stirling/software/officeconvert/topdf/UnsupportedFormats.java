@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import org.apache.poi.poifs.filesystem.DirectoryNode;
 import org.apache.poi.poifs.filesystem.POIFSFileSystem;
@@ -39,6 +40,11 @@ public final class UnsupportedFormats {
                     + " .xlsx";
             case "wri" -> "Windows Write documents (.wri) are not supported; save the file as .docx";
             case "hwp", "hwpx" -> "Hangul word processor documents are not supported; save the file as .docx";
+            case "lit" -> "Microsoft Reader LIT eBooks (.lit) are not supported; convert it to EPUB first";
+            case "snb" -> "Sony SNB eBooks (.snb) are not supported; convert it to EPUB first";
+            case "tcr" -> "TCR eBooks (.tcr) are not supported; convert it to EPUB or plain text first";
+            case "lrf" -> "Sony LRF eBooks (.lrf) are not supported; convert it to EPUB first";
+            case "cbc" -> "Comic book collections (.cbc) are not supported; convert the comics to EPUB or PDF first";
             case "ceb", "xeb", "cebx" -> "Founder Apabi documents (.ceb, .cebx, .xeb) are not supported: the format is"
                     + " proprietary and has no published specification; save the document as PDF or OFD from Apabi Reader";
             case "sep", "s2", "s72", "s92", "gw" -> "Sursen (Shusheng) documents are not supported: the format is"
@@ -89,6 +95,28 @@ public final class UnsupportedFormats {
         if (head.length >= 2 && head[0] == 'P' && head[1] == 'K' && uof2(file)) {
             return "The file is a UOF 2.0 package, which is not supported yet; save it as UOF 1.0 (.uot, .uos or .uop)"
                     + " or as .docx, .xlsx or .pptx";
+        }
+        if (startsWith(head, "ITOLITLS")) {
+            return byExtension("lit");
+        }
+        if (startsWith(head, "SNBP000B") && head.length >= 12 && head[8] == 0 && head[9] == 0
+                && head[10] == (byte) 0x80 && head[11] == 0) {
+            return byExtension("snb");
+        }
+        if (startsWith(head, "!!8-Bit!!")) {
+            return byExtension("tcr");
+        }
+        if (head.length >= 6 && head[0] == 'L' && head[1] == 0 && head[2] == 'R' && head[3] == 0 && head[4] == 'F'
+                && head[5] == 0) {
+            return byExtension("lrf");
+        }
+        String palm = palmByContent(file, head);
+        if (palm != null) {
+            return palm;
+        }
+        if (head.length >= 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4
+                && comicCollection(file)) {
+            return byExtension("cbc");
         }
         try {
             if (!LegacyOffice.ole2(file)) {
@@ -146,6 +174,81 @@ public final class UnsupportedFormats {
         }
         return "The file is in an older WPS Office or Microsoft Works format that is not supported; WPS Office files"
                 + " saved in the Word, Excel or PowerPoint formats convert, so save it as .docx, .xlsx or .pptx";
+    }
+
+    /** The reason a PalmDB book of the given type/creator identity is refused, or null for a kind that converts
+     * (Mobipocket, PalmDOC, zTXT) and for identities that are not book formats. */
+    static String palmBook(String identity) {
+        return switch (identity) {
+            case "PNPdPPrs", "PNRdPPrs", "PDctPPrs" -> "eReader (" + identity.substring(0, 4)
+                    + ") books are not supported; convert it to EPUB or MOBI first";
+            case ".pdfADBE" -> "PalmDB books holding a PDF (.pdfADBE) are not supported; convert the PDF itself"
+                    + " instead";
+            case "DataPlkr" -> "Plucker PalmDB books (DataPlkr) are not supported; convert it to EPUB first";
+            case "BOOKMTIT", "BOOKMTIU" -> "Haodoo PalmDB books (" + identity
+                    + ") are not supported; convert it to EPUB first";
+            default -> null;
+        };
+    }
+
+    /** Whether the head has the record table of a PalmDB file (a section count at byte 76 whose first record
+     * starts past the table); a negative size leaves the first record unbounded above. */
+    static boolean plausiblePalm(byte[] head, long size) {
+        if (head.length < 82) {
+            return false;
+        }
+        int records = (head[76] & 0xFF) << 8 | head[77] & 0xFF;
+        long first = (long) (head[78] & 0xFF) << 24 | (long) (head[79] & 0xFF) << 16
+                | (long) (head[80] & 0xFF) << 8 | head[81] & 0xFF;
+        return records >= 1 && first >= 78 + 8L * records && (size < 0 || first <= size);
+    }
+
+    private static String palmByContent(Path file, byte[] head) {
+        if (head.length < 68) {
+            return null;
+        }
+        String palm = palmBook(new String(head, 60, 8, StandardCharsets.ISO_8859_1));
+        if (palm == null) {
+            return null;
+        }
+        long size;
+        try {
+            size = Files.size(file);
+        } catch (IOException e) {
+            size = -1;
+        }
+        return plausiblePalm(head, size) ? palm : null;
+    }
+
+    private static boolean startsWith(byte[] head, String magic) {
+        if (head.length < magic.length()) {
+            return false;
+        }
+        for (int i = 0; i < magic.length(); i++) {
+            if (head[i] != (byte) magic.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // A comic collection announces itself with comics.txt at the package root, whatever name the file carries
+    private static boolean comicCollection(Path file) {
+        try (ZipFile zip = new ZipFile(file.toFile())) {
+            if (zip.getEntry("comics.txt") != null) {
+                return true;
+            }
+            var entries = zip.entries();
+            for (int scanned = 0; scanned < 1024 && entries.hasMoreElements(); scanned++) {
+                String name = entries.nextElement().getName();
+                if (name.equalsIgnoreCase("comics.txt") || name.equalsIgnoreCase("./comics.txt")) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
     }
 
     private static String works() {

@@ -1,0 +1,10 @@
+# input file<TAB>substring the refusal must contain (see README.txt)
+input.lit	LIT
+input.snb	SNB
+input.tcr	TCR
+input.lrf	LRF
+input.cbc	Comic
+input-ereader.pdb	eReader
+input-plucker.pdb	Plucker
+input-pdf.pdb	.pdfADBE
+input-haodoo.pdb	Haodoo

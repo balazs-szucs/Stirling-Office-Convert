@@ -75,7 +75,7 @@ final class MobiBook {
         Path name = source.getFileName();
         String n = name == null ? "" : name.toString().toLowerCase(Locale.ROOT);
         return n.endsWith(".mobi") || n.endsWith(".azw3") || n.endsWith(".azw") || n.endsWith(".prc")
-                || n.endsWith(".pdb");
+                || n.endsWith(".pdb") || n.endsWith(".updb");
     }
 
     static boolean is(byte[] head) {
@@ -86,10 +86,16 @@ final class MobiBook {
     static final String ZTXT = "zTXTGPlm";
 
     static String unsupported(byte[] head) {
-        return switch (PalmDatabase.type(head)) {
-            case "PNRdPPrs", "PDctPPrs" -> "eReader (PNRd) books are not supported; convert it to EPUB or MOBI first";
-            default -> "The file is not a Kindle or Mobipocket book: it has no BOOKMOBI header";
-        };
+        String type = PalmDatabase.type(head);
+        String palm = UnsupportedFormats.palmBook(type);
+        if (palm != null) {
+            return palm;
+        }
+        if (UnsupportedFormats.plausiblePalm(head, -1) && type.chars().allMatch(c -> c >= 0x20 && c < 0x7F)) {
+            return "The file is a PalmDB database (identity " + type + ") that is not a supported book; only"
+                    + " Mobipocket (BOOKMOBI), PalmDOC (TEXtREAd) and zTXT PalmDB books convert";
+        }
+        return "The file is not a Kindle or Mobipocket book: it has no BOOKMOBI header";
     }
 
     static Ebook read(Path source) throws IOException {

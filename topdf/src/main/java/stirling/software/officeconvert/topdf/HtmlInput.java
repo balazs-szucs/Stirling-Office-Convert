@@ -184,6 +184,10 @@ final class HtmlInput {
 
     private static Result renderPackage(Path source, Format requested, OutputStream sink, Options options,
             OfficeToPdf.Renderer renderer) throws IOException {
+        String unsupported = UnsupportedFormats.byContent(source);
+        if (unsupported != null) {
+            throw new IOException(unsupported);
+        }
         try (HtmlPackage pkg = HtmlPackage.open(source)) {
             boolean book = EpubBook.is(pkg);
             if (requested == Format.EPUB && !book) {

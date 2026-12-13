@@ -88,8 +88,8 @@ public final class OfficeToPdf {
                         "sylk", "dif", "dbf", "numbers", "wk1", "wks", "wk3", "wk4", "123", "et", "ett", "uos" -> XLSX;
                 case "csv" -> CSV;
                 case "tsv", "tab" -> TSV;
-                case "html", "htm", "xhtml", "zip", "htmlz", "mobi", "azw3", "azw", "prc", "pdb", "fb2", "fbz", "eml",
-                        "msg", "mht", "mhtml" -> HTML;
+                case "html", "htm", "xhtml", "zip", "htmlz", "mobi", "azw3", "azw", "prc", "pdb", "updb", "fb2", "fbz",
+                        "eml", "msg", "mht", "mhtml" -> HTML;
                 case "md", "markdown" -> MARKDOWN;
                 case "epub" -> EPUB;
                 case "json" -> JSON;
@@ -757,6 +757,12 @@ public final class OfficeToPdf {
         Result json = JsonInput.render(source, requested, sink, options, renderer);
         if (json != null) {
             return json;
+        }
+        // Named here, after every detector for a format that converts and before the HTML and text readers claim a
+        // file by its name alone, so a legacy eBook renamed .html or .txt is refused as what it is, not garbled
+        String legacyBook = UnsupportedFormats.byContent(source);
+        if (legacyBook != null) {
+            throw new UnsupportedFormatException(legacyBook);
         }
         Result html = HtmlInput.render(source, requested, sink, options, renderer);
         if (html != null) {
