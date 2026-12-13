@@ -73,6 +73,8 @@ final class Downsample {
 
     private static final double RESAMPLE_HEADROOM = 1.15;
 
+    private static final int LANCZOS_RADIUS = 3;
+
     private static final int MIN_COLOURS_FOR_JPEG = 128;
 
     private static final int SAMPLE_GRID = 128;
@@ -326,13 +328,17 @@ final class Downsample {
         if (sampled * 4 > Recoder.MAX_DECODED_BYTES) {
             return false;
         }
+        // PDFBox subsampling discards pixels without averaging, which aliases before any
+        // resampling here. Decode whole when it fits the same budget; images too large
+        // to decode whole keep the bounded subsampled decode above.
+        int decodeSubsampling = !onlyJpx(stream) && pixels * 4 <= Recoder.MAX_DECODED_BYTES ? 1 : subsampling;
         PDImageXObject readable = Filters.brotli(stream.getItem(COSName.FILTER)) ? withoutBrotli(stream) : image;
         if (readable == null) {
             return false;
         }
         PDImage source = onlyJpx(stream) && ImageBudget.affordable(readable) ? ImageBudget.fitted(readable) : readable;
         BufferedImage decoded = source != readable ? source.getImage(null, subsampling)
-                : readable.getOpaqueImage(null, subsampling);
+                : readable.getOpaqueImage(null, decodeSubsampling);
         if (decoded == null) {
             return false;
         }
@@ -345,9 +351,13 @@ final class Downsample {
         int width = Math.max(1, (int) Math.round(image.getWidth() * scale));
         int height = Math.max(1, (int) Math.round(image.getHeight() * scale));
         boolean grayOut = gray || (special ? neutral(decoded) : components == 1);
-        Resized resized = resize(decoded, width, height, grayOut);
+        Resized bilinear = resize(decoded, width, height, grayOut);
         boolean photographic = lossySource
-                || manyColours && (survivesJpeg(resized.image) || resample && survivesJpeg(rawGrayToRgb(decoded)));
+                || manyColours && (survivesJpeg(bilinear.image) || resample && survivesJpeg(rawGrayToRgb(decoded)));
+        Resized resized = bilinear;
+        if (photographic && resample) {
+            resized = lanczos(decoded, width, height, grayOut);
+        }
         if (!photographic && !resample && !gray) {
             return false;
         }
@@ -369,6 +379,7 @@ final class Downsample {
             }
             if (resample && !manyColours) {
                 lossless(resized.image, grayOut, false, options);
+                lossless(bilinear.image, grayOut, false, options);
             }
         } else {
             lossless(resized.image, grayOut, resample, options);
@@ -379,7 +390,7 @@ final class Downsample {
         int sourceBits = image.getBitsPerComponent();
         if (indexed && !toGray && !stream.containsKey(COSName.DECODE)
                 && (sourceBits == 1 || sourceBits == 2 || sourceBits == 4 || sourceBits == 8)) {
-            Encoded own = sourcePalette((PDIndexed) colorSpace, sourceBits, resized.image);
+            Encoded own = sourcePalette((PDIndexed) colorSpace, sourceBits, bilinear.image);
             if (own != null) {
                 options.add(own);
             }
@@ -744,6 +755,142 @@ final class Downsample {
         }
         return gray ? new Resized(toGray(current), halved == null ? null : toGray(halved))
                 : new Resized(current, halved);
+    }
+
+    // Photographs resampled with a windowed sinc (Lanczos-3) filter stay far closer to a
+    // high-quality reference resize at the same size and JPEG quality than bilinear
+    // halving. Lossless graphics keep the bilinear path above: its softer edges match
+    // pixel coverage and compress far smaller. Exact area halving first bounds the
+    // filter support for large reductions.
+    private static Resized lanczos(BufferedImage source, int width, int height, boolean gray) {
+        BufferedImage current = rawGrayToRgb(source);
+        while (current.getWidth() / 2 > width && current.getHeight() / 2 > height) {
+            current = halve(current);
+        }
+        if (current.getWidth() != width || current.getHeight() != height) {
+            current = resample(current, width, height);
+        } else if (current.getType() != BufferedImage.TYPE_INT_RGB) {
+            current = draw(current, width, height);
+        }
+        return gray ? new Resized(toGray(current), null) : new Resized(current, null);
+    }
+
+    private static BufferedImage halve(BufferedImage source) {
+        int width = source.getWidth() / 2;
+        int height = source.getHeight() / 2;
+        BufferedImage target = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        int[] top = new int[source.getWidth()];
+        int[] bottom = new int[source.getWidth()];
+        int[] row = new int[width];
+        for (int y = 0; y < height; y++) {
+            Palette.rgbRow(source, 2 * y, top);
+            Palette.rgbRow(source, 2 * y + 1, bottom);
+            for (int x = 0; x < width; x++) {
+                int a = top[2 * x];
+                int b = top[2 * x + 1];
+                int c = bottom[2 * x];
+                int d = bottom[2 * x + 1];
+                int r = ((a >> 16 & 0xFF) + (b >> 16 & 0xFF) + (c >> 16 & 0xFF) + (d >> 16 & 0xFF) + 2) / 4;
+                int g = ((a >> 8 & 0xFF) + (b >> 8 & 0xFF) + (c >> 8 & 0xFF) + (d >> 8 & 0xFF) + 2) / 4;
+                int bl = ((a & 0xFF) + (b & 0xFF) + (c & 0xFF) + (d & 0xFF) + 2) / 4;
+                row[x] = 0xFF000000 | r << 16 | g << 8 | bl;
+            }
+            target.getRaster().setDataElements(0, y, width, 1, row);
+        }
+        return target;
+    }
+
+    private record Taps(int[] starts, double[][] weights) {}
+
+    private static BufferedImage resample(BufferedImage source, int width, int height) {
+        int sourceWidth = source.getWidth();
+        int sourceHeight = source.getHeight();
+        Taps horizontal = taps(sourceWidth, width);
+        Taps vertical = taps(sourceHeight, height);
+        int[] wide = new int[width * sourceHeight];
+        int[] row = new int[sourceWidth];
+        for (int y = 0; y < sourceHeight; y++) {
+            Palette.rgbRow(source, y, row);
+            for (int x = 0; x < width; x++) {
+                int start = horizontal.starts[x];
+                double[] weights = horizontal.weights[x];
+                double r = 0;
+                double g = 0;
+                double b = 0;
+                for (int i = 0; i < weights.length; i++) {
+                    int c = row[start + i];
+                    double w = weights[i];
+                    r += w * (c >> 16 & 0xFF);
+                    g += w * (c >> 8 & 0xFF);
+                    b += w * (c & 0xFF);
+                }
+                wide[y * width + x] = clampChannel(r) << 16 | clampChannel(g) << 8 | clampChannel(b);
+            }
+        }
+        BufferedImage target = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        int[] out = new int[width];
+        for (int y = 0; y < height; y++) {
+            int start = vertical.starts[y];
+            double[] weights = vertical.weights[y];
+            for (int x = 0; x < width; x++) {
+                double r = 0;
+                double g = 0;
+                double b = 0;
+                for (int i = 0; i < weights.length; i++) {
+                    int c = wide[(start + i) * width + x];
+                    double w = weights[i];
+                    r += w * (c >> 16 & 0xFF);
+                    g += w * (c >> 8 & 0xFF);
+                    b += w * (c & 0xFF);
+                }
+                out[x] = 0xFF000000 | clampChannel(r) << 16 | clampChannel(g) << 8 | clampChannel(b);
+            }
+            target.getRaster().setDataElements(0, y, width, 1, out);
+        }
+        return target;
+    }
+
+    private static Taps taps(int source, int destination) {
+        double scale = (double) source / destination;
+        double stretch = Math.max(1.0, scale);
+        double support = LANCZOS_RADIUS * stretch;
+        int[] starts = new int[destination];
+        double[][] weights = new double[destination][];
+        for (int i = 0; i < destination; i++) {
+            double centre = (i + 0.5) * scale - 0.5;
+            int lo = Math.max(0, (int) Math.ceil(centre - support));
+            int hi = Math.min(source - 1, (int) Math.floor(centre + support));
+            double[] tap = new double[hi - lo + 1];
+            double total = 0;
+            for (int j = lo; j <= hi; j++) {
+                double value = lanczos((j - centre) / stretch);
+                tap[j - lo] = value;
+                total += value;
+            }
+            if (total != 0) {
+                for (int j = 0; j < tap.length; j++) {
+                    tap[j] /= total;
+                }
+            }
+            starts[i] = lo;
+            weights[i] = tap;
+        }
+        return new Taps(starts, weights);
+    }
+
+    private static double lanczos(double x) {
+        if (x == 0) {
+            return 1;
+        }
+        if (Math.abs(x) >= LANCZOS_RADIUS) {
+            return 0;
+        }
+        double px = Math.PI * x;
+        return Math.sin(px) / px * (Math.sin(px / LANCZOS_RADIUS) / (px / LANCZOS_RADIUS));
+    }
+
+    private static int clampChannel(double value) {
+        return Math.max(0, Math.min(255, (int) Math.round(value)));
     }
 
     private static BufferedImage rawGrayToRgb(BufferedImage source) {
