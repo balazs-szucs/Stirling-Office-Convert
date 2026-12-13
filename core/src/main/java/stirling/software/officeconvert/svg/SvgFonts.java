@@ -48,9 +48,17 @@ final class SvgFonts {
         this.source = source;
     }
 
+    static final int HAN = 1;
+
+    static final int KANA = 2;
+
+    static final int HANGUL = 4;
+
     final class Face {
         final String family;
         final String fallback;
+        final String named;
+        final String generic;
         final boolean bold;
         final boolean italic;
         final boolean embedded;
@@ -70,7 +78,16 @@ final class SvgFonts {
             this.cmap = cmap;
             this.scale = scale;
             this.embedded = font.isEmbedded();
-            this.fallback = FixedHtml.family(name(font)).replace("\"", "");
+            String fam = FixedHtml.family(name(font)).replace("\"", "");
+            int cut = fam.lastIndexOf(',');
+            String namedPart = cut >= 0 ? fam.substring(0, cut) : "";
+            String genericPart = cut >= 0 ? fam.substring(cut + 1) : fam;
+            if (!"monospace".equals(genericPart) && cjkSerif(name(font))) {
+                genericPart = "serif";
+            }
+            this.named = namedPart;
+            this.generic = genericPart;
+            this.fallback = namedPart.isEmpty() ? genericPart : namedPart + "," + genericPart;
             String raw = name(font).toLowerCase(Locale.ROOT);
             PDFontDescriptor fd = font.getFontDescriptor();
             this.bold = raw.contains("bold") || raw.contains("black") || raw.contains("heavy");
@@ -154,6 +171,55 @@ final class SvgFonts {
         int type = Character.getType(cp);
         return type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK
                 || type == Character.COMBINING_SPACING_MARK || type == Character.FORMAT;
+    }
+
+    static boolean cjkSerif(String fontName) {
+        String k = fontName.toLowerCase(Locale.ROOT);
+        return k.contains("serif") || k.contains("song") || k.contains("ming") || k.contains("mincho")
+                || k.contains("batang") || k.contains("gungsuh") || k.contains("simsun");
+    }
+
+    static int cjkScript(int cp) {
+        if (cp >= 0x1100 && cp <= 0x11FF || cp >= 0x3130 && cp <= 0x318F || cp >= 0xA960 && cp <= 0xA97F
+                || cp >= 0xAC00 && cp <= 0xD7AF || cp >= 0xD7B0 && cp <= 0xD7FF) {
+            return HANGUL;
+        }
+        if (cp >= 0x3040 && cp <= 0x30FF || cp >= 0x31F0 && cp <= 0x31FF || cp >= 0xFF66 && cp <= 0xFF9D) {
+            return KANA;
+        }
+        if (cp >= 0x3000 && cp <= 0x303F || cp >= 0x3300 && cp <= 0x33FF || cp >= 0x3400 && cp <= 0x4DBF
+                || cp >= 0x4E00 && cp <= 0x9FFF || cp >= 0xF900 && cp <= 0xFAFF || cp >= 0xFE30 && cp <= 0xFE4F
+                || cp >= 0xFF00 && cp <= 0xFF65 || cp >= 0x20000 && cp <= 0x2FA1F) {
+            return HAN;
+        }
+        return 0;
+    }
+
+    static String cjkFallback(String generic, int scripts) {
+        if (scripts == 0 || "monospace".equals(generic)) {
+            return "";
+        }
+        boolean serif = "serif".equals(generic);
+        StringBuilder sb = new StringBuilder();
+        if ((scripts & KANA) != 0) {
+            sb.append(serif ? "'Yu Mincho','Hiragino Mincho ProN','Noto Serif CJK JP','MS Mincho'"
+                    : "'Yu Gothic','Hiragino Kaku Gothic ProN','Noto Sans CJK JP','MS Gothic'");
+        }
+        if ((scripts & HANGUL) != 0) {
+            if (sb.length() > 0) {
+                sb.append(',');
+            }
+            sb.append(serif ? "'Batang','Noto Serif CJK KR','AppleMyungjo'"
+                    : "'Malgun Gothic','Apple SD Gothic Neo','Noto Sans CJK KR','NanumGothic'");
+        }
+        if ((scripts & HAN) != 0) {
+            if (sb.length() > 0) {
+                sb.append(',');
+            }
+            sb.append(serif ? "'SimSun','PMingLiU','Songti SC','Noto Serif CJK SC'"
+                    : "'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','Hiragino Sans GB'");
+        }
+        return sb.toString();
     }
 
     Face face(PDFont font) {

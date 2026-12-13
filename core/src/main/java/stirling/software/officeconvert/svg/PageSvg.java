@@ -1289,6 +1289,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         boolean visible;
         boolean inHidden;
         int chars;
+        int scripts;
 
         Run(SvgFonts.Face face, AffineTransform linear, AffineTransform inverse, double ox, double oy, double size,
                 String fill, double fillOpacity, String stroke, double lineWidth, PDGraphicsState gs) {
@@ -1358,6 +1359,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                     anyY = true;
                 }
                 escape(text, cp);
+                scripts |= SvgFonts.cjkScript(cp);
                 this.chars++;
                 k++;
                 if (show) {
@@ -1424,7 +1426,14 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             if (r.face.web()) {
                 sb.append('\'').append(r.face.family).append("',");
             }
-            sb.append(r.face.fallback.replace('"', '\'')).append('"');
+            if (!r.face.named.isEmpty()) {
+                sb.append(r.face.named.replace('"', '\'')).append(',');
+            }
+            String ea = SvgFonts.cjkFallback(r.face.generic, r.scripts);
+            if (!ea.isEmpty()) {
+                sb.append(ea).append(',');
+            }
+            sb.append(r.face.generic).append('"');
             if (r.face.bold) {
                 sb.append(" font-weight=\"bold\"");
             }
