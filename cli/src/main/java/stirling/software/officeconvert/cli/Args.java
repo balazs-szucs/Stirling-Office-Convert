@@ -53,7 +53,8 @@ record Args(
         PdfOptimizer.Images images,
         boolean grayscale,
         boolean quiet,
-        boolean overwrite) {
+        boolean overwrite,
+        boolean verbose) {
 
     static final float DEFAULT_IMAGE_QUALITY = 0.75f;
 
@@ -77,6 +78,7 @@ record Args(
         float dpi = 150f;
         String password = null;
         boolean quiet = false;
+        boolean verbose = false;
         boolean overwrite = false;
         boolean localFiles = false;
         String format = "docx";
@@ -175,6 +177,7 @@ record Args(
                 case "--no-chapters" -> ebook = ebook.chapters(false);
                 case "--device" -> ebook = ebook.device(device(value(args, ++i, a)));
                 case "-q", "--quiet" -> quiet = true;
+                case "-v", "--verbose" -> verbose = true;
                 case "--overwrite" -> overwrite = true;
                 case "--allow-packages" -> office = office.allowPackages(true);
                 case "--toc" -> office = office.tableOfContents(true);
@@ -225,7 +228,7 @@ record Args(
         office = office.fonts(fonts).password(password);
         return new Args(List.copyOf(inputs), List.copyOf(urls), output, format, formatGiven, first, last, pagesGiven, tables,
                 pictureFallback, dpi, password, pictures, sheets, tableFilter, ebook, office, fonts, web, localFiles, Set.copyOf(rewrites),
-                pdfaLevel, lineArt, lineArtTuned, effort, keepPrivateData, images, grayscale, quiet, overwrite);
+                pdfaLevel, lineArt, lineArtTuned, effort, keepPrivateData, images, grayscale, quiet, overwrite, verbose);
     }
 
     static int[] pages(String s) throws Usage {

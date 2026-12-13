@@ -399,6 +399,51 @@ class MainTest {
     }
 
     @Test
+    void verboseKeepsWarningsOnStderrWhileQuietSilencesTheOkLines() throws Exception {
+        // --pdfa 2a on an untagged PDF always warns that 2b was made instead
+        String warning = "made PDF/A-2b, not the requested PDF/A-2a";
+        List<List<String>> flags = List.of(List.of(), List.of("-v"), List.of("-q"), List.of("-q", "--verbose"));
+        for (int n = 0; n < flags.size(); n++) {
+            Path sub = Files.createDirectories(dir.resolve("run" + n));
+            Path pdf = helloPdf(sub.resolve("plain.pdf"));
+            Path outFile = sub.resolve("plain.pdfa.pdf");
+            List<String> args = new ArrayList<>(List.of(pdf.toString(), "--pdfa", "2a", "-o", outFile.toString()));
+            args.addAll(flags.get(n));
+            Result r = run(args.toArray(String[]::new));
+            assertEquals(0, r.code(), flags.get(n) + ": " + r.err());
+            assertTrue(Files.size(outFile) > 0, flags.get(n).toString());
+            boolean quiet = flags.get(n).contains("-q");
+            boolean verbose = flags.get(n).stream().anyMatch(f -> f.equals("-v") || f.equals("--verbose"));
+            assertEquals(!quiet, r.out().startsWith("OK "), flags.get(n) + " out: " + r.out());
+            assertEquals(!quiet || verbose, r.err().contains(warning),
+                    flags.get(n) + " err (warning expected unless plain -q): " + r.err());
+            assertFalse(r.out().contains(warning), flags.get(n) + ": warning belongs on stderr, out: " + r.out());
+        }
+        assertTrue(run("--help").out().contains("--verbose"));
+        assertTrue(run("--help").out().contains("-v"));
+    }
+
+    @Test
+    void verboseKeepsFontWarningsUnderQuiet() throws Exception {
+        Path docx = minimalDocx(dir.resolve("fonts.docx"));
+        Path fonts = Files.createDirectories(dir.resolve("bad-fonts"));
+        Files.writeString(fonts.resolve("broken.ttf"), "not a font");
+        for (boolean verbose : new boolean[] {false, true}) {
+            Path pdf = dir.resolve("fonts-" + verbose + ".pdf");
+            List<String> args = new ArrayList<>(List.of(docx.toString(), "--fonts", fonts.toString(), "-o",
+                    pdf.toString(), "-q"));
+            if (verbose) {
+                args.add("--verbose");
+            }
+            Result r = run(args.toArray(String[]::new));
+            assertEquals(0, r.code(), r.err());
+            assertEquals("", r.out(), r.out());
+            assertEquals(verbose, r.err().contains("warning: fonts: ") && r.err().contains("broken.ttf"),
+                    "verbose=" + verbose + " err: " + r.err());
+        }
+    }
+
+    @Test
     void inputsWithTheSameNameDoNotOverwriteEachOtherAndLockFilesAreSkipped() throws Exception {
         Path in = Files.createDirectories(dir.resolve("same"));
         minimalDocx(in.resolve("report.docx"));

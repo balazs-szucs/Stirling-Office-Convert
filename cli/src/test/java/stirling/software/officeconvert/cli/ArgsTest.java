@@ -67,6 +67,16 @@ class ArgsTest {
     }
 
     @Test
+    void verboseIsOffByDefaultAndQuietStaysIndependent() throws Usage {
+        assertFalse(Args.parse(new String[] {"in.pdf"}).verbose());
+        assertTrue(Args.parse(new String[] {"in.pdf", "-v"}).verbose());
+        assertTrue(Args.parse(new String[] {"in.pdf", "--verbose"}).verbose());
+        assertTrue(Args.parse(new String[] {"in.pdf", "-v", "-v"}).verbose());
+        Args both = Args.parse(new String[] {"in.pdf", "-q", "--verbose"});
+        assertTrue(both.quiet() && both.verbose(), both.toString());
+    }
+
+    @Test
     void missingValueAndInput() {
         assertEquals("-o needs a value", assertThrows(Usage.class, () -> Args.parse(new String[] {"in.pdf", "-o"}))
                 .getMessage());

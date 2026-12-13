@@ -73,7 +73,8 @@ public final class Main {
             }
             if (!args.urls().isEmpty()) {
                 checkUrl(args);
-                return url(args.urls().get(0), args.output(), args.office(), args.web(), args.overwrite(), args.quiet());
+                return url(args.urls().get(0), args.output(), args.office(), args.web(), args.overwrite(), args.quiet(),
+                        args.verbose());
             }
             batch = validate(args);
         } catch (Usage | IllegalArgumentException e) {
@@ -196,7 +197,8 @@ public final class Main {
         if (failures < 0) {
             return 1;
         }
-        if (!a.quiet() && (batch.mode() == Mode.PDFA || files.stream().anyMatch(Main::officeOrPage))) {
+        if ((a.verbose() || !a.quiet())
+                && (batch.mode() == Mode.PDFA || files.stream().anyMatch(Main::officeOrPage))) {
             for (String problem : a.fonts().problems()) {
                 System.err.println("warning: fonts: " + oneLine(problem));
             }
@@ -215,7 +217,7 @@ public final class Main {
                 System.err.println("SKIP " + in + ": " + oneLine(refusal));
                 continue;
             }
-            if (!convertOne(in, target, conversion, guard, a.quiet())) {
+            if (!convertOne(in, target, conversion, guard, a.quiet(), a.verbose())) {
                 failures++;
             }
         }
@@ -329,7 +331,8 @@ public final class Main {
         format.convert(pdf, target, settings);
     }
 
-    private static boolean convertOne(Path in, Path target, Conversion conversion, Guard guard, boolean quiet) {
+    private static boolean convertOne(Path in, Path target, Conversion conversion, Guard guard, boolean quiet,
+            boolean verbose) {
         resetPeaks();
         long start = System.nanoTime();
         try {
@@ -343,6 +346,8 @@ public final class Main {
                 Runtime rt = Runtime.getRuntime();
                 long usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
                 System.out.printf("OK %s -> %s (%d ms, heap %d MB, peak %d MB)%n", in, target, ms, usedMb, peakMb());
+            }
+            if (verbose || !quiet) {
                 for (String w : outcome.warnings()) {
                     System.err.println("warning: " + in.getFileName() + ": " + oneLine(w));
                 }
@@ -418,7 +423,7 @@ public final class Main {
     }
 
     private static int url(String url, Path target, OfficeToPdf.Options office, WebAssets.Access web, boolean overwrite,
-            boolean quiet) {
+            boolean quiet, boolean verbose) {
         if (Files.exists(target) && !overwrite) {
             System.err.println("SKIP " + url + ": " + target + " exists; --overwrite replaces it");
             return 1;
@@ -432,6 +437,8 @@ public final class Main {
             OfficeToPdf.Result result = OfficeToPdf.convertUrl(url, target, office, web);
             if (!quiet) {
                 System.out.printf("OK %s -> %s (%d ms)%n", url, target, (System.nanoTime() - start) / 1_000_000);
+            }
+            if (verbose || !quiet) {
                 for (String w : result.warnings()) {
                     System.err.println("warning: " + oneLine(w));
                 }
@@ -524,30 +531,30 @@ public final class Main {
                 "Usage: office-convert <in.pdf|dir>... [-o out.docx|dir] [--format ext] [--sheets page|table|single]"
                         + " [--table-filter strict|balanced|lenient] [--pages a-b] [--no-tables] [--dpi n]"
                         + " [--password p] [--picture-fallback]"
-                        + " [--pictures compact|lossless] [--no-chapters] [--device tablet|kindle] [--overwrite] [-q]"
+                        + " [--pictures compact|lossless] [--no-chapters] [--device tablet|kindle] [--overwrite] [-q] [-v]"
                         + System.lineSeparator()
                         + "       office-convert <in.docx|in.pptx|in.xlsx|in.doc|in.rtf|in.xls|in.ppt|in.odt|in.ods|in.odp|in.txt|in.csv|in.html|in.json|dir>..."
                         + " [-o out.pdf|dir] [--format pdf] [--password p]"
                         + " [--max-pages n (default 10000, 0 = all)] [--timeout s (default 300, 0 = none)]"
                         + " [--fonts dir]... [--font-map Family=Installed]... [--font-width Family=scale]..."
-                        + " [--no-system-fonts] [--allow-packages] [--allow-local-files] [--toc] [--page-numbers] [--zoom n] [--attach-files [--attachment-limit MB[,MB]]] [--overwrite] [-q]"
+                        + " [--no-system-fonts] [--allow-packages] [--allow-local-files] [--toc] [--page-numbers] [--zoom n] [--attach-files [--attachment-limit MB[,MB]]] [--overwrite] [-q] [-v]"
                         + System.lineSeparator()
                         + "       office-convert <http(s)://url> -o out.pdf --allow-network [--follow-redirects] [--allow-cookies]"
-                        + " [--allow-private-addresses] [--timeout s] [--overwrite] [-q]; an HTML file with"
+                        + " [--allow-private-addresses] [--timeout s] [--overwrite] [-q] [-v]; an HTML file with"
                         + " --allow-network --fetch-linked draws http(s) pictures, style sheets and fonts it links"
                         + System.lineSeparator()
                         + "       office-convert <in.pdf|dir>... --pdfa 1a|1b|2a|2b|2u|3a|3b|3u|4 [-o out.pdf|dir] [--password p]"
-                        + " [--timeout s] [--fonts dir]... [--font-map Family=Installed]... [--no-system-fonts] [--overwrite] [-q]"
+                        + " [--timeout s] [--fonts dir]... [--font-map Family=Installed]... [--no-system-fonts] [--overwrite] [-q] [-v]"
                         + System.lineSeparator()
                         + "       office-convert split-photos <scan.png|scan.pdf>... [-o dir] (finds the photos on a flatbed scan;"
                         + " office-convert split-photos --help lists its options)"
                         + System.lineSeparator()
                         + "       office-convert <in.pdf|dir>... --line-art sauvola|otsu|fixed|edges [-o out.pdf|dir] [--threshold 0-100]"
                         + " [--edge-level 1|2|3] [--window px] [--sauvola-k 0-1] [--codec smallest|jbig2|g4|flate] [--ink-colour]"
-                        + " [--password p] [--timeout s] [--overwrite] [-q]"
+                        + " [--password p] [--timeout s] [--overwrite] [-q] [-v]"
                         + System.lineSeparator()
                         + "       office-convert <in.pdf|dir>... --optimize [--effort fast|default|max] [--keep-private-data]"
-                        + " [--image-dpi n [--image-quality 0-1]] [--grayscale] [-o out.pdf|dir] [--password p] [--timeout s] [--overwrite] [-q]"
+                        + " [--image-dpi n [--image-quality 0-1]] [--grayscale] [-o out.pdf|dir] [--password p] [--timeout s] [--overwrite] [-q] [-v]"
                         + System.lineSeparator()
                         + "Word, PowerPoint and Excel files (.docx .docm .dotx .dotm .pptx .pptm .ppsx .ppsm .potx .potm"
                         + " .xlsx .xlsm .xltx .xltm .xlsb, binary .doc .dot .xls .xlt .ppt .pps .pot back to Word 6.0 and"
@@ -617,6 +624,10 @@ public final class Main {
                         + "An output that exists already is left alone and its input skipped unless --overwrite is given."
                         + " An input is never overwritten: an output that would take an input's name keeps that input's"
                         + " extension instead (b.docx.pdf), and nothing written in a run is converted again by it."
+                        + System.lineSeparator()
+                        + "OK lines go to stdout; warnings, notes, failures and skips always go to stderr. -q silences the OK lines"
+                        + " and the warnings and notes (never failures or skips); -v/--verbose keeps warnings and notes on stderr"
+                        + " even with -q, for runs that want a silent stdout but not silent diagnostics."
                         + System.lineSeparator()
                         + "Exit status: 0 all converted, 1 some failed or were skipped or a folder held nothing to convert,"
                         + " 2 a mistake in the arguments.");

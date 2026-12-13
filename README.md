@@ -84,7 +84,8 @@ input names retain their extensions in the output name. A failure, skipped input
 | `--sheets page\|table\|single` | PDF-to-spreadsheet layout |
 | `--table-filter strict\|balanced\|lenient` | How sure a grid must look to get its own sheet or CSV; default balanced |
 | `--overwrite` | Replace existing output files |
-| `-q` | Quiet |
+| `-q` | Quiet: no OK lines, warnings or notes (failures and skips still print) |
+| `-v`, `--verbose` | Keep warnings and notes on stderr even with `-q` |
 
 The [usage guide](docs/usage.md#build-and-run) documents the remaining options and exit statuses.
 
