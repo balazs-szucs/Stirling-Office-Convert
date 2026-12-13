@@ -51,6 +51,8 @@ final class HtmlImages {
 
     static final String NOT_IN_PACKAGE = "Left out pictures that could not be found beside the HTML file";
 
+    static final String NOT_FETCHED_FROM_WEB = "Left out pictures that could not be fetched from the web";
+
     private final Linked linked;
 
     private record LinkedSvg(Element svg, Map<String, Element> ids, float[] natural) {}
@@ -158,7 +160,7 @@ final class HtmlImages {
         String reference = linked.resolve(linked.base(), src);
         byte[] bytes = reference == null ? null : linked.read(reference);
         if (bytes == null) {
-            warn(linked.exhausted() ? "Left out pictures past the limit of linked files" : NOT_IN_PACKAGE);
+            warn(missing(src));
             return null;
         }
         if (svgFile(reference, bytes)) {
@@ -236,7 +238,7 @@ final class HtmlImages {
             String reference = linked.resolve(linked.base(), url);
             bytes = reference == null ? null : linked.read(reference);
             if (bytes == null) {
-                warn(linked.exhausted() ? "Left out pictures past the limit of linked files" : NOT_IN_PACKAGE);
+                warn(missing(url));
                 return null;
             }
             key = "linked:" + reference;
@@ -563,6 +565,14 @@ final class HtmlImages {
             return null;
         }
         return sink.media(pic.bytes(), pic.ext(), pic.pixelWidth(), pic.pixelHeight(), key);
+    }
+
+    private String missing(String written) {
+        if (linked.exhausted()) {
+            return "Left out pictures past the limit of linked files";
+        }
+        return written != null && (written.regionMatches(true, 0, "http://", 0, 7)
+                || written.regionMatches(true, 0, "https://", 0, 8)) ? NOT_FETCHED_FROM_WEB : NOT_IN_PACKAGE;
     }
 
     private void warn(String w) {

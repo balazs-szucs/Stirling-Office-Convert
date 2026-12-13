@@ -44,10 +44,13 @@ final class EpubBook {
 
     private EpubBook() {}
 
-    record Book(String html, String title, String author, Map<String, String> fonts) {
+    static final String EXTERNAL_PICTURES = "Left out pictures linked from outside the eBook:"
+            + " only pictures the eBook holds are drawn";
+
+    record Book(String html, String title, String author, Map<String, String> fonts, List<String> warnings) {
 
         Book(String html, String title, String author) {
-            this(html, title, author, Map.of());
+            this(html, title, author, Map.of(), List.of());
         }
     }
 
@@ -144,6 +147,7 @@ final class EpubBook {
         boolean coverShown = false;
         boolean afterCover = false;
         boolean covered = false;
+        boolean outside = false;
         for (int i = 0; i < chapters.size(); i++) {
             OfficeToPdf.stopIfInterrupted();
             String path = chapters.get(i);
@@ -174,7 +178,7 @@ final class EpubBook {
             }
             Element b = doc.body();
             unwrapSvgPictures(b);
-            rewrite(b, path, i, chapterOf);
+            outside |= rewrite(b, path, i, chapterOf);
             if (cover != null && b.select("img[src], image").stream()
                     .anyMatch(e -> ("/" + cover).equals(e.attr("src")) || ("/" + cover).equals(e.attr("href"))
                             || ("/" + cover).equals(e.attr("xlink:href")))) {
@@ -250,7 +254,8 @@ final class EpubBook {
         if (html.length() > MAX_BOOK_CHARS) {
             throw new IOException("The eBook text exceeds " + (MAX_BOOK_CHARS >> 20) + " MB");
         }
-        return new Book(html.toString(), title, author, fonts);
+        return new Book(html.toString(), title, author, fonts,
+                outside ? List.of(EXTERNAL_PICTURES) : List.of());
     }
 
     private static final int BRIEF_TEXT = 600;
@@ -700,7 +705,9 @@ final class EpubBook {
         return out.toString();
     }
 
-    private static void rewrite(Element body, String chapterPath, int chapter, Map<String, Integer> chapterOf) {
+    private static boolean rewrite(Element body, String chapterPath, int chapter,
+            Map<String, Integer> chapterOf) {
+        boolean outside = false;
         for (Element e : body.select("[id]")) {
             e.attr("id", "epub-c" + chapter + "-" + e.id());
         }
@@ -710,7 +717,7 @@ final class EpubBook {
             }
         }
         for (Element img : body.select("img[src]")) {
-            packageAbsolute(img, "src", chapterPath);
+            outside |= packageAbsolute(img, "src", chapterPath);
         }
         for (Element img : body.select("img[srcset]")) {
             img.removeAttr("srcset");
@@ -718,7 +725,7 @@ final class EpubBook {
         for (Element image : body.select("image")) {
             for (String attr : new String[] {"href", "xlink:href"}) {
                 if (image.hasAttr(attr)) {
-                    packageAbsolute(image, attr, chapterPath);
+                    outside |= packageAbsolute(image, attr, chapterPath);
                 }
             }
         }
@@ -742,19 +749,21 @@ final class EpubBook {
                 a.attr("href", "#epub-c" + other + "-" + href.substring(hash + 1));
             }
         }
+        return outside;
     }
 
-    private static void packageAbsolute(Element e, String attr, String chapterPath) {
+    private static boolean packageAbsolute(Element e, String attr, String chapterPath) {
         String value = e.attr(attr).strip();
         if (value.regionMatches(true, 0, "data:", 0, 5)) {
-            return;
+            return false;
         }
         String path = resolve(chapterPath, value);
         if (path == null) {
             e.removeAttr(attr);
-        } else {
-            e.attr(attr, "/" + path);
+            return value.matches("(?i)^[a-z][a-z0-9+.-]*:.*");
         }
+        e.attr(attr, "/" + path);
+        return false;
     }
 
     static String resolve(String base, String reference) {

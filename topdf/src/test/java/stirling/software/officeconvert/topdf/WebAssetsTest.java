@@ -483,6 +483,42 @@ class WebAssetsTest {
     }
 
     @Test
+    void aPictureTheServerAnswers404ForIsReportedAsNotFetchedFromTheWeb() throws IOException {
+        Path page = dir.resolve("gone.html");
+        java.nio.file.Files.writeString(page, "<html><body><p>Text</p><img src=\"" + base()
+                + "/missing\" width=40 height=20 alt=\"gone\"></body></html>");
+        Path out = dir.resolve("gone.pdf");
+        OfficeToPdf.Result r = OfficeToPdf.convert(page, out, OfficeToPdf.Options.defaults()
+                .htmlAssets(WebAssets.linkedFrom(HtmlAssets.NONE, LOCAL.linkedFromFiles(true))));
+        assertTrue(r.warnings().contains("Left out pictures that could not be fetched from the web"), r.warnings().toString());
+        assertFalse(r.warnings().contains("Left out pictures that could not be found beside the HTML file"), r.warnings().toString());
+    }
+
+    @Test
+    void aPicturePastTheFetchingByteLimitIsReportedAsNotFetchedFromTheWeb() throws IOException {
+        Path page = dir.resolve("large.html");
+        java.nio.file.Files.writeString(page, "<html><body><p>Text</p><img src=\"" + base()
+                + "/img/red.png\" width=40 height=20 alt=\"large\"></body></html>");
+        Path out = dir.resolve("large.pdf");
+        OfficeToPdf.Result r = OfficeToPdf.convert(page, out, OfficeToPdf.Options.defaults()
+                .htmlAssets(WebAssets.linkedFrom(HtmlAssets.NONE, LOCAL.linkedFromFiles(true).maxBytes(10))));
+        assertTrue(r.warnings().contains("Left out pictures that could not be fetched from the web"), r.warnings().toString());
+        assertFalse(r.warnings().contains("Left out pictures that could not be found beside the HTML file"), r.warnings().toString());
+    }
+
+    @Test
+    void aMissingLocalPictureIsStillReportedAsNotInThePackage() throws IOException {
+        Path page = dir.resolve("local.html");
+        java.nio.file.Files.writeString(page,
+                "<html><body><p>Text</p><img src=\"gone.png\" width=40 height=20 alt=\"gone\"></body></html>");
+        Path out = dir.resolve("local.pdf");
+        OfficeToPdf.Result r = OfficeToPdf.convert(page, out, OfficeToPdf.Options.defaults()
+                .htmlAssets(WebAssets.linkedFrom(HtmlAssets.NONE, LOCAL.linkedFromFiles(true))));
+        assertTrue(r.warnings().contains("Left out pictures that could not be found beside the HTML file"), r.warnings().toString());
+        assertFalse(r.warnings().contains("Left out pictures that could not be fetched from the web"), r.warnings().toString());
+    }
+
+    @Test
     void anHtmlFileFetchesWhatItLinksOnlyWithItsOwnSwitchAndTheSameGuards() throws Exception {
         AtomicInteger protocolRelative = new AtomicInteger();
         try (ServerSocket refusing = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {

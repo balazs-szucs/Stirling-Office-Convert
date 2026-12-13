@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -233,8 +234,19 @@ final class HtmlInput {
         Path page = Files.createTempFile("office-to-pdf-", ".html");
         try {
             Files.writeString(page, ebook.book().html(), StandardCharsets.UTF_8);
-            return render(page, sink, BookFonts.with(options, ebook.book().fonts(), ebook.assets()), renderer,
-                    ebook.assets(), 1f);
+            Result rendered = render(page, sink, BookFonts.with(options, ebook.book().fonts(), ebook.assets()),
+                    renderer, ebook.assets(), 1f);
+            List<String> warnings = ebook.book().warnings();
+            if (warnings.isEmpty()) {
+                return rendered;
+            }
+            List<String> merged = new ArrayList<>(rendered.warnings());
+            for (String w : warnings) {
+                if (!merged.contains(w)) {
+                    merged.add(w);
+                }
+            }
+            return new Result(rendered.pages(), rendered.truncated(), merged, rendered.pageLimitReached());
         } finally {
             OfficeToPdf.deleteQuietly(page);
         }

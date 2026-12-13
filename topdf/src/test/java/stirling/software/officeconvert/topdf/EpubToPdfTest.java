@@ -143,6 +143,27 @@ class EpubToPdfTest {
     }
 
     @Test
+    void aPictureLinkedFromOutsideTheBookIsReportedAndLeftOut() throws IOException {
+        Map<String, byte[]> e = book();
+        String one = new String(e.get("OEBPS/text/one.xhtml"), StandardCharsets.UTF_8)
+                .replace("</body>", "<p><img src=\"https://example.invalid/figure.png\" "
+                        + "alt=\"remote figure\"/></p></body>");
+        e.put("OEBPS/text/one.xhtml", utf8(one));
+        Path out = dir.resolve("remote.pdf");
+        OfficeToPdf.Result r = OfficeToPdf.convert(epub("remote.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        assertTrue(r.warnings().contains(EpubBook.EXTERNAL_PICTURES), r.warnings().toString());
+    }
+
+    @Test
+    void picturesTheBookHoldsRaiseNoOutsideWarning() throws IOException {
+        Path out = dir.resolve("held.pdf");
+        OfficeToPdf.Result r = OfficeToPdf.convert(epub("held.epub", book()), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        assertFalse(r.warnings().contains(EpubBook.EXTERNAL_PICTURES), r.warnings().toString());
+    }
+
+    @Test
     void tableOfContentsFollowsTheBookWithPageNumbersAndLinks() throws IOException {
         Path in = epub("contents.epub", book());
         Path out = dir.resolve("contents.pdf");
