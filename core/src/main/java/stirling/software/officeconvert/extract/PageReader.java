@@ -26,7 +26,6 @@ import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationPopup;
-import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationWidget;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDDestination;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDNamedDestination;
@@ -143,7 +142,8 @@ public final class PageReader {
         glyphs = dedupe(ShadowText.drop(Clusters.join(glyphs)));
         PageGraphics graphics =
                 withGraphics
-                        ? GraphicsCollector.read(page, toDisplay, width, height, parsed, layers, slantAsArt)
+                        ? GraphicsCollector.read(document, page, toDisplay, width, height, parsed, layers,
+                                slantAsArt)
                         : new PageGraphics(List.of(), List.of(), List.of(), List.of());
         List<PageData.Link> links = withGraphics ? links(page, toDisplay, width, height) : List.of();
         return new PageData(
@@ -172,7 +172,8 @@ public final class PageReader {
         PDPage page = document.getPage(glyphsOnly.index());
         AffineTransform toDisplay = displayTransform(page.getCropBox(), glyphsOnly.direction());
         PageGraphics graphics =
-                GraphicsCollector.read(page, toDisplay, glyphsOnly.width(), glyphsOnly.height(), parsed, layers, slantAsArt);
+                GraphicsCollector.read(document, page, toDisplay, glyphsOnly.width(), glyphsOnly.height(), parsed,
+                        layers, slantAsArt);
         return new PageData(
                 glyphsOnly.index(),
                 glyphsOnly.width(),
@@ -392,13 +393,14 @@ public final class PageReader {
     private List<PageData.Widget> widgets(PDPage page, AffineTransform toDisplay, float[][] content) {
         List<PageData.Widget> out = new ArrayList<>();
         try {
-            for (PDAnnotation a : page.getAnnotations()) {
+            for (PDAnnotation a : Annotations.list(document, page)) {
                 if (a.isHidden() || a.isNoView() || layers.hidden(a.getCOSObject().getDictionaryObject(COSName.OC))) {
                     continue;
                 }
                 if (a instanceof PDAnnotationWidget) {
                     out.add(widget(a, toDisplay, false));
-                } else if (!(a instanceof PDAnnotationLink) && !(a instanceof PDAnnotationPopup) && drawn(a)) {
+                } else if (!(a instanceof PDAnnotationLink) && !(a instanceof PDAnnotationPopup)
+                        && Annotations.hasNormalAppearance(document, a)) {
                     PageData.Widget note = widget(a, toDisplay, true);
                     if (!overText(note, content)) {
                         out.add(note);
@@ -430,11 +432,6 @@ public final class PageReader {
         return false;
     }
 
-    private static boolean drawn(PDAnnotation a) {
-        PDAppearanceDictionary ap = a.getAppearance();
-        return ap != null && ap.getNormalAppearance() != null;
-    }
-
     private static PageData.Widget widget(PDAnnotation a, AffineTransform toDisplay, boolean note) {
         PDRectangle r = a.getRectangle();
         if (r == null) {
@@ -463,7 +460,7 @@ public final class PageReader {
         List<PageData.Link> out = new ArrayList<>();
         List<PDAnnotation> annotations;
         try {
-            annotations = page.getAnnotations();
+            annotations = Annotations.list(document, page);
         } catch (IOException e) {
             return out;
         }

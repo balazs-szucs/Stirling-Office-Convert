@@ -367,7 +367,7 @@ final class GlyphCollector extends PDFStreamEngine {
             runner.processPage(page);
             hiddenContent.reset();
             annotationSeq = seq;
-            Annotations.show(this, page, layers);
+            Annotations.show(document, this, page, layers);
             endPage(page);
             page.removePageResourceFromCache();
         } catch (IOException e) {

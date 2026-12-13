@@ -25,6 +25,7 @@ import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.font.PDFont;
@@ -168,13 +169,19 @@ final class GraphicsCollector extends PDFGraphicsStreamEngine {
 
     static PageGraphics read(PDPage page, AffineTransform toDisplay, float width, float height, ParsedStreams parsed,
             OptionalContent layers, boolean slantAsArt) throws IOException {
+        return read(null, page, toDisplay, width, height, parsed, layers, slantAsArt);
+    }
+
+    static PageGraphics read(PDDocument document, PDPage page, AffineTransform toDisplay,
+            float width, float height, ParsedStreams parsed, OptionalContent layers, boolean slantAsArt)
+            throws IOException {
         GraphicsCollector c = new GraphicsCollector(page, toDisplay, width, height, parsed);
         c.slantAsArt = slantAsArt;
         c.hiddenContent = new HiddenContent(layers);
         try {
             c.processPage(page);
             c.hiddenContent.reset();
-            Annotations.show(c, page, layers);
+            Annotations.show(document, c, page, layers);
         } catch (IOException e) {
             BrokenOperators.brokenStream(e);
         }

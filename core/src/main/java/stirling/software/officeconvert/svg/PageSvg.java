@@ -60,6 +60,7 @@ import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationPopup;
 import org.apache.pdfbox.util.Matrix;
 import org.apache.pdfbox.util.Vector;
 
+import stirling.software.officeconvert.extract.Annotations;
 import stirling.software.officeconvert.extract.HiddenContent;
 import stirling.software.officeconvert.extract.ImageBudget;
 import stirling.software.officeconvert.extract.OperatorBudget;
@@ -1739,7 +1740,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
     private void annotations(PDPage page) throws IOException {
         List<PDAnnotation> list;
         try {
-            list = page.getAnnotations();
+            list = Annotations.list(document, page);
         } catch (IOException | RuntimeException e) {
             return;
         }
@@ -1752,15 +1753,19 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                 continue;
             }
             try {
-                var appearance = a.getAppearance();
-                if (appearance == null || appearance.getNormalAppearance() == null) {
+                if (!Annotations.hasNormalAppearance(document, a)) {
                     if (!GENERATED.contains(a.getSubtype())) {
                         if (a instanceof PDAnnotationLink link) {
                             link(link);
                         }
                         continue;
                     }
-                    a.constructAppearances(document);
+                    if (!Annotations.generationAttempted(document, a)) {
+                        Annotations.countGeneration();
+                        a.constructAppearances(document);
+                        Annotations.markGenerationAttempted(document, a);
+                        Annotations.forgetNormalAppearance(document, a);
+                    }
                 }
                 int rotation = page.getRotation();
                 PDRectangle rect = a.getRectangle();
