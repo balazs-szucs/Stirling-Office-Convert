@@ -133,7 +133,7 @@ public final class LineBuilder {
     }
 
     private static float trackingOf(List<Glyph> glyphs) {
-        if (glyphs.size() < 8) {
+        if (glyphs.size() < 4) {
             return 0f;
         }
         float[] all = new float[glyphs.size() - 1];
@@ -146,12 +146,17 @@ public final class LineBuilder {
                 all[n++] = glyphs.get(i).x - glyphs.get(i - 1).right();
             }
         }
-        if (n < 7) {
+        if (n < 3) {
             return 0f;
         }
         float[] gaps = Arrays.copyOf(all, n);
         // Lower third, not median: in rows of two-letter cells half the gaps are word gaps.
-        float tracking = select(gaps, gaps.length / 3);
+        // Short rows (a name, a heading, a table cell in an OCR layer) have too few
+        // gaps for the lower third to stay intra-word: "3 of 9" would take the word
+        // gap as tracking and merge. Their smallest gap is the intra-word baseline
+        // of uniformly stepped TJ-less glyphs, and a zero or negative smallest gap
+        // (ordinary kerned text) still disables tracking altogether.
+        float tracking = select(gaps, gaps.length < 7 ? 0 : gaps.length / 3);
         // Gaps wider than an em and a half are cell or word gaps between single characters, not letter spacing.
         float size = glyphs.getFirst().size;
         return tracking > 0.05f * size && tracking < MAX_TRACKING_EM * size ? tracking : 0f;

@@ -1,0 +1,16 @@
+Visible printed head line here for the scan.
+Hello world this is normal OCR text
+tight words here now please
+Per glyph tight tracking line here
+Loose tracked OCR glyphs stay whole words
+Jane Doe
+Go there
+Ocrmypdf style trailing space words
+Loose tracking with real spaces inside
+John Smith
+TJ kerned words split right here
+Very loose OCR glyphs remain single words
+Anna Lee
+Very loose tracking Tc six points wide
+Peter Pan
+a b c d e
