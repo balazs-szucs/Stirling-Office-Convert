@@ -9,9 +9,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
@@ -58,6 +60,14 @@ final class Kf8Writer {
 
     private static final Pattern ID = Pattern.compile("\\sid=\"([^\"]+)\"");
 
+    private static final Pattern LINK_TAG = Pattern.compile("<link\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern ATTR =
+            Pattern.compile("([A-Za-z-]+)\\s*=\\s*([\"'])([^\"']*)\\2", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern IMPORT = Pattern.compile(
+            "@import\\s+(?:url\\(\\s*)?[\"']?([^\"')\\s;]+)[\"']?\\s*\\)?\\s*;", Pattern.CASE_INSENSITIVE);
+
     private record Chapter(String path, String html) {}
 
     private record Fragment(int file, long insert, long within, long layout, byte[] bytes) {}
@@ -72,6 +82,7 @@ final class Kf8Writer {
     private final List<ZipEntry> resourceEntries = new ArrayList<>();
     private final List<byte[]> flows = new ArrayList<>();
     private final Map<String, Integer> svgFlows = new HashMap<>();
+    private final Map<String, Integer> cssFlows = new HashMap<>();
     private final List<Target> links = new ArrayList<>();
     private String currentChapter = "";
     private final List<Tbs.Node> tocSpans = new ArrayList<>();
@@ -110,12 +121,21 @@ final class Kf8Writer {
             author = unescape(c.group(1)).strip();
         }
         Map<String, String> hrefs = new HashMap<>();
+        List<String> sheets = new ArrayList<>();
         Matcher items = ITEM.matcher(opf);
         while (items.find()) {
             hrefs.put(items.group(1), items.group(2));
+            if ("text/css".equalsIgnoreCase(items.group(3))) {
+                sheets.add(items.group(2));
+            }
         }
         flows.add(null);
-        flows.add(read(zip, "OEBPS/styles/book.css"));
+        for (String sheet : sheets) {
+            flowForCss(zip, resolve("", unescape(sheet)));
+        }
+        if (sheets.isEmpty()) {
+            flowForCss(zip, "styles/book.css");
+        }
         Matcher refs = ITEMREF.matcher(opf);
         while (refs.find()) {
             String href = hrefs.get(refs.group(1));
@@ -177,8 +197,7 @@ final class Kf8Writer {
                 .replaceAll(" epub:type=\"[^\"]*\"", "")
                 .replace("<meta charset=\"utf-8\"/>",
                         "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"/>");
-        s = s.replaceAll("<link rel=\"stylesheet\" type=\"text/css\" href=\"[^\"]*\"/>",
-                "<link rel=\"stylesheet\" type=\"text/css\" href=\"kindle:flow:0001?mime=text/css\"/>");
+        s = stylesheets(zip, ch.path(), s);
         StringBuilder out = new StringBuilder(s.length() + s.length() / 4);
         Matcher m = START_TAG.matcher(s);
         int bodyAt = s.indexOf("<body");
@@ -257,6 +276,100 @@ final class Kf8Writer {
             replacement = "kindle:embed:" + base32(index, 4) + "?mime=" + mime;
         }
         return attrs.substring(0, s.start()) + "src=\"" + replacement + "\"" + attrs.substring(s.end());
+    }
+
+    /** Rewrites every stylesheet link (any attribute order or quoting) to the flow holding its sheet. */
+    private String stylesheets(ZipFile zip, String chapter, String s) throws IOException {
+        Matcher tags = LINK_TAG.matcher(s);
+        StringBuilder out = null;
+        int last = 0;
+        while (tags.find()) {
+            String tag = tags.group();
+            String rel = null;
+            String type = null;
+            String href = null;
+            int hrefFrom = -1;
+            int hrefTo = -1;
+            Matcher attrs = ATTR.matcher(tag);
+            while (attrs.find()) {
+                if (attrs.group(1).equalsIgnoreCase("rel")) {
+                    rel = attrs.group(3);
+                } else if (attrs.group(1).equalsIgnoreCase("type")) {
+                    type = attrs.group(3);
+                } else if (attrs.group(1).equalsIgnoreCase("href")) {
+                    href = attrs.group(3);
+                    hrefFrom = attrs.start(3);
+                    hrefTo = attrs.end(3);
+                }
+            }
+            boolean sheet = rel != null && rel.toLowerCase(Locale.ROOT).contains("stylesheet")
+                    || "text/css".equalsIgnoreCase(type);
+            if (!sheet || href == null || href.isEmpty() || href.matches("(?i)^[a-z][a-z0-9+.-]*:.*")) {
+                continue;
+            }
+            int flow = flowForCss(zip, resolve(chapter, unescape(href.split("[?#]")[0])));
+            if (flow < 0) {
+                continue;
+            }
+            if (out == null) {
+                out = new StringBuilder(s.length() + 32);
+            }
+            out.append(s, last, tags.start())
+                    .append(tag, 0, hrefFrom)
+                    .append("kindle:flow:").append(base32(flow, 4)).append("?mime=text/css")
+                    .append(tag, hrefTo, tag.length());
+            last = tags.end();
+        }
+        if (out == null) {
+            return s;
+        }
+        out.append(s, last, s.length());
+        return out.toString();
+    }
+
+    private int flowForCss(ZipFile zip, String path) throws IOException {
+        Integer known = cssFlows.get(path);
+        if (known != null) {
+            return known;
+        }
+        byte[] css = read(zip, "OEBPS/" + path);
+        if (css == null) {
+            return -1;
+        }
+        Set<String> seen = new HashSet<>();
+        seen.add(path);
+        flows.add(inlineImports(zip, path, css, seen));
+        cssFlows.put(path, flows.size() - 1);
+        return flows.size() - 1;
+    }
+
+    /** Kindle cannot follow @import inside a flow, so imported sheets are inlined where they resolve. */
+    private byte[] inlineImports(ZipFile zip, String path, byte[] css, Set<String> seen) throws IOException {
+        String text = new String(css, StandardCharsets.UTF_8);
+        Matcher m = IMPORT.matcher(text);
+        StringBuilder out = null;
+        int last = 0;
+        while (m.find()) {
+            String target = resolve(path, unescape(m.group(1).split("[?#]")[0]));
+            String replacement = "";
+            if (seen.add(target)) {
+                byte[] inner = read(zip, "OEBPS/" + target);
+                if (inner != null) {
+                    replacement = "\n" + new String(inlineImports(zip, target, inner, seen),
+                            StandardCharsets.UTF_8) + "\n";
+                }
+            }
+            if (out == null) {
+                out = new StringBuilder(text.length() + 64);
+            }
+            out.append(text, last, m.start()).append(replacement);
+            last = m.end();
+        }
+        if (out == null) {
+            return css;
+        }
+        out.append(text, last, text.length());
+        return out.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     private static ZipEntry resource(ZipFile zip, String name) {
