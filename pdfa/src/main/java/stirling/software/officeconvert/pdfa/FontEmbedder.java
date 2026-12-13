@@ -187,12 +187,13 @@ public final class FontEmbedder {
     private static List<List<COSDictionary>> groups(Map<COSDictionary, TreeSet<Integer>> targets) {
         Map<String, List<List<COSDictionary>>> byName = new HashMap<>();
         List<List<COSDictionary>> out = new ArrayList<>();
+        CosEquality equality = new CosEquality();
         for (COSDictionary font : targets.keySet()) {
             String key = font.getNameAsString(COSName.SUBTYPE) + "/" + font.getNameAsString(COSName.BASE_FONT);
             List<List<COSDictionary>> candidates = byName.computeIfAbsent(key, k -> new ArrayList<>());
             List<COSDictionary> match = null;
             for (List<COSDictionary> g : candidates) {
-                if (CosEquality.same(g.get(0), font)) {
+                if (equality.equal(g.get(0), font)) {
                     match = g;
                     break;
                 }

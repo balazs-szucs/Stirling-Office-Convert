@@ -3,6 +3,8 @@ package stirling.software.officeconvert.pdfa;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,7 +67,13 @@ final class FontFixer {
             throws IOException {
         FontFixer f = new FontFixer(doc, level, libraries, report);
         Map<COSDictionary, List<COSDictionary>> siblings = sharedDescendants(usage);
+        Map<COSDictionary, List<COSDictionary>> identical = identicalGroups(usage);
+        Set<COSDictionary> members = Collections.newSetFromMap(new IdentityHashMap<>());
+        identical.values().forEach(members::addAll);
         for (Map.Entry<COSDictionary, TreeSet<Integer>> e : usage.codes().entrySet()) {
+            if (members.contains(e.getKey())) {
+                continue;
+            }
             PdfFiles.stopIfInterrupted();
             if (CMapFixer.unknownName(e.getKey())) {
                 report.warn("Read a font whose CMap is missing or has an unknown name with the Identity CMap");
@@ -73,7 +81,12 @@ final class FontFixer {
             if (CMapFixer.inline(doc, e.getKey())) {
                 report.warn("Merged a CMap with the CMap it refers to, as PDF/A-2 needs");
             }
-            PDFont kept = f.fix(e.getKey(), e.getValue(), usage.bytesPerCode(e.getKey()));
+            List<COSDictionary> copies = identical.getOrDefault(e.getKey(), List.of());
+            int bytesPerCode = usage.bytesPerCode(e.getKey());
+            for (COSDictionary copy : copies) {
+                bytesPerCode = Math.max(bytesPerCode, usage.bytesPerCode(copy));
+            }
+            PDFont kept = f.fix(e.getKey(), e.getValue(), bytesPerCode);
             if (kept != null) {
                 usage.unchanged(kept);
             } else {
@@ -87,6 +100,23 @@ final class FontFixer {
                     usage.unchanged(PDFontFactory.createFont(e.getKey()));
                 } catch (IOException | RuntimeException ex) {
                     PdfFiles.stopIfInterrupted();
+                }
+            }
+            // Identical copies were checked and fixed once, as their leader; each copy now takes the leader's
+            // result, so later rules (compaction) see one program for the whole group instead of one per page.
+            for (COSDictionary copy : copies) {
+                copy.clear();
+                copy.addAll(e.getKey());
+                Set<Integer> silentCodes = f.silent.get(e.getKey());
+                if (silentCodes != null) {
+                    f.silent.put(copy, new TreeSet<>(silentCodes));
+                }
+                if (kept != null) {
+                    try {
+                        usage.unchanged(PDFontFactory.createFont(copy));
+                    } catch (IOException | RuntimeException ex) {
+                        PdfFiles.stopIfInterrupted();
+                    }
                 }
             }
         }
@@ -119,6 +149,54 @@ final class FontFixer {
                     }
                 }
             }
+        }
+        return out;
+    }
+
+    /**
+     * Groups font dictionaries that are deep-equal copies of one another (the per-page copies merged PDFs
+     * carry), as FontEmbedder.groups does. The leader's code set takes the union of the group's codes, so the
+     * leader is checked and fixed once for every copy; member sets keep their own codes, which compaction
+     * reads through each copy (it copies glyph ids into its own keep set before pruning any of them).
+     * Type3 copies stay apart: their repair adds glyph streams to each copy's own CharProcs.
+     */
+    private static Map<COSDictionary, List<COSDictionary>> identicalGroups(FontUsage usage) {
+        Map<String, List<List<COSDictionary>>> byName = new HashMap<>();
+        Map<COSDictionary, List<COSDictionary>> out = new IdentityHashMap<>();
+        CosEquality equality = new CosEquality();
+        for (COSDictionary font : usage.codes().keySet()) {
+            if (COSName.TYPE3.equals(font.getCOSName(COSName.SUBTYPE))
+                    || font.getDictionaryObject(COSName.CHAR_PROCS) != null) {
+                continue;
+            }
+            String key = font.getNameAsString(COSName.SUBTYPE) + "/" + font.getNameAsString(COSName.BASE_FONT);
+            List<List<COSDictionary>> candidates = byName.computeIfAbsent(key, k -> new ArrayList<>());
+            List<COSDictionary> match = null;
+            for (List<COSDictionary> group : candidates) {
+                if (equality.equal(group.get(0), font)) {
+                    match = group;
+                    break;
+                }
+            }
+            if (match == null) {
+                match = new ArrayList<>();
+                candidates.add(match);
+                out.put(font, match);
+            }
+            match.add(font);
+        }
+        for (Map.Entry<COSDictionary, List<COSDictionary>> e : out.entrySet()) {
+            if (e.getValue().size() < 2) {
+                e.getValue().clear();
+                continue;
+            }
+            TreeSet<Integer> leader = usage.codes().get(e.getKey());
+            for (COSDictionary member : e.getValue()) {
+                if (member != e.getKey()) {
+                    leader.addAll(usage.codes().get(member));
+                }
+            }
+            e.getValue().remove(e.getKey());
         }
         return out;
     }

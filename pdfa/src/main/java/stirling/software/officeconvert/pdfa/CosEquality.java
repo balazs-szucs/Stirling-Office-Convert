@@ -22,10 +22,30 @@ final class CosEquality {
 
     private final Map<COSBase, Set<COSBase>> assumed = new IdentityHashMap<>();
 
-    private CosEquality() {}
+    private final Map<COSStream, byte[]> decoded = new IdentityHashMap<>();
+
+    CosEquality() {}
 
     static boolean same(COSBase a, COSBase b) {
         return new CosEquality().same(a, b, 0);
+    }
+
+    /** One comparison within a grouping session, reusing stream decodes from earlier comparisons. */
+    boolean equal(COSBase a, COSBase b) {
+        assumed.clear();
+        return same(a, b, 0);
+    }
+
+    private byte[] decodedBytes(COSStream stream) {
+        byte[] known = decoded.get(stream);
+        if (known != null) {
+            return known;
+        }
+        byte[] bytes = StreamFixer.read(stream);
+        if (bytes != null && bytes.length <= (4 << 20)) {
+            decoded.put(stream, bytes);
+        }
+        return bytes;
     }
 
     private boolean same(COSBase a, COSBase b, int depth) {
@@ -59,8 +79,8 @@ final class CosEquality {
             if (!entries(x, y, depth)) {
                 return false;
             }
-            byte[] left = StreamFixer.read(x);
-            return left != null && Arrays.equals(left, StreamFixer.read(y));
+            byte[] left = decodedBytes(x);
+            return left != null && Arrays.equals(left, decodedBytes(y));
         }
         if (a instanceof COSDictionary x && b instanceof COSDictionary y) {
             return !(a instanceof COSStream) && !(b instanceof COSStream) && entries(x, y, depth);
