@@ -47,6 +47,13 @@ class WebFontsTest {
         }
     }
 
+    private static byte[] otf() throws IOException {
+        try (InputStream in = WebFontsTest.class.getResourceAsStream("/fonts/stix-latin.otf")) {
+            assertNotNull(in);
+            return in.readAllBytes();
+        }
+    }
+
     private static byte[] woff(byte[] sfnt) {
         ByteBuffer b = ByteBuffer.wrap(sfnt);
         int n = b.getShort(4) & 0xFFFF;
@@ -80,7 +87,7 @@ class WebFontsTest {
             size += (body.length + 3) & ~3;
         }
         ByteBuffer out = ByteBuffer.allocate(size);
-        out.putInt(0x774F4646).putInt(0x00010000).putInt(size).putShort((short) n).putShort((short) 0)
+        out.putInt(0x774F4646).putInt(b.getInt(0)).putInt(size).putShort((short) n).putShort((short) 0)
                 .putInt(sfnt.length).putInt(0).putInt(0).putInt(0).putInt(0).putInt(0).putInt(0);
         int offset = 44 + 20 * n;
         for (int i = 0; i < n; i++) {
@@ -144,6 +151,27 @@ class WebFontsTest {
     void aTrueTypeFontInADataUriDrawsTheText() throws IOException {
         String uri = "data:font/ttf;base64," + Base64.getEncoder().encodeToString(ttf());
         Out out = convert("ttf", page("url(" + uri + ") format('truetype')"), OfficeToPdf.Options.defaults());
+        assertTrue(uses(out), out.fonts().toString());
+        assertTrue(out.text().contains("Webfont words here"), out.text());
+    }
+
+    @Test
+    void anOpenTypeCffFontInADataUriDrawsTheText() throws IOException {
+        byte[] otf = otf();
+        assertNotNull(WebFonts.sfnt(otf));
+        assertNotNull(WebFonts.renamed(otf, "Brandish Sans", false, false));
+        String uri = "data:font/otf;base64," + Base64.getEncoder().encodeToString(otf);
+        Out out = convert("otf", page("url(" + uri + ") format('opentype')"), OfficeToPdf.Options.defaults());
+        assertTrue(uses(out), out.fonts().toString());
+        assertTrue(out.text().contains("Webfont words here"), out.text());
+    }
+
+    @Test
+    void aWoffFontHoldingOpenTypeIsUnpacked() throws IOException {
+        byte[] otf = otf();
+        assertNotNull(WebFonts.woff(woff(otf)));
+        String uri = "data:application/font-woff;base64," + Base64.getEncoder().encodeToString(woff(otf));
+        Out out = convert("woff-otf", page("url(" + uri + ") format('woff')"), OfficeToPdf.Options.defaults());
         assertTrue(uses(out), out.fonts().toString());
         assertTrue(out.text().contains("Webfont words here"), out.text());
     }

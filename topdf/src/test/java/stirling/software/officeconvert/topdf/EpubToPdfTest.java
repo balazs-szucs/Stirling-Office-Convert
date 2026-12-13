@@ -10,6 +10,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,7 +30,10 @@ import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.font.PDCIDFontType0;
 import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionGoTo;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
@@ -189,6 +193,48 @@ class EpubToPdfTest {
                 }
             }
             assertTrue(fonts > 0);
+        }
+    }
+
+    @Test
+    void theSynthEpubOpenTypeTrioInputDrawsItsFontSubset() throws IOException {
+        Path in = dir.resolve("trio-in.epub");
+        byte[] fixture;
+        try (InputStream resource = getClass().getResourceAsStream("/fonts/stix-latin.otf")) {
+            assertTrue(resource != null);
+            fixture = resource.readAllBytes();
+        }
+        try (InputStream resource = getClass().getResourceAsStream("/synth/epub-opentype/input.epub")) {
+            assertTrue(resource != null);
+            Files.copy(resource, in);
+        }
+        Path out = dir.resolve("trio-out.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Hello polish"), text);
+            assertTrue(text.contains("POLISH TRANSFORMS"), text);
+            boolean drawn = false;
+            boolean subset = false;
+            for (PDPage page : doc.getPages()) {
+                for (COSName name : page.getResources().getFontNames()) {
+                    PDFont font = page.getResources().getFont(name);
+                    if (font.getName() != null && font.getName().contains("STIXGeneral")) {
+                        drawn = true;
+                        if (font instanceof PDType0Font type0
+                                && type0.getDescendantFont() instanceof PDCIDFontType0 cid) {
+                            PDFontDescriptor fd = cid.getFontDescriptor();
+                            if (fd != null && fd.getFontFile3() != null) {
+                                try (InputStream program = fd.getFontFile3().createInputStream()) {
+                                    subset |= program.readAllBytes().length < fixture.length;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            assertTrue(drawn, "the EPUB OpenType font was not drawn");
+            assertTrue(subset, "the embedded OpenType program was not subset below the fixture font");
         }
     }
 

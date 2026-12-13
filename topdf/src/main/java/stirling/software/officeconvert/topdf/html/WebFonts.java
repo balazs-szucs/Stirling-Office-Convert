@@ -72,8 +72,8 @@ final class WebFonts {
         }
         PdfFiles.stopIfInterrupted();
         if (missed) {
-            warnings.add("Some web fonts (@font-face) could not be used: only TrueType, and WOFF holding TrueType,"
-                    + " from data: URIs or files the page may read are drawn; other text uses an installed font");
+            warnings.add("Some web fonts (@font-face) could not be used: only TrueType, OpenType, and WOFF holding"
+                    + " those, from data: URIs or files the page may read are drawn; other text uses an installed font");
         }
         return fonts.isEmpty() ? Loaded.NONE : new Loaded(List.copyOf(fonts), Set.copyOf(families));
     }
@@ -165,7 +165,7 @@ final class WebFonts {
             return null;
         }
         int tag = ByteBuffer.wrap(data).getInt(0);
-        if (tag == 0x00010000 || tag == 0x74727565) {
+        if (tag == 0x00010000 || tag == 0x74727565 || tag == 0x4F54544F) {
             return data;
         }
         return tag == 0x774F4646 ? woff(data) : null;
@@ -177,8 +177,9 @@ final class WebFonts {
             int flavor = b.getInt(4);
             int numTables = b.getShort(12) & 0xFFFF;
             long total = b.getInt(16) & 0xFFFFFFFFL;
-            if (flavor != 0x00010000 && flavor != 0x74727565 || numTables == 0 || numTables > MAX_TABLES
-                    || total > FontLibrary.MAX_DOCUMENT_FONT_BYTES || data.length < 44 + 20 * numTables) {
+            if (flavor != 0x00010000 && flavor != 0x74727565 && flavor != 0x4F54544F || numTables == 0
+                    || numTables > MAX_TABLES || total > FontLibrary.MAX_DOCUMENT_FONT_BYTES
+                    || data.length < 44 + 20 * numTables) {
                 return null;
             }
             TreeMap<String, byte[]> tables = new TreeMap<>();
@@ -235,7 +236,8 @@ final class WebFonts {
 
     static byte[] renamed(byte[] sfnt, String family, boolean bold, boolean italic) {
         TreeMap<String, byte[]> tables = tables(sfnt);
-        if (tables == null || !tables.containsKey("glyf") || !tables.containsKey("head")) {
+        if (tables == null || !tables.containsKey("head")
+                || !tables.containsKey("glyf") && !tables.containsKey("CFF ")) {
             return null;
         }
         String sub = bold ? italic ? "Bold Italic" : "Bold" : italic ? "Italic" : "Regular";
