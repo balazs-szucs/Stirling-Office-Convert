@@ -102,6 +102,18 @@ public final class FontResolver {
             if (shapes == null && !mono && TexControlCodes.pkFont(font)) {
                 shapes = true;
             }
+            if (shapes == null && !ocrFont) {
+                // Name and glyph shapes gave no verdict: the embedded PANOSE breaks the tie, when it can
+                byte[] panose = Panose.embedded(font);
+                Boolean panoseSerif = Panose.serif(panose);
+                if (panoseSerif != null) {
+                    serif = panoseSerif;
+                }
+                if (Boolean.TRUE.equals(Panose.mono(panose))) {
+                    mono = true;
+                    serif = false;
+                }
+            }
             serif = shapes != null ? shapes : serif;
             boolean narrow = !mono && !serif && GlyphShapes.condensed(font, bold);
             family = mono ? "Courier New" : serif ? "Times New Roman" : narrow ? "Arial Narrow" : "Arial";
@@ -146,23 +158,32 @@ public final class FontResolver {
         return letters >= 2;
     }
 
-    private static String embeddedFamily(PDFont font) {
-        if (!font.isEmbedded()) {
+    static TrueTypeFont embeddedTrueType(PDFont font) {
+        if (font == null || !font.isEmbedded()) {
             return null;
         }
         try {
-            TrueTypeFont ttf = null;
             if (font instanceof PDTrueTypeFont tt) {
-                ttf = tt.getTrueTypeFont();
-            } else if (font instanceof PDType0Font t0) {
+                return tt.getTrueTypeFont();
+            }
+            if (font instanceof PDType0Font t0) {
                 PDCIDFont cid = t0.getDescendantFont();
                 if (cid instanceof PDCIDFontType2 cid2) {
-                    ttf = cid2.getTrueTypeFont();
+                    return cid2.getTrueTypeFont();
                 }
             }
-            if (ttf == null) {
-                return null;
-            }
+            return null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String embeddedFamily(PDFont font) {
+        TrueTypeFont ttf = embeddedTrueType(font);
+        if (ttf == null) {
+            return null;
+        }
+        try {
             NamingTable naming = ttf.getNaming();
             if (naming == null) {
                 return null;

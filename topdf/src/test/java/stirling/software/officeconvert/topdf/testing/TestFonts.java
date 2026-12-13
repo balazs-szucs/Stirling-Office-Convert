@@ -131,6 +131,24 @@ public final class TestFonts {
         return b.array();
     }
 
+    /** The same font carrying the given PANOSE-1 digits in its OS/2 table (bytes 32-41). */
+    public static byte[] withPanose(byte[] ttf, byte[] panose) {
+        byte[] out = ttf.clone();
+        if (panose.length != 10) {
+            throw new IllegalArgumentException("A PANOSE-1 value is ten bytes, was " + panose.length);
+        }
+        ByteBuffer b = ByteBuffer.wrap(out);
+        int tables = b.getShort(4) & 0xFFFF;
+        for (int i = 0; i < tables; i++) {
+            int at = 12 + 16 * i;
+            if (new String(out, at, 4, StandardCharsets.ISO_8859_1).equals("OS/2")) {
+                b.put(b.getInt(at + 8) + 32, panose);
+                return out;
+            }
+        }
+        throw new IllegalArgumentException("The font has no OS/2 table");
+    }
+
     public static byte[] replaced(byte[] ttf, String table, byte[] data) {
         ByteBuffer in = ByteBuffer.wrap(ttf);
         int tables = in.getShort(4) & 0xFFFF;

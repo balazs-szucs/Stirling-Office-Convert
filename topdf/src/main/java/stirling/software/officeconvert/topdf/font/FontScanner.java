@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -264,11 +265,15 @@ final class FontScanner {
         int weight = 400;
         int fsType = 0;
         int fsSelection = -1;
+        byte[] panose = null;
         if (os2 != null && os2[1] >= 64) {
             Slice t = src.slice(os2[0], 64);
             weight = t.u16(4);
             fsType = t.u16(8);
             fsSelection = t.u16(62);
+        }
+        if (os2 != null && os2[1] >= 42) {
+            panose = Panose.readable(Arrays.copyOfRange(src.slice(os2[0], 42).bytes, 32, 42));
         }
         if (weight < 1 || weight > 1000) {
             weight = 400;
@@ -299,7 +304,7 @@ final class FontScanner {
         }
         return new FontEntry(file, data, index, offset, names.postScript, names.family, names.subfamily,
                 names.fullName, List.copyOf(names.legacy), List.copyOf(names.typographic), weight, bold, italic,
-                cmapKind == 2, (fsType & 0x0100) != 0, cff, unusable);
+                cmapKind == 2, (fsType & 0x0100) != 0, cff, panose, unusable);
     }
 
     private static Map<String, long[]> tables(Source src, long offset) throws IOException {

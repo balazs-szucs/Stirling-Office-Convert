@@ -42,6 +42,8 @@ final class FontEntry {
 
     private final boolean postScript;
 
+    private final byte[] panose;
+
     private boolean outlinesChecked;
 
     private final String unusable;
@@ -58,7 +60,8 @@ final class FontEntry {
 
     FontEntry(Path file, byte[] data, int index, long offset, String postScriptName, String family, String subfamily,
             String fullName, List<String> legacyFamilies, List<String> typographicFamilies, int weight, boolean bold,
-            boolean italic, boolean symbolCmap, boolean noSubsetting, boolean postScript, String unusable) {
+            boolean italic, boolean symbolCmap, boolean noSubsetting, boolean postScript, byte[] panose,
+            String unusable) {
         this.file = file;
         this.data = data;
         this.index = index;
@@ -75,7 +78,13 @@ final class FontEntry {
         this.symbolCmap = symbolCmap;
         this.noSubsetting = noSubsetting;
         this.postScript = postScript;
+        this.panose = panose == null ? null : panose.clone();
         this.unusable = unusable;
+    }
+
+    /** The font's PANOSE-1 digits, or null when the OS/2 table carries none worth scoring. */
+    byte[] panose() {
+        return panose == null ? null : panose.clone();
     }
 
     Path file() {

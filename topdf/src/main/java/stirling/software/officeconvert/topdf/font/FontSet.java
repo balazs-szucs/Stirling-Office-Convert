@@ -41,6 +41,8 @@ public final class FontSet {
 
     private final Map<String, Float> widthScales;
 
+    private final Map<String, String> panoses;
+
     private volatile Loaded loaded;
 
     private record Loaded(FontLibrary library, List<String> problems) {}
@@ -56,6 +58,7 @@ public final class FontSet {
         this.systemFonts = b.systemFonts;
         this.substitutions = Collections.unmodifiableMap(new LinkedHashMap<>(b.substitutions));
         this.widthScales = Collections.unmodifiableMap(new LinkedHashMap<>(b.widthScales));
+        this.panoses = Collections.unmodifiableMap(new LinkedHashMap<>(b.panoses));
     }
 
     public static FontSet system() {
@@ -73,6 +76,7 @@ public final class FontSet {
         b.systemFonts = systemFonts;
         b.substitutions.putAll(substitutions);
         b.widthScales.putAll(widthScales);
+        b.panoses.putAll(panoses);
         return b;
     }
 
@@ -104,6 +108,11 @@ public final class FontSet {
         return widthScales;
     }
 
+    /** PANOSE-1 digits declared for a family, as twenty hex digits keyed by the normalized family name. */
+    public Map<String, String> panoses() {
+        return panoses;
+    }
+
     public FontLibrary library() {
         return load().library();
     }
@@ -127,7 +136,7 @@ public final class FontSet {
 
     private Loaded scan() {
         if (directories.isEmpty() && data.isEmpty() && substitutions.isEmpty() && widthScales.isEmpty()
-                && systemFonts) {
+                && panoses.isEmpty() && systemFonts) {
             return new Loaded(FontLibrary.system(), List.of());
         }
         List<String> problems = new ArrayList<>();
@@ -140,6 +149,7 @@ public final class FontSet {
         key.add(systemFonts);
         key.add(substitutions);
         key.add(widthScales);
+        key.add(panoses);
         List<FontEntry> entries = new ArrayList<>();
         for (FontFiles.Scanned s : files) {
             entries.addAll(s.entries());
@@ -147,12 +157,14 @@ public final class FontSet {
         for (int i = 0; i < data.size(); i++) {
             entries.addAll(FontFiles.scan(data.get(i), "font data " + (i + 1), problems));
         }
+        Map<String, byte[]> panoseBytes = new LinkedHashMap<>();
+        panoses.forEach((family, hex) -> panoseBytes.put(family, Panose.parse(hex)));
         FontLibrary library = LIBRARIES.computeIfAbsent(List.copyOf(key), k -> {
             List<FontEntry> all = new ArrayList<>(entries);
             if (systemFonts) {
                 all.addAll(FontLibrary.system().entries());
             }
-            return FontLibrary.of(all, substitutions, widthScales);
+            return FontLibrary.of(all, substitutions, widthScales, panoseBytes);
         });
         return new Loaded(library, List.copyOf(problems));
     }
@@ -161,18 +173,18 @@ public final class FontSet {
     public boolean equals(Object o) {
         return o instanceof FontSet f && f.directories.equals(directories) && f.digests.equals(digests)
                 && f.systemFonts == systemFonts && f.substitutions.equals(substitutions)
-                && f.widthScales.equals(widthScales);
+                && f.widthScales.equals(widthScales) && f.panoses.equals(panoses);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(directories, digests, systemFonts, substitutions, widthScales);
+        return Objects.hash(directories, digests, systemFonts, substitutions, widthScales, panoses);
     }
 
     @Override
     public String toString() {
         return "FontSet[directories=" + directories + ", fontData=" + data.size() + ", systemFonts=" + systemFonts
-                + ", substitutions=" + substitutions + ", widthScales=" + widthScales + "]";
+                + ", substitutions=" + substitutions + ", widthScales=" + widthScales + ", panoses=" + panoses + "]";
     }
 
     private static String digest(byte[] bytes) {
@@ -194,6 +206,8 @@ public final class FontSet {
         private final Map<String, String> substitutions = new LinkedHashMap<>();
 
         private final Map<String, Float> widthScales = new LinkedHashMap<>();
+
+        private final Map<String, String> panoses = new LinkedHashMap<>();
 
         private Builder() {}
 
@@ -233,6 +247,27 @@ public final class FontSet {
             String from = name(requestedFamily, "requestedFamily");
             String to = name(installedFamily, "installedFamily");
             substitutions.put(FontLibrary.normalize(from), to);
+            return this;
+        }
+
+        /**
+         * The PANOSE-1 digits a document declares for {@code family} (as in a DOCX fontTable entry). They only
+         * break ties the substitution rules leave open: between faces of one family alike in style and weight,
+         * and between metric clones of a missing family.
+         */
+        public Builder panose(String family, byte[] panose) {
+            String f = name(family, "family");
+            Objects.requireNonNull(panose, "panose");
+            if (panose.length != 10) {
+                throw new IllegalArgumentException("A PANOSE-1 value is ten bytes, was " + panose.length);
+            }
+            panoses.put(FontLibrary.normalize(f), Panose.hex(panose.clone()));
+            return this;
+        }
+
+        public Builder panose(String family, String hex) {
+            String f = name(family, "family");
+            panoses.put(FontLibrary.normalize(f), Panose.hex(Panose.parse(hex)));
             return this;
         }
 

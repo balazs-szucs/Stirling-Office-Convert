@@ -72,6 +72,8 @@ public final class FontLibrary {
 
     private final Map<String, Float> widthScales;
 
+    private final Map<String, byte[]> panoses;
+
     // Keys come from documents, so these are bounded: a host converting forever must not keep every name it saw
     private final Lru<String, Optional<FontFace>> faces = new Lru<>(MAX_FACES);
 
@@ -91,8 +93,16 @@ public final class FontLibrary {
     }
 
     private FontLibrary(List<FontEntry> entries, Map<String, String> substitutions, Map<String, Float> widthScales) {
+        this(entries, substitutions, widthScales, Map.of());
+    }
+
+    private FontLibrary(List<FontEntry> entries, Map<String, String> substitutions,
+            Map<String, Float> widthScales, Map<String, byte[]> panoses) {
         this.substitutions = Map.copyOf(substitutions);
         this.widthScales = Map.copyOf(widthScales);
+        Map<String, byte[]> copied = new HashMap<>();
+        panoses.forEach((family, digits) -> copied.put(family, digits.clone()));
+        this.panoses = Collections.unmodifiableMap(copied);
         List<FontEntry> all = new ArrayList<>(entries);
         for (FontEntry e : Bundled.ENTRIES) {
             if (!all.contains(e)) {
@@ -140,6 +150,17 @@ public final class FontLibrary {
     static FontLibrary of(List<FontEntry> entries, Map<String, String> substitutions,
             Map<String, Float> widthScales) {
         return new FontLibrary(entries, substitutions, widthScales);
+    }
+
+    static FontLibrary of(List<FontEntry> entries, Map<String, String> substitutions,
+            Map<String, Float> widthScales, Map<String, byte[]> panoses) {
+        return new FontLibrary(entries, substitutions, widthScales, panoses);
+    }
+
+    /** The PANOSE-1 digits a document declares for {@code family}, or null when none were supplied. */
+    public byte[] panose(String family) {
+        byte[] digits = family == null ? null : panoses.get(normalize(family));
+        return digits == null ? null : digits.clone();
     }
 
     List<FontEntry> entries() {
@@ -223,7 +244,7 @@ public final class FontLibrary {
             return this;
         }
         all.addAll(entries);
-        return new FontLibrary(all, substitutions, widthScales);
+        return new FontLibrary(all, substitutions, widthScales, panoses);
     }
 
     public static FontFace documentFont(byte[] data) {
@@ -626,7 +647,10 @@ public final class FontLibrary {
         }
         chain.addAll(Substitutes.generic(base));
         FontFace light = null;
-        for (String candidate : chain) {
+        FontFace winner = null;
+        int winnerAt = -1;
+        for (int at = 0; at < chain.size() && winner == null; at++) {
+            String candidate = chain.get(at);
             if (!tried.add(normalize(candidate))) {
                 continue;
             }
@@ -637,11 +661,16 @@ public final class FontLibrary {
             if (light == null && Weights.tooLight(family, f)) {
                 light = f;
             } else if (light == null || !Weights.tooLight(family, f) && sameScripts(light, f)) {
-                return substitute(f, family, base, alias, why, b, i, bold);
+                winner = f;
+                winnerAt = at;
             }
         }
-        if (light != null) {
+        if (winner == null && light != null) {
             return substitute(light, family, base, alias, why, b, i, bold);
+        }
+        if (winner != null) {
+            FontFace best = cloneTieBreak(winner, winnerAt, chain, tried, family, base, alias, b, i);
+            return substitute(best, family, base, alias, why, b, i, bold);
         }
         FontFace last = lastResort(b, i);
         return Weights.emboldened(standIn(last, family, base, b, i, why + "; using " + last.family()), family, bold);
@@ -649,11 +678,45 @@ public final class FontLibrary {
 
     private FontFace substitute(FontFace f, String family, String base, FontNames.Alias alias, String why, boolean b,
             boolean i, boolean bold) {
-        int named = alias != null && alias.bold() ? 700 : Weights.of(base);
-        boolean clone = Substitutes.metricClone(family, f)
-                || Weights.of(family) == named && Substitutes.metricClone(base, f);
-        String note = clone ? null : why + "; using " + f.family();
+        String note = cloneOf(family, base, alias, f) ? null : why + "; using " + f.family();
         return Weights.emboldened(standIn(f, family, base, b, i, note), family, bold);
+    }
+
+    private static boolean cloneOf(String family, String base, FontNames.Alias alias, FontFace f) {
+        int named = alias != null && alias.bold() ? 700 : Weights.of(base);
+        return Substitutes.metricClone(family, f)
+                || Weights.of(family) == named && Substitutes.metricClone(base, f);
+    }
+
+    // Among metric clones of the missing family the name chain has already spoken; PANOSE, when the document
+    // declared some for the family and the clones carry some of their own, only chooses between those clones
+    private FontFace cloneTieBreak(FontFace winner, int winnerAt, List<String> chain, Set<String> tried,
+            String family, String base, FontNames.Alias alias, boolean b, boolean i) {
+        byte[] wanted = panoses.get(normalize(family));
+        if (wanted == null && !base.equals(family)) {
+            wanted = panoses.get(normalize(base));
+        }
+        if (wanted == null || !cloneOf(family, base, alias, winner)) {
+            return winner;
+        }
+        FontFace best = winner;
+        int bestDistance = Panose.distance(wanted, winner.program().entry().panose());
+        for (int at = winnerAt + 1; at < chain.size(); at++) {
+            String candidate = chain.get(at);
+            if (!tried.add(normalize(candidate))) {
+                continue;
+            }
+            FontFace f = exact(candidate, b, i);
+            if (f == null || Weights.tooLight(family, f) || !cloneOf(family, base, alias, f)) {
+                continue;
+            }
+            int distance = Panose.distance(wanted, f.program().entry().panose());
+            if (distance < bestDistance) {
+                best = f;
+                bestDistance = distance;
+            }
+        }
+        return best;
     }
 
     private static boolean sameScripts(FontFace light, FontFace f) {
@@ -718,8 +781,9 @@ public final class FontLibrary {
 
     private FontFace lookup(String family, boolean bold, boolean italic) {
         String n = normalize(family);
+        byte[] wanted = panoses.get(n);
         for (List<FontEntry> group : groups(n)) {
-            for (FontEntry e : ranked(group, bold, italic)) {
+            for (FontEntry e : ranked(group, bold, italic, wanted)) {
                 FontFace f = face(e, family, bold, italic, null);
                 if (f != null) {
                     return f;
@@ -731,8 +795,9 @@ public final class FontLibrary {
 
     private List<FontEntry> candidates(String family, boolean bold, boolean italic) {
         List<FontEntry> out = new ArrayList<>();
+        byte[] wanted = panoses.get(normalize(family));
         for (List<FontEntry> group : groups(normalize(family))) {
-            out.addAll(ranked(group, bold, italic));
+            out.addAll(ranked(group, bold, italic, wanted));
         }
         return out;
     }
@@ -768,7 +833,7 @@ public final class FontLibrary {
         return family + " is not installed";
     }
 
-    private static List<FontEntry> ranked(List<FontEntry> group, boolean bold, boolean italic) {
+    private static List<FontEntry> ranked(List<FontEntry> group, boolean bold, boolean italic, byte[] wanted) {
         List<FontEntry> ok = new ArrayList<>();
         for (FontEntry e : group) {
             if (e.usable()) {
@@ -778,9 +843,12 @@ public final class FontLibrary {
             }
         }
         int target = bold ? 700 : 400;
-        ok.sort(Comparator.comparingInt(e -> (e.italic() != italic ? 10_000 : 0)
-                + (bold && e.weight() < 600 ? 1_000 : 0) + (!bold && e.weight() >= 600 ? 1_000 : 0)
-                + Math.abs(e.weight() - target)));
+        // Style and weight first; PANOSE distance only separates faces those rules left tied (and is a
+        // no-op, all faces scoring alike, when no PANOSE was supplied for the family)
+        ok.sort(Comparator.comparingInt((FontEntry e) -> (e.italic() != italic ? 10_000 : 0)
+                        + (bold && e.weight() < 600 ? 1_000 : 0) + (!bold && e.weight() >= 600 ? 1_000 : 0)
+                        + Math.abs(e.weight() - target))
+                .thenComparingInt(e -> Panose.distance(wanted, e.panose())));
         return ok;
     }
 
