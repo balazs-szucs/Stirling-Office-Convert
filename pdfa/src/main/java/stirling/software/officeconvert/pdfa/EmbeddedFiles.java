@@ -83,7 +83,7 @@ final class EmbeddedFiles {
         List<COSDictionary> associations = new ArrayList<>();
         CosWalk.walk(doc, b -> {
             if (b instanceof COSDictionary d) {
-                if (level.part() < 3) {
+                if (d.containsKey(AF)) {
                     associations.add(d);
                 }
                 if (d.containsKey(COSName.EF)) {
@@ -93,8 +93,10 @@ final class EmbeddedFiles {
                 }
             }
         });
-        for (COSDictionary owner : associations) {
-            owner.removeItem(AF);
+        if (level.part() < 3) {
+            for (COSDictionary owner : associations) {
+                owner.removeItem(AF);
+            }
         }
         for (COSDictionary fs : specifications) {
             if (!keep(fs)) {
@@ -105,6 +107,11 @@ final class EmbeddedFiles {
                 report.warn("Removed an embedded file that could not be retained safely for " + level.label());
             } else {
                 retained.add(fs);
+            }
+        }
+        if (level.part() >= 3) {
+            for (COSDictionary owner : associations) {
+                pruneAssociated(owner);
             }
         }
         COSDictionary names = ContentGraph.dict(cat.getDictionaryObject(COSName.NAMES));
@@ -192,6 +199,55 @@ final class EmbeddedFiles {
                 if (k != null) {
                     prune(k, visits, depth + 1);
                 }
+            }
+        }
+    }
+
+    /**
+     * Drops AF entries whose file specification is not retained (its EF was removed above or it never carried an
+     * embedded file), so no AF array keeps pointing at a specification with no embedded file. Entries that are
+     * retained stay in their original order.
+     */
+    private void pruneAssociated(COSDictionary owner) throws IOException {
+        COSArray af = ContentGraph.array(owner.getDictionaryObject(AF));
+        if (af == null) {
+            COSDictionary single = ContentGraph.dict(owner.getDictionaryObject(AF));
+            if (single == null || !keep(single)) {
+                owner.removeItem(AF);
+                report.warn("Removed an associated file reference (AF) to an embedded file that is not retained for "
+                        + level.label());
+            } else {
+                COSArray wrapped = new COSArray();
+                wrapped.add(owner.getItem(AF));
+                owner.setItem(AF, wrapped);
+                if (!retained.contains(single)) {
+                    retained.add(single);
+                }
+            }
+            return;
+        }
+        COSArray kept = new COSArray();
+        boolean dropped = false;
+        for (int i = 0; i < af.size(); i++) {
+            COSDictionary fs = ContentGraph.dict(af.getObject(i));
+            if (fs != null && keep(fs)) {
+                kept.add(af.get(i));
+                if (!retained.contains(fs)) {
+                    retained.add(fs);
+                }
+            } else {
+                dropped = true;
+            }
+        }
+        if (dropped) {
+            report.warn("Removed an associated file reference (AF) to an embedded file that is not retained for "
+                    + level.label());
+        }
+        if (kept.size() != af.size()) {
+            if (kept.size() == 0) {
+                owner.removeItem(AF);
+            } else {
+                owner.setItem(AF, kept);
             }
         }
     }
