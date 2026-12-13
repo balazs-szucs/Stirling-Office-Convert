@@ -136,7 +136,7 @@ class GrayscaleTest {
 
         String content = content(out);
 
-        assertTrue(content.contains("/CS /G"), content);
+        assertTrue(has(content, "/CS\\s*/G"), content);
         assertFalse(content.contains("/RGB"), content);
     }
 

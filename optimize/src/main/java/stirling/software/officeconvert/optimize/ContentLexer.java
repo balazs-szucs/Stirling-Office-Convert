@@ -26,6 +26,12 @@ final class ContentLexer {
 
     private boolean commentAtEnd;
 
+    private int inlineIdEnd = -1;
+
+    private int inlineDataStart = -1;
+
+    private int inlineDataEnd = -1;
+
     ContentLexer(byte[] in) {
         this.in = in;
     }
@@ -270,6 +276,24 @@ final class ContentLexer {
 
     boolean commentAtEnd() {
         return commentAtEnd;
+    }
+
+    void inlineData(int idEnd, int dataStart, int dataEnd) {
+        inlineIdEnd = idEnd;
+        inlineDataStart = dataStart;
+        inlineDataEnd = dataEnd;
+    }
+
+    int inlineIdEnd() {
+        return inlineIdEnd;
+    }
+
+    int inlineDataStart() {
+        return inlineDataStart;
+    }
+
+    int inlineDataEnd() {
+        return inlineDataEnd;
     }
 
     boolean operator(String op) {

@@ -65,7 +65,10 @@ class SyntaxTest {
 
     @Test
     void contentItCannotReadIsLeftAlone() {
-        assertNull(Content.minify(bytes("BI /W 1 /H 1 /BPC 8 /CS /G ID x EI")));
+        assertEquals("BI\n/W 1/H 1/BPC 8/CS/G ID x EI",
+                new String(Content.minify(bytes("BI /W 1 /H 1 /BPC 8 /CS /G ID x EI")),
+                        StandardCharsets.ISO_8859_1));
+        assertNull(Content.minify(bytes("BI /W 2 /H 1 /CS /G /BPC 3 ID xx EI")));
         assertNull(Content.minify(bytes("0 0 m 1..2 l S")));
         assertNull(Content.minify(bytes("(unterminated")));
         assertNull(Content.minify(bytes("q Q % comment without an end")));

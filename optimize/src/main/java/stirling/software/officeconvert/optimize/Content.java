@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.optimize;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
@@ -60,8 +61,84 @@ final class Content {
             boolean lastOperator = false;
             while (lex.next()) {
                 ContentLexer.Kind kind = lex.kind();
-                if (kind == ContentLexer.Kind.OPERATOR && (lex.operator("BI") || lex.operator("ID")
-                        || lex.operator("EI"))) {
+                if (kind == ContentLexer.Kind.OPERATOR && lex.operator("BI")) {
+                    int biStart = lex.start();
+                    if (!InlineImage.skip(lex, null)) {
+                        return null;
+                    }
+                    int eiStart = lex.start();
+                    int eiEnd = lex.end();
+                    int idEnd = lex.inlineIdEnd();
+                    int dataStart = lex.inlineDataStart();
+                    int dataEnd = lex.inlineDataEnd();
+                    if (dataStart != idEnd + 1 || dataEnd < dataStart || eiStart < dataEnd || eiEnd > in.length
+                            || idEnd < biStart || idEnd >= in.length
+                            || !Lexical.whitespace(in[idEnd] & 0xFF)) {
+                        return null;
+                    }
+                    for (int i = dataEnd; i < eiStart; i++) {
+                        if (!Lexical.whitespace(in[i] & 0xFF)) {
+                            return null;
+                        }
+                    }
+                    if (regularEnd) {
+                        out.write(' ');
+                    }
+                    lastStart = out.size();
+                    byte[] head = Arrays.copyOfRange(in, biStart, idEnd);
+                    ContentLexer header = new ContentLexer(head);
+                    boolean headerRegularEnd = false;
+                    boolean sawId = false;
+                    boolean headerFirst = true;
+                    while (header.next()) {
+                        ContentLexer.Kind headerKind = header.kind();
+                        if (headerKind == ContentLexer.Kind.OPERATOR && header.operator("ID")) {
+                            if (headerRegularEnd) {
+                                out.write(' ');
+                            }
+                            out.write(head, header.start(), header.end() - header.start());
+                            sawId = true;
+                            break;
+                        }
+                        if (headerFirst && !(headerKind == ContentLexer.Kind.OPERATOR
+                                && header.operator("BI"))) {
+                            return null;
+                        }
+                        if (!headerFirst && headerKind == ContentLexer.Kind.OPERATOR) {
+                            return null;
+                        }
+                        headerFirst = false;
+                        boolean rawHeader = headerKind != ContentLexer.Kind.NUMBER
+                                && headerKind != ContentLexer.Kind.STRING;
+                        boolean headerStartsRegular = rawHeader
+                                ? Lexical.regular(head[header.start()] & 0xFF)
+                                : headerKind == ContentLexer.Kind.NUMBER;
+                        if (headerRegularEnd && headerStartsRegular) {
+                            out.write(' ');
+                        }
+                        headerRegularEnd = writeToken(header, out, rawHeader);
+                        if (headerKind == ContentLexer.Kind.OPERATOR) {
+                            out.write('\n');
+                            headerRegularEnd = false;
+                        }
+                    }
+                    if (!sawId) {
+                        return null;
+                    }
+                    out.write(in[idEnd]);
+                    out.write(in, dataStart, dataEnd - dataStart);
+                    out.write(in, dataEnd, eiStart - dataEnd);
+                    lastStart = out.size();
+                    lastRawStart = eiStart;
+                    lastRawEnd = eiEnd;
+                    lastOperator = true;
+                    out.write(in, eiStart, eiEnd - eiStart);
+                    out.write('\n');
+                    regularEnd = false;
+                    first = false;
+                    continue;
+                }
+                if (kind == ContentLexer.Kind.OPERATOR && (lex.operator("ID") || lex.operator("EI"))) {
                     return null;
                 }
                 byte[] input = lex.input();
@@ -73,16 +150,7 @@ final class Content {
                     out.write(' ');
                 }
                 lastStart = out.size();
-                if (raw) {
-                    out.write(input, s0, s1 - s0);
-                    regularEnd = Lexical.regular(input[s1 - 1] & 0xFF) || kind == ContentLexer.Kind.NAME && s1 - s0 == 1;
-                } else if (kind == ContentLexer.Kind.NUMBER) {
-                    Lexical.writeNumber(input, s0, s1, out);
-                    regularEnd = true;
-                } else {
-                    Lexical.string(lex.stringBytes(), out);
-                    regularEnd = false;
-                }
+                regularEnd = writeToken(lex, out, raw);
                 lastRawStart = s0;
                 lastRawEnd = s1;
                 lastOperator = kind == ContentLexer.Kind.OPERATOR;
@@ -108,6 +176,24 @@ final class Content {
         } catch (ContentLexer.Malformed e) {
             return null;
         }
+    }
+
+    private static boolean writeToken(ContentLexer lex, Bytes out, boolean raw) {
+        ContentLexer.Kind kind = lex.kind();
+        byte[] input = lex.input();
+        int s0 = lex.start();
+        int s1 = lex.end();
+        if (raw) {
+            out.write(input, s0, s1 - s0);
+            return Lexical.regular(input[s1 - 1] & 0xFF)
+                    || kind == ContentLexer.Kind.NAME && s1 - s0 == 1;
+        }
+        if (kind == ContentLexer.Kind.NUMBER) {
+            Lexical.writeNumber(input, s0, s1, out);
+            return true;
+        }
+        Lexical.string(lex.stringBytes(), out);
+        return false;
     }
 
     private static byte[] raw(ContentLexer lex) {

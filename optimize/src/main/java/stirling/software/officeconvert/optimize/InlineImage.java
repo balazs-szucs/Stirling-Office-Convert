@@ -78,7 +78,11 @@ final class InlineImage {
         }
         int dataStart = lex.end() + 1;
         int dataEnd = dataEnd(lex, dict, dataStart);
-        return dataEnd >= 0 && lex.skipInlineData(dataEnd);
+        if (dataEnd < 0) {
+            return false;
+        }
+        lex.inlineData(lex.end(), dataStart, dataEnd);
+        return lex.skipInlineData(dataEnd);
     }
 
     private static int dataEnd(ContentLexer lex, Map<String, Object> dict, int dataStart) {
