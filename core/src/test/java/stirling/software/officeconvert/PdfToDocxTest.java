@@ -150,6 +150,28 @@ class PdfToDocxTest {
     }
 
     @Test
+    void aTitleOnlyPageBecomesAHeading() throws Exception {
+        Path solo = dir.resolve("titleonly.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, BOLD, 28, 72, 700, "Quarterly Report");
+            }
+            doc.save(solo.toFile());
+        }
+        Path docx = dir.resolve("titleonly.docx");
+        PdfToDocx.convert(solo, docx, PdfToDocx.Options.defaults());
+        String body;
+        try (ZipFile zip = new ZipFile(docx.toFile())) {
+            body = new String(zip.getInputStream(zip.getEntry("word/document.xml")).readAllBytes(),
+                    StandardCharsets.UTF_8);
+        }
+        assertTrue(body.matches("(?s).*<w:pStyle w:val=\"(Heading1|Title)\"/>.*Quarterly Report.*"),
+                "a lone display line is the document title, not body text");
+    }
+
+    @Test
     void honoursThePageRange() throws Exception {
         Map<String, String> parts = convert(new PdfToDocx.Options(2, 2, true, 150, null), "page2.docx");
         String plain = parts.get("word/document.xml").replaceAll("<[^>]+>", "");

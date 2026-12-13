@@ -105,6 +105,9 @@ public final class DocStats {
     public boolean bodyBold;
     public List<Tier> tiers = List.of();
 
+    // Size of a document's only line when it is display-sized, else 0 (see finish).
+    private float loneDisplaySize;
+
     private final Map<String, int[]> fontUse = new HashMap<>();
 
     public boolean usedOnlyAlone(FontInfo font) {
@@ -211,6 +214,14 @@ public final class DocStats {
         if (!sizeChars.isEmpty()) {
             bodySize = Line.mode(sizeChars, 11f);
         }
+        // A one-line document has no body to measure against: its sole size wins the mode above,
+        // so a display-sized lone line (a title-only page) compares equal to itself and no heading
+        // rule below can ever fire. Remember it against the default body size instead.
+        int lines = tierLines.values().stream().mapToInt(Integer::intValue).sum();
+        if (lines == 1 && sizeChars.size() == 1) {
+            float only = sizeChars.keySet().iterator().next();
+            loneDisplaySize = only >= 11f * 1.5f ? only : 0f;
+        }
         if (!fontChars.isEmpty()) {
             Map<FontInfo, Integer> bodyFonts = new HashMap<>();
             fontChars.forEach(bodyFonts::put);
@@ -263,6 +274,9 @@ public final class DocStats {
             if (Math.abs(t.size() - size) < 0.3f && t.bold() == bold) {
                 return levelOf(i);
             }
+        }
+        if (loneDisplaySize > 0 && Math.abs(size - loneDisplaySize) < 0.3f) {
+            return 1;
         }
         if (size >= bodySize * 1.12f) {
             int level = 1;
