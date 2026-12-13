@@ -110,8 +110,12 @@ final class MediaEncoder {
     Encoded image(ImageDraw draw) throws InterruptedIOException {
         try {
             PDImage image = draw.image();
+            int subsampling = subsampling(draw, lossless);
+            // COMPACT copies a source JPEG unchanged only while it is already within twice the
+            // display size at the embed resolution; an oversized JPEG falls through to the
+            // subsampled decode below instead of being embedded at its original bytes.
             if (draw.stencilRgb() < 0 && image instanceof PDImageXObject x && opacity(draw) == 255
-                    && StreamGuard.fits(x.getCOSObject())) {
+                    && StreamGuard.fits(x.getCOSObject()) && (lossless || subsampling == 1)) {
                 Encoded raw = rawJpeg(x, lossless);
                 if (raw != null) {
                     return raw;
@@ -128,17 +132,26 @@ final class MediaEncoder {
                     return null;
                 }
                 BufferedImage st = fitted.getStencilImage(new Color(draw.stencilRgb() | opacity(draw) << 24, true));
-                return png(lossless ? st : limit(st));
+                return png(lossless ? st : limit(st, embedCapSide(draw)));
             }
-            int subsampling = subsampling(draw, lossless);
             BufferedImage bi = subsampling > 1 ? fitted.getImage(null, subsampling) : fitted.getImage();
             if (bi == null) {
                 return null;
             }
-            bi = faded(lossless ? bi : limit(bi), opacity(draw));
+            bi = faded(lossless ? bi : limit(bi, embedCapSide(draw)), opacity(draw));
             boolean alpha = bi.getColorModel().hasAlpha();
-            if (!lossless && !alpha && (long) bi.getWidth() * bi.getHeight() >= JPEG_MIN_PIXELS && isPhoto(image)) {
-                return jpeg(bi, 0.9f);
+            if (!lossless && !alpha && isPhoto(image)) {
+                long pixels = (long) bi.getWidth() * bi.getHeight();
+                if (pixels >= JPEG_MIN_PIXELS) {
+                    return jpeg(bi, 0.9f);
+                }
+                if (lossy(image)) {
+                    // A downscaled source JPEG stays a JPEG recompressed at the quality floor,
+                    // unless PNG is clearly smaller (charts keep their crisp lossless form).
+                    Encoded png = png(bi);
+                    Encoded jpeg = jpeg(bi, 0.9f);
+                    return jpeg.bytes().length < PHOTO_SAVING * png.bytes().length ? jpeg : png;
+                }
             }
             return png(bi);
         } catch (IOException | RuntimeException e) {
@@ -167,14 +180,36 @@ final class MediaEncoder {
         PDImage image = draw.image();
         int s = 1;
         if (!everyPixel) {
-            double drawn = Math.max(Math.abs(draw.right() - draw.x()), Math.abs(draw.bottom() - draw.top()));
-            double needed = Math.min(MAX_SIDE, Math.max(1, drawn * EMBED_DPI / 72.0));
-            s = Math.max(1, (int) Math.floor(Math.max(image.getWidth(), image.getHeight()) / needed));
+            int longest = Math.max(image.getWidth(), image.getHeight());
+            s = Math.max(1, (int) Math.floor(longest / (double) neededSide(draw)));
         }
         while ((long) (image.getWidth() / s) * (image.getHeight() / s) > MAX_DECODE_PIXELS) {
             s++;
         }
         return s;
+    }
+
+    /** Pixels needed along the larger drawn side at the embed resolution, capped at MAX_SIDE. */
+    private static int neededSide(ImageDraw draw) {
+        double drawn = Math.max(Math.abs(draw.right() - draw.x()), Math.abs(draw.bottom() - draw.top()));
+        double needed = Math.min(MAX_SIDE, Math.max(1, drawn * EMBED_DPI / 72.0));
+        return Math.max(1, (int) Math.ceil(needed));
+    }
+
+    /** COMPACT never embeds more than twice the needed side (and never more than MAX_SIDE). */
+    private static int embedCapSide(ImageDraw draw) {
+        return Math.min(MAX_SIDE, 2 * neededSide(draw));
+    }
+
+    private static boolean lossy(PDImage image) {
+        if (!(image instanceof PDImageXObject x)) {
+            return false;
+        }
+        try {
+            return x.getStream().getFilters().stream().anyMatch(LOSSY::contains);
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private static boolean isPhoto(PDImage image) {
@@ -456,12 +491,12 @@ final class MediaEncoder {
         return out;
     }
 
-    private static BufferedImage limit(BufferedImage bi) {
+    private static BufferedImage limit(BufferedImage bi, int maxSide) {
         int side = Math.max(bi.getWidth(), bi.getHeight());
-        if (side <= MAX_SIDE) {
+        if (side <= maxSide) {
             return bi;
         }
-        double s = (double) MAX_SIDE / side;
+        double s = (double) maxSide / side;
         int w = Math.max(1, (int) Math.round(bi.getWidth() * s));
         int h = Math.max(1, (int) Math.round(bi.getHeight() * s));
         int type = bi.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB;
