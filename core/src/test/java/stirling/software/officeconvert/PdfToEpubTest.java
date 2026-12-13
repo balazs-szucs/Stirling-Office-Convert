@@ -9,6 +9,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +29,12 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.fontbox.ttf.TTFParser;
+import org.apache.fontbox.ttf.TrueTypeFont;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.io.RandomAccessReadBuffer;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
@@ -208,6 +215,76 @@ class PdfToEpubTest {
         assertTrue(opf.contains("href=\"images/cover.png\" media-type=\"image/png\" properties=\"cover-image\""), opf);
         assertTrue(opf.contains("<meta name=\"cover\" content=\"cover\"/>"), opf);
         assertFalse(opf.contains("<itemref idref=\"cover\""), opf);
+    }
+
+    private static byte[] liberation() throws IOException {
+        try (InputStream in = PDDocument.class.getResourceAsStream(
+                "/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {
+            return in.readAllBytes();
+        }
+    }
+
+    static Path georgiaPdf(Path file) throws IOException {
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.A4);
+            doc.addPage(page);
+            PDType0Font font = PDType0Font.load(doc, new ByteArrayInputStream(liberation()), false);
+            font.getFontDescriptor().setFontFamily("Georgia");
+            font.getFontDescriptor().setFontName("Georgia");
+            font.getCOSObject().setName(COSName.BASE_FONT, "Georgia");
+            font.getDescendantFont().getCOSObject().setName(COSName.BASE_FONT, "Georgia");
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, font, 12, 72, 700, "Quarterly revenue grew in every region");
+            }
+            doc.getDocumentInformation().setTitle("Region Report");
+            doc.save(file.toFile());
+        }
+        return file;
+    }
+
+    private static void text(PDPageContentStream cs, PDType0Font font, float size, float x, float y, String s)
+            throws IOException {
+        cs.beginText();
+        cs.setFont(font, size);
+        cs.newLineAtOffset(x, y);
+        cs.showText(s);
+        cs.endText();
+    }
+
+    @Test
+    void anEmbeddedFontTravelsSubsettedIntoTheBook() throws Exception {
+        Path epub = dir.resolve("georgia.epub");
+        PdfToEpub.convert(georgiaPdf(dir.resolve("georgia.pdf")), epub, PdfToDocx.Options.defaults());
+        Map<String, byte[]> book = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                book.put(e.getName(), zip.readAllBytes());
+            }
+        }
+        byte[] font = book.get("OEBPS/fonts/font1.ttf");
+        assertTrue(font != null, book.keySet().toString());
+        assertTrue(font.length < liberation().length / 4, "only the used glyphs are kept: " + font.length);
+        try (TrueTypeFont ttf = new TTFParser(true).parse(new RandomAccessReadBuffer(font))) {
+            assertEquals("Georgia", ttf.getNaming().getFontFamily());
+            assertTrue(ttf.getNumberOfGlyphs() < 40, "glyphs " + ttf.getNumberOfGlyphs());
+            assertTrue(ttf.getUnicodeCmapLookup().getGlyphId('Q') > 0);
+            assertEquals(0, ttf.getUnicodeCmapLookup().getGlyphId('Z'));
+        }
+        String css = new String(book.get("OEBPS/styles/book.css"), StandardCharsets.UTF_8);
+        assertTrue(css.contains("@font-face{font-family:'Georgia';font-weight:normal;font-style:normal;"
+                + "src:url(../fonts/font1.ttf) format('truetype')}"), css);
+        String opf = new String(book.get("OEBPS/content.opf"), StandardCharsets.UTF_8);
+        assertTrue(opf.contains("<item id=\"font1\" href=\"fonts/font1.ttf\" "
+                + "media-type=\"application/font-sfnt\"/>"), opf);
+        assertTrue(new String(book.get("OEBPS/text/ch1.xhtml"), StandardCharsets.UTF_8)
+                .contains("Quarterly revenue grew in every region"));
+    }
+
+    @Test
+    void fontsThePdfOnlyNamesAddNoFontFiles() {
+        assertTrue(parts.keySet().stream().noneMatch(n -> n.startsWith("OEBPS/fonts/")), parts.keySet().toString());
+        assertFalse(part("OEBPS/styles/book.css").contains("@font-face"), part("OEBPS/styles/book.css"));
+        assertFalse(part("OEBPS/content.opf").contains("application/font-sfnt"), part("OEBPS/content.opf"));
     }
 
     @Test

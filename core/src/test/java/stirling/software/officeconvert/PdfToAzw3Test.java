@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -16,6 +17,8 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -306,6 +309,40 @@ class PdfToAzw3Test {
         assertEquals(0xFF, picture[0] & 0xFF);
         assertEquals(0xD8, picture[1] & 0xFF);
         assertEquals(2, u32(exth.get(125), 0));
+    }
+
+    @Test
+    void anEmbeddedFontDoesNotTravelIntoTheKindleBook() throws Exception {
+        Path pdf = PdfToEpubTest.georgiaPdf(dir.resolve("georgia.pdf"));
+        Path epub = dir.resolve("georgia.epub");
+        PdfToEpub.convert(pdf, epub, PdfToDocx.Options.defaults());
+        byte[] subset = null;
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                if (e.getName().equals("OEBPS/fonts/font1.ttf")) {
+                    subset = zip.readAllBytes();
+                } else {
+                    zip.readAllBytes();
+                }
+            }
+        }
+        assertTrue(subset != null && subset.length > 0, "the EPUB carries the subset font");
+        Path azw3 = dir.resolve("georgia.azw3");
+        PdfToAzw3.convert(pdf, azw3, PdfToDocx.Options.defaults());
+        byte[] kindle = Files.readAllBytes(azw3);
+        assertEquals(-1, indexOf(kindle, subset), "no font program in the KF8 book");
+    }
+
+    private static int indexOf(byte[] haystack, byte[] needle) {
+        outer: for (int i = 0; i + needle.length <= haystack.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (haystack[i + j] != needle[j]) {
+                    continue outer;
+                }
+            }
+            return i;
+        }
+        return -1;
     }
 
     @Test
