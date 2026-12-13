@@ -99,6 +99,29 @@ class MainTest {
     }
 
     @Test
+    void aProtectedPdfAsksForAPasswordOnlyWhenNoneWasGiven() throws Exception {
+        Path locked = dir.resolve("locked.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            doc.addPage(new PDPage());
+            org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy policy =
+                    new org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy("owner", "user",
+                            new org.apache.pdfbox.pdmodel.encryption.AccessPermission());
+            doc.protect(policy);
+            doc.save(locked.toFile());
+        }
+        Path out = dir.resolve("locked.txt");
+        Result none = run(locked.toString(), "-o", out.toString());
+        assertEquals(1, none.code(), none.err());
+        assertTrue(none.err().contains("the PDF is password protected; give its password with --password"),
+                none.err());
+        assertFalse(Files.exists(out));
+        Result wrong = run(locked.toString(), "-o", out.toString(), "--password", "guess");
+        assertEquals(1, wrong.code(), wrong.err());
+        assertTrue(wrong.err().contains("the password given for the PDF is not correct"), wrong.err());
+        assertFalse(Files.exists(out));
+    }
+
+    @Test
     void aUrlRefusesThePdfRewritingOptionsBeforeFetching() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         AtomicInteger hits = new AtomicInteger();

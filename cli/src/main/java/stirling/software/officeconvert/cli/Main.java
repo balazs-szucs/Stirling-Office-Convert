@@ -215,7 +215,7 @@ public final class Main {
                 System.err.println("SKIP " + in + ": " + oneLine(refusal));
                 continue;
             }
-            if (!convertOne(in, target, conversion, guard, a.quiet())) {
+            if (!convertOne(in, target, conversion, guard, a.quiet(), a.password() != null)) {
                 failures++;
             }
         }
@@ -329,7 +329,8 @@ public final class Main {
         format.convert(pdf, target, settings);
     }
 
-    private static boolean convertOne(Path in, Path target, Conversion conversion, Guard guard, boolean quiet) {
+    private static boolean convertOne(Path in, Path target, Conversion conversion, Guard guard, boolean quiet,
+            boolean passwordGiven) {
         resetPeaks();
         long start = System.nanoTime();
         try {
@@ -352,7 +353,7 @@ public final class Main {
             }
             return true;
         } catch (IOException e) {
-            System.err.println("FAIL " + in + ": " + oneLine(describe(e)));
+            System.err.println("FAIL " + in + ": " + oneLine(describe(e, passwordGiven)));
         } catch (RuntimeException | OutOfMemoryError e) {
             System.err.println("FAIL " + in + ": unexpected " + e);
             e.printStackTrace();
@@ -397,12 +398,15 @@ public final class Main {
         return p.getFileName().toString().startsWith("~$");
     }
 
-    private static String describe(IOException e) {
+    private static String describe(IOException e, boolean passwordGiven) {
         if (e instanceof InvalidPasswordException) {
-            return "the PDF is password protected; give its password with --password";
+            return passwordGiven ? "the password given for the PDF is not correct"
+                    : "the PDF is password protected; give its password with --password";
         }
         if (e instanceof Passwords.Refused) {
-            return Passwords.PROTECTED.equals(e.getMessage())
+            // A protected refusal with a password already given is one this tool cannot open at all
+            // (an unsupported protection), not one another password would fix
+            return Passwords.PROTECTED.equals(e.getMessage()) && !passwordGiven
                     ? "the document is password protected; give its password with --password" : e.getMessage();
         }
         if (e instanceof NoSuchFileException missing) {
@@ -438,7 +442,7 @@ public final class Main {
             }
             return 0;
         } catch (IOException e) {
-            System.err.println("FAIL " + url + ": " + oneLine(describe(e)));
+            System.err.println("FAIL " + url + ": " + oneLine(describe(e, office.password() != null)));
             return 1;
         }
     }
