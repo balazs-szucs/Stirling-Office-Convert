@@ -38,6 +38,9 @@ public final class HtmlDocument {
 
     public static final String FIXED_LAYER_LIMIT_WARNING = "Only the first boxes fixed to the page are repeated on every page; the rest are drawn once, where they stand";
 
+    public static final String TARGET_COUNTER_WARNING = "Target-counter page references that could not be resolved show 0:"
+            + " their target is missing, in another file, or is not the page counter";
+
     private HtmlDocument() {}
 
     public static long estimate(long bytes) {
@@ -253,6 +256,9 @@ public final class HtmlDocument {
         List<String> warnings = new ArrayList<>();
         if (generated.droppedStrings()) {
             warnings.add(Generated.STRING_NAMES_WARNING);
+        }
+        if (generated.unresolvedTargets()) {
+            warnings.add(TARGET_COUNTER_WARNING);
         }
         WebFonts.Loaded web = WebFonts.load(cascade.faces(), linked, warnings);
         if (!web.families().isEmpty()) {

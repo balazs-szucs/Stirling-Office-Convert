@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -34,6 +35,16 @@ final class HtmlInput {
 
     static final String PACKAGES_REFUSED = "The ZIP file is a package of separate files, which converts only when"
             + " packages are allowed (Options.allowPackages, --allow-packages)";
+
+    // Filling in target-counter() page numbers can move the very pages they name (a wider number wraps a
+    // contents line), so the pages are re-read after each layout until they stop moving, at most this often.
+    static final int MAX_TARGET_PASSES = 3;
+
+    static final String TARGET_PAGES_UNSTABLE_WARNING = "Page numbers from target-counter() kept moving as they were"
+            + " filled in: they show the pages of the previous layout";
+
+    static final String TARGET_DESTINATION_WARNING = "Some target-counter() targets were not found in the printed"
+            + " document: they show page 0";
 
     private HtmlInput() {}
 
@@ -313,22 +324,7 @@ final class HtmlInput {
             OfficeToPdf.stopIfInterrupted();
             options = withFonts(options, laid.fonts());
             if (!laid.targets().isEmpty()) {
-                Map<String, Integer> pages = new HashMap<>();
-                Map<String, String> targets = laid.targets();
-                Map<String, String[]> strings = laid.runningStrings();
-                boolean fragmentText = !laid.converted().warnings().contains(HtmlDocument.FIXED_LAYER_LIMIT_WARNING);
-                Rewritten.render(pkg, source, laid.converted(), OutputStream.nullOutputStream(), options, renderer,
-                        job -> {
-                            job.memo(HtmlDocument.class, fragmentText);
-                            job.runningStrings(strings);
-                        }, job -> targets.forEach((id, bookmark) -> {
-                            int page = job.output().destinationPage("bm:" + bookmark);
-                            if (page >= 0) {
-                                pages.put(id, page + 1);
-                            }
-                        }));
-                OfficeToPdf.stopIfInterrupted();
-                laid = lay(source, pkg, options, bytes, zoom, scale, once, pages);
+                laid = settleTargetPages(source, pkg, options, renderer, bytes, zoom, scale, once, laid);
             }
             float printed = laid.fit() * laid.scale();
             if (laid.fit() >= 0.99f && laid.scale() == 1f) {
@@ -350,6 +346,72 @@ final class HtmlInput {
         } finally {
             OfficeToPdf.deleteQuietly(pkg);
         }
+    }
+
+    /**
+     * Lays out again with the destination pages of the previous layout filled into every target-counter(),
+     * then reads those pages again: filled-in numbers are wider than the first layout's 0 placeholders and
+     * can move a target, so this repeats (bounded by {@link #MAX_TARGET_PASSES}) until the pages a layout
+     * was given are the pages it produces. If they never settle, the last layout is kept as it stands --
+     * its numbers are the previous layout's pages, the cached-marker fallback -- and the instability is
+     * warned about rather than looping for ever.
+     */
+    private static HtmlDocument.Laid settleTargetPages(Path source, Path pkg, Options options,
+            OfficeToPdf.Renderer renderer, long bytes, float zoom, float scale, HtmlAssets assets,
+            HtmlDocument.Laid laid) throws IOException {
+        Map<String, Integer> pages = targetPages(pkg, source, laid, options, renderer);
+        Map<String, Integer> probed = pages;
+        boolean settled = pages.isEmpty();
+        for (int pass = 0; pass < MAX_TARGET_PASSES && !settled; pass++) {
+            OfficeToPdf.stopIfInterrupted();
+            laid = lay(source, pkg, options, bytes, zoom, scale, assets, pages);
+            probed = targetPages(pkg, source, laid, options, renderer);
+            if (probed.equals(pages)) {
+                settled = true;
+            } else if (pass == MAX_TARGET_PASSES - 1) {
+                laid = withWarning(laid, TARGET_PAGES_UNSTABLE_WARNING);
+            } else {
+                pages = probed;
+            }
+        }
+        // a target with no element was already warned about as unresolved; this one is for targets that
+        // exist but never reached the printed pages (hidden, or skipped by the layout)
+        if (!probed.isEmpty() && !probed.keySet().containsAll(laid.targets().keySet())
+                && !laid.converted().warnings().contains(HtmlDocument.TARGET_COUNTER_WARNING)) {
+            laid = withWarning(laid, TARGET_DESTINATION_WARNING);
+        }
+        return laid;
+    }
+
+    /** Renders a layout to nowhere and reads back the printed page of each target-counter() destination. */
+    private static Map<String, Integer> targetPages(Path pkg, Path source, HtmlDocument.Laid laid, Options options,
+            OfficeToPdf.Renderer renderer) throws IOException {
+        Map<String, Integer> pages = new HashMap<>();
+        Map<String, String> targets = laid.targets();
+        Map<String, String[]> strings = laid.runningStrings();
+        boolean fragmentText = !laid.converted().warnings().contains(HtmlDocument.FIXED_LAYER_LIMIT_WARNING);
+        Rewritten.render(pkg, source, laid.converted(), OutputStream.nullOutputStream(), options, renderer,
+                job -> {
+                    job.memo(HtmlDocument.class, fragmentText);
+                    job.runningStrings(strings);
+                }, job -> targets.forEach((id, bookmark) -> {
+                    int page = job.output().destinationPage("bm:" + bookmark);
+                    if (page >= 0) {
+                        pages.put(id, page + 1);
+                    }
+                }));
+        OfficeToPdf.stopIfInterrupted();
+        return pages;
+    }
+
+    private static HtmlDocument.Laid withWarning(HtmlDocument.Laid laid, String warning) {
+        if (laid.converted().warnings().contains(warning)) {
+            return laid;
+        }
+        List<String> warnings = new ArrayList<>(laid.converted().warnings());
+        warnings.add(warning);
+        return new HtmlDocument.Laid(new Converted(warnings, laid.converted().lost()), laid.fit(), laid.fonts(),
+                laid.targets(), laid.runningStrings(), laid.scale());
     }
 
     private static Consumer<RenderJob> strings(HtmlDocument.Laid laid) {

@@ -23,7 +23,7 @@ class GeneratedTest {
     @TempDir
     Path dir;
 
-    private record Pdf(int pages, List<String> pageTexts) {
+    private record Pdf(int pages, List<String> pageTexts, List<String> warnings) {
         String text() {
             return String.join("\n", pageTexts);
         }
@@ -33,8 +33,12 @@ class GeneratedTest {
         Path in = dir.resolve(name + ".html");
         Files.writeString(in, html, StandardCharsets.UTF_8);
         Path out = dir.resolve(name + ".pdf");
-        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults());
-        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+        var result = OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults());
+        return new Pdf(result.pages(), textsOf(out), result.warnings());
+    }
+
+    private static List<String> textsOf(Path pdf) throws IOException {
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
             PDFTextStripper strip = new PDFTextStripper();
             List<String> texts = new java.util.ArrayList<>();
             for (int i = 1; i <= doc.getNumberOfPages(); i++) {
@@ -42,7 +46,7 @@ class GeneratedTest {
                 strip.setEndPage(i);
                 texts.add(strip.getText(doc));
             }
-            return new Pdf(doc.getNumberOfPages(), texts);
+            return texts;
         }
     }
 
@@ -155,9 +159,113 @@ class GeneratedTest {
         assertEquals(second + 1, pageOf(pdf, "Chapter 3 body"));
     }
 
+    @Test
+    void targetCounterUrlQuotedPercentAndNameFormsResolve() throws IOException {
+        Pdf pdf = convert("tcforms", "<html><head><style>h2{page-break-before:always}"
+                + "nav a::after{content:' ' target-counter(attr(href), page)}"
+                + ".u1::after{content:target-counter(URL(#c2), page)}"
+                + ".u2::after{content:target-counter(url('#c2'), page)}"
+                + ".q::after{content:target-counter(\"#c2\", page)}</style></head><body>"
+                + "<nav><a href=\"#c1\">One</a> <a href=\"#%63%32\">Two</a> <a href=\"#named\">Named</a></nav>"
+                + "<p><span class=u1>U1=</span><span class=u2>U2=</span><span class=q>Q=</span></p>"
+                + "<h2 id=c1>ChapOne</h2><p>x</p><h2 id=c2>ChapTwo</h2><p>y</p>"
+                + "<a name=named></a><h2>ChapNamed</h2></body></html>");
+        String first = pdf.pageTexts().get(0);
+        assertEquals(2, pageOf(pdf, "ChapOne"));
+        assertEquals(3, pageOf(pdf, "ChapTwo"));
+        assertEquals(4, pageOf(pdf, "ChapNamed"));
+        assertTrue(first.contains("One 2"), first);
+        assertTrue(first.contains("Two 3"), first);
+        assertTrue(first.contains("Named 4"), first);
+        assertTrue(first.contains("U1=3"), first);
+        assertTrue(first.contains("U2=3"), first);
+        assertTrue(first.contains("Q=3"), first);
+        assertFalse(pdf.warnings().contains(HtmlDocument.TARGET_COUNTER_WARNING), pdf.warnings().toString());
+    }
+
+    @Test
+    void targetCounterMissingExternalAndNonPageShowZeroWithWarning() throws IOException {
+        Pdf pdf = convert("tcmissing", "<html><head><style>"
+                + "nav a::after{content:' ' target-counter(attr(href), page)}"
+                + ".ch::after{content:' ' target-counter(attr(href), chapter)}</style></head><body>"
+                + "<nav><a href=\"#missing\">Missing</a> <a href=\"other.html#c1\">Ext</a> "
+                + "<a href=\"#c1\">Ok</a></nav>"
+                + "<p>See <a class=ch href=\"#c1\">ChapterRef</a></p>"
+                + "<h2 id=c1>Body</h2></body></html>");
+        String text = pdf.text();
+        assertTrue(text.contains("Missing 0"), text);
+        assertTrue(text.contains("Ext 0"), text);
+        assertTrue(text.contains("ChapterRef 0"), text);
+        assertTrue(text.contains("Ok 1"), text);
+        assertTrue(pdf.warnings().contains(HtmlDocument.TARGET_COUNTER_WARNING), pdf.warnings().toString());
+    }
+
+    @Test
+    void targetCounterPagesSettleWhenFillingThemMovesTheTargets() throws IOException {
+        // Filling in the numbers widens contents lines for chapters on two-digit pages; with the filler
+        // above the contents, that extra line pushes every chapter one page later than the first layout
+        // recorded (their numbers were all one too small), so a single second layout is not enough.
+        StringBuilder html = new StringBuilder("<html><head><style>@page{size:600pt 400pt;margin:30pt}"
+                + "body{font-family:monospace;font-size:20pt}p{margin:0}"
+                + "h2{margin:0;page-break-before:always;font-size:20pt}"
+                + "nav a::after{content:' ' target-counter(attr(href), page)}</style></head><body>");
+        html.append("<p>filler</p>".repeat(12));
+        html.append("<nav><ol>");
+        for (int c = 1; c <= 12; c++) {
+            html.append("<li><a href=\"#c").append(c).append("\">Chapter ").append(c).append(" ")
+                    .append("x".repeat(26)).append("</a></li>");
+        }
+        html.append("</ol></nav>");
+        for (int c = 1; c <= 12; c++) {
+            html.append("<h2 id=c").append(c).append(">HEAD").append(c).append("</h2><p>text</p>");
+        }
+        Pdf pdf = convert("tcsettle", html.append("</body></html>").toString());
+        for (int c = 1; c <= 12; c++) {
+            int heading = pageOf(pdf, java.util.regex.Pattern.compile("HEAD" + c + "\\b"));
+            var toc = java.util.regex.Pattern.compile("Chapter " + c + " x+\\s*(\\d+)").matcher(pdf.text());
+            assertTrue(toc.find(), "contents entry for chapter " + c + " in " + pdf.text());
+            assertEquals(heading, Integer.parseInt(toc.group(1)),
+                    "chapter " + c + " contents page in " + pdf.text());
+        }
+        assertFalse(String.join(" ", pdf.warnings()).contains("kept moving"), pdf.warnings().toString());
+    }
+
+    @Test
+    void synthTargetCounterFixturePrintsThePagesOfItsHeadings() throws Exception {
+        var input = getClass().getResource("/synth/target-counter/input.html");
+        assertTrue(input != null, "synth target-counter fixture is missing");
+        Pdf pdf = convert("tcsynth", Files.readString(Path.of(input.toURI()), StandardCharsets.UTF_8));
+        assertSynth(pdf.pageTexts());
+        var output = getClass().getResource("/synth/target-counter/output.pdf");
+        assertTrue(output != null, "synth target-counter output is missing");
+        assertSynth(textsOf(Path.of(output.toURI())));
+    }
+
+    private static void assertSynth(List<String> pages) {
+        String first = pages.get(0);
+        assertTrue(first.matches("(?s).*Chapter 1\\s*\\.{3,}\\s*2\\b.*"), first);
+        assertTrue(first.matches("(?s).*Chapter 2\\s*\\.{3,}\\s*3\\b.*"), first);
+        assertTrue(first.matches("(?s).*Named\\s*\\.{3,}\\s*4\\b.*"), first);
+        assertTrue(first.matches("(?s).*Missing\\s*\\.{3,}\\s*0\\b.*"), first);
+        String all = String.join("\n", pages).replaceAll("\\s+", " ");
+        assertTrue(all.contains("See Chapter 2 (page 3)"), all);
+        assertTrue(pages.get(1).contains("Chapter 1 body"), pages.toString());
+        assertTrue(pages.get(2).contains("Chapter 2 body"), pages.toString());
+        assertTrue(pages.get(3).contains("Named body"), pages.toString());
+    }
+
     private static int pageOf(Pdf pdf, String text) {
         for (int i = 0; i < pdf.pages(); i++) {
             if (pdf.pageTexts().get(i).contains(text)) {
+                return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    private static int pageOf(Pdf pdf, java.util.regex.Pattern text) {
+        for (int i = 0; i < pdf.pages(); i++) {
+            if (text.matcher(pdf.pageTexts().get(i)).find()) {
                 return i + 1;
             }
         }

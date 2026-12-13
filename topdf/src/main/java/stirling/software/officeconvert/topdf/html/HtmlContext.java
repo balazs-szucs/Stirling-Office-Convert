@@ -362,7 +362,9 @@ final class HtmlContext {
 
     String bookmarkFor(Element e) {
         String mark = generated.marks().get(e);
-        String id = e.id();
+        // a fragment resolves to an id, or to an <a name> (as in Flow.anchorAt); both are destinations
+        String id = !e.id().isEmpty() ? e.id()
+                : e.normalName().equals("a") ? e.attr("name").strip() : "";
         boolean target = !id.isEmpty() && generated.targets().contains(id);
         if (mark != null) {
             if (target) {

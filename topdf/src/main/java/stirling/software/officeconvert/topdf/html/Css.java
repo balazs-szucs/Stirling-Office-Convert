@@ -233,8 +233,15 @@ final class Css {
                 continue;
             }
             if (lower.contains("url(") || lower.contains("image-set(")) {
-                // a picture is never loaded: a background only notes that one was there, anything else is dropped
-                if (!name.equals("background") && !name.equals("background-image")) {
+                // a picture is never loaded: a background only notes that one was there, anything else is dropped.
+                // target-counter(url(#id), page) is a local fragment reference, not a picture, so it is kept;
+                // generated content only reads the fragment and never loads the reference.
+                if (!name.equals("background") && !name.equals("background-image")
+                        && !(name.equals("content") && lower.contains("target-counter("))) {
+                    continue;
+                }
+                if (name.equals("content")) {
+                    out.put(important ? IMPORTANT_MARK + name : name, value);
                     continue;
                 }
                 String url = firstUrl(value);

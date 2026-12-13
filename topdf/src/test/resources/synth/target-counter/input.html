@@ -1,0 +1,19 @@
+<html><head><style>
+h2 { page-break-before: always; }
+nav a::after { content: leader('.') target-counter(attr(href), page); }
+.urlref::after { content: ' (page ' target-counter(url(#c2), page) ')'; }
+</style></head><body>
+<h1>Guide</h1>
+<nav><ol>
+<li><a href="#c1">Chapter 1</a></li>
+<li><a href="#c2">Chapter 2</a></li>
+<li><a href="#named">Named</a></li>
+<li><a href="#missing">Missing</a></li>
+</ol></nav>
+<h2 id="c1">Chapter 1 body</h2>
+<p class="urlref">See Chapter 2</p>
+<h2 id="c2">Chapter 2 body</h2>
+<p>Chapter 2 text.</p>
+<a name="named"></a><h2>Named body</h2>
+<p>Named text.</p>
+</body></html>

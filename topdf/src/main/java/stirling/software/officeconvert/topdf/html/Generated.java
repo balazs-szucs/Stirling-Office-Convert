@@ -49,11 +49,16 @@ final class Generated {
             + " running string names were kept: the document sets more";
 
     record Result(Set<String> targets, Map<Element, String> marks, Map<String, String[]> strings,
-            boolean droppedStrings) {
+            boolean droppedStrings, boolean unresolvedTargets) {
         static final Result NONE = new Result(Set.of(), Map.of(), Map.of());
 
         Result(Set<String> targets, Map<Element, String> marks, Map<String, String[]> strings) {
-            this(targets, marks, strings, false);
+            this(targets, marks, strings, false, false);
+        }
+
+        Result(Set<String> targets, Map<Element, String> marks, Map<String, String[]> strings,
+                boolean droppedStrings) {
+            this(targets, marks, strings, droppedStrings, false);
         }
     }
 
@@ -85,8 +90,19 @@ final class Generated {
                 walk.exit(stack.pop());
             }
         }
+        if (!walk.targets.isEmpty() && !walk.exhausted()) {
+            // a fragment with no element of that id and no <a name> of that name can never get a page;
+            // one scan of the anchors, however many target-counter() references there are
+            Set<String> named = namedAnchors(doc);
+            for (String id : walk.targets) {
+                if (!targetExists(doc, id, named)) {
+                    walk.unresolvedTargets = true;
+                    break;
+                }
+            }
+        }
         if (walk.pending.isEmpty() && walk.marks.isEmpty()) {
-            return new Result(walk.targets, Map.of(), Map.of(), walk.droppedStrings);
+            return new Result(walk.targets, Map.of(), Map.of(), walk.droppedStrings, walk.unresolvedTargets);
         }
         for (Element e : doc.getAllElements()) {
             cascade.match(e);
@@ -102,7 +118,7 @@ final class Generated {
                 p.element().appendChild(p.span());
             }
         }
-        return new Result(walk.targets, walk.marks, walk.stringValues, walk.droppedStrings);
+        return new Result(walk.targets, walk.marks, walk.stringValues, walk.droppedStrings, walk.unresolvedTargets);
     }
 
     private static final class Walk {
@@ -119,6 +135,8 @@ final class Generated {
         final Map<String, String[]> stringValues = new LinkedHashMap<>();
         final Set<String> stringNames = new HashSet<>();
         boolean droppedStrings;
+        boolean unresolvedTargets;
+        final boolean[] unresolvedFlag = new boolean[1];
         final Map<Element, Map<String, String>> afters = new IdentityHashMap<>();
         final Map<Element, Map<String, String>> declared = new IdentityHashMap<>();
         long work;
@@ -172,7 +190,8 @@ final class Generated {
                 }
             }
             if (before != null) {
-                Element span = build(before, true, e, pages, targets, counters);
+                Element span = build(before, true, e, pages, targets, counters, unresolvedFlag);
+                unresolvedTargets |= unresolvedFlag[0];
                 if (span != null) {
                     pending.add(new Pending(e, span, before, true));
                     boxes++;
@@ -187,7 +206,8 @@ final class Generated {
             Map<String, String> after = afters.remove(e);
             Element afterSpan = null;
             if (after != null) {
-                afterSpan = build(after, false, e, pages, targets, counters);
+                afterSpan = build(after, false, e, pages, targets, counters, unresolvedFlag);
+                unresolvedTargets |= unresolvedFlag[0];
                 if (afterSpan != null) {
                     pending.add(new Pending(e, afterSpan, after, false));
                     boxes++;
@@ -301,7 +321,7 @@ final class Generated {
     }
 
     private static Element build(Map<String, String> d, boolean first, Element e, Map<String, Integer> pages,
-            Set<String> targets, Counters counters) {
+            Set<String> targets, Counters counters, boolean[] unresolved) {
         String increment = d.containsKey(Css.IMPORTANT_MARK + "counter-increment")
                 ? d.get(Css.IMPORTANT_MARK + "counter-increment") : d.get("counter-increment");
         String reset = d.containsKey(Css.IMPORTANT_MARK + "counter-reset")
@@ -315,11 +335,16 @@ final class Generated {
             return null;
         }
         Element span = new Element("span").attr("data-oc-generated", first ? "before" : "after");
-        return content(span, content, e, pages, targets, counters) ? span : null;
+        return content(span, content, e, pages, targets, counters, unresolved) ? span : null;
     }
 
     static boolean content(Element span, String value, Element owner, Map<String, Integer> pages, Set<String> targets,
             Counters counters) {
+        return content(span, value, owner, pages, targets, counters, new boolean[1]);
+    }
+
+    static boolean content(Element span, String value, Element owner, Map<String, Integer> pages, Set<String> targets,
+            Counters counters, boolean[] unresolved) {
         String v = value.strip();
         String lower = v.toLowerCase(Locale.ROOT);
         if (lower.equals("none") || lower.equals("normal")) {
@@ -380,7 +405,7 @@ final class Generated {
                         }
                     }
                     case "target-counter" -> {
-                        String page = target(args, owner, pages, targets);
+                        String page = target(args, owner, pages, targets, unresolved);
                         if (page != null) {
                             text.append(page);
                         }
@@ -403,35 +428,59 @@ final class Generated {
         }
     }
 
-    private static String target(String args, Element owner, Map<String, Integer> pages, Set<String> targets) {
-        if (args == null) {
-            return null;
-        }
-        List<String> parts = Css.splitTopLevel(args, ',');
+    // The page is only known on a second layout (see HtmlInput), so an unknown page shows the cached
+    // marker 0 for now; a reference that can never resolve (another file, a counter other than page, or
+    // no fragment) also shows 0, flags unresolved, and is reported as HtmlDocument.TARGET_COUNTER_WARNING.
+    private static String target(String args, Element owner, Map<String, Integer> pages, Set<String> targets,
+            boolean[] unresolved) {
+        List<String> parts = args == null ? List.of() : Css.splitTopLevel(args, ',');
+        String style = parts.size() > 2 ? parts.get(2).strip() : "decimal";
         if (parts.size() < 2 || !parts.get(1).strip().equalsIgnoreCase("page")) {
-            return null;
+            unresolved[0] = true;
+            return formatted(0, style);
         }
         String ref = parts.get(0).strip();
         String href;
         if (ref.regionMatches(true, 0, "attr(", 0, 5) && ref.endsWith(")")) {
             href = owner.attr(ref.substring(5, ref.length() - 1).strip());
         } else if (ref.regionMatches(true, 0, "url(", 0, 4) || ref.startsWith("\"") || ref.startsWith("'")) {
-            href = ref.startsWith("url(") ? Css.firstUrl(ref) : ref.substring(1, Math.max(1, ref.length() - 1));
+            href = ref.regionMatches(true, 0, "url(", 0, 4) ? Css.firstUrl(ref)
+                    : unescape(ref.substring(1, Math.max(1, ref.length() - 1)));
         } else {
-            return null;
+            unresolved[0] = true;
+            return formatted(0, style);
         }
-        if (href == null) {
-            return null;
-        }
+        href = href == null ? "" : href.strip();
         int hash = href.indexOf('#');
-        String id = hash < 0 ? null : href.substring(hash + 1);
-        if (id == null || id.isEmpty() || id.length() > 200) {
-            return null;
+        if (hash != 0) {
+            // no fragment, or a path before it: the target is not in this document
+            unresolved[0] = true;
+            return formatted(0, style);
+        }
+        String id = HtmlRefs.percentDecoded(href.substring(hash + 1));
+        if (id.isEmpty() || id.length() > 200) {
+            unresolved[0] = true;
+            return formatted(0, style);
         }
         targets.add(id);
         Integer page = pages.get(id);
         int n = page == null ? 0 : page;
-        return formatted(n, parts.size() > 2 ? parts.get(2).strip() : "decimal");
+        return formatted(n, style);
+    }
+
+    static boolean targetExists(Document doc, String id, Set<String> namedAnchors) {
+        return doc.getElementById(id) != null || namedAnchors.contains(id);
+    }
+
+    static Set<String> namedAnchors(Document doc) {
+        Set<String> names = new HashSet<>();
+        for (Element a : doc.getElementsByTag("a")) {
+            String name = a.attr("name");
+            if (!name.isEmpty()) {
+                names.add(name);
+            }
+        }
+        return names;
     }
 
     private static String formatted(int n, String style) {
