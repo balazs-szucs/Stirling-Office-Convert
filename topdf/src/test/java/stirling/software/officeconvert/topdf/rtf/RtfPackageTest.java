@@ -521,6 +521,17 @@ class RtfPackageTest {
     }
 
     @Test
+    void gb18030FourByteSequencesSurviveCp936() throws IOException {
+        String head936 = "{\\rtf1\\ansi\\ansicpg936{\\fonttbl{\\f0\\fcharset0 Calibri;}{\\f4\\fnil\\fcharset134 SimSun;}}";
+        // \'95\'32\'82\'36 is U+20000 in GB18030; \'c4\'e3 is GBK for U+4F60.
+        String b = convert(head936 + "\\pard\\f4 \\'95\\'32\\'82\\'36\\'c4\\'e3\\par}").body();
+        assertTrue(b.contains("\uD840\uDC00"), b);
+        assertTrue(b.contains("\u4f60"), b);
+        String gbk = convert(head936 + "\\pard\\f4 \\'c4\\'e3\\'ba\\'c3\\par}").body();
+        assertTrue(gbk.contains("\u4f60\u597d"), gbk);
+    }
+
+    @Test
     void aLongDoubleByteRunIsNotSplitBetweenLeadAndTrailBytes() throws IOException {
         String head = "{\\rtf1\\ansi\\ansicpg950{\\fonttbl{\\f0\\fcharset0 Calibri;}{\\f14\\fcharset136 PMingLiU;}}";
         String b = convert(head + "\\pard\\loch\\f0\\hich\\af0\\dbch\\af14 x" + "\\'bc\\'d0".repeat(40_000)

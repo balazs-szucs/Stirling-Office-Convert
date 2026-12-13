@@ -255,6 +255,14 @@ class LotusTest {
     }
 
     @Test
+    void lmbcsChineseGroupKeepsGb18030ExtensionCharacters() throws IOException {
+        byte[] text = {'\'', 0x13, (byte) 0x95, 0x32, (byte) 0x82, 0x36, 0x13, (byte) 0xC4, (byte) 0xE3, 0};
+        Grid g = release3("gb18030.wk3", text);
+        assertEquals("\uD840\uDC00\u4f60", g.get(0, 0).value());
+        assertTrue(g.warnings().isEmpty(), g.warnings().toString());
+    }
+
+    @Test
     void unreadableDoubleByteTextIsReportedLost() throws IOException {
         byte[] text = {'\'', 'x', 0x10, (byte) 0x85, (byte) 0x40, 0};
         Grid g = release3("lost.wk3", text);

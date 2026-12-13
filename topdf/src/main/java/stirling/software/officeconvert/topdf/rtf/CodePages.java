@@ -58,7 +58,7 @@ final class CodePages {
             case 866 -> "IBM866";
             case 874 -> "x-windows-874";
             case 932 -> "windows-31j";
-            case 936 -> "GBK";
+            case 936 -> "GB18030"; // CP936 producers emit GB18030 four-byte sequences for extension characters.
             case 949 -> "x-windows-949";
             case 950 -> "x-windows-950";
             case 1200 -> "UTF-16LE";

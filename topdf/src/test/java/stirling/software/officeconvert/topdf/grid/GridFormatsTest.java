@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -127,6 +128,19 @@ class GridFormatsTest {
         assertEquals("second", g.get(1, 1).value());
         assertEquals("third", g.get(1, 2).value());
         assertTrue(g.warnings().isEmpty(), g.warnings().toString());
+    }
+
+    @Test
+    void gbkDriverFieldsKeepGb18030ExtensionCharacters() throws IOException {
+        byte[] text = "\uD840\uDC00\u4f60".getBytes(Charset.forName("GB18030"));
+        byte[] r = new byte[10];
+        System.arraycopy(text, 0, r, 0, text.length);
+        java.util.Arrays.fill(r, text.length, r.length, (byte) ' ');
+        Path in = dbf("gb18030.dbf", new Object[][] {{"NOTE", 'C', 10, 0}}, r);
+        byte[] b = Files.readAllBytes(in);
+        b[29] = 0x4D;
+        Grid g = Dbf.read(Files.write(in, b));
+        assertEquals("\uD840\uDC00\u4f60", g.get(1, 0).value());
     }
 
     @Test

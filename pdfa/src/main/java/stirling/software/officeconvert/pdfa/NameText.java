@@ -10,7 +10,9 @@ import java.util.List;
 
 final class NameText {
 
-    private static final List<String> LEGACY = List.of("x-windows-949", "GBK", "Shift_JIS", "Big5");
+    // GB18030 last: it only rescues names the other code pages cannot read at all, namely the
+    // four-byte sequences for characters outside the BMP, whose digit bytes no trail byte allows.
+    private static final List<String> LEGACY = List.of("x-windows-949", "GBK", "Shift_JIS", "Big5", "GB18030");
 
     private NameText() {}
 

@@ -29,6 +29,14 @@ class MimeTest {
     }
 
     @Test
+    void gbkLabelsDecodeGb18030FourByteSequences() {
+        byte[] b = "A\uD840\uDC00\u4f60".getBytes(java.nio.charset.Charset.forName("GB18030"));
+        assertEquals("A\uD840\uDC00\u4f60", MailCharsets.decode(b, "gbk"));
+        assertEquals("A\uD840\uDC00\u4f60", MailCharsets.decode(b, "cp936"));
+        assertEquals("A\uD840\uDC00\u4f60", MailCharsets.decode(b, "gb18030"));
+    }
+
+    @Test
     void plainTextTabsStopEveryEightColumns() {
         assertEquals("a       b\n        c\nabcdefgh        d", MailPage.expandTabs("a\tb\n\tc\nabcdefgh\td"));
         assertEquals("no tabs", MailPage.expandTabs("no tabs"));

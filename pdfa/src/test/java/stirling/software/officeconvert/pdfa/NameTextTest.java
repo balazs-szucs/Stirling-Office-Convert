@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
@@ -20,5 +21,12 @@ class NameTextTest {
         assertEquals("Cafe", NameText.repair(cafe));
         assertTrue(NameText.accepted("한컴 240".getBytes(StandardCharsets.UTF_8)));
         assertTrue(NameText.accepted("Helvetica".getBytes(StandardCharsets.US_ASCII)));
+    }
+
+    @Test
+    void gb18030FourByteNamesKeepTheirExtensionCharacters() {
+        byte[] gb18030 = "𠀀240".getBytes(Charset.forName("GB18030"));
+        assertFalse(NameText.accepted(gb18030));
+        assertEquals("𠀀240", NameText.repair(gb18030));
     }
 }

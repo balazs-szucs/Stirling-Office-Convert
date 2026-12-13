@@ -169,6 +169,19 @@ class Biff5Test {
     }
 
     @Test
+    void cp936TextKeepsGb18030ExtensionCharacters() {
+        Text t = new Text();
+        t.codePage(936);
+        assertEquals("A\uD840\uDC00\u4f60",
+                t.decode("A\uD840\uDC00\u4f60".getBytes(Charset.forName("GB18030"))));
+        assertEquals("\u4f60\u597d", t.decode("\u4f60\u597d".getBytes(Charset.forName("GBK"))));
+        Text wide = new Text();
+        wide.codePage(54936);
+        assertEquals("A\uD840\uDC00\u4f60",
+                wide.decode("A\uD840\uDC00\u4f60".getBytes(Charset.forName("GB18030"))));
+    }
+
+    @Test
     void aBareBiff5StreamAndLandscapeSetupAreRead() throws IOException {
         assertTrue(convert("wide.xls", workbook(true, "")).contains("Quarterly ledger"));
     }

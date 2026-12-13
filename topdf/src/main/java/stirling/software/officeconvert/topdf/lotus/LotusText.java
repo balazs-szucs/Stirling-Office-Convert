@@ -70,13 +70,13 @@ final class LotusText {
     private static int doubleByte(byte[] d, int i, int stop, StringBuilder b, Runnable lost) {
         int c = d[i] & 0xFF;
         boolean single = i + 2 < stop && (d[i + 1] & 0xFF) == c;
-        int length = single ? 1 : 2;
         int at = single ? i + 2 : i + 1;
+        Charset cs = group(c);
+        int length = single ? 1 : fourByte(d, at, stop, cs) ? 4 : 2;
         if (at + length > stop) {
             lost.run();
             return stop;
         }
-        Charset cs = group(c);
         String s = cs == null ? "" : new String(d, at, length, cs);
         if (s.isEmpty() || s.indexOf('\uFFFD') >= 0) {
             lost.run();
@@ -84,6 +84,23 @@ final class LotusText {
             b.append(s);
         }
         return at + length;
+    }
+
+    // A GB18030 four-byte sequence: lead, digit, lead, digit. No GBK trail byte is a digit, so
+    // this shape cannot be a two-byte character of the same group.
+    private static boolean fourByte(byte[] d, int at, int stop, Charset cs) {
+        return cs != null && cs.name().equals("GB18030") && at + 3 < stop
+                && lead(d[at]) && digit(d[at + 1]) && lead(d[at + 2]) && digit(d[at + 3]);
+    }
+
+    private static boolean lead(byte b) {
+        int v = b & 0xFF;
+        return v >= 0x81 && v <= 0xFE;
+    }
+
+    private static boolean digit(byte b) {
+        int v = b & 0xFF;
+        return v >= 0x30 && v <= 0x39;
     }
 
     private static Charset group(int g) {
@@ -99,7 +116,7 @@ final class LotusText {
             case 0x10 -> "MS932";
             case 0x11 -> "MS949";
             case 0x12 -> "MS950";
-            case 0x13 -> "GBK";
+            case 0x13 -> "GB18030"; // Simplified Chinese group; producers emit GB18030 four-byte sequences.
             default -> null;
         };
         try {

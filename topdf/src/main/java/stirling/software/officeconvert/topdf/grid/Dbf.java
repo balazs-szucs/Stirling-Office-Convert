@@ -221,7 +221,7 @@ public final class Dbf {
             case 0x66 -> "IBM865";
             case 0x67 -> "IBM861";
             case 0x13, 0x7B -> "MS932";
-            case 0x4D, 0x7A -> "GBK";
+            case 0x4D, 0x7A -> "GB18030"; // These drivers' producers emit GB18030 four-byte sequences.
             case 0x4E, 0x79 -> "MS949";
             case 0x4F, 0x78 -> "Big5";
             case 0x7D -> "windows-1255";

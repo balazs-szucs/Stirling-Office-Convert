@@ -15,7 +15,7 @@ final class Text {
             case 0x8000, 10000 -> "x-MacRoman";
             case 0x8001 -> "windows-1252";
             case 932 -> "MS932";
-            case 936 -> "GBK";
+            case 936, 54936 -> "GB18030"; // CP936 producers emit GB18030 four-byte sequences.
             case 949 -> "MS949";
             case 950 -> "Big5";
             default -> cp >= 1250 && cp <= 1258 ? "windows-" + cp : cp > 0 ? "Cp" + cp : null;
