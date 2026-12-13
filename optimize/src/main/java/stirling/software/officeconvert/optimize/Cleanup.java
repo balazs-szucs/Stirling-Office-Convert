@@ -55,26 +55,35 @@ final class Cleanup {
                 usage = scan(source, index, c.streams(), budget);
                 scanned.put(streams, usage);
             }
-            Resolver.Found r = c.resources() == null ? null : resolver.find(c.resources());
-            if (r == null || !(r.value() instanceof COSDictionary res)) {
+            List<Resolver.Found> found = new ArrayList<>();
+            for (Roles.Loc resLoc : c.resources()) {
+                Resolver.Found r = resolver.find(resLoc);
+                if (r != null && r.value() instanceof COSDictionary) {
+                    found.add(r);
+                }
+            }
+            if (found.isEmpty()) {
                 if (!usage.complete() || usage.any()) {
                     return Map.of();
                 }
                 continue;
             }
-            known.add(r.loc());
-            for (Content.Category category : Content.Category.values()) {
-                Sub sub = sub(resolver, index, r.loc(), res, category.key);
-                if (sub == null) {
-                    continue;
+            for (Resolver.Found r : found) {
+                COSDictionary res = (COSDictionary) r.value();
+                known.add(r.loc());
+                for (Content.Category category : Content.Category.values()) {
+                    Sub sub = sub(resolver, index, r.loc(), res, category.key);
+                    if (sub == null) {
+                        continue;
+                    }
+                    subs.put(sub.loc, sub.dict);
+                    Content.Category previous = categories.putIfAbsent(sub.loc, category);
+                    if (previous != null && previous != category || !usage.complete()) {
+                        unsafe.add(sub.loc);
+                    }
+                    used.computeIfAbsent(sub.loc, k -> new HashSet<>())
+                            .addAll(usage.names().getOrDefault(category, Set.of()));
                 }
-                subs.put(sub.loc, sub.dict);
-                Content.Category previous = categories.putIfAbsent(sub.loc, category);
-                if (previous != null && previous != category || !usage.complete()) {
-                    unsafe.add(sub.loc);
-                }
-                used.computeIfAbsent(sub.loc, k -> new HashSet<>())
-                        .addAll(usage.names().getOrDefault(category, Set.of()));
             }
         }
         List<Roles.Loc> outside = new ArrayList<>();

@@ -44,7 +44,12 @@ final class Roles {
         }
     }
 
-    record Context(int[] streams, Loc resources) {}
+    // Resources is a fallback chain: the stream's own resources first when it has
+    // any, otherwise the page resources and, for widget appearances, the AcroForm
+    // defaults after them (later entries overlay earlier ones for name lookup).
+    record Context(int[] streams, List<Loc> resources) {}
+
+    private record Appearance(Loc annot, Loc ap, boolean widget) {}
 
     private record Page(Loc kids, Loc contents, Loc resources, boolean leaf, boolean typed) {}
 
@@ -89,7 +94,13 @@ final class Roles {
 
     private final List<Type3> type3 = new ArrayList<>();
 
-    private final List<Loc> appearances = new ArrayList<>();
+    private final List<Appearance> appearances = new ArrayList<>();
+
+    private final Map<Integer, Loc> pageResourceOf = new HashMap<>();
+
+    private final Map<Loc, Loc> annotPageResources = new HashMap<>();
+
+    private final Set<Integer> appearanceStreams = new HashSet<>();
 
     final Set<Integer> indirect = new HashSet<>();
 
@@ -240,7 +251,7 @@ final class Roles {
             if (ap.path.length == 0) {
                 indirect.add(ap.holder);
             }
-            appearances.add(ap);
+            appearances.add(new Appearance(at, ap, COSName.WIDGET.equals(d.getCOSName(COSName.SUBTYPE))));
         }
     }
 
@@ -249,9 +260,6 @@ final class Roles {
         Resolver.Found top = r.find(pagesLoc);
         if (top != null && top.loc().path.length == 0) {
             walkPages(r, top.loc().holder);
-        }
-        for (int f : forms) {
-            context(f, streamResources.get(f));
         }
         for (Type3 t : type3) {
             Resolver.Found procs = t.charProcs == null ? null : r.find(t.charProcs);
@@ -263,17 +271,28 @@ final class Roles {
                 }
             }
         }
-        for (Loc ap : appearances) {
-            Resolver.Found found = r.find(ap);
+        Loc dr = null;
+        boolean drChecked = false;
+        for (Appearance appearance : appearances) {
+            Resolver.Found found = r.find(appearance.ap());
             if (found == null || !(found.value() instanceof COSDictionary d)) {
                 continue;
+            }
+            Loc pageRes = annotResources(r, appearance.annot());
+            if (!drChecked) {
+                drChecked = true;
+                Loc candidate = new Loc(root, new Object[] {COSName.ACRO_FORM, COSName.DR});
+                Resolver.Found drFound = r.find(candidate);
+                if (drFound != null && drFound.value() instanceof COSDictionary) {
+                    dr = drFound.loc();
+                }
             }
             for (COSName key : List.of(COSName.N, COSName.R, COSName.D)) {
                 COSBase v = d.getItem(key);
                 if (v instanceof COSObject o && o.getKey() != null) {
                     int id = index.id(o.getKey());
                     if (index.kind(id) == Index.STREAM) {
-                        appearance(id);
+                        appearance(id, pageRes, appearance.widget() ? dr : null);
                         continue;
                     }
                     indirect.add(id);
@@ -284,23 +303,68 @@ final class Roles {
                         if (state instanceof COSObject so && so.getKey() != null) {
                             int sid = index.id(so.getKey());
                             if (index.kind(sid) == Index.STREAM) {
-                                appearance(sid);
+                                appearance(sid, pageRes, appearance.widget() ? dr : null);
                             }
                         }
                     }
                 }
             }
         }
+        // Appearance streams are /Form XObjects too; they were registered above
+        // with their fallback chain, so only forms not drawn as appearances get
+        // their own context here.
+        for (int f : forms) {
+            if (!appearanceStreams.contains(f)) {
+                context(f, streamResources.get(f));
+            }
+        }
     }
 
-    private void appearance(int stream) {
+    // Effective resources of the page an annotation belongs to: its /Annots
+    // membership when the page walk saw it, else its /P reference.
+    private Loc annotResources(Resolver r, Loc annot) throws IOException {
+        Loc inAnnots = annotPageResources.get(annot);
+        if (inAnnots != null) {
+            return inAnnots;
+        }
+        Resolver.Found found = r.find(annot);
+        if (found != null && found.value() instanceof COSDictionary d
+                && d.getItem(COSName.P) instanceof COSObject o && o.getKey() != null) {
+            return pageResourceOf.get(index.id(o.getKey()));
+        }
+        return null;
+    }
+
+    private void appearance(int stream, Loc pageResources, Loc dr) {
         drawnElsewhere.add(stream);
         if (!content.contains(stream)) {
-            context(stream, streamResources.get(stream));
+            appearanceStreams.add(stream);
+            Loc own = streamResources.get(stream);
+            List<Loc> chain;
+            if (own != null) {
+                chain = List.of(own);
+            } else {
+                // An appearance without resources resolves names through the page's
+                // resources; a widget's through the AcroForm defaults on top of those.
+                List<Loc> fallback = new ArrayList<>(2);
+                if (pageResources != null) {
+                    fallback.add(pageResources);
+                }
+                if (dr != null) {
+                    fallback.add(dr);
+                }
+                chain = List.copyOf(fallback);
+            }
+            context(stream, chain);
         }
     }
 
     private void context(int stream, Loc resources) {
+        drawnElsewhere.add(stream);
+        pageContext(stream, resources == null ? List.of() : List.of(resources));
+    }
+
+    private void context(int stream, List<Loc> resources) {
         drawnElsewhere.add(stream);
         pageContext(stream, resources);
     }
@@ -310,6 +374,10 @@ final class Roles {
     }
 
     private void pageContext(int stream, Loc resources) {
+        pageContext(stream, resources == null ? List.of() : List.of(resources));
+    }
+
+    private void pageContext(int stream, List<Loc> resources) {
         if (index.kind(stream) != Index.STREAM) {
             return;
         }
@@ -345,6 +413,18 @@ final class Roles {
                 continue;
             }
             Loc pageRes = res == none ? null : res;
+            if (pageRes != null) {
+                pageResourceOf.put(node, pageRes);
+                Resolver.Found annots = r.find(new Loc(node, new Object[] {COSName.ANNOTS}));
+                if (annots != null && annots.value() instanceof COSArray a) {
+                    for (int i = 0; i < a.size(); i++) {
+                        Loc annot = a.get(i) instanceof COSObject o && o.getKey() != null
+                                ? new Loc(index.id(o.getKey()), HERE)
+                                : annots.loc().child(i);
+                        annotPageResources.put(annot, pageRes);
+                    }
+                }
+            }
             Resolver.Found contents = p.contents == null ? null : r.find(p.contents);
             if (contents == null) {
                 continue;
@@ -366,7 +446,8 @@ final class Roles {
                     }
                 }
                 if (whole && streams.length > 0) {
-                    contexts.add(new Context(streams, pageRes));
+                    contexts.add(new Context(streams,
+                            pageRes == null ? List.of() : List.of(pageRes)));
                 }
             }
         }

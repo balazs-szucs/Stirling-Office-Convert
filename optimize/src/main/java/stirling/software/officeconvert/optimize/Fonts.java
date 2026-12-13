@@ -148,14 +148,21 @@ final class Fonts {
             if ((++count & 63) == 0) {
                 PdfFiles.stopIfInterrupted();
             }
-            Resolver.Found r = c.resources() == null ? null : resolver.find(c.resources());
-            COSDictionary res = r != null && r.value() instanceof COSDictionary d ? d : null;
-            Cleanup.Sub sub = null;
-            if (res != null) {
-                known.add(r.loc());
-                sub = Cleanup.sub(resolver, index, r.loc(), res, COSName.FONT);
+            List<COSDictionary> dicts = new ArrayList<>();
+            Map<COSName, Integer> names = new HashMap<>();
+            List<Cleanup.Sub> found = new ArrayList<>();
+            for (Roles.Loc resLoc : c.resources()) {
+                Resolver.Found r = resolver.find(resLoc);
+                if (r != null && r.value() instanceof COSDictionary res) {
+                    dicts.add(res);
+                    known.add(r.loc());
+                    Cleanup.Sub sub = Cleanup.sub(resolver, index, r.loc(), res, COSName.FONT);
+                    if (sub != null) {
+                        found.add(sub);
+                        names.putAll(names(sub));
+                    }
+                }
             }
-            Map<COSName, Integer> names = sub == null ? Map.of() : names(sub);
             byte[] data = Cleanup.content(source, index, c.streams(), budget);
             if (data == null) {
                 return null;
@@ -165,11 +172,11 @@ final class Fonts {
                 Integer id = names.get(name);
                 return id != null && record(id, text);
             }, states);
-            if (!read || setsFont(res, states)) {
+            if (!read || setsFont(dicts, states)) {
                 return null;
             }
-            if (sub != null) {
-                subs.putIfAbsent(sub.loc(), names);
+            for (Cleanup.Sub sub : found) {
+                subs.putIfAbsent(sub.loc(), names(sub));
             }
         }
         List<Roles.Loc> outside = new ArrayList<>();
@@ -212,15 +219,21 @@ final class Fonts {
         return names;
     }
 
-    private static boolean setsFont(COSDictionary res, Set<COSName> states) {
+    private static boolean setsFont(List<COSDictionary> dicts, Set<COSName> states) {
         if (states.isEmpty()) {
             return false;
         }
-        if (res == null || !(res.getDictionaryObject(COSName.EXT_G_STATE) instanceof COSDictionary all)) {
-            return true;
-        }
         for (COSName name : states) {
-            if (!(all.getDictionaryObject(name) instanceof COSDictionary gs) || gs.containsKey(COSName.FONT)) {
+            boolean defined = false;
+            boolean harmless = true;
+            for (COSDictionary res : dicts) {
+                if (res.getDictionaryObject(COSName.EXT_G_STATE) instanceof COSDictionary all
+                        && all.getDictionaryObject(name) instanceof COSDictionary gs) {
+                    defined = true;
+                    harmless &= !gs.containsKey(COSName.FONT);
+                }
+            }
+            if (!defined || !harmless) {
                 return true;
             }
         }
