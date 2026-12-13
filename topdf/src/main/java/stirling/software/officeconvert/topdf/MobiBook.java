@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.TreeSet;
+import java.util.function.IntPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.DataFormatException;
@@ -35,6 +36,11 @@ final class MobiBook {
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern OTHER_RECINDEX = Pattern.compile("\\b(?:hi|lo)recindex\\s*=\\s*['\"]?\\d*['\"]?",
+            Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern IMG_TAG = Pattern.compile("<img\\b[^<>]*>", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern HIRECINDEX = Pattern.compile("\\bhirecindex\\s*=\\s*['\"]?0*(\\d{1,6})['\"]?",
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern GUIDE_START = Pattern.compile("<guide\\b", Pattern.CASE_INSENSITIVE);
@@ -109,8 +115,9 @@ final class MobiBook {
             }
         }
         byte[] text = MobiText.read(pdb, 0, h);
-        byte[] html = (mobi ? html(text, h.charset()) : plainText(text, h.charset())).getBytes(StandardCharsets.UTF_8);
         int images = h.firstImage();
+        byte[] html = (mobi ? html(text, h.charset(), n -> images >= 0 && pdb.picture(images + n - 1))
+                : plainText(text, h.charset())).getBytes(StandardCharsets.UTF_8);
         HtmlAssets assets = Ebook.assets(reference -> {
             if (reference.equals(Ebook.PAGE)) {
                 return html;
@@ -227,6 +234,10 @@ final class MobiBook {
     static final int MAX_TARGETS = 100_000;
 
     static String html(byte[] text, Charset charset) {
+        return html(text, charset, n -> true);
+    }
+
+    static String html(byte[] text, Charset charset, IntPredicate hiPicture) {
         String raw = new String(text, StandardCharsets.ISO_8859_1);
         TreeSet<Long> positions = new TreeSet<>();
         Matcher m = FILEPOS.matcher(raw);
@@ -272,9 +283,37 @@ final class MobiBook {
         s = MBP.matcher(s).replaceAll("");
         s = BREAK_END.matcher(s).replaceAll("");
         s = LINK.matcher(s).replaceAll("$1href=\"#filepos$2\"");
+        s = hiRes(s, hiPicture);
         s = OTHER_RECINDEX.matcher(s).replaceAll("");
         s = RECINDEX.matcher(s).replaceAll("src=\"images/$1\"");
         return BASE_STYLE + paragraphSizes(fontSizes(s));
+    }
+
+    // MOBI6 hi-res images: hirecindex uses the same first-image-relative numbering as
+    // recindex; when it names a usable picture it wins over recindex (0 or absent too).
+    private static String hiRes(String s, IntPredicate hiPicture) {
+        Matcher tags = IMG_TAG.matcher(s);
+        StringBuilder out = new StringBuilder(s.length());
+        while (tags.find()) {
+            String tag = tags.group();
+            String replacement = tag;
+            Matcher hi = HIRECINDEX.matcher(tag);
+            if (hi.find()) {
+                long n = Long.parseLong(hi.group(1));
+                if (n > 0 && hiPicture.test((int) n)) {
+                    Matcher rec = RECINDEX.matcher(tag);
+                    if (rec.find()) {
+                        replacement = rec.replaceFirst(Matcher.quoteReplacement("recindex=\"" + n + "\""));
+                    } else {
+                        int end = tag.endsWith("/>") ? tag.length() - 2 : tag.length() - 1;
+                        replacement = tag.substring(0, end) + " src=\"images/" + n + "\"" + tag.substring(end);
+                    }
+                }
+            }
+            tags.appendReplacement(out, Matcher.quoteReplacement(replacement));
+        }
+        tags.appendTail(out);
+        return out.toString();
     }
 
     private static String fontSizes(String s) {
