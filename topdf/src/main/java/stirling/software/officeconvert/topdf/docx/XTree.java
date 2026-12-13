@@ -277,12 +277,41 @@ final class XTree {
                     }
                 }
                 if (ok) {
-                    return k.kids;
+                    return withFallback(k, alternate);
                 }
             } else if (k.is("mc:Fallback")) {
                 return k.kids;
             }
         }
         return List.of();
+    }
+
+    // A fallback picture is kept, marked, behind a drawing the reader understands only in case the
+    // understood form turns out to be an empty placeholder (a SmartArt diagram whose cached shapes
+    // are missing); the docx reader then prefers it over the placeholder and drops it otherwise
+    private static List<XEl> withFallback(XEl choice, XEl alternate) {
+        List<XEl> out = new ArrayList<>(choice.kids);
+        for (XEl k : alternate.kids) {
+            if (k.is("mc:Fallback")) {
+                for (XEl f : k.kids) {
+                    if ((f.is("w:drawing") || f.is("w:pict")) && hasImage(f)) {
+                        out.add(f.withAttr("so:fallback", "1"));
+                    }
+                }
+            }
+        }
+        return out.size() == choice.kids.size() ? choice.kids : out;
+    }
+
+    private static boolean hasImage(XEl e) {
+        if (!e.descendants("v:imagedata").isEmpty()) {
+            return true;
+        }
+        for (XEl blip : e.descendants("a:blip")) {
+            if (blip.attr("r:embed") != null) {
+                return true;
+            }
+        }
+        return false;
     }
 }

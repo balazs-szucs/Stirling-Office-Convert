@@ -40,6 +40,10 @@ final class ContentReader {
 
     private int displayMath = -1;
 
+    // Where the current run's inline items start in its output list, so a marked mc:Fallback
+    // picture can be matched against the drawing its mc:Choice just produced in the same run
+    private int runStart;
+
     static final int MAX_DEPTH = 40;
 
     ContentReader(DocxPackage pkg, String part) {
@@ -646,19 +650,25 @@ final class ContentReader {
 
     private void run(XEl r, List<Inline> out, RunProps paraRun, Inline.Link link) {
         RunProps rp = runProps(r.child("w:rPr"), paraRun);
-        for (XEl k : r.kids) {
-            switch (k.name) {
-                case "w:fldChar" -> fieldChar(k, rp, out, link);
-                case "w:instrText" -> {
-                    if (!fields.isEmpty() && !fields.peek().separated) {
-                        FieldState f = fields.peek();
-                        if (f.instr.length() < 4096) {
-                            f.instr.append(k.text());
+        int saved = runStart;
+        runStart = out.size();
+        try {
+            for (XEl k : r.kids) {
+                switch (k.name) {
+                    case "w:fldChar" -> fieldChar(k, rp, out, link);
+                    case "w:instrText" -> {
+                        if (!fields.isEmpty() && !fields.peek().separated) {
+                            FieldState f = fields.peek();
+                            if (f.instr.length() < 4096) {
+                                f.instr.append(k.text());
+                            }
                         }
                     }
+                    default -> runChild(k, rp, out, link);
                 }
-                default -> runChild(k, rp, out, link);
             }
+        } finally {
+            runStart = saved;
         }
     }
 
@@ -789,18 +799,16 @@ final class ContentReader {
             case "w:separator" -> out.add(new Inline.Break("separator", rp));
             case "w:continuationSeparator" -> out.add(new Inline.Break("continuationSeparator", rp));
             case "w:pgNum" -> out.add(new Inline.Field("PAGE", rp, "", link, null));
-            case "w:drawing" -> {
-                for (XEl d : k.kids) {
-                    Drawing dr = drawings.drawingML(d);
-                    if (dr != null && !dr.hidden) {
-                        out.add(new Inline.Obj(dr, rp, link));
-                    }
-                }
-            }
+            case "w:drawing" -> drawing(k, rp, out, link);
             case "w:pict", "w:object" -> {
                 Drawing dr = drawings.vml(k);
                 if (dr != null && !dr.hidden) {
-                    out.add(new Inline.Obj(dr, rp, link));
+                    Inline.Obj obj = new Inline.Obj(dr, rp, link);
+                    if ("1".equals(k.attr("so:fallback"))) {
+                        fallback(obj, out);
+                    } else {
+                        out.add(obj);
+                    }
                 }
             }
             case "w:ptab" -> out.add(new Inline.PTab(k.attr("alignment", "left"), k.attr("relativeTo", "margin"),
@@ -814,6 +822,90 @@ final class ContentReader {
             default -> {
             }
         }
+    }
+
+    // One frame of a w:drawing, direct or nested inside a fallback's own w:drawing; a diagram
+    // frame also carries its graphicData so its data nodes can be read as a last resort
+    private record Frame(Drawing drawing, boolean nested, XEl diagram) {}
+
+    private void drawing(XEl holder, RunProps rp, List<Inline> out, Inline.Link link) {
+        List<Frame> frames = new ArrayList<>();
+        frames(holder, false, frames, 0);
+        List<Inline.Obj> objs = new ArrayList<>();
+        for (Frame f : frames) {
+            Inline.Obj obj = new Inline.Obj(f.drawing(), rp, link);
+            if (!f.nested() || objs.isEmpty()) {
+                objs.add(obj);
+            } else if (placeholder(objs.get(objs.size() - 1)) && !placeholder(obj)) {
+                // a nested fall-back frame replaces the placeholder its diagram left behind;
+                // after a real frame it would only double the drawing, so it is dropped
+                objs.set(objs.size() - 1, obj);
+            }
+        }
+        for (Frame f : frames) {
+            if (f.diagram() != null && objs.stream().allMatch(ContentReader::placeholder)) {
+                Drawing.Graphic text = drawings.diagramText(f.diagram(), f.drawing().width, f.drawing().height);
+                if (text != null) {
+                    f.drawing().graphic = text;
+                    break;
+                }
+            }
+        }
+        if ("1".equals(holder.attr("so:fallback"))) {
+            for (Inline.Obj obj : objs) {
+                fallback(obj, out);
+            }
+        } else {
+            out.addAll(objs);
+        }
+    }
+
+    private void frames(XEl holder, boolean nested, List<Frame> out, int depth) {
+        if (depth > 16) {
+            if (!holder.kids.isEmpty()) {
+                pkg.leftOut("Drawings nested more than 16 levels deep were left out");
+            }
+            return;
+        }
+        for (XEl k : holder.kids) {
+            if (k.is("wp:inline") || k.is("wp:anchor")) {
+                Drawing dr = drawings.drawingML(k);
+                if (dr != null && !dr.hidden) {
+                    out.add(new Frame(dr, nested, diagramData(k)));
+                }
+            } else if (k.is("w:drawing")) {
+                frames(k, true, out, depth + 1);
+            } else if (k.is("w:pict")) {
+                Drawing dr = drawings.vml(k);
+                if (dr != null && !dr.hidden) {
+                    out.add(new Frame(dr, true, null));
+                }
+            }
+        }
+    }
+
+    private static XEl diagramData(XEl inline) {
+        XEl data = inline.path("a:graphic", "a:graphicData");
+        return data != null && data.attr("uri", "").endsWith("/diagram") ? data : null;
+    }
+
+    // A placeholder, or the diagram text put in its place, which a fallback picture still outranks
+    private static boolean placeholder(Inline obj) {
+        return obj instanceof Inline.Obj o && (o.drawing().graphic instanceof Drawing.Placeholder
+                || o.drawing().graphic instanceof Drawing.DiagramText);
+    }
+
+    // A marked mc:Fallback picture stands in for the placeholder its mc:Choice produced just
+    // before it in this run, and is left out when that drawing is real
+    private void fallback(Inline.Obj obj, List<Inline> out) {
+        int at = out.size() - 1;
+        if (at >= runStart && out.get(at) instanceof Inline.Obj prior) {
+            if (placeholder(prior) && !placeholder(obj)) {
+                out.set(at, obj);
+            }
+            return;
+        }
+        out.add(obj);
     }
 
     private static String preserve(XEl t) {

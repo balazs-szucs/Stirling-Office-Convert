@@ -61,6 +61,15 @@ final class XEl {
         return new XEl(over.name, out.toArray(new String[0]), over.kids, over.text);
     }
 
+    // A copy carrying one extra attribute, used to mark an mc:Fallback kept beside its mc:Choice
+    XEl withAttr(String key, String value) {
+        String[] copy = new String[attrs.length + 2];
+        System.arraycopy(attrs, 0, copy, 0, attrs.length);
+        copy[attrs.length] = key;
+        copy[attrs.length + 1] = value;
+        return new XEl(name, copy, kids, text);
+    }
+
     String val() {
         return attr("val");
     }

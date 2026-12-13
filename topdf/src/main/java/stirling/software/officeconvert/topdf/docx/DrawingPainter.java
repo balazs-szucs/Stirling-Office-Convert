@@ -94,6 +94,7 @@ final class DrawingPainter {
                     ops.add(new Op.Rect(x, y, w, h, null, Stroke.solid(0.5f, PLACEHOLDER)));
                 }
             }
+            case Drawing.DiagramText t -> graphic(t.group(), x, y, w, h, ops, ctx, depth);
         }
     }
 

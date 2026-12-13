@@ -54,6 +54,43 @@ final class SmartArt {
         }
     }
 
+    // Last resort when neither the cached shapes nor a fallback picture can be drawn: the text of
+    // the diagram's data nodes, stacked in the diagram's box instead of an empty placeholder
+    static Drawing.Graphic text(DocxPackage pkg, String part, XEl data, float w, float h) {
+        XEl ids = data.child("dgm:relIds");
+        if (ids == null || w <= 0 || h <= 0) {
+            return null;
+        }
+        try {
+            XEl model = pkg.partXml(pkg.relationship(part, ids.attr("r:dm")));
+            if (model == null) {
+                return null;
+            }
+            List<Block> blocks = new ArrayList<>();
+            int nodes = 0;
+            for (XEl pt : model.descendants("dgm:pt")) {
+                if (++nodes > MAX_SHAPES) {
+                    pkg.leftOut("Part of a SmartArt diagram too large or nested too deeply to draw was left out");
+                    break;
+                }
+                XEl t = pt.child("dgm:t");
+                if (t != null) {
+                    blocks.addAll(ShapeParagraphs.read(t, pkg.theme, Color.BLACK, "minorHAnsi"));
+                }
+            }
+            if (blocks.isEmpty()) {
+                return null;
+            }
+            Drawing.TextBox box = new Drawing.TextBox(blocks, 7.2f, 3.6f, 7.2f, 3.6f, "ctr", false, false, null);
+            Drawing.Shape label = new Drawing.Shape("rect", null, null, null, 0, false, false, box);
+            List<Drawing.Child> children = List.of(new Drawing.Child(label, 0, 0, w, h));
+            return new Drawing.DiagramText(new Drawing.Group(children, 0, false, false, w, h));
+        } catch (IOException | RuntimeException e) {
+            pkg.job.warn("A SmartArt diagram could not be read: " + e.getMessage());
+            return null;
+        }
+    }
+
     private static String drawingId(XEl model) {
         for (XEl e : model.descendants("dsp:dataModelExt")) {
             String id = e.attr("relId");

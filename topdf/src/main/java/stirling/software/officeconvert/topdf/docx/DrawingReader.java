@@ -341,6 +341,12 @@ final class DrawingReader {
         return new DrawingReader(pkg, other, content);
     }
 
+    // The diagram data nodes' text in the diagram's own box, used only when neither the cached
+    // shapes nor a fallback picture could be drawn for the diagram's frame
+    Drawing.Graphic diagramText(XEl data, float w, float h) {
+        return SmartArt.text(pkg, part, data, w, h);
+    }
+
     private Drawing.Graphic shape(XEl wsp, float w, float h) {
         XEl spPr = wsp.child("wps:spPr");
         XEl style = wsp.child("wps:style");

@@ -69,6 +69,10 @@ final class Drawing {
 
     record Placeholder(String kind) implements Graphic {}
 
+    // A diagram's data-node text, drawn in place of its placeholder only when neither the cached
+    // shapes nor a fallback picture is available; a fallback picture still replaces it
+    record DiagramText(Group group) implements Graphic {}
+
     record WordArt(String text, String family, boolean bold, boolean italic, Color fill, float rotation, boolean flipH,
             boolean flipV) implements Graphic {}
 
