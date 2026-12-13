@@ -61,6 +61,18 @@ final class Cascade {
     private final Set<Evaluator> tested = Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean rulesLeftOut;
 
+    private record NthMark(String attribute, int specificity) {}
+
+    private record Rewritten(String selector, int extraSpecificity) {}
+
+    private static final int MAX_NTH_MARKS = 512;
+
+    private static final long MAX_NTH_WORK = 4_000_000L;
+
+    private final Map<String, NthMark> nthMarks = new HashMap<>();
+    private int nthMarkCount;
+    private long nthWork;
+
     private static final long FORGET_EVERY = 250_000;
 
     static final String LEFT_OUT_WARNING = "Some style rules were left out: the style sheets hold more than "
@@ -154,10 +166,12 @@ final class Cascade {
             Matcher pseudo = GENERATED.matcher(rule.selector());
             if (pseudo.matches()) {
                 String base = pseudo.group(1).isBlank() ? "*" : usable(pseudo.group(1).strip());
-                if (base != null && pseudoRules.size() < Generated.MAX_RULES) {
+                Rewritten rewrittenBase = base == null ? null : nthOf(base);
+                if (rewrittenBase != null && pseudoRules.size() < Generated.MAX_RULES) {
                     try {
-                        pseudoRules.add(new Generated.Rule(QueryParser.parse(base),
-                                pseudo.group(2).toLowerCase(Locale.ROOT), specificity(base), order,
+                        pseudoRules.add(new Generated.Rule(QueryParser.parse(rewrittenBase.selector()),
+                                pseudo.group(2).toLowerCase(Locale.ROOT),
+                                specificity(rewrittenBase.selector()) + rewrittenBase.extraSpecificity(), order,
                                 rule.declarations()));
                     } catch (RuntimeException e) {
                         continue;
@@ -169,13 +183,19 @@ final class Cascade {
             if (selector == null) {
                 continue;
             }
+            Rewritten rewritten = nthOf(selector);
+            if (rewritten == null) {
+                continue;
+            }
+            selector = rewritten.selector();
             Evaluator evaluator;
             try {
                 evaluator = QueryParser.parse(selector);
             } catch (RuntimeException e) {
                 continue;
             }
-            index(selector, new Compiled(evaluator, new Hit(specificity(selector), order, rule.declarations()),
+            index(selector, new Compiled(evaluator,
+                    new Hit(specificity(selector) + rewritten.extraSpecificity(), order, rule.declarations()),
                     cost(selector), above(selector)));
         }
         importantMargins.forEach((box, d) -> margins.get(box).putAll(d));
@@ -790,6 +810,252 @@ final class Cascade {
             }
         }
         return s;
+    }
+
+    // :nth-child(an+b of S) counts only the siblings matching S (jsoup has no "of S" form): the elements it
+    // matches get a marker attribute of their own and the pseudo becomes that attribute, so it still works
+    // inside :not() and :is(), and S keeps counting towards specificity. Null when the form is invalid.
+    private Rewritten nthOf(String selector) {
+        return nthOf(selector, 0);
+    }
+
+    private Rewritten nthOf(String selector, int depth) {
+        if (depth > 4 || selector.indexOf(':') < 0) {
+            return new Rewritten(selector, 0);
+        }
+        StringBuilder out = new StringBuilder(selector.length());
+        int extra = 0;
+        int bracket = 0;
+        char quote = 0;
+        for (int i = 0; i < selector.length(); i++) {
+            char c = selector.charAt(i);
+            if (c == '\\' && i + 1 < selector.length()) {
+                out.append(c).append(selector.charAt(++i));
+                continue;
+            }
+            if (quote != 0) {
+                out.append(c);
+                if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                quote = c;
+                out.append(c);
+                continue;
+            }
+            if (c == '[') {
+                bracket++;
+            } else if (c == ']' && bracket > 0) {
+                bracket--;
+            }
+            if (c != ':' || bracket != 0) {
+                out.append(c);
+                continue;
+            }
+            boolean last = selector.regionMatches(true, i + 1, "nth-last-child", 0, 14);
+            int nameEnd = last ? i + 15 : selector.regionMatches(true, i + 1, "nth-child", 0, 9) ? i + 10 : -1;
+            if (nameEnd < 0) {
+                out.append(c);
+                continue;
+            }
+            int open = nameEnd;
+            while (open < selector.length() && space(selector.charAt(open))) {
+                open++;
+            }
+            if (open >= selector.length() || selector.charAt(open) != '(') {
+                out.append(c);
+                continue;
+            }
+            int close = matchingParen(selector, open);
+            if (close < 0) {
+                return null;
+            }
+            String arg = selector.substring(open + 1, close);
+            int ofAt = topLevelOf(arg);
+            if (ofAt < 0) {
+                out.append(selector, i, close + 1);
+                i = close;
+                continue;
+            }
+            int[] ab = anPlusB(arg.substring(0, ofAt));
+            String list = arg.substring(ofAt + 2).strip();
+            if (ab == null || list.isEmpty()) {
+                return null;
+            }
+            String key = (last ? "nth-last-child(" : "nth-child(") + arg.strip() + ")";
+            NthMark mark = nthMarks.get(key);
+            if (mark == null) {
+                mark = markNth(last, ab, list, depth);
+                if (mark == null) {
+                    return null;
+                }
+                nthMarks.put(key, mark);
+            }
+            out.append('[').append(mark.attribute()).append(']');
+            extra += mark.specificity();
+            i = close;
+        }
+        return new Rewritten(out.toString(), extra);
+    }
+
+    private NthMark markNth(boolean last, int[] ab, String list, int depth) {
+        if (nthMarkCount >= MAX_NTH_MARKS) {
+            return null;
+        }
+        List<Element> all = doc.getAllElements();
+        if (nthWork + all.size() > MAX_NTH_WORK) {
+            return null;
+        }
+        nthWork += all.size();
+        Rewritten rewritten = nthOf(list, depth + 1);
+        if (rewritten == null) {
+            return null;
+        }
+        Evaluator listEvaluator;
+        try {
+            listEvaluator = QueryParser.parse(rewritten.selector());
+        } catch (RuntimeException e) {
+            return null;
+        }
+        int most = rewritten.extraSpecificity();
+        for (String part : Css.splitTopLevel(list, ',')) {
+            if (!part.isBlank()) {
+                most = Math.max(most, specificity(part.strip()) + rewritten.extraSpecificity());
+            }
+        }
+        String attribute = "data-fd449nth" + nthMarkCount++;
+        for (Element parent : all) {
+            List<Element> filtered = new ArrayList<>();
+            for (Element child : parent.children()) {
+                boolean matches;
+                try {
+                    matches = listEvaluator.matches(doc, child);
+                } catch (RuntimeException e) {
+                    matches = false;
+                }
+                if (matches) {
+                    filtered.add(child);
+                }
+            }
+            for (int k = 0; k < filtered.size(); k++) {
+                int index = last ? filtered.size() - k : k + 1;
+                if (nthMatches(ab[0], ab[1], index)) {
+                    filtered.get(k).attr(attribute, "");
+                }
+            }
+        }
+        return new NthMark(attribute, most);
+    }
+
+    static boolean nthMatches(int a, int b, int index) {
+        if (a == 0) {
+            return index == b;
+        }
+        int diff = index - b;
+        return diff % a == 0 && diff / a >= 0;
+    }
+
+    private static final Pattern AN_B_INT = Pattern.compile("[+-]?\\d+");
+    private static final Pattern AN_B = Pattern.compile("([+-]?)(\\d*)n(?:([+-])(\\d+))?");
+
+    static int[] anPlusB(String raw) {
+        String s = raw.strip().toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
+        if (s.equals("odd")) {
+            return new int[] {2, 1};
+        }
+        if (s.equals("even")) {
+            return new int[] {2, 0};
+        }
+        if (AN_B_INT.matcher(s).matches()) {
+            try {
+                return new int[] {0, Integer.parseInt(s)};
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        Matcher m = AN_B.matcher(s);
+        if (!m.matches()) {
+            return null;
+        }
+        int a;
+        try {
+            a = m.group(2).isEmpty() ? 1 : Integer.parseInt(m.group(2));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if ("-".equals(m.group(1))) {
+            a = -a;
+        }
+        int b = 0;
+        if (m.group(3) != null) {
+            try {
+                b = Integer.parseInt(m.group(4));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+            if ("-".equals(m.group(3))) {
+                b = -b;
+            }
+        }
+        return new int[] {a, b};
+    }
+
+    // The "of" keyword at the top level of a :nth-child() argument, between whitespace
+    private static int topLevelOf(String arg) {
+        int depth = 0;
+        char quote = 0;
+        for (int i = 0; i < arg.length(); i++) {
+            char c = arg.charAt(i);
+            if (c == '\\') {
+                i++;
+                continue;
+            }
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(' || c == '[') {
+                depth++;
+            } else if ((c == ')' || c == ']') && depth > 0) {
+                depth--;
+            } else if (depth == 0 && (c == 'o' || c == 'O') && arg.regionMatches(true, i, "of", 0, 2) && i > 0
+                    && space(arg.charAt(i - 1)) && i + 2 < arg.length() && space(arg.charAt(i + 2))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static int matchingParen(String s, int open) {
+        int depth = 0;
+        char quote = 0;
+        for (int i = open; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\\') {
+                i++;
+                continue;
+            }
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')' && --depth == 0) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     // a colon escaped in a class name (.md\\:flex) or quoted in an attribute value is not a pseudo-class

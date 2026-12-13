@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSS nesting and :nth-child(of)</title>
+<style>
+  body { font-family: sans-serif; }
+  .card {
+    padding-top: 6px;
+    & h2 { color: #206040; margin: 0; }
+    > .row { color: #404040; margin: 0; }
+    &.push > .row { margin-top: 56px; }
+  }
+  .list .item { margin: 0; }
+  .list .note { margin: 0; color: #606060; }
+  .list .item:nth-child(odd of .item) { color: #b00030; }
+  .list .item:nth-child(2 of .item) { margin-top: 64px; }
+</style>
+</head>
+<body>
+<section class="card push">
+  <h2>NestedHead</h2>
+  <p class="row">NestedRow</p>
+</section>
+<div class="list">
+  <p class="item">AlphaOne</p>
+  <p class="note">NoteA</p>
+  <p class="item">AlphaTwo</p>
+  <p class="note">NoteB</p>
+  <p class="item">AlphaThree</p>
+</div>
+</body>
+</html>

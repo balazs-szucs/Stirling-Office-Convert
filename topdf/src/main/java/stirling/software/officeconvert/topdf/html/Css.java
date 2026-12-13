@@ -27,6 +27,10 @@ final class Css {
 
     static final int MAX_NESTING = 16;
 
+    // One nested selector list flattened against its parents stops here, so a hostile cartesian
+    // product of parent and nested lists cannot grow without bound before MAX_RULES is checked
+    private static final int MAX_COMBINED = 100_000;
+
     private static final Pattern MARGIN_BOX = Pattern.compile(
             "@((?:top|bottom)-(?:left|center|right))\\s*\\{([^{}]*)\\}", Pattern.CASE_INSENSITIVE);
 
@@ -131,11 +135,14 @@ final class Css {
                 continue;
             }
             if (!head.isEmpty() && head.length() < 1_000) {
-                Map<String, String> decls = declarations(inner);
+                List<String> parents = new ArrayList<>();
                 for (String sel : splitTopLevel(head, ',')) {
                     if (!sel.isBlank()) {
-                        into.add(new Rule(sel.strip(), decls));
+                        parents.add(sel.strip());
                     }
+                }
+                if (!parents.isEmpty()) {
+                    ruleBody(inner, parents, into, viewportPx, depth);
                 }
             }
         }
@@ -170,11 +177,185 @@ final class Css {
         return out;
     }
 
+    // The declarations and nested rules in one style rule's block, flattened against its parent selectors:
+    // a declaration run is flushed as the parent rule(s) before each nested item so source order survives,
+    // and a nested selector without & is a relative selector (implicit descendant, or the leading
+    // combinator it starts with)
+    private static void ruleBody(String s, List<String> parents, List<Rule> into, float viewportPx, int depth) {
+        if (depth >= MAX_NESTING || parents.isEmpty()) {
+            return;
+        }
+        StringBuilder decls = new StringBuilder();
+        int i = 0;
+        while (i < s.length() && into.size() < MAX_RULES) {
+            int next = nextTopLevel(s, i);
+            if (next < 0) {
+                decls.append(s, i, s.length());
+                break;
+            }
+            if (s.charAt(next) == ';') {
+                String segment = s.substring(i, next).strip();
+                if (!segment.isEmpty() && !segment.startsWith("@")) {
+                    decls.append(s, i, next + 1);
+                }
+                i = next + 1;
+                continue;
+            }
+            String prelude = s.substring(i, next).strip();
+            int close = matching(s, next);
+            String inner = s.substring(next + 1, close < 0 ? s.length() : close);
+            i = close < 0 ? s.length() : close + 1;
+            if (prelude.contains("<!--") || prelude.contains("-->")) {
+                prelude = withoutCommentMarkers(prelude).strip();
+            }
+            flushDecls(decls, parents, into);
+            if (prelude.startsWith("@")) {
+                nestedAt(prelude, inner, parents, into, viewportPx, depth);
+            } else if (!prelude.isEmpty() && prelude.length() < 1_000) {
+                List<String> combined = combine(parents, splitTopLevel(prelude, ','));
+                if (!combined.isEmpty()) {
+                    ruleBody(inner, combined, into, viewportPx, depth + 1);
+                }
+            }
+        }
+        flushDecls(decls, parents, into);
+    }
+
+    private static void flushDecls(StringBuilder decls, List<String> parents, List<Rule> into) {
+        if (decls.isEmpty()) {
+            return;
+        }
+        Map<String, String> parsed = declarations(decls.toString());
+        decls.setLength(0);
+        if (parsed.isEmpty()) {
+            return;
+        }
+        for (String parent : parents) {
+            if (into.size() >= MAX_RULES) {
+                return;
+            }
+            into.add(new Rule(parent, parsed));
+        }
+    }
+
+    // An at-rule nested in a style rule wraps the parent selectors: its declarations and nested rules
+    // apply to the same parents, gated by the at-rule as at the top level
+    private static void nestedAt(String prelude, String inner, List<String> parents, List<Rule> into,
+            float viewportPx, int depth) {
+        String at = prelude.toLowerCase(Locale.ROOT);
+        if (at.startsWith("@media")) {
+            if (Media.matches(at.substring(6), viewportPx)) {
+                ruleBody(inner, parents, into, viewportPx, depth + 1);
+            }
+        } else if (at.startsWith("@supports") || at.startsWith("@layer") || at.startsWith("@container")
+                || at.startsWith("@scope") || at.startsWith("@document")) {
+            ruleBody(inner, parents, into, viewportPx, depth + 1);
+        }
+    }
+
+    static List<String> combine(List<String> parents, List<String> nested) {
+        List<String> out = new ArrayList<>();
+        outer: for (String parent : parents) {
+            for (String raw : nested) {
+                if (out.size() >= MAX_COMBINED) {
+                    break outer;
+                }
+                String sel = raw.strip();
+                if (sel.isEmpty()) {
+                    continue;
+                }
+                String substituted = substitute(parent, sel);
+                String combined = substituted != null ? substituted : parent + " " + sel;
+                if (combined.length() < 1_000) {
+                    out.add(combined);
+                }
+            }
+        }
+        return out;
+    }
+
+    // Parent for every & outside quotes and attribute brackets, or null when the nested selector has none
+    private static String substitute(String parent, String nested) {
+        StringBuilder out = new StringBuilder(nested.length());
+        boolean found = false;
+        int bracket = 0;
+        char quote = 0;
+        for (int i = 0; i < nested.length(); i++) {
+            char c = nested.charAt(i);
+            if (c == '\\' && i + 1 < nested.length()) {
+                out.append(c).append(nested.charAt(++i));
+                continue;
+            }
+            if (quote != 0) {
+                out.append(c);
+                if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '[') {
+                bracket++;
+            } else if (c == ']' && bracket > 0) {
+                bracket--;
+            } else if (c == '&' && bracket == 0) {
+                out.append(parent);
+                found = true;
+                continue;
+            }
+            out.append(c);
+        }
+        return found ? out.toString() : null;
+    }
+
+    // The next { or ; that ends a declaration or a nested prelude: inside quotes, escapes or ()/[] it is data
+    private static int nextTopLevel(String s, int from) {
+        int depth = 0;
+        char quote = 0;
+        for (int i = from; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\\') {
+                i++;
+                continue;
+            }
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(' || c == '[') {
+                depth++;
+            } else if ((c == ')' || c == ']') && depth > 0) {
+                depth--;
+            } else if (depth == 0 && (c == '{' || c == ';')) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private static int matching(String s, int open) {
         int depth = 0;
+        char quote = 0;
         for (int i = open; i < s.length(); i++) {
             char c = s.charAt(i);
-            if (c == '{') {
+            if (c == '\\') {
+                i++;
+                continue;
+            }
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '{') {
                 depth++;
             } else if (c == '}' && --depth == 0) {
                 return i;
