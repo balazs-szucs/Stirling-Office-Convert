@@ -514,6 +514,57 @@ class WorldScriptsTest {
     }
 
     @Test
+    void horizontalRunsInsideVerticalColumnsStayInTheColumn() throws Exception {
+        String before = "\u4ECA\u5E74\u306F\u826F\u3044\u5929\u6C17\u3067\u3059";
+        String after = "\u660E\u65E5\u3082\u6674\u308C\u308B\u3067\u3057\u3087\u3046";
+        byte[] pdf = WorldPdfs.mapped(List.of(Text.line("\u898B\u51FA\u3057\u3067\u3059\u3002", false, 100),
+                Text.column(before, 400, 150, 12), Text.line("2024", false, 270).at(392, 12, 40),
+                Text.column(after, 400, 270, 12)));
+        String body = parts(convert(pdf, OfficeConvert.Format.DOCX)).get("word/document.xml");
+        assertTrue(body.contains("vert=\"eaVert\""), "upright vertical text box");
+        assertTrue(body.contains(before + "2024" + after), "horizontal run stays in reading order inside the column");
+        String slide = parts(convert(pdf, OfficeConvert.Format.PPTX)).get("ppt/slides/slide1.xml");
+        assertTrue(slide.contains("<a:bodyPr vert=\"eaVert\""), "upright vertical slide text");
+        assertTrue(slide.contains(before + "2024" + after), "horizontal run stays in the slide column");
+        String odt = parts(convert(pdf, OfficeConvert.Format.ODT)).get("content.xml");
+        assertTrue(odt.contains("style:writing-mode=\"tb-rl\""), "vertical ODT frame");
+        assertTrue(odt.contains(before + "2024" + after), "horizontal run stays in the ODT column");
+
+        String rest = "\u306F\u826F\u3044\u5929\u6C17\u3067\u3059\u660E\u65E5\u3082\u6674\u308C\u308B";
+        byte[] shortPdf = WorldPdfs.mapped(List.of(Text.column("\u4ECA\u5E74", 400, 150, 12),
+                Text.line("2024", false, 186).at(392, 12, 40), Text.column(rest, 400, 186, 12)));
+        String shortBody = parts(convert(shortPdf, OfficeConvert.Format.DOCX)).get("word/document.xml");
+        assertTrue(shortBody.contains("\u4ECA\u5E742024" + rest), "a short segment before the run is not left behind");
+    }
+
+    @Test
+    void horizontalRunsAtTheEndsOfVerticalColumnsStayWithTheColumn() throws Exception {
+        String column = "\u4ECA\u5E74\u306F\u826F\u3044\u5929\u6C17\u3067\u3059";
+        String next = "\u660E\u65E5\u3082\u6674\u308C\u308B\u3067\u3057\u3087\u3046";
+        byte[] leading = WorldPdfs.mapped(List.of(Text.line("2024", false, 162).at(392, 12, 40),
+                Text.column(column, 400, 162, 12)));
+        String leadBody = parts(convert(leading, OfficeConvert.Format.DOCX)).get("word/document.xml");
+        assertTrue(leadBody.contains("2024" + column), "a leading run opens the column");
+
+        byte[] trailing = WorldPdfs.mapped(List.of(Text.column(column, 400, 150, 12),
+                Text.line("2024", false, 270).at(392, 12, 40), Text.column(next, 376, 150, 12)));
+        String trailBody = parts(convert(trailing, OfficeConvert.Format.DOCX)).get("word/document.xml");
+        assertTrue(trailBody.contains(column + "2024"), "a trailing run closes its column");
+        assertTrue(trailBody.indexOf(column + "2024") < trailBody.indexOf(next), "the next column follows the run");
+    }
+
+    @Test
+    void longHorizontalWordsInsideVerticalColumnsAreNotTakenForTateChuYoko() throws Exception {
+        String before = "\u4ECA\u5E74\u306F\u826F\u3044\u5929\u6C17\u3067\u3059";
+        String after = "\u660E\u65E5\u3082\u6674\u308C\u308B\u3067\u3057\u3087\u3046";
+        byte[] pdf = WorldPdfs.mapped(List.of(Text.column(before, 400, 150, 12),
+                Text.line("abcdefgh", false, 270).at(380, 12, 80), Text.column(after, 400, 270, 12)));
+        String body = parts(convert(pdf, OfficeConvert.Format.DOCX)).get("word/document.xml");
+        assertTrue(body.contains("vert=\"eaVert\""), "upright vertical text box");
+        assertFalse(body.contains(before + "abcdefgh"), "a long horizontal word is not absorbed into the column");
+    }
+
+    @Test
     void tallAndWordspaceScriptsKeepTheirParagraphsWhole() throws Exception {
         String tsheg = "\u0F0B";
         String syllables = ("\u0F60\u0F42\u0FB2\u0F7C" + tsheg + "\u0F56" + tsheg + "\u0F58\u0F72\u0F60\u0F72" + tsheg).repeat(6);
