@@ -1,14 +1,21 @@
 package stirling.software.officeconvert.html;
 
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -19,6 +26,17 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.plugins.jpeg.JPEGImageWriteParam;
+import javax.imageio.stream.ImageOutputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
+
+import stirling.software.officeconvert.build.RgbPixels;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.sink.Timestamps;
 
@@ -30,6 +48,16 @@ final class Kf8Writer {
 
     static final int MAX_RECORDS = 65_000;
 
+    private static final int THUMB_WIDTH = 180;
+
+    private static final int THUMB_HEIGHT = 240;
+
+    private static final int THUMB_MAX_BYTES = 16 * 1024;
+
+    private static final long THUMB_MAX_PIXELS = 32_000_000L;
+
+    private static final long THUMB_MAX_COVER_BYTES = 16L * 1024 * 1024;
+
     private static final String POS = "kindle:pos:fid:&&&&:off:&&&&&&&&&&";
 
     private static final Pattern ITEM = Pattern.compile("<item id=\"([^\"]+)\" href=\"([^\"]+)\" media-type=\"([^\"]+)\"");
@@ -40,7 +68,7 @@ final class Kf8Writer {
             "<navPoint\\b|</navPoint>|<navLabel><text>(.*?)</text></navLabel><content src=\"([^\"]*)\"", Pattern.DOTALL);
 
     private static final Pattern COVER = Pattern.compile(
-            "<item id=\"[^\"]+\" href=\"([^\"]+)\" media-type=\"image/jpeg\" properties=\"cover-image\"");
+            "<item id=\"[^\"]+\" href=\"([^\"]+)\" media-type=\"image/(?:jpeg|png)\" properties=\"cover-image\"");
 
     private static final Pattern BODY_MATTER = Pattern.compile("epub:type=\"bodymatter\" href=\"([^\"]*)\"");
 
@@ -79,6 +107,7 @@ final class Kf8Writer {
     private Target start;
     private long startOffset = -1;
     private int cover = -1;
+    private byte[] thumbnail;
     private String language = "und";
     private boolean rightToLeft;
     private String author;
@@ -168,6 +197,102 @@ final class Kf8Writer {
             }
             cover = known == null ? -1 : known - 1;
         }
+        if (cover >= 0) {
+            thumbnail = thumbnail(zip, resourceEntries.get(cover));
+        }
+    }
+
+    private static byte[] thumbnail(ZipFile zip, ZipEntry coverEntry) throws IOException {
+        PdfFiles.stopIfInterrupted();
+        try {
+            byte[] bytes;
+            try (InputStream in = zip.getInputStream(coverEntry)) {
+                bytes = in.readAllBytes();
+            }
+            if (bytes.length == 0 || bytes.length > THUMB_MAX_COVER_BYTES) {
+                return null;
+            }
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(
+                    new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes)));
+            if (!readers.hasNext()) {
+                return null;
+            }
+            ImageReader reader = readers.next();
+            BufferedImage image;
+            try {
+                reader.setInput(new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes)));
+                int w = reader.getWidth(0);
+                int h = reader.getHeight(0);
+                if (w <= 0 || h <= 0 || (long) w * h > THUMB_MAX_PIXELS) {
+                    return null;
+                }
+                image = reader.read(0);
+            } finally {
+                reader.dispose();
+            }
+            return image == null ? null : encodeThumbnail(image);
+        } catch (InterruptedIOException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static byte[] encodeThumbnail(BufferedImage image) throws IOException {
+        int w = image.getWidth();
+        int h = image.getHeight();
+        double scale = Math.min(1.0, Math.min((double) THUMB_WIDTH / w, (double) THUMB_HEIGHT / h));
+        int tw = Math.max(1, (int) Math.round(w * scale));
+        int th = Math.max(1, (int) Math.round(h * scale));
+        BufferedImage scaled = scale(image, tw, th);
+        int quality = 90;
+        byte[] data = jpeg(scaled, quality);
+        while (data != null && data.length > THUMB_MAX_BYTES && quality > 5) {
+            quality -= 5;
+            data = jpeg(scaled, quality);
+        }
+        while (data != null && data.length > THUMB_MAX_BYTES && (tw > 1 || th > 1)) {
+            tw = Math.max(1, (int) (tw * 0.9));
+            th = Math.max(1, (int) (th * 0.9));
+            data = jpeg(scale(image, tw, th), quality);
+        }
+        return data;
+    }
+
+    private static BufferedImage scale(BufferedImage image, int w, int h) {
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = out.createGraphics();
+        try {
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, w, h);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(image, 0, 0, w, h, null);
+        } finally {
+            g.dispose();
+        }
+        return out;
+    }
+
+    private static byte[] jpeg(BufferedImage image, int quality) throws IOException {
+        var writers = ImageIO.getImageWritersByFormatName("jpeg");
+        if (!writers.hasNext()) {
+            return null;
+        }
+        ImageWriter writer = writers.next();
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ImageOutputStream ios = new MemoryCacheImageOutputStream(bytes)) {
+            writer.setOutput(ios);
+            ImageWriteParam param = writer.getDefaultWriteParam();
+            param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+            param.setCompressionQuality(quality / 100f);
+            if (param instanceof JPEGImageWriteParam jpegParam) {
+                jpegParam.setOptimizeHuffmanTables(true);
+            }
+            writer.write(null, new IIOImage(RgbPixels.forJpeg(image), null, null), param);
+        } finally {
+            writer.dispose();
+        }
+        return bytes.toByteArray();
     }
 
     private String rewrite(ZipFile zip, Chapter ch) throws IOException {
@@ -356,6 +481,9 @@ final class Kf8Writer {
         int firstResource = records.size();
         for (int i = 0; i < resourceEntries.size(); i++) {
             records.add(null);
+        }
+        if (thumbnail != null) {
+            records.add(thumbnail);
         }
         int fdst = records.size();
         records.add(fdst(flowTable));
@@ -663,13 +791,19 @@ final class Kf8Writer {
         if (cover >= 0) {
             count += exth(body, 201, u32(cover));
             count += exth(body, 203, u32(0));
+            if (thumbnail != null) {
+                int thumbOffset = resourceEntries.size();
+                count += exth(body, 202, u32(thumbOffset));
+                count += exth(body, 129,
+                        ("kindle:embed:" + base32(thumbOffset, 4)).getBytes(StandardCharsets.US_ASCII));
+            }
         }
         count += exth(body, 524, language.getBytes(StandardCharsets.US_ASCII));
         if (rightToLeft) {
             count += exth(body, 527, "rtl".getBytes(StandardCharsets.US_ASCII));
         }
         count += exth(body, 501, "EBOK".getBytes(StandardCharsets.US_ASCII));
-        count += exth(body, 125, new byte[] {0, 0, (byte) (resourceEntries.size() >>> 8), (byte) resourceEntries.size()});
+        count += exth(body, 125, u32(resourceEntries.size() + (thumbnail == null ? 0 : 1)));
         count += exth(body, 131, new byte[4]);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.writeBytes("EXTH".getBytes(StandardCharsets.US_ASCII));

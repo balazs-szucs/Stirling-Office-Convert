@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -16,6 +17,8 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import javax.imageio.ImageIO;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -297,7 +300,7 @@ class PdfToAzw3Test {
     }
 
     @Test
-    void coverIsAJpegResourceNamedInTheHeader() {
+    void coverIsAJpegResourceNamedInTheHeader() throws IOException {
         Map<Integer, byte[]> exth = exthBytes();
         long cover = u32(exth.get(201), 0);
         assertEquals(0, u32(exth.get(203), 0));
@@ -305,7 +308,19 @@ class PdfToAzw3Test {
         byte[] picture = records.get((int) (u32(r0, 108) + cover));
         assertEquals(0xFF, picture[0] & 0xFF);
         assertEquals(0xD8, picture[1] & 0xFF);
-        assertEquals(2, u32(exth.get(125), 0));
+        assertEquals(3, u32(exth.get(125), 0), "picture, cover and cover thumbnail");
+        long thumbOffset = u32(exth.get(202), 0);
+        byte[] thumb = records.get((int) (u32(r0, 108) + thumbOffset));
+        assertEquals(0xFF, thumb[0] & 0xFF);
+        assertEquals(0xD8, thumb[1] & 0xFF);
+        assertTrue(thumb.length <= 16 * 1024, thumb.length + " bytes");
+        BufferedImage thumbImg = ImageIO.read(new ByteArrayInputStream(thumb));
+        assertTrue(thumbImg.getWidth() <= 180 && thumbImg.getHeight() <= 240,
+                thumbImg.getWidth() + "x" + thumbImg.getHeight());
+        String thumbRef = Long.toString(thumbOffset, 32).toUpperCase(java.util.Locale.ROOT);
+        thumbRef = "0".repeat(Math.max(0, 4 - thumbRef.length())) + thumbRef;
+        assertEquals("kindle:embed:" + thumbRef,
+                new String(exthBytes().get(129), StandardCharsets.US_ASCII));
     }
 
     @Test
