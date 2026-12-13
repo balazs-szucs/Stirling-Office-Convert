@@ -95,6 +95,12 @@ final class Roles {
 
     final List<Loc> resourceDicts = new ArrayList<>();
 
+    /** Resources of leaf pages that carry no contents stream, so nothing can draw with them. */
+    final List<Loc> contentlessPages = new ArrayList<>();
+
+    /** Colour space names that image or shading dictionaries name, from any resources. */
+    final Set<COSName> namedColorSpaces = new HashSet<>();
+
     final List<Context> contexts = new ArrayList<>();
 
     final Set<Integer> content = new HashSet<>();
@@ -228,6 +234,9 @@ final class Roles {
         if (res != null) {
             resourceDicts.add(res);
         }
+        if (d.getItem(COSName.COLORSPACE) instanceof COSName space) {
+            namedColorSpaces.add(space);
+        }
         if (COSName.SIG.equals(d.getCOSName(COSName.TYPE)) || d.containsKey(BYTE_RANGE)
                 && d.containsKey(COSName.CONTENTS)) {
             signed = true;
@@ -347,12 +356,18 @@ final class Roles {
             Loc pageRes = res == none ? null : res;
             Resolver.Found contents = p.contents == null ? null : r.find(p.contents);
             if (contents == null) {
+                if (p.contents == null && pageRes != null) {
+                    contentlessPages.add(pageRes);
+                }
                 continue;
             }
             if (contents.loc().path.length == 0 && index.kind(contents.loc().holder) == Index.STREAM) {
                 pageFirst.add(contents.loc().holder);
                 pageContext(contents.loc().holder, pageRes);
             } else if (contents.value() instanceof COSArray a) {
+                if (a.size() == 0 && pageRes != null) {
+                    contentlessPages.add(pageRes);
+                }
                 int[] streams = new int[a.size()];
                 boolean whole = true;
                 for (int i = 0; i < a.size(); i++) {

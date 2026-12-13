@@ -3,6 +3,7 @@ package stirling.software.officeconvert.optimize;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -42,6 +43,7 @@ final class Cleanup {
         Map<Roles.Loc, Set<COSName>> used = new HashMap<>();
         Map<Roles.Loc, Content.Category> categories = new HashMap<>();
         Map<Roles.Loc, COSDictionary> subs = new HashMap<>();
+        Map<Content.Category, Set<COSName>> inherited = new EnumMap<>(Content.Category.class);
         Set<Roles.Loc> unsafe = new HashSet<>();
         Set<Roles.Loc> known = new HashSet<>();
         int count = 0;
@@ -57,9 +59,13 @@ final class Cleanup {
             }
             Resolver.Found r = c.resources() == null ? null : resolver.find(c.resources());
             if (r == null || !(r.value() instanceof COSDictionary res)) {
-                if (!usage.complete() || usage.any()) {
+                if (!usage.complete()) {
                     return Map.of();
                 }
+                // The stream names resources of whoever draws it, which no context here records;
+                // keep those names in every subdictionary instead of giving up on all pruning.
+                usage.names().forEach((category, names) -> inherited
+                        .computeIfAbsent(category, k -> new HashSet<>()).addAll(names));
                 continue;
             }
             known.add(r.loc());
@@ -75,6 +81,25 @@ final class Cleanup {
                 }
                 used.computeIfAbsent(sub.loc, k -> new HashSet<>())
                         .addAll(usage.names().getOrDefault(category, Set.of()));
+            }
+        }
+        for (Roles.Loc loc : roles.contentlessPages) {
+            Resolver.Found r = resolver.find(loc);
+            if (r == null || !(r.value() instanceof COSDictionary res)) {
+                continue;
+            }
+            known.add(r.loc());
+            for (Content.Category category : Content.Category.values()) {
+                Sub sub = sub(resolver, index, r.loc(), res, category.key);
+                if (sub == null) {
+                    continue;
+                }
+                subs.put(sub.loc, sub.dict);
+                Content.Category previous = categories.putIfAbsent(sub.loc, category);
+                if (previous != null && previous != category) {
+                    unsafe.add(sub.loc);
+                }
+                used.computeIfAbsent(sub.loc, k -> new HashSet<>());
             }
         }
         List<Roles.Loc> outside = new ArrayList<>();
@@ -99,6 +124,13 @@ final class Cleanup {
             Roles.Loc loc = e.getKey();
             if (unsafe.contains(loc)) {
                 continue;
+            }
+            Content.Category category = categories.get(loc);
+            if (category != null) {
+                e.getValue().addAll(inherited.getOrDefault(category, Set.of()));
+                if (category == Content.Category.COLOR_SPACE) {
+                    e.getValue().addAll(roles.namedColorSpaces);
+                }
             }
             boolean colourSpaces = categories.get(loc) == Content.Category.COLOR_SPACE;
             Set<COSName> drop = new HashSet<>();
