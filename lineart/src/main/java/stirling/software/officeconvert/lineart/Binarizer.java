@@ -60,7 +60,7 @@ final class Binarizer {
         return binarize(source, options, rows, rows >= source.height);
     }
 
-    static Bitmap binarize(Source source, LineArt.Options options, int rows, boolean keepEdges) throws IOException {
+    static Bitmap binarize(Source source, LineArt.Options options, int rows, boolean keep) throws IOException {
         LineArt.checkpoint();
         int w = source.width;
         int h = source.height;
@@ -84,23 +84,44 @@ final class Binarizer {
             }
             case OTSU -> {
                 long[] histogram = new long[256];
+                // Streaming in bands would otherwise decode the source twice (once per scan
+                // below); keeping the eight-bit values from the histogram pass lets the
+                // threshold pass run from memory. The whole-picture path already replays
+                // the cached greys, so it needs no byte copy.
+                byte[] kept = keep && rows < h ? new byte[Math.multiplyExact(w, h)] : null;
                 scan(greys, w, h, 0, (buffer, first, from, to) -> {
                     for (int i = (from - first) * w; i < (to - first) * w; i++) {
-                        histogram[eight(buffer[i])]++;
+                        int eight = eight(buffer[i]);
+                        histogram[eight]++;
+                        if (kept != null) {
+                            kept[first * w + i] = (byte) eight;
+                        }
                     }
                 });
                 int level = otsuLevel(histogram);
-                scan(greys, w, h, 0, (buffer, first, from, to) -> {
-                    for (int y = from; y < to; y++) {
+                if (kept != null) {
+                    for (int y = 0; y < h; y++) {
                         LineArt.checkpoint();
-                        int base = (y - first) * w;
+                        int base = y * w;
                         for (int x = 0; x < w; x++) {
-                            if (eight(buffer[base + x]) <= level) {
+                            if ((kept[base + x] & 0xFF) <= level) {
                                 out.set(x, y);
                             }
                         }
                     }
-                });
+                } else {
+                    scan(greys, w, h, 0, (buffer, first, from, to) -> {
+                        for (int y = from; y < to; y++) {
+                            LineArt.checkpoint();
+                            int base = (y - first) * w;
+                            for (int x = 0; x < w; x++) {
+                                if (eight(buffer[base + x]) <= level) {
+                                    out.set(x, y);
+                                }
+                            }
+                        }
+                    });
+                }
             }
             case SAUVOLA -> {
                 int window = window(options.window(), w, h);
@@ -115,7 +136,7 @@ final class Binarizer {
                 });
                 Paper.grow(out, core, edge, window);
             }
-            case EDGES -> edges(greys, w, h, options.edgeLevel(), options.threshold(), out, keepEdges);
+            case EDGES -> edges(greys, w, h, options.edgeLevel(), options.threshold(), out, keep);
         }
         return options.inkColour() ? out.withInk(meanInk(source, rows, out)) : out;
     }
@@ -502,6 +523,10 @@ final class Binarizer {
 
     static long edgeBytes(int w, int h) {
         return 2L * w * h;
+    }
+
+    static long otsuBytes(int w, int h) {
+        return (long) w * h;
     }
 
     private static int bin(float f) {

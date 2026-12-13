@@ -386,13 +386,18 @@ public final class LineArt {
         int rows = Source.bandRows(w, h, context, budget);
         long band = Source.bandBytes(w, h, context, rows);
         long kept = 0;
-        if (options.method() == Method.EDGES && rows < h && Binarizer.edgeBytes(w, h) <= budget / 4) {
-            int fewer = Source.bandRows(w, h, context, budget - Binarizer.edgeBytes(w, h));
+        long keepBytes = switch (options.method()) {
+            case EDGES -> Binarizer.edgeBytes(w, h);
+            case OTSU -> Binarizer.otsuBytes(w, h);
+            case FIXED, SAUVOLA -> 0;
+        };
+        if (keepBytes > 0 && rows < h && keepBytes <= budget / 4) {
+            int fewer = Source.bandRows(w, h, context, budget - keepBytes);
             long smaller = Source.bandBytes(w, h, context, fewer);
-            if (smaller + Binarizer.edgeBytes(w, h) <= budget) {
+            if (smaller + keepBytes <= budget) {
                 rows = fewer;
                 band = smaller;
-                kept = Binarizer.edgeBytes(w, h);
+                kept = keepBytes;
             }
         }
         if (band > budget) {
