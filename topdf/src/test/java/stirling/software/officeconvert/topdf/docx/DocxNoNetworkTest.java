@@ -169,7 +169,9 @@ class DocxNoNetworkTest {
                 "CACHED-FORMULA"}) {
                 assertTrue(text.contains(cached), cached);
             }
-            assertFalse(text.contains("ALTCHUNK-TEXT"), text);
+            // The chunk's own text is shown from inside the file; its remote picture, style sheet and
+            // script are not fetched (net.assertNothingConnected below is the point of this test)
+            assertTrue(text.contains("ALTCHUNK-TEXT"), text);
             assertFalse(text.contains("INCLUDEPICTURE"), text);
             assertFalse(text.contains("calc"), text);
             List<String> uris = new ArrayList<>();
@@ -219,7 +221,7 @@ class DocxNoNetworkTest {
             assertTrue(text.contains("Hostile document"), text);
             assertTrue(text.contains("Before fields") && text.contains("After fields"), text);
             assertTrue(text.contains("CACHED-INCLUDEPICTURE") && text.contains("CACHED-DDE"), text);
-            assertFalse(text.contains("ALTCHUNK"), text);
+            assertTrue(text.contains("ALTCHUNK"), text);
             net.assertNothingConnected();
             plugin.assertNeverUsed();
         }

@@ -53,6 +53,11 @@ final class DocxPackage {
 
     private int missingParts;
 
+    // HTML altChunks read so far and their combined size, bounded in AltChunkReader
+    int altChunks;
+
+    long altChunkBytes;
+
     private int headings;
 
     private FieldValues fieldValues;

@@ -202,7 +202,7 @@ public final class ActiveContent {
             case QUERY_TABLE -> "query tables (not refreshed)";
             case EXTERNAL_WORKBOOK -> "links to other workbooks (cached values only)";
             case WEB_EXTENSION -> "web add-ins (not loaded)";
-            case ALT_CHUNK -> "imported HTML or RTF chunks (left out)";
+            case ALT_CHUNK -> "imported chunks (HTML inside the file is shown, other chunks left out)";
             case ATTACHED_TEMPLATE -> "attached template (not loaded)";
             case FRAME -> "frames (not loaded)";
             case SUBDOCUMENT -> "subdocuments (not loaded)";

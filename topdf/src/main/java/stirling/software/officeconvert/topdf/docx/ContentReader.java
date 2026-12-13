@@ -128,6 +128,7 @@ final class ContentReader {
                     block(k, out, layer);
                 }
             }
+            case "w:altChunk" -> new AltChunkReader(pkg, part, layer).read(e, out);
             default -> {
             }
         }
