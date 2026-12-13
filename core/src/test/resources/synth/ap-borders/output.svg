@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="612pt" height="792pt" viewBox="0 0 612 792" xml:space="preserve">
+<defs>
+<clipPath id="c1" clipPathUnits="userSpaceOnUse"><rect x="48.5" y="30.5" width="203" height="83"/></clipPath>
+<clipPath id="c2" clipPathUnits="userSpaceOnUse"><rect x="300" y="32" width="200" height="80"/></clipPath>
+<clipPath id="c3" clipPathUnits="userSpaceOnUse"><rect x="49" y="151" width="202" height="82"/></clipPath>
+<clipPath id="c4" clipPathUnits="userSpaceOnUse"><rect x="300" y="152" width="200" height="80"/></clipPath>
+<clipPath id="c5" clipPathUnits="userSpaceOnUse"><rect x="48.5" y="270.5" width="203" height="83"/></clipPath>
+<clipPath id="c6" clipPathUnits="userSpaceOnUse"><rect x="290" y="272" width="220" height="80"/></clipPath>
+<clipPath id="c7" clipPathUnits="userSpaceOnUse"><rect x="49" y="391" width="202" height="82"/></clipPath>
+<clipPath id="c8" clipPathUnits="userSpaceOnUse"><rect x="300" y="392" width="200" height="80"/></clipPath>
+<clipPath id="c9" clipPathUnits="userSpaceOnUse"><rect x="49" y="511" width="202" height="82"/></clipPath>
+<clipPath id="c10" clipPathUnits="userSpaceOnUse"><rect x="299.83" y="511.83" width="200.35" height="80.35"/></clipPath>
+<clipPath id="c11" clipPathUnits="userSpaceOnUse"><rect x="50" y="632" width="200" height="80"/></clipPath>
+<clipPath id="c12" clipPathUnits="userSpaceOnUse"><rect x="53" y="635" width="194" height="74"/></clipPath>
+<clipPath id="c13" clipPathUnits="userSpaceOnUse"><rect x="290" y="632" width="220" height="90"/></clipPath>
+</defs>
+<rect width="612" height="792" fill="#fff"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 50 20)" font-size="10" x="0 6.67 13.34 16.12 21.68 27.24 30.57 36.13 41.69 45.02 50.02 52.8 58.36 61.69 67.25 72.81" font-family="'Helvetica',sans-serif" fill="#000000">AP borders probe</text>
+<g clip-path="url(#c1)">
+<path d="M51.5 110.5L248.5 110.5L248.5 33.5L51.5 33.5Z" fill="none" stroke="#ff0000" stroke-width="3" stroke-miterlimit="10" stroke-dasharray="6 3"/>
+</g>
+<g clip-path="url(#c2)">
+<path d="M301 111L499 111L499 33L301 33Z" fill="none" stroke="#ff8000" stroke-width="2" stroke-miterlimit="10" stroke-dasharray="6 3"/>
+</g>
+<g clip-path="url(#c3)">
+<path d="M51 231L249 231L249 153L51 153Z" fill="none" stroke="#0000ff" stroke-width="2" stroke-miterlimit="10" stroke-dasharray="6 3"/>
+</g>
+<g clip-path="url(#c4)">
+<path d="M301 231L499 231L499 153L301 153Z" fill="none" stroke="#990099" stroke-width="4" stroke-miterlimit="10" stroke-dasharray="12 6"/>
+</g>
+<g clip-path="url(#c5)">
+<path d="M51.5 350.5L248.5 350.5L248.5 273.5L51.5 273.5Z" fill="none" stroke="#000000" stroke-width="3" stroke-miterlimit="10"/>
+</g>
+<g clip-path="url(#c6)">
+<path d="M310 332L310 332M490 292.01L490 292.01M310 332L490 292.01" fill="none" stroke="#000000" stroke-width="2" stroke-miterlimit="10" stroke-dasharray="4 2"/>
+</g>
+<g clip-path="url(#c7)">
+<path d="M150 393C205 393 249 410.33 249 432C249 453.67 205 471 150 471C95 471 51 453.67 51 432C51 410.33 95 393 150 393Z" fill="none" stroke="#009900" stroke-width="2" stroke-miterlimit="10" stroke-dasharray="4 2"/>
+</g>
+<g clip-path="url(#c8)">
+<path d="M310 462L490 462L490 412L400 412Z" fill="none" stroke="#008080" stroke-width="2.5" stroke-miterlimit="10" stroke-dasharray="5 2"/>
+</g>
+<g clip-path="url(#c9)">
+<path d="M51 591L249 591L249 513L51 513Z" fill="none" stroke="#0066cc" stroke-width="2" stroke-miterlimit="10" stroke-dasharray="3"/>
+</g>
+<g clip-path="url(#c10)">
+<path d="M300.17 591.82L499.82 591.82L499.82 512.17L300.17 512.17Z" fill="none" stroke="#ff00ff" stroke-width="0.35" stroke-miterlimit="10" stroke-dasharray="6 3"/>
+</g>
+<g clip-path="url(#c11)">
+<path d="M50.75 711.25L249.25 711.25L249.25 632.75L50.75 632.75Z" fill="#ff0000" stroke="#ff0000" stroke-width="1.5" stroke-miterlimit="10" stroke-dasharray="3 2"/>
+<g clip-path="url(#c12)">
+<text xml:space="preserve" transform="matrix(1 0 0 1 53 646.054)" font-size="14" x="0 9.34 20.23 30.34 40.45 49.78 59.89 63.78 73.89 84.78 93.34" font-family="'Helvetica',sans-serif" fill="#ff0000">BORDER NOTE</text>
+</g>
+</g>
+<g clip-path="url(#c13)">
+<path d="M310 702L400 652L490 702" fill="none" stroke="#000000" stroke-width="2" stroke-miterlimit="10" stroke-dasharray="5 2"/>
+</g>
+</svg>

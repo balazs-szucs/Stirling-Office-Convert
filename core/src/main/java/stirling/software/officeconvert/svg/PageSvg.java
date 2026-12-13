@@ -28,6 +28,9 @@ import org.apache.pdfbox.contentstream.PDFGraphicsStreamEngine;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSFloat;
+import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.pdmodel.common.function.PDFunction;
@@ -78,8 +81,9 @@ final class PageSvg extends PDFGraphicsStreamEngine {
 
     static final int MAX_PATH_SEGMENTS = 2_000_000;
 
-    private static final Set<String> GENERATED = Set.of("Circle", "Highlight", "Ink", "Popup", "Square",
-            "Squiggly", "StrikeOut", "Text", "Underline");
+    private static final Set<String> GENERATED = Set.of("Caret", "Circle", "FileAttachment", "FreeText",
+            "Highlight", "Ink", "Line", "Polygon", "PolyLine", "Popup", "Square", "Squiggly", "StrikeOut",
+            "Text", "Underline");
     private static final COSName MATTE = COSName.getPDFName("Matte");
     private static final AffineTransform FLIP = new AffineTransform(1, 0, 0, -1, 0, 0);
 
@@ -1736,6 +1740,32 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         run.add(unicode, local.getX(), local.getY(), false, displacement.getX() * size);
     }
 
+    // PDFBox's generated appearances take the dash pattern only from an explicit
+    // BS /D entry and drop the stroke entirely for a zero border width, so a
+    // dashed border style without /D (whose default dash is [3]) and a hairline
+    // width would render solid or not at all. Seed both defaults in memory
+    // (constructAppearances already rewrites the loaded document) before generating.
+    private static void seedBorderDefaults(PDAnnotation a) {
+        try {
+            var dict = a.getCOSObject();
+            if (dict.getDictionaryObject(COSName.BS) instanceof COSDictionary bs) {
+                if ("D".equals(bs.getNameAsString(COSName.S)) && !bs.containsKey(COSName.D)) {
+                    COSArray dash = new COSArray();
+                    dash.add(COSInteger.THREE);
+                    bs.setItem(COSName.D, dash);
+                }
+                if (bs.containsKey(COSName.W) && bs.getFloat(COSName.W, 1) <= 0) {
+                    bs.setFloat(COSName.W, 0.35f);
+                }
+            } else if (dict.getDictionaryObject(COSName.BORDER) instanceof COSArray border && border.size() >= 3
+                    && border.getObject(2) instanceof COSNumber width && width.floatValue() <= 0) {
+                border.set(2, new COSFloat(0.35f));
+            }
+        } catch (RuntimeException ignored) {
+            // A hostile border entry must not stop the appearance being drawn.
+        }
+    }
+
     private void annotations(PDPage page) throws IOException {
         List<PDAnnotation> list;
         try {
@@ -1760,6 +1790,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                         }
                         continue;
                     }
+                    seedBorderDefaults(a);
                     a.constructAppearances(document);
                 }
                 int rotation = page.getRotation();
