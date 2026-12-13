@@ -144,6 +144,20 @@ final class Kf8Writer {
                     }
                 }
             }
+            // The EPUB writer lists a synthetic "Start" entry for an untitled first chapter; the
+            // MOBI guide below already carries that start, so the NCX does not repeat it.
+            if (!toc.isEmpty() && !chapters.isEmpty()) {
+                TocEntry first = toc.get(0);
+                if (first.title().equals("Start") && first.target().id() == null
+                        && first.target().path().equals(chapters.get(0).path())) {
+                    toc.remove(0);
+                    for (int i = 0; i < toc.size(); i++) {
+                        TocEntry e = toc.get(i);
+                        int parent = e.parent() > 0 ? e.parent() - 1 : -1;
+                        toc.set(i, new TocEntry(e.title(), e.target(), e.depth(), parent));
+                    }
+                }
+            }
         }
         byte[] nav = read(zip, "OEBPS/nav.xhtml");
         Matcher body = BODY_MATTER.matcher(nav == null ? "" : new String(nav, StandardCharsets.UTF_8));
