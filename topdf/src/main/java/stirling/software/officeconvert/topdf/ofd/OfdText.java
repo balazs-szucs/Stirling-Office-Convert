@@ -113,9 +113,10 @@ final class OfdText {
                     glyph(canvas, new String(Character.toChars(cp)), cp, span == null ? new int[0] : span.glyphs(), x,
                             y, f, base, hscale, charDir, outlineFill, outlineStroke);
                 }
-                if (i < dx.length || i < dy.length) {
-                    x += i < dx.length ? dx[i] : 0;
-                    y += i < dy.length ? dy[i] : 0;
+                if (dx.length > 0 || dy.length > 0) {
+                    // A list shorter than the run repeats its last value on that axis.
+                    x += i < dx.length ? dx[i] : dx.length > 0 ? dx[dx.length - 1] : 0;
+                    y += i < dy.length ? dy[i] : dy.length > 0 ? dy[dy.length - 1] : 0;
                     continue;
                 }
                 FontFace face = f.embedded() != null && f.embedded().covers(cp) ? f.embedded() : f.system();

@@ -59,12 +59,12 @@ final class OfdNumbers {
         if (s == null || s.isBlank()) {
             return new double[0];
         }
-        String[] parts = s.trim().split("\\s+", MAX_LIST + 1);
+        String[] parts = s.trim().split("[\\s,]+", MAX_LIST + 1);
         double[] out = new double[Math.max(0, Math.min(limit, MAX_LIST))];
         int k = 0;
         for (int i = 0; i < parts.length && k < out.length; i++) {
             String p = parts[i];
-            if (p.equals("g") && i + 2 < parts.length) {
+            if ((p.equals("g") || p.equals("G")) && i + 2 < parts.length) {
                 int times = integer(parts[i + 1], 0);
                 double v = number(parts[i + 2], 0);
                 for (int t = 0; t < times && k < out.length; t++) {
