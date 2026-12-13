@@ -14,6 +14,10 @@ import stirling.software.officeconvert.extract.PageData;
 public final class HeaderFooter {
 
     private static final float ZONE = 0.13f;
+    // A running head sits at a header distance from the edge, not at a share of the page height:
+    // on a pocket page 13% is under half an inch and the head falls outside it, so the zone is at
+    // least an inch deep (and never more than a quarter of the page).
+    private static final float MIN_ZONE = 72f;
     // A page this crowded at its edges has no running lines worth sampling.
     private static final int MAX_ZONE_LINES = 1000;
     private static final Pattern MARK_TEXT = Pattern.compile("[0-9*]{1,3}");
@@ -24,6 +28,10 @@ public final class HeaderFooter {
             Pattern.compile("(?i)^(page|p\\.|pg\\.?)?\\s*[-\\u2013\\u2014(]?\\s*1\\s*[-\\u2013\\u2014)]?(\\s*(of|/)\\s*1)?$");
     private static final float NUMBER_GAP_LINES = 2f;
     private static final float SLIDE_TITLE_SIZE = 1.2f;
+
+    private static float zone(float height) {
+        return Math.max(height * ZONE, Math.min(MIN_ZONE, height * 0.25f));
+    }
 
     private final Map<String, RunningLine> candidates = new HashMap<>();
     private final Map<String, List<float[]>> anchors = new HashMap<>();
@@ -42,9 +50,10 @@ public final class HeaderFooter {
 
     void addPage(PageData page, List<Line> segments) {
         float h = page.height();
+        float zone = zone(h);
         int inZones = 0;
         for (Line seg : segments) {
-            inZones += seg.bottom < h * ZONE || seg.top > h * (1 - ZONE) ? 1 : 0;
+            inZones += seg.bottom < zone || seg.top > h - zone ? 1 : 0;
         }
         if (inZones > MAX_ZONE_LINES) {
             return;
@@ -55,8 +64,8 @@ public final class HeaderFooter {
         for (int i = 0; i < segments.size(); i++) {
             Polls.check(i);
             Line seg = segments.get(i);
-            boolean top = seg.bottom < h * ZONE;
-            boolean bottom = seg.top > h * (1 - ZONE);
+            boolean top = seg.bottom < zone;
+            boolean bottom = seg.top > h - zone;
             if (!top && !bottom || marksText(seg, segments)) {
                 onPage.add(new Seen(null, seg.top, seg.bottom, seg));
                 continue;
@@ -240,11 +249,12 @@ public final class HeaderFooter {
 
     public List<Line> furniture(PageData page, List<Line> segments) {
         float h = page.height();
+        float zone = zone(h);
         List<Line> out = new ArrayList<>();
         List<Float> numberRows = new ArrayList<>();
         for (Line seg : segments) {
-            boolean top = seg.bottom < h * ZONE;
-            if (!top && seg.top <= h * (1 - ZONE) || marksText(seg, segments)) {
+            boolean top = seg.bottom < zone;
+            if (!top && seg.top <= h - zone || marksText(seg, segments)) {
                 continue;
             }
             if (carriesPageNumber(seg, page.index()) && (numbersOnTop == null || numbersOnTop == top)) {
@@ -321,8 +331,9 @@ public final class HeaderFooter {
         if (accepted.isEmpty()) {
             return null;
         }
-        boolean top = seg.bottom < h * ZONE;
-        boolean bottom = seg.top > h * (1 - ZONE);
+        float zone = zone(h);
+        boolean top = seg.bottom < zone;
+        boolean bottom = seg.top > h - zone;
         if (!top && !bottom) {
             return null;
         }
