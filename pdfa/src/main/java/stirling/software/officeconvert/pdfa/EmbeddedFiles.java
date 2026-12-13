@@ -17,7 +17,6 @@ import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
 
 final class EmbeddedFiles {
 
@@ -55,14 +54,22 @@ final class EmbeddedFiles {
 
     private final List<COSDictionary> retained = new ArrayList<>();
 
-    private EmbeddedFiles(PDDocument doc, PdfALevel level, Report report) {
+    private final List<COSDictionary> pages;
+
+    private EmbeddedFiles(PDDocument doc, PdfALevel level, Report report, List<COSDictionary> pages) {
         this.doc = doc;
         this.level = level;
         this.report = report;
+        this.pages = pages;
     }
 
     static Set<COSStream> run(PDDocument doc, PdfALevel level, Report report) throws IOException {
-        EmbeddedFiles files = new EmbeddedFiles(doc, level, report);
+        return run(doc, level, report, Snapshot.pageDicts(doc));
+    }
+
+    static Set<COSStream> run(PDDocument doc, PdfALevel level, Report report, List<COSDictionary> pages)
+            throws IOException {
+        EmbeddedFiles files = new EmbeddedFiles(doc, level, report, pages);
         files.run();
         Set<COSStream> payloads = Collections.newSetFromMap(new IdentityHashMap<>());
         for (COSDictionary spec : files.retained) {
@@ -117,8 +124,8 @@ final class EmbeddedFiles {
                 prune(tree, new Visits(), 0);
             }
         }
-        for (PDPage page : doc.getPages()) {
-            COSArray annots = ContentGraph.array(page.getCOSObject().getDictionaryObject(COSName.ANNOTS));
+        for (COSDictionary pageDict : pages) {
+            COSArray annots = ContentGraph.array(pageDict.getDictionaryObject(COSName.ANNOTS));
             if (annots == null) {
                 continue;
             }
@@ -137,7 +144,7 @@ final class EmbeddedFiles {
                 kept.add(annots.get(i));
             }
             if (kept.size() != annots.size()) {
-                page.getCOSObject().setItem(COSName.ANNOTS, kept);
+                pageDict.setItem(COSName.ANNOTS, kept);
             }
         }
         if (level.part() == 3 && !associated.isEmpty()) {

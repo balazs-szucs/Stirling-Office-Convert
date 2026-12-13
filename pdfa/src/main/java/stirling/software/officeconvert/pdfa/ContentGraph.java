@@ -17,7 +17,6 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
 
 import stirling.software.officeconvert.extract.PdfFiles;
 
@@ -52,17 +51,21 @@ final class ContentGraph {
     private ContentGraph() {}
 
     static ContentGraph of(PDDocument doc) throws IOException {
+        return of(doc, Snapshot.pageDicts(doc));
+    }
+
+    static ContentGraph of(PDDocument doc, List<COSDictionary> pageDicts) throws IOException {
         ContentGraph g = new ContentGraph();
         int index = 0;
-        for (PDPage page : doc.getPages()) {
+        for (COSDictionary pageDict : pageDicts) {
             PdfFiles.stopIfInterrupted();
-            COSDictionary res = dict(page.getCOSObject().getDictionaryObject(COSName.RESOURCES));
-            if (res == null && page.getResources() != null) {
-                res = page.getResources().getCOSObject();
+            COSDictionary res = dict(pageDict.getDictionaryObject(COSName.RESOURCES));
+            if (res == null) {
+                res = dict(org.apache.pdfbox.pdmodel.PDPageTree.getInheritableAttribute(pageDict, COSName.RESOURCES));
             }
-            g.nodes.add(new Node(Kind.PAGE, index, page.getCOSObject(), contents(page.getCOSObject()), res));
+            g.nodes.add(new Node(Kind.PAGE, index, pageDict, contents(pageDict), res));
             g.walkResources(res, index);
-            COSArray annots = array(page.getCOSObject().getDictionaryObject(COSName.ANNOTS));
+            COSArray annots = array(pageDict.getDictionaryObject(COSName.ANNOTS));
             if (annots != null) {
                 for (int i = 0; i < annots.size(); i++) {
                     COSDictionary a = dict(annots.getObject(i));

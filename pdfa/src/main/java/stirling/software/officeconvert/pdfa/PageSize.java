@@ -69,15 +69,22 @@ final class PageSize {
     }
 
     static void run(PDDocument doc, PdfALevel level, Report report) throws IOException {
-        for (PDPage page : doc.getPages()) {
-            directBoxes(page.getCOSObject());
+        run(doc, level, report, Snapshot.pageDicts(doc));
+    }
+
+    static void run(PDDocument doc, PdfALevel level, Report report, List<COSDictionary> pageDicts)
+            throws IOException {
+        for (COSDictionary p : pageDicts) {
+            directBoxes(p);
         }
         if (level.part() == 1 || level.part() == 4) {
             return;
         }
         Map<COSDictionary, Float> scaled = new IdentityHashMap<>();
-        for (PDPage page : doc.getPages()) {
-            COSDictionary p = page.getCOSObject();
+        int number = 0;
+        for (COSDictionary p : pageDicts) {
+            int pageNumber = ++number;
+            PDPage page = new PDPage(p);
             for (COSName box : OPTIONAL) {
                 COSBase value = box.equals(COSName.CROP_BOX)
                         ? org.apache.pdfbox.pdmodel.PDPageTree.getInheritableAttribute(p, box)
@@ -108,7 +115,7 @@ final class PageSize {
                     : (float) Math.floor(smallest / MIN * 1000) / 1000;
             if (!(unit > 0) || largest / unit > MAX || smallest / unit < MIN) {
                 throw new IOException(String.format(Locale.ROOT, "Page %d is %.4g by %.4g units, and %s needs every "
-                        + "page side from %d to %d units, which no UserUnit can reach", index(doc, page), width,
+                        + "page side from %d to %d units, which no UserUnit can reach", pageNumber, width,
                         height, level.label(), (int) MIN, (int) MAX));
             }
             scale(doc, page, unit);
@@ -119,10 +126,6 @@ final class PageSize {
             report.warn("Gave pages larger than " + (int) MAX + " or smaller than " + (int) MIN + " units a UserUnit, "
                     + "as " + level.label() + " allows, so they keep their size");
         }
-    }
-
-    private static int index(PDDocument doc, PDPage page) {
-        return doc.getPages().indexOf(page) + 1;
     }
 
     private static void scale(PDDocument doc, PDPage page, float unit) throws IOException {

@@ -188,27 +188,19 @@ final class FontFixer {
         return true;
     }
 
-    static void repairSubtypes(ContentGraph graph, Report report) {
+    static void repairSubtypes(List<Snapshot.FontEntry> fonts, Report report) {
         boolean changed = false;
-        for (COSDictionary res : graph.resources()) {
-            COSDictionary fonts = ContentGraph.dict(res.getDictionaryObject(COSName.FONT));
-            if (fonts == null) {
-                continue;
+        for (Snapshot.FontEntry entry : fonts) {
+            COSDictionary font = entry.font();
+            if (repairSubtype(font)) {
+                changed = true;
             }
-            for (COSName k : fonts.keySet()) {
-                COSDictionary font = ContentGraph.dict(fonts.getDictionaryObject(k));
-                if (font != null && repairSubtype(font)) {
-                    changed = true;
-                }
-                if (font != null) {
-                    repairEntries(font);
-                    COSArray descendants = ContentGraph.array(font.getDictionaryObject(COSName.DESCENDANT_FONTS));
-                    COSDictionary cid = descendants == null || descendants.size() == 0 ? null
-                            : ContentGraph.dict(descendants.getObject(0));
-                    if (cid != null) {
-                        repairEntries(cid);
-                    }
-                }
+            repairEntries(font);
+            COSArray descendants = ContentGraph.array(font.getDictionaryObject(COSName.DESCENDANT_FONTS));
+            COSDictionary cid = descendants == null || descendants.size() == 0 ? null
+                    : ContentGraph.dict(descendants.getObject(0));
+            if (cid != null) {
+                repairEntries(cid);
             }
         }
         if (changed) {
@@ -245,19 +237,13 @@ final class FontFixer {
         return b.isEmpty() ? null : COSName.getPDFName(b.toString());
     }
 
-    static void dropUnreadable(ContentGraph graph, Report report) {
+    static void dropUnreadable(List<Snapshot.FontEntry> fonts, Report report) {
         boolean dropped = false;
-        for (COSDictionary res : graph.resources()) {
-            COSDictionary fonts = ContentGraph.dict(res.getDictionaryObject(COSName.FONT));
-            if (fonts == null) {
-                continue;
-            }
-            for (COSName k : new ArrayList<>(fonts.keySet())) {
-                COSDictionary font = ContentGraph.dict(fonts.getDictionaryObject(k));
-                if (font != null && COSName.TYPE0.equals(font.getCOSName(COSName.SUBTYPE)) && !hasDescendant(font)) {
-                    fonts.removeItem(k);
-                    dropped = true;
-                }
+        for (Snapshot.FontEntry entry : fonts) {
+            COSDictionary font = entry.font();
+            if (COSName.TYPE0.equals(font.getCOSName(COSName.SUBTYPE)) && !hasDescendant(font)) {
+                entry.fonts().removeItem(entry.name());
+                dropped = true;
             }
         }
         if (dropped) {

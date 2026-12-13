@@ -14,7 +14,6 @@ import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
 
 import stirling.software.officeconvert.extract.PdfFiles;
 
@@ -37,6 +36,10 @@ final class OptionalContentRemoval {
     private OptionalContentRemoval() {}
 
     static void run(PDDocument doc, Report report) throws IOException {
+        run(doc, report, Snapshot.pageDicts(doc));
+    }
+
+    static void run(PDDocument doc, Report report, List<COSDictionary> pageDicts) throws IOException {
         COSDictionary cat = doc.getDocumentCatalog().getCOSObject();
         COSDictionary props = ContentGraph.dict(cat.getDictionaryObject(COSName.OCPROPERTIES));
         if (props == null) {
@@ -49,8 +52,8 @@ final class OptionalContentRemoval {
             r.collect(d.getDictionaryObject(OFF), r.off);
             r.collect(d.getDictionaryObject(ON), r.on);
         }
-        for (PDPage page : doc.getPages()) {
-            COSArray annots = ContentGraph.array(page.getCOSObject().getDictionaryObject(COSName.ANNOTS));
+        for (COSDictionary pageDict : pageDicts) {
+            COSArray annots = ContentGraph.array(pageDict.getDictionaryObject(COSName.ANNOTS));
             if (annots == null) {
                 continue;
             }
@@ -65,9 +68,9 @@ final class OptionalContentRemoval {
                 }
                 kept.add(annots.get(i));
             }
-            page.getCOSObject().setItem(COSName.ANNOTS, kept);
+            pageDict.setItem(COSName.ANNOTS, kept);
         }
-        ContentGraph graph = ContentGraph.of(doc);
+        ContentGraph graph = ContentGraph.of(doc, pageDicts);
         for (ContentGraph.Node n : graph.nodes()) {
             PdfFiles.stopIfInterrupted();
             r.edit(n);

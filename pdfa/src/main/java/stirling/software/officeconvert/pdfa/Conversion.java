@@ -42,8 +42,9 @@ final class Conversion {
         }
         int pages = doc.getNumberOfPages();
         pageLimit(pages, options);
+        Snapshot snapshot = Snapshot.of(doc);
         FontProgramBounds.run(doc);
-        ContentFixer.salvage(ContentGraph.of(doc), report);
+        ContentFixer.salvage(ContentGraph.of(doc, snapshot.pages()), report);
         if (level.tagged()) {
             try {
                 Tagging.run(doc, level, report);
@@ -52,28 +53,29 @@ final class Conversion {
             }
         }
         Census census = Census.of(doc);
-        var attachments = EmbeddedFiles.run(doc, level, report);
+        var attachments = EmbeddedFiles.run(doc, level, report, snapshot.pages());
         Signatures.run(doc, census, report);
-        Interactive.run(doc, level, report);
+        Interactive.run(doc, level, report, snapshot.pages());
         ObjectMetadata.run(doc, census, level, report);
         if (level.part() == 4) {
             ActualTexts.run(doc, report);
         }
         if (level.part() == 1) {
-            OptionalContentRemoval.run(doc, report);
+            OptionalContentRemoval.run(doc, report, snapshot.pages());
         } else {
             OptionalContent.configure(doc, level);
         }
         PdfFiles.stopIfInterrupted();
-        PageSize.run(doc, level, report);
+        PageSize.run(doc, level, report, snapshot.pages());
         Limits.names(doc, level, report);
-        ContentGraph graph = ContentGraph.of(doc);
+        ContentGraph graph = ContentGraph.of(doc, snapshot.pages());
         FontUsage usage = new FontUsage();
         DeviceColours colours = new DeviceColours();
         DeviceNReduction.run(doc, census, graph, level, report);
         SpotColours.run(doc, census, level, report);
-        FontFixer.repairSubtypes(graph, report);
-        FontFixer.dropUnreadable(graph, report);
+        var fonts = snapshot.fonts(graph);
+        FontFixer.repairSubtypes(fonts, report);
+        FontFixer.dropUnreadable(fonts, report);
         ContentFixer.run(graph, level, report, usage, colours);
         FontFixer.run(doc, usage, level, options::fontLibrary, report);
         doc.setResourceCache(new DefaultResourceCache());
@@ -88,19 +90,20 @@ final class Conversion {
         });
         compaction.run();
         if (level.part() == 1) {
-            Transparency.run(doc, options.flattenDpi(), report);
+            Transparency.run(doc, options.flattenDpi(), report, snapshot.pages());
         }
         if (level.tagged()) {
             try {
-                StructureCheck.run(doc, level, report);
+                StructureCheck.run(doc, level, report, snapshot.pages());
             } catch (LevelANotMet e) {
                 level = reduced(level, options, report, e);
             }
         }
-        graph = ContentGraph.of(doc);
+        graph = ContentGraph.of(doc, snapshot.pages());
         BigDictionaries.run(doc, census, graph, level, report);
         WideStructure.run(doc, level, report);
-        ColourFixer.run(doc, graph, level, report, colours, Limits.prepare(doc, level, report));
+        ColourFixer.run(doc, graph, level, report, colours,
+                Limits.prepare(doc, level, report, snapshot.pages()));
         if (level.part() == 4) {
             BlendingProfiles.run(doc, graph, report);
         }

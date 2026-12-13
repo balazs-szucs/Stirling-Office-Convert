@@ -34,19 +34,23 @@ final class Interactive {
     }
 
     static void run(PDDocument doc, PdfALevel level, Report report) throws IOException {
+        run(doc, level, report, Snapshot.pageDicts(doc));
+    }
+
+    static void run(PDDocument doc, PdfALevel level, Report report, List<COSDictionary> pageDicts)
+            throws IOException {
         Interactive i = new Interactive(doc, level, report);
         i.catalog();
         i.outlines();
         i.form();
-        for (PDPage page : doc.getPages()) {
+        for (COSDictionary p : pageDicts) {
             PdfFiles.stopIfInterrupted();
-            COSDictionary p = page.getCOSObject();
             if (p.containsKey(COSName.AA)) {
                 p.removeItem(COSName.AA);
                 report.warn("Removed page actions, which PDF/A does not allow");
             }
             p.removeItem(COSName.getPDFName("PresSteps"));
-            Annotations.run(doc, page, level, report);
+            Annotations.run(doc, new PDPage(p), level, report);
         }
     }
 

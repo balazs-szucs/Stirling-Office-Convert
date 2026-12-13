@@ -30,10 +30,15 @@ final class Limits {
         this.report = report;
     }
 
-    static CosWalk.Visitor prepare(PDDocument doc, PdfALevel level, Report report) {
+    static CosWalk.Visitor prepare(PDDocument doc, PdfALevel level, Report report) throws IOException {
+        return prepare(doc, level, report, Snapshot.pageDicts(doc));
+    }
+
+    static CosWalk.Visitor prepare(PDDocument doc, PdfALevel level, Report report,
+            List<COSDictionary> pageDicts) {
         Limits l = new Limits(level, report);
         if (level.part() == 1) {
-            l.pageTree(doc);
+            l.pageTree(doc, pageDicts);
         }
         return l::visit;
     }
@@ -235,12 +240,11 @@ final class Limits {
         }
     }
 
-    private void pageTree(PDDocument doc) {
+    private void pageTree(PDDocument doc, List<COSDictionary> pages) {
         COSDictionary root = ContentGraph.dict(doc.getDocumentCatalog().getCOSObject().getDictionaryObject(COSName.PAGES));
         if (root == null) {
             return;
         }
-        List<COSDictionary> pages = new ArrayList<>();
         boolean wide = false;
         List<COSDictionary> stack = new ArrayList<>();
         stack.add(root);
@@ -261,9 +265,6 @@ final class Limits {
         }
         if (!wide) {
             return;
-        }
-        for (var page : doc.getPages()) {
-            pages.add(page.getCOSObject());
         }
         for (COSDictionary p : pages) {
             inherit(p);

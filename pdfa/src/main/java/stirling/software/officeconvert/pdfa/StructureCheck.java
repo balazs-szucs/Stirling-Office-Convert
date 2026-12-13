@@ -13,7 +13,6 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
 
 import stirling.software.officeconvert.extract.PdfFiles;
 
@@ -38,6 +37,11 @@ final class StructureCheck {
     private StructureCheck() {}
 
     static void run(PDDocument doc, PdfALevel level, Report report) throws IOException {
+        run(doc, level, report, Snapshot.pageDicts(doc));
+    }
+
+    static void run(PDDocument doc, PdfALevel level, Report report, List<COSDictionary> pageDicts)
+            throws IOException {
         COSDictionary cat = doc.getDocumentCatalog().getCOSObject();
         COSDictionary root = ContentGraph.dict(cat.getDictionaryObject(COSName.STRUCT_TREE_ROOT));
         if (root == null) {
@@ -48,10 +52,10 @@ final class StructureCheck {
         Map<COSDictionary, Integer> pageNumbers = new IdentityHashMap<>();
         Map<COSDictionary, Set<Integer>> referenced = tree.mcidsByOwner();
         int index = 0;
-        for (PDPage page : doc.getPages()) {
+        for (COSDictionary pageDict : pageDicts) {
             PdfFiles.stopIfInterrupted();
-            pageNumbers.put(page.getCOSObject(), ++index);
-            c.page(page, index, referenced.getOrDefault(page.getCOSObject(), Set.of()), referenced);
+            pageNumbers.put(pageDict, ++index);
+            c.page(pageDict, index, referenced.getOrDefault(pageDict, Set.of()), referenced);
         }
         List<String> problems = new ArrayList<>();
         if (c.text > 0) {
@@ -102,14 +106,14 @@ final class StructureCheck {
         }
     }
 
-    private void page(PDPage page, int number, Set<Integer> referenced, Map<COSDictionary, Set<Integer>> byOwner)
-            throws IOException {
-        COSDictionary p = page.getCOSObject();
+    private void page(COSDictionary p, int number, Set<Integer> referenced,
+            Map<COSDictionary, Set<Integer>> byOwner) throws IOException {
         List<COSStream> streams = ContentGraph.contents(p);
         if (streams.isEmpty()) {
             return;
         }
-        COSDictionary res = page.getResources() == null ? null : page.getResources().getCOSObject();
+        COSDictionary res = ContentGraph.dict(
+                org.apache.pdfbox.pdmodel.PDPageTree.getInheritableAttribute(p, COSName.RESOURCES));
         TaggedContent t = new TaggedContent(referenced, byOwner);
         List<Object> rewritten = t.scan(ContentTokens.parse(streams), res);
         if (rewritten != null) {

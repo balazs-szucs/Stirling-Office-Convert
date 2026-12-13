@@ -65,14 +65,18 @@ final class Transparency {
     }
 
     static void run(PDDocument doc, float dpi, Report report) throws IOException {
+        run(doc, dpi, report, Snapshot.pageDicts(doc));
+    }
+
+    static void run(PDDocument doc, float dpi, Report report, List<COSDictionary> pageDicts) throws IOException {
         Transparency t = new Transparency(doc, dpi, report);
         Map<COSDictionary, COSBase> groups = transferredMaskGroups(doc);
         try {
             int index = 0;
-            for (PDPage page : doc.getPages()) {
+            for (COSDictionary pageDict : pageDicts) {
                 PdfFiles.stopIfInterrupted();
                 try {
-                    t.page(page, index);
+                    t.page(new PDPage(pageDict), index);
                 } catch (IOException | RuntimeException e) {
                     PdfFiles.stopIfInterrupted();
                     throw new IOException("The transparency on page " + (index + 1) + " could not be flattened for "
