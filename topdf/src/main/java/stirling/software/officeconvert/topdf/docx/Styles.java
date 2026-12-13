@@ -35,6 +35,11 @@ final class Styles {
 
     private final Map<String, TableStyle> tableCache = new HashMap<>();
 
+    private final Map<String, Integer> listNumCache = new HashMap<>();
+
+    // Number of times a numbering style's chain was actually walked; the cache above makes repeat lookups free
+    int listNumParses;
+
     static final float WORD_AFTER = 10;
 
     static final float WORD_LINE = 1.15f;
@@ -109,11 +114,16 @@ final class Styles {
         if (id == null || !defs.containsKey(id)) {
             return null;
         }
+        if (listNumCache.containsKey(id)) {
+            return listNumCache.get(id);
+        }
+        listNumParses++;
         String type = defs.get(id).type;
         ParaProps p = new ParaProps();
         for (Def d : chain(id, type)) {
             p.mergeFrom(ParaProps.parse(d.el.child("w:pPr"), theme));
         }
+        listNumCache.put(id, p.numId);
         return p.numId;
     }
 

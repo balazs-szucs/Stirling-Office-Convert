@@ -40,6 +40,11 @@ final class Numbering {
 
     private final Set<Integer> numsUsed = new HashSet<>();
 
+    private final Map<Integer, Integer> abstractCache = new HashMap<>();
+
+    // Number of times the style-link chain was actually walked; repeat level lookups hit the cache above
+    int abstractWalks;
+
     private final Styles styles;
 
     private final boolean emptyPart;
@@ -128,10 +133,15 @@ final class Numbering {
     }
 
     private int abstractOf(int numId) {
+        Integer cached = abstractCache.get(numId);
+        if (cached != null) {
+            return cached;
+        }
         Num n = nums.get(numId);
         if (n == null) {
             return -1;
         }
+        abstractWalks++;
         int a = n.abstractId;
         for (int hop = 0; hop < 4 && styleLinks.containsKey(a); hop++) {
             Integer linked = styles.listNum(styleLinks.get(a));
@@ -144,6 +154,7 @@ final class Numbering {
             }
             a = next;
         }
+        abstractCache.put(numId, a);
         return a;
     }
 
