@@ -17,6 +17,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
@@ -37,6 +39,20 @@ final class Fb2Book {
     static final String ROOT = "FictionBook";
 
     private static final String XLINK = "http://www.w3.org/1999/xlink";
+
+    // A letter-spacing value an FB2 style attribute or stylesheet may carry into the HTML: a length or normal
+    private static final Pattern SPACING_VALUE =
+            Pattern.compile("[+-]?(\\d+\\.?\\d*|\\.\\d+)(px|pt|pc|in|cm|mm|em|rem|%)?", Pattern.CASE_INSENSITIVE);
+
+    // The calibre FB2-to-HTML selector rewrites: a style type selector is our span, [name=x] is our [class=x]
+    private static final Pattern STYLE_TYPE =
+            Pattern.compile("(?i)(^|[\\s>+~,:(])style(?=[\\s>+~,.#:\\[\\)]|$)");
+
+    private static final Pattern NAME_ATTR = Pattern.compile("(?i)\\[\\s*name\\s*([~|^$*]?=|\\])");
+
+    private static final int MAX_STYLESHEET_SCAN = 1 << 20;
+
+    private static final int MAX_STYLESHEET_CSS = 1 << 18;
 
     private final Map<String, String> binaryNames = new HashMap<>();
     private final Map<String, String> binaries = new HashMap<>();
@@ -179,7 +195,12 @@ final class Fb2Book {
             cover = image == null ? null : binary(href(image));
         }
         html.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>")
-                .append(MobiBook.escape(title == null ? "" : title)).append("</title></head><body>");
+                .append(MobiBook.escape(title == null ? "" : title)).append("</title>");
+        String sheetCss = spacingStylesheet(root);
+        if (!sheetCss.isEmpty()) {
+            html.append("<style>").append(sheetCss).append("</style>");
+        }
+        html.append("</head><body>");
         Element annotation = first(info, "annotation");
         if (annotation != null) {
             block(annotation, 1);
@@ -317,7 +338,8 @@ final class Fb2Book {
     }
 
     private void table(Element table) throws IOException {
-        html.append("<table border=\"1\" style=\"border-collapse:collapse;margin:0.5em 0\"");
+        html.append("<table border=\"1\" style=\"")
+                .append(withSpacing("border-collapse:collapse;margin:0.5em 0", table)).append('"');
         id(table);
         html.append('>');
         for (Element tr : children(table, "tr")) {
@@ -331,7 +353,7 @@ final class Fb2Book {
                         html.append(' ').append(attr).append("=\"").append(MobiBook.escape(v)).append('"');
                     }
                 }
-                html.append(" style=\"padding:2px 4px\">");
+                html.append(" style=\"").append(withSpacing("padding:2px 4px", cell)).append("\">");
                 inline(cell);
                 html.append("</").append(tag).append('>');
             }
@@ -343,8 +365,9 @@ final class Fb2Book {
     private void paragraph(Element e, String tag, String style) throws IOException {
         html.append('<').append(tag);
         id(e);
-        if (style != null) {
-            html.append(" style=\"").append(style).append('"');
+        String merged = withSpacing(style, e);
+        if (merged != null) {
+            html.append(" style=\"").append(merged).append('"');
         }
         html.append('>');
         inline(e);
@@ -396,7 +419,14 @@ final class Fb2Book {
             default -> null;
         };
         if (tag != null) {
-            html.append('<').append(tag).append('>');
+            html.append('<').append(tag);
+            if (tag.equals("span")) {
+                String classes = classNames(e.getAttribute("name"));
+                if (!classes.isEmpty()) {
+                    html.append(" class=\"").append(classes).append('"');
+                }
+            }
+            html.append('>');
             inline(e);
             html.append("</").append(tag).append('>');
             return;
@@ -428,6 +458,189 @@ final class Fb2Book {
             }
             default -> inline(e);
         }
+    }
+
+    /** The style {@code style} with the element's own letter-spacing, when its style attribute carries one. */
+    private static String withSpacing(String style, Element e) {
+        String spacing = letterSpacing(e.getAttribute("style"));
+        if (spacing == null) {
+            return style;
+        }
+        return style == null ? spacing : style + ";" + spacing;
+    }
+
+    /**
+     * The last valid letter-spacing declaration of a declaration block, normalised to {@code letter-spacing:value},
+     * or null when the block carries none. Anything that is not a plain length or normal (url(), expression(),
+     * calc(), a breakout attempt) is dropped, so the result is always safe to emit inside a style attribute.
+     */
+    private static String letterSpacing(String block) {
+        if (block == null || block.isEmpty()) {
+            return null;
+        }
+        String found = null;
+        for (String declaration : block.split(";")) {
+            int colon = declaration.indexOf(':');
+            if (colon <= 0 || !declaration.substring(0, colon).strip().equalsIgnoreCase("letter-spacing")) {
+                continue;
+            }
+            String value = declaration.substring(colon + 1).strip();
+            boolean important = false;
+            if (value.toLowerCase(Locale.ROOT).endsWith("!important")) {
+                important = true;
+                value = value.substring(0, value.length() - "!important".length()).strip();
+            }
+            String lower = value.toLowerCase(Locale.ROOT);
+            if (lower.equals("normal") || SPACING_VALUE.matcher(lower).matches()) {
+                found = "letter-spacing:" + lower + (important ? "!important" : "");
+            }
+        }
+        return found;
+    }
+
+    /** An FB2 style name as HTML classes, one per whitespace-separated token, as calibre emits it. */
+    private static String classNames(String name) {
+        List<String> tokens = new ArrayList<>();
+        for (String token : name.strip().split("\\s+")) {
+            if (!token.isEmpty()) {
+                tokens.add(MobiBook.escape(token));
+            }
+        }
+        return String.join(" ", tokens);
+    }
+
+    /**
+     * The letter-spacing rules of the book's text/css stylesheets, rewritten for the HTML element names and
+     * embedded in the head for the HTML cascade to apply. Only letter-spacing is carried over; every other
+     * declaration stays dropped, as it was when stylesheets were ignored outright.
+     */
+    private static String spacingStylesheet(Element root) {
+        StringBuilder css = new StringBuilder();
+        for (Element sheet : children(root, "stylesheet")) {
+            if (!sheet.getAttribute("type").strip().equalsIgnoreCase("text/css")) {
+                continue;
+            }
+            String text = sheet.getTextContent();
+            spacingRules(text.length() > MAX_STYLESHEET_SCAN ? text.substring(0, MAX_STYLESHEET_SCAN) : text, css, 0);
+            if (css.length() > MAX_STYLESHEET_CSS) {
+                break;
+            }
+        }
+        return css.length() > MAX_STYLESHEET_CSS ? css.substring(0, MAX_STYLESHEET_CSS) : css.toString();
+    }
+
+    private static void spacingRules(String sheet, StringBuilder css, int depth) {
+        String s = stripComments(sheet);
+        int i = 0;
+        while (i < s.length() && css.length() <= MAX_STYLESHEET_CSS) {
+            int open = brace(s, '{', i);
+            if (open < 0) {
+                break;
+            }
+            String head = s.substring(i, open);
+            // A bodiless at-rule (@import ...;) or a stray statement ends at its semicolon, as in the HTML parser
+            int semi = head.lastIndexOf(';');
+            if (semi >= 0) {
+                head = head.substring(semi + 1);
+            }
+            head = head.strip().replace("<", "");
+            int close = matching(s, open);
+            String inner = s.substring(open + 1, close < 0 ? s.length() : close);
+            i = close < 0 ? s.length() : close + 1;
+            if (head.startsWith("@")) {
+                String at = head.toLowerCase(Locale.ROOT);
+                if (depth < 4 && (at.startsWith("@media") || at.startsWith("@supports") || at.startsWith("@layer")
+                        || at.startsWith("@container") || at.startsWith("@document") || at.startsWith("@scope"))) {
+                    // The condition is dropped: a spacing rule for some other medium still only sets spacing
+                    spacingRules(inner, css, depth + 1);
+                }
+                continue;
+            }
+            if (head.isEmpty() || head.length() > 1000) {
+                continue;
+            }
+            String spacing = letterSpacing(inner);
+            if (spacing != null) {
+                css.append(selector(head)).append('{').append(spacing).append('}');
+            }
+        }
+    }
+
+    private static String selector(String head) {
+        String span = STYLE_TYPE.matcher(head).replaceAll("$1span");
+        Matcher name = NAME_ATTR.matcher(span);
+        StringBuilder out = new StringBuilder();
+        while (name.find()) {
+            name.appendReplacement(out, "[class" + Matcher.quoteReplacement(name.group(1)));
+        }
+        name.appendTail(out);
+        return out.toString();
+    }
+
+    private static String stripComments(String s) {
+        StringBuilder out = new StringBuilder(s.length());
+        int i = 0;
+        while (i < s.length()) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\'') {
+                int end = quoteEnd(s, i);
+                out.append(s, i, end);
+                i = end;
+            } else if (c == '/' && i + 1 < s.length() && s.charAt(i + 1) == '*') {
+                int end = s.indexOf("*/", i + 2);
+                i = end < 0 ? s.length() : end + 2;
+            } else {
+                out.append(c);
+                i++;
+            }
+        }
+        return out.toString();
+    }
+
+    private static int quoteEnd(String s, int from) {
+        char quote = s.charAt(from);
+        int i = from + 1;
+        while (i < s.length() && s.charAt(i) != quote && s.charAt(i) != '\n') {
+            if (s.charAt(i) == '\\') {
+                i++;
+            }
+            i++;
+        }
+        return i < s.length() && s.charAt(i) == quote ? i + 1 : i;
+    }
+
+    private static int brace(String s, char wanted, int from) {
+        int i = from;
+        while (i < s.length()) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\'') {
+                i = quoteEnd(s, i);
+            } else if (c == wanted) {
+                return i;
+            } else {
+                i++;
+            }
+        }
+        return -1;
+    }
+
+    private static int matching(String s, int open) {
+        int depth = 0;
+        int i = open;
+        while (i < s.length()) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\'') {
+                i = quoteEnd(s, i);
+                continue;
+            }
+            if (c == '{') {
+                depth++;
+            } else if (c == '}' && --depth == 0) {
+                return i;
+            }
+            i++;
+        }
+        return -1;
     }
 
     private void id(Element e) {
