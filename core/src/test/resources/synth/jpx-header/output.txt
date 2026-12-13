@@ -1,0 +1,14 @@
+pages=3
+sharedImage=6x4x3 codedBytes=72 pagesDrawn=3
+distinctImage=4x3x1 codedBytes=12 pagesDrawn=1
+headerParsesPerStream=1
+totalHeaderParses=2
+sharedPixelsRowMajorHexRgb=
+0000C8,1E05BE,3C0AB4,5A0FAA,7814A0,961996
+0A32B4,2837AA,463CA0,644196,82468C,A04B82
+1464A0,326996,506E8C,6E7382,8C7878,AA7D6E
+1E968C,3C9B82,5AA078,78A56E,96AA64,B4AF5A
+distinctGreyRowsDecimal=
+0,40,80,120
+30,70,110,150
+60,100,140,180

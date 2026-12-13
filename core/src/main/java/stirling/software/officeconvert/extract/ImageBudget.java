@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
@@ -236,9 +237,50 @@ public final class ImageBudget {
         }
     }
 
-    private static final Map<COSBase, int[]> JP2_SHAPES = Collections.synchronizedMap(new WeakHashMap<>());
-
     private static final int NO_PALETTE = 0;
+
+    private record JpxInfo(long[] size, int palette) {}
+
+    private static final Map<COSBase, JpxInfo> JPX_INFO = Collections.synchronizedMap(new WeakHashMap<>());
+
+    static final AtomicLong JPX_HEADER_PARSES = new AtomicLong();
+
+    static long jpxHeaderParses() {
+        return JPX_HEADER_PARSES.get();
+    }
+
+    private static JpxInfo jpxInfo(COSStream stream) {
+        JpxInfo info = JPX_INFO.get(stream);
+        if (info != null) {
+            return info;
+        }
+        // Parsed outside the map's lock so a slow or hostile header cannot stall other conversions.
+        info = parseJpxInfo(stream);
+        JpxInfo raced = JPX_INFO.putIfAbsent(stream, info);
+        return raced == null ? info : raced;
+    }
+
+    private static JpxInfo parseJpxInfo(COSStream stream) {
+        JPX_HEADER_PARSES.incrementAndGet();
+        byte[] header;
+        try {
+            header = jpxHeader(stream);
+        } catch (IOException | RuntimeException e) {
+            return new JpxInfo(null, NO_PALETTE);
+        }
+        int palette;
+        try {
+            palette = JpxDecoder.palette(header) ? 1 : NO_PALETTE;
+        } catch (RuntimeException e) {
+            palette = NO_PALETTE;
+        }
+        try {
+            int[] size = JpxDecoder.size(header);
+            return new JpxInfo(new long[] {size[0], size[1], size[2]}, palette);
+        } catch (IOException | RuntimeException e) {
+            return new JpxInfo(null, palette);
+        }
+    }
 
     private static PDColorSpace componentsOverridden(PDImage image) {
         if (!(image instanceof PDImageXObject x) || !jpx(x.getCOSObject())) {
@@ -250,13 +292,9 @@ public final class ImageBudget {
                 || !(stream.getDictionaryObject(COSName.COLORSPACE, COSName.CS) instanceof COSArray)) {
             return null;
         }
-        // Parsed outside the map's lock so a slow or hostile header cannot stall other conversions.
-        int[] shape = JP2_SHAPES.get(stream);
-        if (shape == null) {
-            shape = shape(stream);
-            int[] raced = JP2_SHAPES.putIfAbsent(stream, shape);
-            shape = raced == null ? shape : raced;
-        }
+        JpxInfo info = jpxInfo(stream);
+        int palette = info.palette();
+        int components = info.size() == null ? 0 : (int) info.size()[2];
         PDColorSpace space;
         try {
             space = x.getColorSpace();
@@ -264,31 +302,11 @@ public final class ImageBudget {
             return null;
         }
         if (space instanceof PDIndexed) {
-            return shape[0] != NO_PALETTE ? space : null;
+            return palette != NO_PALETTE ? space : null;
         }
         int n = space.getNumberOfComponents();
         boolean inferable = n == 1 || n == 3 || n == 4;
-        return shape[0] == NO_PALETTE && !inferable && shape[1] == n ? space : null;
-    }
-
-    private static int[] shape(COSStream stream) {
-        byte[] header;
-        try {
-            header = jpxHeader(stream);
-        } catch (IOException | RuntimeException e) {
-            return new int[] {NO_PALETTE, 0};
-        }
-        int palette;
-        try {
-            palette = JpxDecoder.palette(header) ? 1 : NO_PALETTE;
-        } catch (RuntimeException e) {
-            palette = NO_PALETTE;
-        }
-        try {
-            return new int[] {palette, JpxDecoder.size(header)[2]};
-        } catch (IOException | RuntimeException e) {
-            return new int[] {palette, 0};
-        }
+        return palette == NO_PALETTE && !inferable && components == n ? space : null;
     }
 
     private static boolean jpx(PDImage image) {
@@ -378,11 +396,8 @@ public final class ImageBudget {
         if (!jpx(stream)) {
             return new long[] {Math.max(0, stream.getInt(COSName.WIDTH, 0)), Math.max(0, stream.getInt(COSName.HEIGHT, 0))};
         }
-        try {
-            return jpxSize(jpxHeader(stream));
-        } catch (IOException | RuntimeException e) {
-            return null;
-        }
+        long[] size = jpxInfo(stream).size();
+        return size == null ? null : size.clone();
     }
 
     /**
@@ -532,7 +547,7 @@ public final class ImageBudget {
                 }
                 case "jpx" -> {
                     if (image.getCOSObject() instanceof COSStream stream) {
-                        yield jpxBytes(jpxHeader(stream));
+                        yield jpxSamples(jpxInfo(stream));
                     }
                     try (InputStream in = image.createInputStream(List.of(COSName.JPX_DECODE.getName()))) {
                         yield jpxBytes(in.readNBytes(JPX_HEADER_SCAN));
@@ -568,6 +583,11 @@ public final class ImageBudget {
 
     static long jpxBytes(byte[] b) {
         long[] size = jpxSize(b);
+        return size == null ? Long.MAX_VALUE : samples(size[0], size[1], (int) size[2]);
+    }
+
+    private static long jpxSamples(JpxInfo info) {
+        long[] size = info.size();
         return size == null ? Long.MAX_VALUE : samples(size[0], size[1], (int) size[2]);
     }
 
