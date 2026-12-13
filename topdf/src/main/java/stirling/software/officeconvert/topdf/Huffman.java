@@ -8,8 +8,6 @@ import java.util.List;
 
 final class Huffman {
 
-    static final int MAX_DICTIONARY_RECORDS = 64;
-
     static final int MAX_DEPTH = 32;
 
     static final String DAMAGED = "The eBook is damaged: its HUFF/CDIC text does not decompress";
@@ -25,7 +23,7 @@ final class Huffman {
     private Huffman() {}
 
     static Huffman load(PalmDatabase pdb, int first, int count) throws IOException {
-        if (count < 2 || count > MAX_DICTIONARY_RECORDS + 1) {
+        if (count < 2 || first < 0 || (long) first + count > pdb.count()) {
             throw new IOException(DAMAGED);
         }
         Huffman h = new Huffman();

@@ -404,6 +404,81 @@ class EbookToPdfTest {
         assertTrue(c.text().contains("Huffman coded words here."), c.text());
     }
 
+    private static byte[] cdicOne(byte[] phrase, int totalPhrases) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.writeBytes(utf8("CDIC"));
+        MobiWriter.u32(out, 0x10);
+        MobiWriter.u32(out, totalPhrases);
+        MobiWriter.u32(out, 0);
+        MobiWriter.u16(out, 2);
+        MobiWriter.u16(out, 0x8000 | phrase.length);
+        out.writeBytes(phrase);
+        return out.toByteArray();
+    }
+
+    private static byte[] huffBookManyCdics(String text) {
+        byte[] bytes = utf8(text);
+        List<byte[]> phrases = new ArrayList<>();
+        for (byte b : bytes) {
+            if (!phrases.stream().anyMatch(p -> p.length == 1 && p[0] == b)) {
+                phrases.add(new byte[] {b});
+            }
+        }
+        for (int i = 0; phrases.size() < 70; i++) {
+            phrases.add(utf8("dummy" + i));
+        }
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        for (byte b : bytes) {
+            int index = -1;
+            for (int i = 0; i < phrases.size(); i++) {
+                if (phrases.get(i).length == 1 && phrases.get(i)[0] == b) {
+                    index = i;
+                    break;
+                }
+            }
+            compressed.write(255 - index);
+        }
+        MobiWriter w = MobiWriter.create();
+        w.add(compressed.toByteArray());
+        int huff = w.add(huffRecord());
+        for (byte[] phrase : phrases) {
+            w.add(cdicOne(phrase, phrases.size()));
+        }
+        w.records.set(0, MobiWriter.header(MobiHeader.HUFF_CDIC, bytes.length, 1, 0, 6, -1, huff,
+                phrases.size() + 1, 0, -1, 0, -1, -1, null));
+        return w.build("BOOKMOBI");
+    }
+
+    @Test
+    void huffCdicAcrossManyDictionaryRecordsDecompresses() throws IOException {
+        Converted c = convert(write("huff-many.mobi",
+                huffBookManyCdics("<html><body><p>Huffman coded words across many dictionary records.</p></body></html>")));
+        assertTrue(c.text().contains("Huffman coded words across many dictionary records."), c.text());
+    }
+
+    @Test
+    void huffCdicSynthFixtureAcrossManyDictionaryRecordsReads() throws IOException {
+        Path in = dir.resolve("fixture-many.mobi");
+        try (var resource = EbookToPdfTest.class.getResourceAsStream("/synth/mobi6-huff-manycdic/input.mobi")) {
+            assertTrue(resource != null);
+            Files.copy(resource, in);
+        }
+        Converted c = convert(in);
+        String expected;
+        try (var resource = EbookToPdfTest.class.getResourceAsStream("/synth/mobi6-huff-manycdic/expected.txt")) {
+            assertTrue(resource != null);
+            expected = new String(resource.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        for (String line : expected.lines().toList()) {
+            if (!line.isBlank()) {
+                assertTrue(c.text().contains(line) || line.equals(c.title()) || line.equals(c.author()),
+                        line + " in " + c.text());
+            }
+        }
+        assertEquals("FD402 Book", c.title());
+        assertEquals("Ada Writer", c.author());
+    }
+
     @Test
     void huffCdicPhraseThatRefersToItselfIsRefused() throws IOException {
         Path in = write("loop.mobi", huffBook("<p>Q</p>", true));
