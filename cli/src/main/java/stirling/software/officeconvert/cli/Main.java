@@ -610,7 +610,9 @@ public final class Main {
                         + System.lineSeparator()
                         + "--pictures lossless keeps every pixel without JPEG compression; compact, the default, is smaller."
                         + System.lineSeparator()
-                        + "An .epub or .azw3 book starts a chapter at each top-level heading unless --no-chapters is given;"
+                        + "An .epub or .azw3 book starts a chapter at each top-level heading and at a second-level"
+                        + " heading titled as a chapter (Chapter, Book, Part, Prologue or Epilogue) unless"
+                        + " --no-chapters is given;"
                         + " --device kindle sizes its text relative to the reader's own font setting, tablet (the default)"
                         + " keeps the PDF's sizes."
                         + System.lineSeparator()

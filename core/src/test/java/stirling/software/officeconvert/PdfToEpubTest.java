@@ -147,6 +147,55 @@ class PdfToEpubTest {
     }
 
     @Test
+    void aSecondLevelChapterHeadingStartsAChapterButARemarksHeadingDoesNot() throws IOException {
+        Path pdf = dir.resolve("second-level.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage first = new PDPage(PDRectangle.LETTER);
+            doc.addPage(first);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, first)) {
+                text(cs, BOLD, 24, 72, 700, "Opening Chapter");
+                text(cs, REGULAR, 12, 72, 660, "Opening body line explains the opening steps.");
+                text(cs, BOLD, 16, 72, 600, "Remarks On The Way");
+                text(cs, REGULAR, 12, 72, 570, "Remarks body line stays with the opening chapter.");
+                text(cs, BOLD, 16, 72, 510, "Chapter Two Details");
+                text(cs, REGULAR, 12, 72, 480, "Second chapter body line starts a new chapter file.");
+            }
+            PDPage second = new PDPage(PDRectangle.LETTER);
+            doc.addPage(second);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, second)) {
+                text(cs, BOLD, 24, 72, 700, "Closing Chapter");
+                text(cs, REGULAR, 12, 72, 660, "Closing body line ends the book.");
+            }
+            doc.save(pdf.toFile());
+        }
+        Path epub = dir.resolve("second-level.epub");
+        OfficeConvert.convert(pdf, epub);
+        Map<String, String> book = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                book.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        List<String> spine = new ArrayList<>();
+        Matcher m = Pattern.compile("<itemref idref=\"([^\"]+)\"").matcher(book.get("OEBPS/content.opf"));
+        while (m.find()) {
+            spine.add(m.group(1));
+        }
+        assertEquals(List.of("ch1", "ch2", "ch3"), spine);
+        String first = book.get("OEBPS/text/ch1.xhtml");
+        String secondChapter = book.get("OEBPS/text/ch2.xhtml");
+        String third = book.get("OEBPS/text/ch3.xhtml");
+        assertTrue(first.contains("Remarks On The Way"), first);
+        assertTrue(first.contains("Remarks body line"), first);
+        assertFalse(first.contains("Chapter Two Details"), first);
+        assertTrue(secondChapter.contains("Chapter Two Details"), secondChapter);
+        assertTrue(secondChapter.contains("Second chapter body line"), secondChapter);
+        assertFalse(secondChapter.contains("Closing body line"), secondChapter);
+        assertTrue(third.contains("Closing Chapter"), third);
+        assertTrue(book.get("OEBPS/nav.xhtml").contains("Chapter Two Details"));
+    }
+
+    @Test
     void navigationListsEachChapter() {
         String nav = part("OEBPS/nav.xhtml");
         String ncx = part("OEBPS/toc.ncx");

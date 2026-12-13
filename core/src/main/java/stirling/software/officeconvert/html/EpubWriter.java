@@ -63,6 +63,8 @@ public final class EpubWriter implements DocSink, Closeable {
 
     private static final Pattern HEADING = Pattern.compile("^\\s*<h([1-6])((?:\\s[^>]*)?)>");
 
+    private static final Pattern CHAPTER_TITLE = Pattern.compile("(?i)^(chapter|book|part|prologue|epilogue)\\b");
+
     private static final Pattern ID = Pattern.compile("\\sid=\"([^\"]+)\"");
 
     private static final Pattern LOCAL_LINK = Pattern.compile("href=\"#([^\"\\x00]+)\"");
@@ -174,7 +176,8 @@ public final class EpubWriter implements DocSink, Closeable {
         int level = h.find() ? Integer.parseInt(h.group(1)) : 0;
         if (chapters.isEmpty()) {
             chapters.add(new Chapter(chapterFile(1), null));
-        } else if (options.chapters() && level == 1 && chapterChars > 0 || chapterChars > CHAPTER_CHARS) {
+        } else if (options.chapters() && chapterStart(level, html) && chapterChars > 0
+                || chapterChars > CHAPTER_CHARS) {
             body.placeholder("C");
             chapters.add(new Chapter(chapterFile(chapters.size() + 1), null));
             chapterChars = 0;
@@ -429,6 +432,11 @@ public final class EpubWriter implements DocSink, Closeable {
 
     private static String chapterFile(int n) {
         return "text/ch" + n + ".xhtml";
+    }
+
+    /** A top-level heading, or a second-level heading titled as a chapter, starts a new chapter file. */
+    private static boolean chapterStart(int level, String html) {
+        return level == 1 || level == 2 && CHAPTER_TITLE.matcher(unescaped(text(html))).find();
     }
 
     private static String text(String html) {
