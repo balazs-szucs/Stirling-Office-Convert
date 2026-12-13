@@ -88,6 +88,7 @@ public final class EpubWriter implements DocSink, Closeable {
     private final List<Chapter> chapters = new ArrayList<>();
     private final List<Entry> toc = new ArrayList<>();
     private final Map<String, String> idFile = new HashMap<>();
+    private boolean chapterContent;
     private int chapterChars;
     private int headings;
     private final byte[] cover;
@@ -174,10 +175,11 @@ public final class EpubWriter implements DocSink, Closeable {
         int level = h.find() ? Integer.parseInt(h.group(1)) : 0;
         if (chapters.isEmpty()) {
             chapters.add(new Chapter(chapterFile(1), null));
-        } else if (options.chapters() && level == 1 && chapterChars > 0 || chapterChars > CHAPTER_CHARS) {
+        } else if (options.chapters() && level == 1 && chapterContent || chapterChars > CHAPTER_CHARS) {
             body.placeholder("C");
             chapters.add(new Chapter(chapterFile(chapters.size() + 1), null));
             chapterChars = 0;
+            chapterContent = false;
         }
         String file = chapters.get(chapters.size() - 1).file();
         if (level >= 1 && level <= 3) {
@@ -192,7 +194,7 @@ public final class EpubWriter implements DocSink, Closeable {
                     html = html.substring(0, h.end() - 1) + " id=\"" + anchor + "\"" + html.substring(h.end() - 1);
                 }
                 toc.add(new Entry(level, title, file, anchor, h.group(2).contains("class=\"s-Title\"")));
-                if (chapterChars == 0 && chapters.get(chapters.size() - 1).title() == null) {
+                if (!chapterContent && chapters.get(chapters.size() - 1).title() == null) {
                     chapters.set(chapters.size() - 1, new Chapter(file, title));
                 }
             }
@@ -205,6 +207,14 @@ public final class EpubWriter implements DocSink, Closeable {
                 "href=\"\0A" + m.group(1) + "\0\""));
         body.append(html);
         chapterChars += html.length();
+        chapterContent |= content(html);
+    }
+
+    // A block with no text and no picture or table (a blank spacer paragraph) does not make its
+    // chapter worth splitting off: the next heading still opens the chapter it belongs to.
+    private static boolean content(String html) {
+        return !text(html).isBlank() || html.contains("<img") || html.contains("<table")
+                || html.contains("<svg");
     }
 
     private void script(int c) {
