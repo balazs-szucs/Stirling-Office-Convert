@@ -165,9 +165,46 @@ final class WorkbookModel {
                 if (a >= 0 && b >= 0 && a < Columns.MAX && b < Columns.MAX) {
                     return new CellRangeAddress(-1, -1, Math.min(a, b), Math.max(a, b));
                 }
+            } else {
+                // Some writers store the titles as the cell range they span: wider than tall repeats its rows,
+                // taller than wide its columns, square both
+                int[] a = cellRef(ends[0]);
+                int[] b = cellRef(ends[1]);
+                if (a != null && b != null) {
+                    int height = Math.abs(a[0] - b[0]) + 1;
+                    int width = Math.abs(a[1] - b[1]) + 1;
+                    if (rows && height <= width) {
+                        return new CellRangeAddress(Math.min(a[0], b[0]), Math.max(a[0], b[0]), -1, -1);
+                    }
+                    if (!rows && width <= height) {
+                        return new CellRangeAddress(-1, -1, Math.min(a[1], b[1]), Math.max(a[1], b[1]));
+                    }
+                }
             }
         }
         return null;
+    }
+
+    private static int[] cellRef(String end) {
+        int split = 0;
+        while (split < end.length() && Character.isLetter(end.charAt(split))) {
+            split++;
+        }
+        if (split == 0 || split == end.length()) {
+            return null;
+        }
+        String digits = end.substring(split);
+        if (!digits.chars().allMatch(Character::isDigit)) {
+            return null;
+        }
+        int col = WorksheetReader.column(end.substring(0, split), -1);
+        int row;
+        try {
+            row = Integer.parseInt(digits) - 1;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        return col >= 0 && col < Columns.MAX && row >= 0 && row < Grid.MAX_ROWS ? new int[] {row, col} : null;
     }
 
     private static StylesTable styles(OfficeZip zip, Relationship r, RenderJob job) throws InterruptedIOException {

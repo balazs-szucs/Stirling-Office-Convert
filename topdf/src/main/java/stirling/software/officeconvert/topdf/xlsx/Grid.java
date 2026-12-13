@@ -646,7 +646,7 @@ final class Grid {
             if (merge != null && merge.getFirstRow() != merge.getLastRow()) {
                 continue;
             }
-            if (e.text() == null || merge != null) {
+            if (e.text() == null || (merge != null && merge.getFirstColumn() != e.col())) {
                 if (merge == null || merge.getFirstColumn() == e.col()) {
                     best = Math.max(best, Math.min(546, e.text() == null ? fontLine(e.format().font(), defaultPx)
                             : runsLine(e.text().runs(), defaultPx)));
@@ -661,7 +661,7 @@ final class Grid {
                 continue;
             }
             if (fmt.wraps() && fmt.rotation() == 0 && e.text().kind() == CellText.Kind.TEXT) {
-                double colPx = m.screenColumnPixels(columns.chars(e.col()));
+                double colPx = mergedScreenPixels(merge, e.col(), m);
                 double indent = fmt.indent() > 0 ? fmt.indent() * book.screenIndentPixels() : 0;
                 double avail = colPx - SCREEN_PAD - indent - overhang(e.text().runs());
                 Typesetter t = book.typesetter();
@@ -673,6 +673,26 @@ final class Grid {
             best = Math.max(best, Math.min(546, height));
         }
         return best * 0.75;
+    }
+
+    // The screen width a single-row merge offers its text: the columns it spans, hidden ones counting nothing
+    private double mergedScreenPixels(CellRangeAddress merge, int col, PrintMetrics m) {
+        if (merge == null) {
+            return m.screenColumnPixels(columns.chars(col));
+        }
+        double px = 0;
+        for (int c = merge.getFirstColumn(); c <= merge.getLastColumn(); c++) {
+            px += m.screenColumnPixels(columns.chars(c));
+        }
+        return px;
+    }
+
+    private double mergedWidth(CellRangeAddress merge) {
+        double w = 0;
+        for (int c = merge.getFirstColumn(); c <= merge.getLastColumn(); c++) {
+            w += columnWidth(c);
+        }
+        return w;
     }
 
     private double stackedLines(List<CellLayout.Line> lines, double first, double defaultPx) {
@@ -704,7 +724,7 @@ final class Grid {
                 continue;
             }
             CellFormat fmt = e.format();
-            boolean wraps = merge == null && fmt.wraps() && fmt.rotation() == 0
+            boolean wraps = fmt.wraps() && fmt.rotation() == 0
                     && e.text().kind() == CellText.Kind.TEXT;
             List<FontSpec> fonts = new ArrayList<>();
             double size = 0;
@@ -719,7 +739,8 @@ final class Grid {
             double avail = Double.MAX_VALUE;
             if (wraps) {
                 double indent = fmt.indent() > 0 ? fmt.indent() * book.indentPoints() : 0;
-                avail = Math.max(1, columnWidth(e.col()) - 2 * CellLayout.pad(t, e.text(), fmt) - indent)
+                double width = merge == null ? columnWidth(e.col()) : mergedWidth(merge);
+                avail = Math.max(1, width - 2 * CellLayout.pad(t, e.text(), fmt) - indent)
                         + CellLayout.WRAP_SLACK;
             }
             int lines = Math.max(1, CellLayout.wrap(t, e.text().runs(), avail, 1).size());
