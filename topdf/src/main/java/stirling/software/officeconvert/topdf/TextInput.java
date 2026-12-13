@@ -66,6 +66,9 @@ final class TextInput {
         if (kind == null) {
             return null;
         }
+        if (UnsupportedFormats.byContent(source) != null) {
+            return null;
+        }
         boolean plain = kind == TextFormats.Kind.PLAIN;
         Path pkg = Files.createTempFile("office-to-pdf-", plain ? ".docx" : ".xlsx");
         try {

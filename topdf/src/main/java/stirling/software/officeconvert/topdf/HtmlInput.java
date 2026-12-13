@@ -123,6 +123,10 @@ final class HtmlInput {
         if (!is(source, requested)) {
             return null;
         }
+        String unsupported = UnsupportedFormats.byContent(source);
+        if (unsupported != null) {
+            throw new IOException(unsupported);
+        }
         return render(source, sink, options, renderer, options.htmlAssets().session(), options.zoom());
     }
 
@@ -184,6 +188,10 @@ final class HtmlInput {
 
     private static Result renderPackage(Path source, Format requested, OutputStream sink, Options options,
             OfficeToPdf.Renderer renderer) throws IOException {
+        String unsupported = UnsupportedFormats.byContent(source);
+        if (unsupported != null) {
+            throw new IOException(unsupported);
+        }
         try (HtmlPackage pkg = HtmlPackage.open(source)) {
             boolean book = EpubBook.is(pkg);
             if (requested == Format.EPUB && !book) {

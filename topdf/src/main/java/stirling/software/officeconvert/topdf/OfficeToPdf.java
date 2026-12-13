@@ -88,10 +88,10 @@ public final class OfficeToPdf {
                         "sylk", "dif", "dbf", "numbers", "wk1", "wks", "wk3", "wk4", "123", "et", "ett", "uos" -> XLSX;
                 case "csv" -> CSV;
                 case "tsv", "tab" -> TSV;
-                case "html", "htm", "xhtml", "zip", "htmlz", "mobi", "azw3", "azw", "prc", "pdb", "fb2", "fbz", "eml",
+                case "html", "htm", "xhtml", "xhtm", "shtm", "shtml", "zip", "htmlz", "mobi", "azw3", "azw", "prc", "pdb", "pobi", "updb", "fb2", "fbz", "eml",
                         "msg", "mht", "mhtml" -> HTML;
                 case "md", "markdown" -> MARKDOWN;
-                case "epub" -> EPUB;
+                case "epub", "kepub" -> EPUB;
                 case "json" -> JSON;
                 case "svg", "svgz" -> SVG;
                 case "ppt", "pps", "pot", "dps", "dpt", "uop" -> PPT;
@@ -105,7 +105,7 @@ public final class OfficeToPdf {
                             + " .dif, .dbf, .wk1, .wks, .wk3, .wk4, .123, .pages, .numbers, .key, .pub, .vsd, .vss, .vst, .vsw,"
                             + " .xps, .oxps, .psd, .psb,"
                             + " .txt,"
-                            + " .text, .log, .asc, .csv, .tsv, .tab, .html, .htm, .xhtml, .md, .markdown, .zip of HTML, .htmlz, .epub, .mobi, .azw3, .azw, .prc, .pdb, .fb2, .fbz, .eml, .msg, .mht, .mhtml, .svg, .svgz or .json");
+                            + " .text, .log, .asc, .csv, .tsv, .tab, .html, .htm, .xhtml, .xhtm, .shtm, .shtml, .md, .markdown, .zip of HTML, .htmlz, .epub, .kepub, .mobi, .azw3, .azw, .prc, .pdb, .pobi, .updb, .fb2, .fbz, .eml, .msg, .mht, .mhtml, .svg, .svgz or .json");
                 }
             };
         }
@@ -117,9 +117,9 @@ public final class OfficeToPdf {
                         "xltx", "xltm", "doc", "dot", "ppt", "pps", "pot", "xls", "xlt", "xlsb", "rtf", "odt", "ott", "fodt",
                         "odm", "ods", "ots", "fods", "odp", "otp", "fodp", "odg", "otg", "fodg", "xml", "sxw", "stw", "sxc",
                         "stc", "sxi", "sti", "sxd", "std", "vsdx", "vsdm", "vssx", "vssm", "vstx", "vstm" -> true;
-                case "txt", "text", "log", "asc", "csv", "tsv", "tab", "html", "htm", "xhtml", "json", "md", "markdown" -> true;
+                case "txt", "text", "log", "asc", "csv", "tsv", "tab", "html", "htm", "xhtml", "xhtm", "shtm", "shtml", "json", "md", "markdown" -> true;
                 case "svg", "svgz" -> true;
-                case "mobi", "azw3", "azw", "prc", "fb2", "fbz", "htmlz" -> true;
+                case "mobi", "azw3", "azw", "prc", "pobi", "updb", "fb2", "fbz", "htmlz" -> true;
                 case "eml", "msg", "mht", "mhtml" -> true;
                 case "slk", "sylk", "dif", "dbf", "pages", "numbers", "key", "wk1", "wks", "wk3", "wk4", "123" -> true;
                 case "pub", "vsd", "vss", "vst", "vsw" -> true;

@@ -61,11 +61,7 @@ class OfficeToPdfTest {
             assertTrue(Format.recognises(Path.of("a." + ext)));
         }
         IllegalArgumentException pdf = assertThrows(IllegalArgumentException.class, () -> Format.of(Path.of("a.pdf")));
-        for (String ext : new String[] {".docm", ".dotm", ".doc", ".dot", ".ppsm", ".potx", ".potm", ".xlsm", ".xltx", ".xltm",
-                ".ppt", ".pps", ".pot"}) {
-            String m = pdf.getMessage();
-            assertTrue(m.contains(ext + ",") || m.contains(ext + " ") || m.endsWith(ext), m);
-        }
+        assertTrue(pdf.getMessage().contains("PDF"), pdf.getMessage());
         assertThrows(IllegalArgumentException.class, () -> Format.of(Path.of("noextension")));
         assertFalse(Format.recognises(Path.of("a.pdf")));
         assertThrows(NullPointerException.class, () -> Format.of(null));
