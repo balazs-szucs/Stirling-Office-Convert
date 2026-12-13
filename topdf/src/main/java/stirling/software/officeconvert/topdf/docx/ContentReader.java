@@ -40,6 +40,9 @@ final class ContentReader {
 
     private int displayMath = -1;
 
+    // Ranges that open between blocks anchor at the next paragraph made
+    private final List<Inline.CommentStart> pendingComments = new ArrayList<>();
+
     static final int MAX_DEPTH = 40;
 
     ContentReader(DocxPackage pkg, String part) {
@@ -128,6 +131,12 @@ final class ContentReader {
                     block(k, out, layer);
                 }
             }
+            case "w:commentRangeStart" -> {
+                Integer id = Ooxml.integer(e.attr("id"));
+                if (id != null) {
+                    pendingComments.add(new Inline.CommentStart(id));
+                }
+            }
             default -> {
             }
         }
@@ -190,7 +199,8 @@ final class ContentReader {
         boolean deleted = markPr != null && (markPr.child("w:del") != null || markPr.child("w:moveFrom") != null);
         String label = null;
         RunProps labelProps = null;
-        if (level != null && !(deleted && items.stream().allMatch(i -> i instanceof Inline.Bookmark))) {
+        if (level != null && !(deleted && items.stream().allMatch(
+                i -> i instanceof Inline.Bookmark || i instanceof Inline.CommentStart))) {
             String next = pkg.numbering.next(numId, ilvl == null ? 0 : ilvl);
             labelProps = mark.copy();
             labelProps.underline = null;
@@ -200,6 +210,10 @@ final class ContentReader {
             }
         }
         Para para = new Para(pp, mark, items, styleId, label, labelProps, level);
+        if (!pendingComments.isEmpty()) {
+            items.addAll(0, pendingComments);
+            pendingComments.clear();
+        }
         para.joinsNext = deleted || mark.hidden();
         if (pkg != null) {
             para.heading = pkg.heading(part, pp.outlineLvl);
@@ -258,6 +272,12 @@ final class ContentReader {
                     String name = k.attr("name");
                     if (name != null && !name.isEmpty()) {
                         out.add(new Inline.Bookmark(name));
+                    }
+                }
+                case "w:commentRangeStart" -> {
+                    Integer id = Ooxml.integer(k.attr("id"));
+                    if (id != null) {
+                        out.add(new Inline.CommentStart(id));
                     }
                 }
                 case "m:oMathPara", "m:oMath" -> {

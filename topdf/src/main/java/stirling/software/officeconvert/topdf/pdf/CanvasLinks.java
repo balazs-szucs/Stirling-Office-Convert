@@ -10,9 +10,11 @@ import java.util.List;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationText;
 
 import stirling.software.officeconvert.model.FormField;
 
@@ -50,6 +52,29 @@ final class CanvasLinks {
         link.setAction(action);
         addAnnotation(page, link);
         return true;
+    }
+
+    // A sticky note: the author's name is the annotation title and the comment the contents, at a
+    // small square over the start of the text it was written on
+    void comment(float x, float y, float w, float h, String author, String contents) throws IOException {
+        if (!(w > 0 && h > 0) || page == null || contents == null || contents.isBlank()) {
+            return;
+        }
+        PDAnnotationText note = new PDAnnotationText();
+        PDRectangle rect = pdfRect(x, y, w, h);
+        float pageW = page.getMediaBox().getWidth();
+        float pageH = page.getMediaBox().getHeight();
+        float x0 = Math.max(0, Math.min(rect.getLowerLeftX(), Math.max(0, pageW - 1)));
+        float y0 = Math.max(0, Math.min(rect.getLowerLeftY(), Math.max(0, pageH - 1)));
+        float x1 = Math.max(x0 + 1, Math.min(rect.getUpperRightX(), pageW));
+        float y1 = Math.max(y0 + 1, Math.min(rect.getUpperRightY(), pageH));
+        note.setRectangle(new PDRectangle(x0, y0, x1 - x0, y1 - y0));
+        note.setContents(contents);
+        if (author != null && !author.isBlank()) {
+            note.getCOSObject().setString(COSName.T, author);
+        }
+        note.setOpen(false);
+        addAnnotation(page, note);
     }
 
     void field(float x, float y, float w, float h, FormField field, float size, Color color, PDFormXObject look) {

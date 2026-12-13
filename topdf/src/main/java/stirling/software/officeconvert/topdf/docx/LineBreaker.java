@@ -101,7 +101,8 @@ final class LineBreaker {
         List<Item> items = pi.items;
         for (int i = item; i < items.size(); i++) {
             Item it = items.get(i);
-            boolean empty = it.kind == Item.Kind.BOOKMARK || it.kind == Item.Kind.TEXT && it.length() == 0;
+            boolean empty = it.kind == Item.Kind.BOOKMARK || it.kind == Item.Kind.COMMENT
+                    || it.kind == Item.Kind.TEXT && it.length() == 0;
             if (!empty) {
                 return false;
             }
@@ -154,7 +155,7 @@ final class LineBreaker {
         while (item < items.size()) {
             Item it = items.get(item);
             switch (it.kind) {
-                case BOOKMARK, ANCHOR, NOTE -> {
+                case BOOKMARK, COMMENT, ANCHOR, NOTE -> {
                     line.zero.add(it);
                     advanceItem();
                     continue;
@@ -631,7 +632,8 @@ final class LineBreaker {
         while (offset == 0 && item < items.size()) {
             Item.Kind k = items.get(item).kind;
             boolean empty = k == Item.Kind.TEXT && items.get(item).length() == 0;
-            if (k != Item.Kind.BOOKMARK && k != Item.Kind.ANCHOR && k != Item.Kind.NOTE && !empty) {
+            if (k != Item.Kind.BOOKMARK && k != Item.Kind.COMMENT && k != Item.Kind.ANCHOR && k != Item.Kind.NOTE
+                    && !empty) {
                 return;
             }
             line.zero.add(items.get(item));

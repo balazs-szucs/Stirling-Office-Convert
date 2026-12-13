@@ -297,10 +297,39 @@ final class LinePainter {
         for (Item z : line.zero) {
             if (z.kind == Item.Kind.BOOKMARK) {
                 ops.add(new Op.Dest(z.bookmark, line.left, 0));
+            } else if (z.kind == Item.Kind.COMMENT && z.comment != null) {
+                float h = line.height > 0 ? line.height : 12;
+                float w = Math.max(12, h);
+                ops.add(new Op.Comment(anchorX(line, z), 0, w, h, z.comment.author(), z.comment.contents()));
             } else if (z.kind == Item.Kind.NOTE && notes != null && z.note != null && !notes.contains(z.note)) {
                 notes.add(z.note);
             }
         }
+    }
+
+    // The x a zero-width item sits at: its place in the paragraph text against the slices as laid out,
+    // so alignment, justification and bidi reordering have already moved it
+    private static float anchorX(Line line, Item z) {
+        int at = z.start;
+        Line.Slice last = null;
+        for (Line.Slice s : line.slices) {
+            last = s;
+            int from = s.item.start + s.from;
+            int to = s.item.start + s.to;
+            if (at < from) {
+                return s.x;
+            }
+            if (at < to) {
+                if (s.item.kind == Item.Kind.TEXT && at > from) {
+                    return s.x + s.item.width(s.from, s.from + (at - from));
+                }
+                return s.x;
+            }
+        }
+        if (last == null) {
+            return line.left;
+        }
+        return last.x + Math.max(0, last.w);
     }
 
     private static void emoji(List<Op> ops, Ctx ctx, Item it, String text, float x, float baseline) {

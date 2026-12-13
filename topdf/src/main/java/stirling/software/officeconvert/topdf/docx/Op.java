@@ -33,6 +33,8 @@ sealed interface Op {
 
     record Link(float x, float y, float w, float h, String url, String anchor) implements Op {}
 
+    record Comment(float x, float y, float w, float h, String author, String contents) implements Op {}
+
     record Field(float x, float y, float w, float h, FormField field, float size, Color color, List<Op> look)
             implements Op {}
 

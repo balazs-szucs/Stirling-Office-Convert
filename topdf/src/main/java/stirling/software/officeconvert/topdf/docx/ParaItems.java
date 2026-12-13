@@ -100,7 +100,8 @@ final class ParaItems {
     }
 
     private static boolean empty(Inline in) {
-        return in instanceof Inline.Bookmark || in instanceof Inline.Text t && (t.text().isEmpty() || t.rp().hidden());
+        return in instanceof Inline.Bookmark || in instanceof Inline.CommentStart
+                || in instanceof Inline.Text t && (t.text().isEmpty() || t.rp().hidden());
     }
 
     private void addLabel() {
@@ -229,6 +230,12 @@ final class ParaItems {
                 bm.bookmark = b.name();
                 bm.look = markLook;
                 add(bm);
+            }
+            case Inline.CommentStart s -> {
+                Item cm = new Item(Item.Kind.COMMENT);
+                cm.comment = ctx.pkg == null ? null : ctx.pkg.comment(s.id());
+                cm.look = markLook;
+                add(cm);
             }
         }
     }

@@ -25,5 +25,7 @@ sealed interface Inline {
 
     record Bookmark(String name) implements Inline {}
 
+    record CommentStart(int id) implements Inline {}
+
     record PTab(String alignment, String relativeTo, char leader, RunProps rp) implements Inline {}
 }

@@ -48,7 +48,7 @@ final class Para implements Block {
             return false;
         }
         for (Inline i : items) {
-            if (!(i instanceof Inline.Bookmark)) {
+            if (!(i instanceof Inline.Bookmark || i instanceof Inline.CommentStart)) {
                 return false;
             }
         }
@@ -57,7 +57,7 @@ final class Para implements Block {
 
     boolean empty() {
         for (Inline i : items) {
-            if (!(i instanceof Inline.Bookmark)) {
+            if (!(i instanceof Inline.Bookmark || i instanceof Inline.CommentStart)) {
                 return false;
             }
         }

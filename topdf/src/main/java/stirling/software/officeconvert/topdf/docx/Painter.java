@@ -295,6 +295,7 @@ final class Painter {
                     c.linkTo(l.x(), l.y(), l.w(), l.h(), "bm:" + l.anchor());
                 }
             }
+            case Op.Comment cm -> c.comment(cm.x(), cm.y(), cm.w(), cm.h(), cm.author(), cm.contents());
             case Op.Dest d -> c.destination("bm:" + d.name(), d.x(), d.y());
             case Op.Field f -> field(c, f);
             case Op.Outline o -> outline(c, o);

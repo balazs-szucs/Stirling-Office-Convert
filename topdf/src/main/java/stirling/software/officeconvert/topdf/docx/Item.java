@@ -12,6 +12,7 @@ final class Item {
         OBJECT,
         ANCHOR,
         BOOKMARK,
+        COMMENT,
         NOTE
     }
 
@@ -26,6 +27,8 @@ final class Item {
     String breakType;
 
     String bookmark;
+
+    DocxPackage.Comment comment;
 
     Inline.NoteRef note;
 
@@ -84,6 +87,7 @@ final class Item {
         p.level = level;
         p.start = start + from;
         p.note = from == 0 ? note : null;
+        p.comment = comment;
         p.extra = to == text.length() ? extra : 0;
         return p;
     }

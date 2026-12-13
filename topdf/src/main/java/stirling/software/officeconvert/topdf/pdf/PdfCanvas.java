@@ -402,6 +402,12 @@ public final class PdfCanvas implements Closeable {
         links.linkToPage(x, y, w, h, pageIndex, yTop);
     }
 
+    public void comment(float x, float y, float w, float h, String author, String contents) throws IOException {
+        Objects.requireNonNull(contents, "contents");
+        open();
+        links.comment(x, y, w, h, author, contents);
+    }
+
     public void destination(String name, float x, float yTop) {
         Objects.requireNonNull(name, "name");
         open();

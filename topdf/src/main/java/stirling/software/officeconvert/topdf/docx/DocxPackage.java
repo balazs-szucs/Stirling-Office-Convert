@@ -6,6 +6,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,6 +21,10 @@ import stirling.software.officeconvert.topdf.io.XmlElements;
 final class DocxPackage {
 
     record Note(int id, String type, List<Block> blocks) {}
+
+    // A comment ready to show: its author and its text with any replies folded in; resolved and reply-only
+    // comments never reach this map, so a range naming one makes no annotation of its own
+    record Comment(String author, String contents) {}
 
     final OfficeZip zip;
 
@@ -45,6 +50,8 @@ final class DocxPackage {
     final Map<Integer, Note> footnotes = new HashMap<>();
 
     final Map<Integer, Note> endnotes = new HashMap<>();
+
+    final Map<Integer, Comment> comments = new HashMap<>();
 
     private final Map<String, List<Block>> headerFooterCache = new HashMap<>();
 
@@ -105,6 +112,7 @@ final class DocxPackage {
         readBody();
         notes(first(main, "footnotes"), footnotes, "w:footnote");
         notes(first(main, "endnotes"), endnotes, "w:endnote");
+        readComments();
     }
 
     private static final Set<String> REVISIONS = Set.of("w:del", "w:moveFrom", "w:pPrChange", "w:rPrChange",
@@ -285,6 +293,161 @@ final class DocxPackage {
             }
             job.checkpoint();
             into.put(id, new Note(id, n.attr("type", "normal"), reader.blocks(n, null)));
+        }
+    }
+
+    Comment comment(int id) {
+        return comments.get(id);
+    }
+
+    private record RawComment(int id, String author, String text, String paraId, String parentParaId,
+            boolean done) {}
+
+    private record CommentLink(String parentParaId, boolean done) {}
+
+    // A threaded comment's replies are folded into its annotation, and a resolved one (done, in the extended
+    // part Word writes beside comments.xml) is no longer active and makes none
+    private void readComments() throws IOException {
+        Relationship rel = first(main, "comments");
+        XEl root = partXml(rel);
+        if (root == null) {
+            return;
+        }
+        Map<String, CommentLink> extended = extendedComments();
+        ContentReader reader = new ContentReader(this, rel.part());
+        List<RawComment> raw = new ArrayList<>();
+        Map<String, RawComment> byParaId = new HashMap<>();
+        for (XEl n : root.children("w:comment")) {
+            Integer id = Ooxml.integer(n.attr("id"));
+            if (id == null) {
+                continue;
+            }
+            job.checkpoint();
+            String paraId = null;
+            for (XEl p : n.kids) {
+                if (p.is("w:p")) {
+                    paraId = either(p.attr("w14:paraId"), p.attr("paraId"));
+                    break;
+                }
+            }
+            CommentLink link = paraId == null ? null : extended.get(paraId);
+            RawComment comment = new RawComment(id, n.attr("author"),
+                    commentText(reader.blocks(n, null)), paraId,
+                    link == null ? null : link.parentParaId(), link != null && link.done());
+            raw.add(comment);
+            if (paraId != null) {
+                byParaId.putIfAbsent(paraId, comment);
+            }
+        }
+        for (RawComment comment : raw) {
+            if (comment.done()) {
+                continue;
+            }
+            boolean reply = comment.parentParaId() != null && byParaId.containsKey(comment.parentParaId());
+            if (reply) {
+                continue;
+            }
+            StringBuilder text = new StringBuilder(comment.text());
+            appendReplies(comment, raw, text, new HashSet<>());
+            String contents = text.toString().strip();
+            if (!contents.isEmpty()) {
+                comments.putIfAbsent(comment.id(), new Comment(comment.author(), contents));
+            }
+        }
+    }
+
+    private static void appendReplies(RawComment parent, List<RawComment> raw, StringBuilder text,
+            Set<String> seen) {
+        if (parent.paraId() == null || !seen.add(parent.paraId())) {
+            return;
+        }
+        for (RawComment reply : raw) {
+            if (reply.done() || !parent.paraId().equals(reply.parentParaId()) || reply.text().isEmpty()) {
+                continue;
+            }
+            if (text.length() > 0) {
+                text.append("\n\n");
+            }
+            if (reply.author() != null && !reply.author().isBlank()) {
+                text.append(reply.author().strip()).append(": ");
+            }
+            text.append(reply.text());
+            appendReplies(reply, raw, text, seen);
+        }
+    }
+
+    private Map<String, CommentLink> extendedComments() throws IOException {
+        Map<String, CommentLink> out = new HashMap<>();
+        XEl root = partXml(first(main, "commentsExtended"));
+        if (root == null) {
+            return out;
+        }
+        for (XEl n : root.kids) {
+            if (!n.name.endsWith(":commentEx") && !n.name.equals("commentEx")) {
+                continue;
+            }
+            String paraId = either(n.attr("w15:paraId"), n.attr("paraId"));
+            if (paraId == null) {
+                continue;
+            }
+            String done = either(n.attr("w15:done"), n.attr("done"));
+            out.put(paraId, new CommentLink(either(n.attr("w15:paraIdParent"), n.attr("paraIdParent")),
+                    Ooxml.flag(done, false)));
+        }
+        return out;
+    }
+
+    private static String either(String a, String b) {
+        return a != null && !a.isEmpty() ? a : b;
+    }
+
+    private static String commentText(List<Block> blocks) {
+        List<String> paras = new ArrayList<>();
+        collectText(blocks, paras);
+        StringBuilder text = new StringBuilder();
+        for (String para : paras) {
+            String trimmed = para.strip();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            if (text.length() > 0) {
+                text.append('\n');
+            }
+            text.append(trimmed);
+        }
+        return text.toString();
+    }
+
+    private static void collectText(List<Block> blocks, List<String> paras) {
+        for (Block block : blocks) {
+            if (block instanceof Para para) {
+                StringBuilder text = new StringBuilder();
+                for (Inline in : para.items) {
+                    switch (in) {
+                        case Inline.Text t -> {
+                            if (!t.rp().hidden()) {
+                                text.append(t.text());
+                            }
+                        }
+                        case Inline.Field f -> {
+                            if (!f.rp().hidden() && f.cached() != null) {
+                                text.append(f.cached());
+                            }
+                        }
+                        case Inline.Tab t -> text.append(' ');
+                        case Inline.Break b -> text.append('\n');
+                        default -> {
+                        }
+                    }
+                }
+                paras.add(text.toString());
+            } else if (block instanceof TableBlock table) {
+                for (TableBlock.Row row : table.rows) {
+                    for (TableBlock.Cell cell : row.cells) {
+                        collectText(cell.blocks, paras);
+                    }
+                }
+            }
         }
     }
 

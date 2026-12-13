@@ -215,7 +215,8 @@ public final class BlockFlow {
                     && ("page".equals(b.type()) || "column".equals(b.type()))) {
                 return leading ? LEADING_BREAK : LATER_BREAK;
             }
-            if (!(in instanceof Inline.Bookmark || in instanceof Inline.Text t && t.text().isEmpty())) {
+            if (!(in instanceof Inline.Bookmark || in instanceof Inline.CommentStart
+                    || in instanceof Inline.Text t && t.text().isEmpty())) {
                 leading = false;
             }
         }
