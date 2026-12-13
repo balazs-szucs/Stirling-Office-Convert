@@ -2,6 +2,7 @@ package stirling.software.officeconvert.rtf;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +36,23 @@ final class RtfBody {
     private final RtfShapes shapes;
     private final RtfTableWriter tableWriter;
     final Map<String, Integer> styleNumbers = new LinkedHashMap<>();
+
+    // Run character properties are a pure function of the run style, the direction flag and
+    // the script outcome for the text. For western text (and for no text) the script outcome
+    // is constant: Scripts.fonts returns the family for all three slots and Scripts.beyond
+    // strips every language, so the properties depend only on the style and direction.
+    // Caching the built string per distinct style (and, for non-western text, per distinct
+    // script outcome) means each distinct property set is built, and its fonts and colours
+    // registered in first-seen order, exactly once. The cap bounds memory on documents
+    // whose styles never repeat: past it, properties are built without being retained.
+    private static final int MAX_CACHED_PROPS = 8192;
+
+    private final Map<RunStyle, String[]> westernProps = new HashMap<>();
+
+    private record ScriptKey(RunStyle style, boolean rtl, String latin, String eastAsian, String complex,
+            String langLatin, String langEastAsian, String langComplex) {}
+
+    private final Map<ScriptKey, String> scriptProps = new HashMap<>();
 
     RtfBody(RtfTables tables, StyleSheet sheet, NoteHold notes, RtfShapes.Images images, RtfShapes.Counter ids) {
         this.tables = tables;
@@ -216,6 +234,29 @@ final class RtfBody {
             return;
         }
         RunStyle s = styleOr(style);
+        // One scan decides both questions the segmented path needs: whether any character
+        // is right-to-left (as directionSegments tests, per char) and whether the text is
+        // western in the Scripts sense. With no right-to-left character the segmented path
+        // yields the whole text as a single left-to-right segment, without allocating the
+        // per-character class array and segment list it otherwise builds for every run.
+        boolean rtl = false;
+        boolean western = true;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c >= 0x0370) {
+                western = false;
+            }
+            byte d = Character.getDirectionality(c);
+            if (d == Character.DIRECTIONALITY_RIGHT_TO_LEFT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) {
+                rtl = true;
+            }
+        }
+        if (!rtl) {
+            sb.append('{').append(western ? propsWestern(s, false) : propsScript(s, false, text)).append(' ');
+            RtfText.text(sb, text);
+            sb.append('}');
+            return;
+        }
         for (String[] seg : directionSegments(text)) {
             sb.append('{').append(props(s, seg[1] != null, seg[0])).append(' ');
             RtfText.text(sb, seg[0]);
@@ -224,68 +265,148 @@ final class RtfBody {
     }
 
     String props(RunStyle s, boolean rtl) {
-        return props(s, rtl, null);
+        return propsWestern(s, rtl);
     }
 
     private String props(RunStyle s, boolean rtl, String text) {
-        Scripts.Fonts slots = Scripts.fonts(s.font() != null ? s.font() : sheet.normal.font(), text, sheet.scripts);
-        int f = tables.font(slots.latin());
-        int ea = tables.font(slots.eastAsian());
-        int complex = tables.font(slots.complex());
+        if (text == null || western(text)) {
+            return propsWestern(s, rtl);
+        }
+        return propsScript(s, rtl, text);
+    }
+
+    // Mirrors the western test inside Scripts.fonts and Scripts.languages.
+    private static boolean western(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) >= 0x0370) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private String propsWestern(RunStyle s, boolean rtl) {
+        String[] cached = westernProps.get(s);
+        if (cached != null && cached[rtl ? 1 : 0] != null) {
+            return cached[rtl ? 1 : 0];
+        }
+        String family = s.font() != null ? s.font() : sheet.normal.font();
+        String built = buildProps(s, rtl, family, family, family, null, null, null);
+        if (cached == null) {
+            if (westernProps.size() >= MAX_CACHED_PROPS) {
+                return built;
+            }
+            cached = new String[2];
+            westernProps.put(s, cached);
+        }
+        cached[rtl ? 1 : 0] = built;
+        return built;
+    }
+
+    private String propsScript(RunStyle s, boolean rtl, String text) {
+        String family = s.font() != null ? s.font() : sheet.normal.font();
+        Scripts.Fonts slots = Scripts.fonts(family, text, sheet.scripts);
+        Scripts.Languages lang = Scripts.beyond(Scripts.languages(text, sheet.scripts), sheet.scripts);
+        ScriptKey key = new ScriptKey(s, rtl, slots.latin(), slots.eastAsian(), slots.complex(),
+                lang.latin(), lang.eastAsian(), lang.complex());
+        String cached = scriptProps.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        String built = buildProps(s, rtl, slots.latin(), slots.eastAsian(), slots.complex(),
+                lang.latin(), lang.eastAsian(), lang.complex());
+        if (scriptProps.size() < MAX_CACHED_PROPS) {
+            scriptProps.put(key, built);
+        }
+        return built;
+    }
+
+    private String buildProps(RunStyle s, boolean rtl, String latinFont, String eastAsianFont, String complexFont,
+            String langLatin, String langEastAsian, String langComplex) {
+        // Font and colour registration order is part of the output: indices are assigned in
+        // first-seen order, latin slot first, then east-asian and complex, then the run
+        // colour and the highlight colour. Register everything before building the string,
+        // exactly as the previous three-builder version did.
+        int f = tables.font(latinFont);
+        int ea = tables.font(eastAsianFont);
+        int complex = tables.font(complexFont);
+        int cf = (s.rgb() & 0xFFFFFF) != 0 ? tables.colour(s.rgb()) : -1;
+        int highlight = s.highlight() >= 0 ? tables.colour(s.highlight()) : -1;
         int hp = RtfText.halfPoints(s.size());
-        StringBuilder cs = new StringBuilder("\\rtlch\\fcs1\\af").append(complex).append("\\afs").append(hp);
+        StringBuilder out = new StringBuilder(128);
+        if (rtl) {
+            appendLatin(out, s, f, hp);
+            appendCommon(out, s, f, ea, cf, highlight, langLatin, langEastAsian, langComplex);
+            appendComplex(out, s, complex, hp);
+        } else {
+            appendComplex(out, s, complex, hp);
+            appendLatin(out, s, f, hp);
+            appendCommon(out, s, f, ea, cf, highlight, langLatin, langEastAsian, langComplex);
+        }
+        return out.toString();
+    }
+
+    private static void appendComplex(StringBuilder out, RunStyle s, int complex, int hp) {
+        out.append("\\rtlch\\fcs1\\af").append(complex).append("\\afs").append(hp);
         if (s.bold()) {
-            cs.append("\\ab");
+            out.append("\\ab");
         }
         if (s.italic()) {
-            cs.append("\\ai");
+            out.append("\\ai");
         }
-        StringBuilder ls = new StringBuilder("\\ltrch\\fcs0\\f").append(f).append("\\fs").append(hp);
+    }
+
+    private static void appendLatin(StringBuilder out, RunStyle s, int f, int hp) {
+        out.append("\\ltrch\\fcs0\\f").append(f).append("\\fs").append(hp);
         if (s.bold()) {
-            ls.append("\\b");
+            out.append("\\b");
         }
         if (s.italic()) {
-            ls.append("\\i");
+            out.append("\\i");
         }
-        StringBuilder common = new StringBuilder();
+    }
+
+    private static void appendCommon(StringBuilder out, RunStyle s, int f, int ea, int cf, int highlight,
+            String langLatin, String langEastAsian, String langComplex) {
         if (s.underline()) {
-            common.append("\\ul");
+            out.append("\\ul");
         }
         if (s.strike()) {
-            common.append("\\strike");
+            out.append("\\strike");
         }
         if (s.smallCaps()) {
-            common.append("\\scaps");
+            out.append("\\scaps");
         }
-        if ((s.rgb() & 0xFFFFFF) != 0) {
-            common.append("\\cf").append(tables.colour(s.rgb()));
+        if (cf >= 0) {
+            out.append("\\cf").append(cf);
         }
-        if (s.highlight() >= 0) {
-            common.append("\\chshdng0\\chcfpat0\\chcbpat").append(tables.colour(s.highlight()));
+        if (highlight >= 0) {
+            out.append("\\chshdng0\\chcfpat0\\chcbpat").append(highlight);
         }
         if (s.vertAlign() > 0) {
-            common.append("\\super");
+            out.append("\\super");
         } else if (s.vertAlign() < 0) {
-            common.append("\\sub");
+            out.append("\\sub");
         }
         if (Math.abs(s.spacing()) >= 0.05f) {
-            common.append("\\expndtw").append(RtfText.twips(s.spacing()));
+            out.append("\\expndtw").append(RtfText.twips(s.spacing()));
         }
         if (s.scale() != 100) {
-            common.append("\\charscalex").append(Math.max(1, Math.min(600, s.scale())));
+            out.append("\\charscalex").append(Math.max(1, Math.min(600, s.scale())));
         }
-        Scripts.Languages lang = Scripts.beyond(Scripts.languages(text, sheet.scripts), sheet.scripts);
-        if (Scripts.lcid(lang.latin()) > 0) {
-            common.append("\\lang").append(Scripts.lcid(lang.latin()));
+        int latin = Scripts.lcid(langLatin);
+        if (latin > 0) {
+            out.append("\\lang").append(latin);
         }
-        if (Scripts.lcid(lang.eastAsian()) > 0) {
-            common.append("\\langfe").append(Scripts.lcid(lang.eastAsian()));
+        int eastAsian = Scripts.lcid(langEastAsian);
+        if (eastAsian > 0) {
+            out.append("\\langfe").append(eastAsian);
         }
-        if (Scripts.lcid(lang.complex()) > 0) {
-            common.append("\\alang").append(Scripts.lcid(lang.complex()));
+        int complex = Scripts.lcid(langComplex);
+        if (complex > 0) {
+            out.append("\\alang").append(complex);
         }
-        common.append("\\hich\\af").append(f).append("\\dbch\\af").append(ea).append("\\loch\\f").append(f);
-        return rtl ? ls.toString() + common + cs : cs.toString() + ls + common;
+        out.append("\\hich\\af").append(f).append("\\dbch\\af").append(ea).append("\\loch\\f").append(f);
     }
 
     private void note(StringBuilder sb, Inline.FootnoteRef ref) throws IOException {

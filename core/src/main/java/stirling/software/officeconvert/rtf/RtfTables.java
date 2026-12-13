@@ -14,18 +14,30 @@ final class RtfTables {
     private final Map<Integer, Integer> colours = new HashMap<>();
     private final List<Integer> colourOrder = new ArrayList<>();
 
+    // Plain get/put instead of computeIfAbsent with a capturing lambda: these run on the
+    // table-building path for every distinct style, border and shading. Indices stay in
+    // first-seen order, fonts 0-based and colours 1-based (0 is the empty colour slot).
     int font(String name) {
-        return fonts.computeIfAbsent(name, n -> {
-            fontOrder.add(n);
-            return fontOrder.size() - 1;
-        });
+        Integer index = fonts.get(name);
+        if (index != null) {
+            return index;
+        }
+        int assigned = fontOrder.size();
+        fonts.put(name, assigned);
+        fontOrder.add(name);
+        return assigned;
     }
 
     int colour(int rgb) {
-        return colours.computeIfAbsent(rgb & 0xFFFFFF, c -> {
-            colourOrder.add(c);
-            return colourOrder.size();
-        });
+        int value = rgb & 0xFFFFFF;
+        Integer index = colours.get(value);
+        if (index != null) {
+            return index;
+        }
+        int assigned = colourOrder.size() + 1;
+        colours.put(value, assigned);
+        colourOrder.add(value);
+        return assigned;
     }
 
     void fontTable(StringBuilder sb) {
