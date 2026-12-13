@@ -224,6 +224,65 @@ class MainTest {
     }
 
     @Test
+    void pdfConvertsToMobiByFormatAndByNameAndReadsBack() throws Exception {
+        Path pdf = helloPdf(dir.resolve("story.pdf"));
+        Path byName = dir.resolve("byname.mobi");
+        Result named = run(pdf.toString(), "-o", byName.toString(), "-q");
+        assertEquals(0, named.code(), named.err());
+        assertBookMobi(byName);
+        Path out = Files.createDirectories(dir.resolve("mobis"));
+        Result byFormat = run(pdf.toString(), "--format", "mobi", "-o", out.toString(), "-q");
+        assertEquals(0, byFormat.code(), byFormat.err());
+        Path byFormatMobi = out.resolve("story.mobi");
+        assertBookMobi(byFormatMobi);
+        // .mobi is the KF8 book .azw3 writes, under the Mobipocket name: same records, different name only
+        Path azw3 = dir.resolve("story.azw3");
+        assertEquals(0, run(pdf.toString(), "-o", azw3.toString(), "-q").code());
+        assertSameRecords(Files.readAllBytes(byName), Files.readAllBytes(azw3));
+        // this tool reads its own .mobi back: converting it to PDF keeps the text
+        Path back = dir.resolve("story-back.pdf");
+        Result roundTrip = run(byName.toString(), "-o", back.toString(), "-q");
+        assertEquals(0, roundTrip.code(), roundTrip.err());
+        try (PDDocument doc = Loader.loadPDF(back.toFile())) {
+            assertTrue(new PDFTextStripper().getText(doc).contains("Hello PDF"));
+        }
+    }
+
+    @Test
+    void epubInputHasNoRouteToMobi() throws Exception {
+        // there is no EpubBook-to-KF8 route: an EPUB converts to PDF, and PDF to a book; the CLI refuses the shortcut
+        Path pdf = helloPdf(dir.resolve("book.pdf"));
+        Path epub = dir.resolve("book.epub");
+        assertEquals(0, run(pdf.toString(), "-o", epub.toString(), "-q").code());
+        Path mobi = dir.resolve("book.mobi");
+        Result byFormat = run(epub.toString(), "--format", "mobi", "-o", dir.resolve("out").toString(), "-q");
+        assertUsage(byFormat, "Office documents convert to PDF only");
+        Result byName = run(epub.toString(), "-o", mobi.toString(), "-q");
+        assertUsage(byName, "an Office document converts to PDF; name the output .pdf");
+        assertFalse(Files.exists(mobi));
+    }
+
+    @Test
+    void cliMobiTrioMatchesWhatTheCliWrites() throws Exception {
+        Path input = dir.resolve("input.pdf");
+        Files.write(input, resource("input.pdf"));
+        byte[] expected = resource("output.mobi");
+        assertEquals("BOOKMOBI", new String(expected, 60, 8, StandardCharsets.US_ASCII));
+        Path mobi = dir.resolve("output.mobi");
+        Result r = run(input.toString(), "-o", mobi.toString(), "-q");
+        assertEquals(0, r.code(), r.err());
+        // PDB record bytes are the book; the PDB header timestamps outside them may differ between runs
+        assertSameRecords(expected, Files.readAllBytes(mobi));
+        Path back = dir.resolve("round-trip.pdf");
+        assertEquals(0, run(mobi.toString(), "-o", back.toString(), "-q").code());
+        try (PDDocument doc = Loader.loadPDF(back.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("FD445 CLI MOBI"), text);
+            assertTrue(text.contains("synthetic CLI MOBI book"), text);
+        }
+    }
+
+    @Test
     void pdfInputStillConvertsToOfficeFormats() throws Exception {
         Path pdf = helloPdf(dir.resolve("in.pdf"));
         Path txt = dir.resolve("in.txt");
@@ -809,6 +868,43 @@ class MainTest {
     private static void assertUsage(Result r, String fragment) {
         assertEquals(2, r.code(), r.err());
         assertTrue(r.err().contains(fragment), r.err());
+    }
+
+    private static byte[] resource(String name) throws IOException {
+        try (InputStream in = MainTest.class.getResourceAsStream("/synth/cli-mobi/" + name)) {
+            assertTrue(in != null, name);
+            return in.readAllBytes();
+        }
+    }
+
+    private static void assertBookMobi(Path mobi) throws IOException {
+        byte[] bytes = Files.readAllBytes(mobi);
+        assertTrue(bytes.length > 78, mobi.toString());
+        assertEquals("BOOKMOBI", new String(bytes, 60, 8, StandardCharsets.US_ASCII));
+    }
+
+    private static List<byte[]> records(byte[] book) {
+        int count = (book[76] & 0xFF) << 8 | (book[77] & 0xFF);
+        List<byte[]> out = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            int from = offset(book, 78 + 8 * i);
+            int to = i + 1 < count ? offset(book, 78 + 8 * (i + 1)) : book.length;
+            out.add(Arrays.copyOfRange(book, from, to));
+        }
+        return out;
+    }
+
+    private static int offset(byte[] book, int at) {
+        return (book[at] & 0xFF) << 24 | (book[at + 1] & 0xFF) << 16 | (book[at + 2] & 0xFF) << 8 | (book[at + 3] & 0xFF);
+    }
+
+    private static void assertSameRecords(byte[] wanted, byte[] actual) {
+        List<byte[]> want = records(wanted);
+        List<byte[]> got = records(actual);
+        assertEquals(want.size(), got.size());
+        for (int i = 0; i < want.size(); i++) {
+            assertArrayEquals(want.get(i), got.get(i), "record " + i);
+        }
     }
 
     private static Path helloPdf(Path file) throws IOException {

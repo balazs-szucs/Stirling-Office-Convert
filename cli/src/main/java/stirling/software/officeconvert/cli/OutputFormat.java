@@ -34,6 +34,7 @@ enum OutputFormat {
     MD((pdf, target, s) -> PdfToMarkdown.convert(pdf, target, s.document())),
     EPUB((pdf, target, s) -> PdfToEpub.convert(pdf, target, s.document(), s.ebook())),
     AZW3((pdf, target, s) -> PdfToAzw3.convert(pdf, target, s.document(), s.ebook())),
+    MOBI((pdf, target, s) -> PdfToAzw3.convert(pdf, target, s.document(), s.ebook())),
     PPTX((pdf, target, s) -> PdfToPptx.convert(pdf, target, s.slides())),
     ODP((pdf, target, s) -> PdfToOdp.convert(pdf, target, s.slides())),
     PPT((pdf, target, s) -> PdfToPpt.convert(pdf, target, s.slides())),
