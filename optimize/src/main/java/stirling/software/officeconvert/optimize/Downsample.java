@@ -93,6 +93,26 @@ final class Downsample {
 
     private static final float GRAY_QUALITY_STEP = 0.1f;
 
+    private static final float ADAPTIVE_LOWEST_QUALITY = 0.5f;
+
+    private static final float ADAPTIVE_MAX_DROP = 0.2f;
+
+    private static final double ADAPTIVE_MIN_PSNR = 36.0;
+
+    private static final double ADAPTIVE_MAX_MEAN_ABS_ERROR = 3.0;
+
+    private static final double ADAPTIVE_MAX_BAD_FRACTION = 0.01;
+
+    private static final double ADAPTIVE_MAX_PSNR_DROP = 6.0;
+
+    private static final double ADAPTIVE_MAX_EDGE_BAD_FRACTION = 0.05;
+
+    private static final double EDGE_HEAVY_FRACTION = 0.02;
+
+    private static final double SMOOTH_MAX_MEAN_DIFF = 12.0;
+
+    private static final int EDGE_DIFF = 48;
+
     private static final int PARMS_BYTES = 48;
 
     private static final double MAX_PALETTE_ERROR = 6;
@@ -354,9 +374,16 @@ final class Downsample {
         float quality = settings == null ? GRAY_QUALITY : settings.quality();
         List<Encoded> options = new ArrayList<>();
         if (photographic) {
-            byte[] jpeg = jpeg(resized.image, quality);
+            boolean jpxSource = onlyJpx(stream);
+            // A JPX source is re-encoded against the JPEG at the requested
+            // quality, so loosening that ladder would loosen its target too.
+            QualityChoice choice = jpxSource
+                    ? new QualityChoice(quality, jpeg(resized.image, quality), Double.NaN, Double.NaN,
+                            Double.NaN, Double.NaN, null)
+                    : chooseJpeg(resized.image, quality);
+            byte[] jpeg = choice.data();
             if (toGray) {
-                jpeg = noLargerThan(resized.image, quality, jpeg, stream.getLength());
+                jpeg = noLargerThan(resized.image, choice.quality(), jpeg, stream.getLength());
             }
             Encoded dct = new Encoded(jpeg, COSName.DCT_DECODE, null, 8, width, height,
                     grayOut ? Output.GRAY : Output.RGB, null);
@@ -725,6 +752,135 @@ final class Downsample {
         return true;
     }
 
+    record ContentStats(double meanAbsDiff, double sharpEdgeFraction) {}
+
+    record Distortion(double psnr, double meanAbsError, double badFraction, double edgeBadFraction) {}
+
+    record QualityChoice(float quality, byte[] data, double psnr, double meanAbsError, double badFraction,
+            double edgeBadFraction, ContentStats content) {}
+
+    static ContentStats contentStats(BufferedImage image) {
+        int stepY = Math.max(1, image.getHeight() / SAMPLE_GRID);
+        int width = image.getWidth();
+        int[] row = new int[width];
+        int[] previous = null;
+        long adjacencies = 0;
+        long edges = 0;
+        double diffTotal = 0;
+        for (int y = 0; y < image.getHeight(); y += stepY) {
+            Palette.rgbRow(image, y, row);
+            for (int x = 0; x + 1 < width; x++) {
+                int d = channelDiff(row[x], row[x + 1]);
+                diffTotal += d;
+                adjacencies++;
+                if (d > EDGE_DIFF) {
+                    edges++;
+                }
+            }
+            if (previous != null) {
+                for (int x = 0; x < width; x++) {
+                    int d = channelDiff(previous[x], row[x]);
+                    diffTotal += d;
+                    adjacencies++;
+                    if (d > EDGE_DIFF) {
+                        edges++;
+                    }
+                }
+            }
+            previous = row.clone();
+        }
+        return new ContentStats(adjacencies == 0 ? 0 : diffTotal / adjacencies,
+                adjacencies == 0 ? 0 : (double) edges / adjacencies);
+    }
+
+    static Distortion distortion(BufferedImage source, BufferedImage decoded) {
+        if (decoded == null || decoded.getWidth() != source.getWidth()
+                || decoded.getHeight() != source.getHeight()) {
+            return new Distortion(0, 255, 1, 1);
+        }
+        int stepX = Math.max(1, source.getWidth() / (SAMPLE_GRID * 2));
+        int stepY = Math.max(1, source.getHeight() / (SAMPLE_GRID * 2));
+        long pixels = 0;
+        long bad = 0;
+        long edgeSamples = 0;
+        long edgeBad = 0;
+        double squared = 0;
+        double absolute = 0;
+        long channels = 0;
+        for (int y = 0; y < source.getHeight(); y += stepY) {
+            for (int x = 0; x < source.getWidth(); x += stepX) {
+                int a = source.getRGB(x, y);
+                int b = decoded.getRGB(x, y);
+                pixels++;
+                int worst = 0;
+                for (int shift = 16; shift >= 0; shift -= 8) {
+                    int d = (a >> shift & 0xFF) - (b >> shift & 0xFF);
+                    squared += (double) d * d;
+                    absolute += Math.abs(d);
+                    channels++;
+                    worst = Math.max(worst, Math.abs(d));
+                }
+                if (worst > MAX_JPEG_EDGE_ERROR) {
+                    bad++;
+                }
+                if (x + 1 < source.getWidth()) {
+                    int sourceDiff = channelDiff(a, source.getRGB(x + 1, y));
+                    if (sourceDiff > EDGE_DIFF) {
+                        edgeSamples++;
+                        int decodedDiff = channelDiff(b, decoded.getRGB(x + 1, y));
+                        if (Math.abs(sourceDiff - decodedDiff) > MAX_JPEG_EDGE_ERROR) {
+                            edgeBad++;
+                        }
+                    }
+                }
+            }
+        }
+        double mse = channels == 0 ? 0 : squared / channels;
+        double psnr = mse == 0 ? 99.0 : 10 * Math.log10(255.0 * 255.0 / mse);
+        return new Distortion(psnr, channels == 0 ? 0 : absolute / channels,
+                pixels == 0 ? 0 : (double) bad / pixels,
+                edgeSamples == 0 ? 0 : (double) edgeBad / edgeSamples);
+    }
+
+    private static int channelDiff(int a, int b) {
+        return Math.max(Math.abs((a >> 16 & 0xFF) - (b >> 16 & 0xFF)),
+                Math.max(Math.abs((a >> 8 & 0xFF) - (b >> 8 & 0xFF)), Math.abs((a & 0xFF) - (b & 0xFF))));
+    }
+
+    static QualityChoice chooseJpeg(BufferedImage image, float baseQuality) throws IOException {
+        ContentStats content = contentStats(image);
+        byte[] base = jpeg(image, baseQuality);
+        boolean eligible = content.sharpEdgeFraction() < EDGE_HEAVY_FRACTION
+                && content.meanAbsDiff() <= SMOOTH_MAX_MEAN_DIFF;
+        if (!eligible || baseQuality <= ADAPTIVE_LOWEST_QUALITY) {
+            return new QualityChoice(baseQuality, base, Double.NaN, Double.NaN, Double.NaN, Double.NaN, content);
+        }
+        Distortion baseDistortion = distortion(image, decodeJpeg(base));
+        float lowest = Math.max(ADAPTIVE_LOWEST_QUALITY, baseQuality - ADAPTIVE_MAX_DROP);
+        float midpoint = baseQuality - ADAPTIVE_MAX_DROP / 2;
+        float[] candidates = midpoint > lowest + 0.001f
+                ? new float[] {lowest, midpoint} : new float[] {lowest};
+        for (float candidate : candidates) {
+            if (candidate >= baseQuality) {
+                continue;
+            }
+            byte[] data = jpeg(image, candidate);
+            if (data.length >= base.length) {
+                continue;
+            }
+            Distortion measured = distortion(image, decodeJpeg(data));
+            if (measured.psnr() >= ADAPTIVE_MIN_PSNR && measured.meanAbsError() <= ADAPTIVE_MAX_MEAN_ABS_ERROR
+                    && measured.badFraction() <= ADAPTIVE_MAX_BAD_FRACTION
+                    && measured.edgeBadFraction() <= ADAPTIVE_MAX_EDGE_BAD_FRACTION
+                    && baseDistortion.psnr() - measured.psnr() <= ADAPTIVE_MAX_PSNR_DROP) {
+                return new QualityChoice(candidate, data, measured.psnr(), measured.meanAbsError(),
+                        measured.badFraction(), measured.edgeBadFraction(), content);
+            }
+        }
+        return new QualityChoice(baseQuality, base, baseDistortion.psnr(), baseDistortion.meanAbsError(),
+                baseDistortion.badFraction(), baseDistortion.edgeBadFraction(), content);
+    }
+
     private record Resized(BufferedImage image, BufferedImage halved) {}
 
     private static Resized resize(BufferedImage source, int width, int height, boolean gray) {
@@ -885,7 +1041,7 @@ final class Downsample {
         return JpxEncoder.target(planes, reference);
     }
 
-    private static byte[] jpeg(BufferedImage image, float quality) throws IOException {
+    static byte[] jpeg(BufferedImage image, float quality) throws IOException {
         ImageWriter writer = jpegWriter();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (ImageOutputStream out = new MemoryCacheImageOutputStream(bytes)) {
