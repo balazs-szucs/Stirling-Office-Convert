@@ -123,6 +123,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
     private final Map<Object, String> imageIds = new HashMap<>();
     private final Map<Object, String> maskIds = new HashMap<>();
     private final Map<Object, String> tileIds = new HashMap<>();
+    private final Map<Object, String> tileContents = new HashMap<>();
     private final Set<SvgFonts.Face> facesUsed = new LinkedHashSet<>();
     private final StringBuilder links = new StringBuilder();
     private Out out;
@@ -707,34 +708,47 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             return null;
         }
         boolean uncoloured = tp.getPaintType() == PDTilingPattern.PAINT_UNCOLORED;
-        Object key = java.util.Arrays.asList(tp.getCOSObject(), Num.matrix(t),
-                uncoloured ? java.util.Arrays.toString(color.getComponents()) : "");
+        String components = uncoloured ? java.util.Arrays.toString(color.getComponents()) : "";
+        Object key = java.util.Arrays.asList(tp.getCOSObject(), Num.matrix(t), components);
         String known = tileIds.get(key);
         if (known != null) {
             return known;
         }
         flushText();
-        Out saved = out;
         Rectangle2D area = new Rectangle2D.Double(bbox.getLowerLeftX(), bbox.getLowerLeftY(), bbox.getWidth(),
                 bbox.getHeight());
-        out = new Out(new StringBuilder(), new AffineTransform(), area, 1, 4);
-        depth++;
-        boolean done = false;
-        try {
-            nested(() -> processTilingPattern(tp, uncoloured ? color : null, uncoloured ? underlying : null,
-                    new Matrix()));
-            flushText();
-            closeAll(out);
-            done = true;
-        } finally {
-            depth--;
-            if (!done) {
-                run = null;
-                out = saved;
+        // The rendered tile body is in pattern space (the caller supplies the transform
+        // through patternTransform), so it can be reused under any invoking transform;
+        // only the pattern definition differs.
+        Object contentKey = java.util.Arrays.asList(tp.getCOSObject(), components, depth);
+        String cached = tileContents.get(contentKey);
+        CharSequence content;
+        if (cached != null) {
+            content = cached;
+        } else {
+            Out saved = out;
+            out = new Out(new StringBuilder(), new AffineTransform(), area, 1, 4);
+            depth++;
+            boolean done = false;
+            try {
+                nested(() -> processTilingPattern(tp, uncoloured ? color : null, uncoloured ? underlying : null,
+                        new Matrix()));
+                flushText();
+                closeAll(out);
+                done = true;
+            } finally {
+                depth--;
+                if (!done) {
+                    run = null;
+                    out = saved;
+                }
+            }
+            content = out.sb;
+            out = saved;
+            if (tileContents.size() < 256) {
+                tileContents.put(contentKey, content.toString());
             }
         }
-        StringBuilder content = out.sb;
-        out = saved;
         String id = id("p");
         StringBuilder sb = new StringBuilder(content.length() + 200);
         sb.append("<pattern id=\"").append(id).append("\" patternUnits=\"userSpaceOnUse\" x=\"");

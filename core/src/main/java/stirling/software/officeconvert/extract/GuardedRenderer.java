@@ -2,11 +2,19 @@ package stirling.software.officeconvert.extract;
 
 import java.awt.Graphics2D;
 import java.awt.Paint;
+import java.awt.PaintContext;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.Shape;
+import java.awt.TexturePaint;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
+import java.awt.image.ColorModel;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,15 +26,18 @@ import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.pattern.PDTilingPattern;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -76,12 +87,22 @@ public class GuardedRenderer extends PDFRenderer {
 
         private static final Set<String> PAINTS = Set.of("sh", "f", "F", "f*", "B", "B*", "b", "b*", "S", "s");
 
+        private static final int MAX_TILE_IMAGES = 64;
+
+        private static final long MAX_TILE_PIXELS = 8_000_000L;
+
+        private static final long MAX_ONE_TILE_PIXELS = 4_000_000L;
+
         private final OperatorBudget budget;
         private int annotations;
         private int type3;
         private int patterns;
         private boolean left;
         private final Map<COSDictionary, String[]> builtIn = new HashMap<>();
+        private final Map<TileKey, BufferedImage> tileImages = new HashMap<>();
+        private long tilePixels;
+        int tileHits;
+        int tileMisses;
         private final PageTokens pageTokens;
         private Object[] replay;
 
@@ -155,16 +176,198 @@ public class GuardedRenderer extends PDFRenderer {
             return patterns > 0;
         }
 
+        // PDFBox keys its tile cache on the PDColor instance, so an uncoloured pattern whose
+        // colour is set again before every fill is re-rasterised for every fill, and its weak
+        // entries vanish under GC pressure. Cache the rasterised tile image instead, keyed on
+        // colour values, and rebuild the (cheap) paint per fill: the paint carries the pattern
+        // anchoring for this invocation, which differs when only the translation differs.
+        private record TileKey(COSBase pattern, COSBase resources, COSBase underlying, String components,
+                               float a, float b, float c, float d, float deviceX, float deviceY,
+                               long pixels) {
+        }
+
+        private record Tile(PDTilingPattern tiling, Matrix combined) {
+        }
+
         @Override
         protected Paint getPaint(PDColor color) throws IOException {
-            if (!(color.getColorSpace() instanceof PDPattern)) {
+            if (!(color.getColorSpace() instanceof PDPattern patternSpace)) {
                 return super.getPaint(color);
             }
+            Tile tile = tile(patternSpace, color);
+            if (tile == null) {
+                return paintUncached(color);
+            }
+            TileKey key = tileKey(tile, patternSpace, color);
+            BufferedImage image = key == null ? null : tileImages.get(key);
+            if (image != null) {
+                tileHits++;
+                return new CachedTilePaint(image, tile.tiling(), tile.combined());
+            }
+            tileMisses++;
+            Paint paint = paintUncached(color);
+            if (key != null) {
+                cacheTile(key, paint);
+            }
+            return paint;
+        }
+
+        private Paint paintUncached(PDColor color) throws IOException {
             patterns++;
             try {
                 return super.getPaint(color);
             } finally {
                 patterns--;
+            }
+        }
+
+        private Tile tile(PDPattern patternSpace, PDColor color) {
+            try {
+                if (!(patternSpace.getPattern(color) instanceof PDTilingPattern tiling)
+                        || getGraphics() == null || getInitialMatrix() == null) {
+                    return null;
+                }
+                return new Tile(tiling, Matrix.concatenate(getInitialMatrix(), tiling.getMatrix()));
+            } catch (IOException | RuntimeException e) {
+                return null;
+            }
+        }
+
+        private TileKey tileKey(Tile tile, PDPattern patternSpace, PDColor color) {
+            try {
+                PDTilingPattern tiling = tile.tiling();
+                boolean uncoloured = tiling.getPaintType() != PDTilingPattern.PAINT_COLORED;
+                COSBase underlying = null;
+                String components = "";
+                if (uncoloured) {
+                    PDColorSpace space = patternSpace.getUnderlyingColorSpace();
+                    underlying = space == null ? null : space.getCOSObject();
+                    components = Arrays.toString(color.getComponents());
+                }
+                // The raster depends on the pattern matrix through its linear part only:
+                // scaling and rotation change the raster; translation is normalised away
+                // when the tile is drawn, and is reapplied by the paint per fill.
+                Matrix combined = tile.combined();
+                AffineTransform device = getGraphics().getTransform();
+                COSBase resources = tiling.getResources() == null && getResources() != null
+                        ? getResources().getCOSObject() : null;
+                double deviceX = Math.hypot(device.getScaleX(), device.getShearY());
+                double deviceY = Math.hypot(device.getShearX(), device.getScaleY());
+                long pixels = tilePixelEstimate(tiling, combined, deviceX, deviceY);
+                return new TileKey(tiling.getCOSObject(), resources, underlying, components,
+                        combined.getScaleX(), combined.getShearY(), combined.getShearX(),
+                        combined.getScaleY(), (float) deviceX, (float) deviceY, pixels);
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+
+        private void cacheTile(TileKey key, Paint paint) {
+            long pixels = key.pixels();
+            if (pixels < 0 || pixels > MAX_ONE_TILE_PIXELS || tilePixels + pixels > MAX_TILE_PIXELS
+                    || tileImages.size() >= MAX_TILE_IMAGES) {
+                return;
+            }
+            BufferedImage image = tileImageOf(paint);
+            if (image != null) {
+                tileImages.put(key, image);
+                tilePixels += pixels;
+            }
+        }
+
+        private static BufferedImage tileImageOf(Paint paint) {
+            if (paint instanceof TexturePaint texture) {
+                return texture.getImage();
+            }
+            try {
+                java.lang.reflect.Field field = paint.getClass().getDeclaredField("paint");
+                field.setAccessible(true);
+                return field.get(paint) instanceof TexturePaint texture ? texture.getImage() : null;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                return null;
+            }
+        }
+
+        // Mirrors the raster size PDFBox chooses: step (or the bounding box when the step
+        // is zero) scaled by the pattern matrix and the device transform.
+        private static long tilePixelEstimate(PDTilingPattern tiling, Matrix combined,
+                                              double deviceX, double deviceY) {
+            PDRectangle bbox = tiling.getBBox();
+            if (bbox == null) {
+                return -1;
+            }
+            double stepX = tiling.getXStep() == 0 ? bbox.getWidth() : Math.abs(tiling.getXStep());
+            double stepY = tiling.getYStep() == 0 ? bbox.getHeight() : Math.abs(tiling.getYStep());
+            double width = Math.ceil(stepX * Math.abs(combined.getScalingFactorX()) * deviceX);
+            double height = Math.ceil(stepY * Math.abs(combined.getScalingFactorY()) * deviceY);
+            double pixels = width * height;
+            return !Double.isFinite(pixels) || pixels <= 0 ? -1 : (long) Math.ceil(pixels);
+        }
+
+        // Texture paint over a cached tile raster, anchored exactly as PDFBox anchors its
+        // own tile paint for the current invocation (same anchor rectangle and context
+        // transform); only the rasterisation is shared.
+        private static final class CachedTilePaint extends TexturePaint {
+
+            private static final int MAX_EDGE = maxEdge();
+
+            private final Matrix patternMatrix;
+
+            CachedTilePaint(BufferedImage image, PDTilingPattern tiling, Matrix patternMatrix)
+                    throws IOException {
+                super(image, anchor(tiling, patternMatrix));
+                this.patternMatrix = patternMatrix.clone();
+            }
+
+            @Override
+            public PaintContext createContext(ColorModel cm,
+                                                       Rectangle deviceBounds,
+                                                       Rectangle2D userBounds,
+                                                       AffineTransform xform,
+                                                       RenderingHints hints) {
+                AffineTransform combined = (AffineTransform) xform.clone();
+                AffineTransform noScale = patternMatrix.createAffineTransform();
+                // Float division, as in PDFBox: the last-bit difference against a double
+                // reciprocal flips anti-aliased edge pixels under rotated pattern matrices.
+                noScale.scale(1 / patternMatrix.getScalingFactorX(),
+                        1 / patternMatrix.getScalingFactorY());
+                combined.concatenate(noScale);
+                return super.createContext(cm, deviceBounds, userBounds, combined, hints);
+            }
+
+            private static int maxEdge() {
+                try {
+                    return Integer.parseInt(System.getProperty(
+                            "pdfbox.rendering.tilingpaint.maxedge", "3000"));
+                } catch (NumberFormatException e) {
+                    return 3000;
+                }
+            }
+
+            private static Rectangle2D anchor(PDTilingPattern tiling, Matrix combined)
+                    throws IOException {
+                PDRectangle bbox = tiling.getBBox();
+                if (bbox == null) {
+                    throw new IOException("Pattern /BBox is missing");
+                }
+                float xStep = tiling.getXStep();
+                if (Float.compare(xStep, 0) == 0) {
+                    xStep = bbox.getWidth();
+                }
+                float yStep = tiling.getYStep();
+                if (Float.compare(yStep, 0) == 0) {
+                    yStep = bbox.getHeight();
+                }
+                float xScale = combined.getScalingFactorX();
+                float yScale = combined.getScalingFactorY();
+                float width = xStep * xScale;
+                float height = yStep * yScale;
+                if (Math.abs(width * height) > MAX_EDGE * MAX_EDGE) {
+                    width = Math.min(MAX_EDGE, Math.abs(width)) * Math.signum(width);
+                    height = Math.min(MAX_EDGE, Math.abs(height)) * Math.signum(height);
+                }
+                return new Rectangle2D.Float(bbox.getLowerLeftX() * xScale,
+                        bbox.getLowerLeftY() * yScale, width, height);
             }
         }
 
