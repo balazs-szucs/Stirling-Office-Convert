@@ -17,6 +17,8 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -177,5 +179,32 @@ class TextPackageTest {
         assertTrue(convert(bom, 0).body().contains("café € 中"));
         byte[] ansi = "café € “q”\n".getBytes(TextEncoding.WINDOWS_1252);
         assertTrue(convert(ansi, 0).body().contains("café € “q”"));
+    }
+
+    @Test
+    void eucFixturesAreDecodedNotReadAsAnsi() throws IOException {
+        String jp;
+        String kr;
+        try (var in = TextPackageTest.class.getResourceAsStream("/synth/euc/input-jp.txt")) {
+            jp = convert(in.readAllBytes(), 0).body();
+        }
+        try (var in = TextPackageTest.class.getResourceAsStream("/synth/euc/input-kr.txt")) {
+            kr = convert(in.readAllBytes(), 0).body();
+        }
+        assertTrue(jp.contains("日本語テストです。東京は日本の首都です。"), jp);
+        assertTrue(jp.contains("ｱｲｳｴｵ № ™ 丂"), jp);
+        assertFalse(jp.contains("ÆüËÜ"), jp);
+        assertTrue(kr.contains("한국어 한글 테스트입니다. 서울은 대한민국의 수도입니다."), kr);
+        assertTrue(kr.contains("안녕하세요 감사합니다"), kr);
+        assertFalse(kr.contains("ÇÑ±¹"), kr);
+        assertTrue(pdfText("/synth/euc/output-jp.pdf").contains("ｱｲｳｴｵ № ™ 丂"));
+        assertTrue(pdfText("/synth/euc/output-kr.pdf").contains("한국어 한글 테스트입니다."));
+    }
+
+    private static String pdfText(String resource) throws IOException {
+        try (var in = TextPackageTest.class.getResourceAsStream(resource);
+                var doc = Loader.loadPDF(in.readAllBytes())) {
+            return new PDFTextStripper().getText(doc);
+        }
     }
 }

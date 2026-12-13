@@ -10,6 +10,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
@@ -39,6 +40,8 @@ import org.commonmark.renderer.NodeRenderer;
 import org.commonmark.renderer.html.AttributeProvider;
 import org.commonmark.renderer.html.HtmlNodeRendererContext;
 import org.commonmark.renderer.html.HtmlRenderer;
+
+import stirling.software.officeconvert.topdf.text.TextEncoding;
 
 public final class MarkdownPage {
 
@@ -88,7 +91,8 @@ public final class MarkdownPage {
             return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(b)).toString();
         } catch (CharacterCodingException e) {
-            return new String(b, Charset.forName("windows-1252"));
+            Charset euc = TextEncoding.euc(b.length <= 8192 ? b : Arrays.copyOf(b, 8192));
+            return new String(b, euc != null ? euc : Charset.forName("windows-1252"));
         }
     }
 

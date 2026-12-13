@@ -145,6 +145,18 @@ class MarkdownPageTest {
     }
 
     @Test
+    void eucJapaneseAndKoreanMarkdownIsRead() {
+        byte[] jp = "# 日本語テスト\n\n本文です。ｱｲｳ №\n".getBytes(Charset.forName("EUC-JP"));
+        String jpHtml = MarkdownPage.html(jp);
+        assertTrue(jpHtml.contains(">日本語テスト</h1>"), jpHtml);
+        assertTrue(jpHtml.contains("本文です。ｱｲｳ №"), jpHtml);
+        byte[] kr = "# 한국어 테스트\n\n안녕하세요.\n".getBytes(Charset.forName("EUC-KR"));
+        String krHtml = MarkdownPage.html(kr);
+        assertTrue(krHtml.contains(">한국어 테스트</h1>"), krHtml);
+        assertTrue(krHtml.contains("안녕하세요."), krHtml);
+    }
+
+    @Test
     void keyLookingTextAfterARuleIsNotFrontMatter() {
         String html = body("---\nAuthor: me\n\nSome text\n\nHeading\n---\n\nrest\n");
         assertTrue(html.contains("<hr />"), html);

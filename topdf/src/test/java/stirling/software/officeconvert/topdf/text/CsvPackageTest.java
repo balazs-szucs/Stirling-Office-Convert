@@ -142,6 +142,15 @@ class CsvPackageTest {
     }
 
     @Test
+    void eucCsvCellsAreDecoded() throws IOException {
+        String jp = convert("jp.csv", "名前,数量\n日本,12\n".getBytes(TextEncoding.EUC_JP), ',', 0).sheet();
+        assertTrue(jp.contains(">名前<") && jp.contains(">数量<") && jp.contains(">日本<"), jp);
+        String kr = convert("kr.csv",
+                "이름,수량\n한국,12\n".getBytes(java.nio.charset.Charset.forName("EUC-KR")), ',', 0).sheet();
+        assertTrue(kr.contains(">이름<") && kr.contains(">수량<") && kr.contains(">한국<"), kr);
+    }
+
+    @Test
     void rowsPastThePageLimitAreLeftOut() throws IOException {
         StringBuilder csv = new StringBuilder();
         for (int i = 0; i < 1000; i++) {
