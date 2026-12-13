@@ -52,6 +52,10 @@ final class RunBuilder {
         return stats != null && stats.keepsHyphen(before, next);
     }
 
+    static boolean isHyphenChar(char c) {
+        return c == '-' || c == '\u2010' || c == '\u00AD';
+    }
+
     void registerNote(int id, String marker, boolean custom) {
         notes.put(id, new NoteMeta(marker, custom));
     }
@@ -62,12 +66,24 @@ final class RunBuilder {
         RunStyle style;
         String link;
         boolean spaced;
+        boolean eatLeadingHyphen;
 
         Sink(List<Inline> out) {
             this.out = out;
         }
 
         void append(String s, RunStyle st, String lk) {
+            if (eatLeadingHyphen) {
+                int i = 0;
+                while (i < s.length() && isHyphenChar(s.charAt(i))) {
+                    i++;
+                }
+                if (i == s.length()) {
+                    return;
+                }
+                s = s.substring(i);
+                eatLeadingHyphen = false;
+            }
             if (spaced) {
                 spaced = false;
                 if (!st.equals(style) || !Objects.equals(link, lk)) {
@@ -133,6 +149,35 @@ final class RunBuilder {
             if (!text.isEmpty()) {
                 text.append('\u00AD');
             }
+        }
+
+        int hyphenRun() {
+            int n = 0;
+            for (int i = text.length() - 1; i >= 0 && isHyphenChar(text.charAt(i)); i--) {
+                n++;
+            }
+            return n;
+        }
+
+        boolean hyphenRunSoft() {
+            for (int i = text.length() - 1; i >= 0 && isHyphenChar(text.charAt(i)); i--) {
+                if (text.charAt(i) == '\u00AD') {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        void dropHyphenRun() {
+            int run = hyphenRun();
+            if (run > 0) {
+                text.setLength(text.length() - run);
+            }
+        }
+
+        void collapseHyphenRun() {
+            dropHyphenRun();
+            text.append('-');
         }
 
         void dropLastChar() {
@@ -585,13 +630,22 @@ final class RunBuilder {
                 sink.add(new Inline.Break());
             } else if (li > 0 && sink.style != null) {
                 Glyph first = line.words.getFirst().first();
-                boolean softHyphen = sink.lastChar() == '­';
-                if (sink.endsWithHyphen() && (softHyphen || dropHyphens && !compound(sink.text, line.words.getFirst().text))
-                        && Character.isLowerCase(first.text.charAt(0))) {
-                    sink.dropLastChar();
-                    sink.softHyphen();
-                } else if (!sink.endsWithHyphen() && (!(unspaced(sink.lastCodePoint()) && unspaced(first.text.codePointAt(0)))
-                        && sink.lastCodePoint() != ETHIOPIC_WORDSPACE || phraseBreak(lines, li))) {
+                if (sink.endsWithHyphen()) {
+                    String nextText = line.words.getFirst().text;
+                    int lead = 0;
+                    while (lead < nextText.length() && isHyphenChar(nextText.charAt(lead))) {
+                        lead++;
+                    }
+                    char after = lead < nextText.length() ? nextText.charAt(lead) : 0;
+                    if (Character.isLowerCase(after) && (sink.hyphenRunSoft() || !compound(sink.text, nextText))) {
+                        sink.dropHyphenRun();
+                        sink.softHyphen();
+                    } else {
+                        sink.collapseHyphenRun();
+                    }
+                    sink.eatLeadingHyphen = lead > 0;
+                } else if (!(unspaced(sink.lastCodePoint()) && unspaced(first.text.codePointAt(0)))
+                        && sink.lastCodePoint() != ETHIOPIC_WORDSPACE || phraseBreak(lines, li)) {
                     sink.space();
                 }
             }
@@ -746,7 +800,7 @@ final class RunBuilder {
         String last = l.words.getLast().text;
         Word w = next.words.getFirst();
         boolean joined = last.endsWith("-");
-        if (joined && dropHyphens && !compound(last, w.text) || !Character.isLetterOrDigit(w.text.charAt(0))) {
+        if (joined && !compound(last, w.text) || !Character.isLetterOrDigit(w.text.charAt(0))) {
             return Float.NaN;
         }
         float width = joined ? 0 : SPACE_SHRINK * spaceAfter(l.words.getLast().last());
@@ -862,7 +916,8 @@ final class RunBuilder {
             Word next = i + 1 < lines.size() && !hardBreaks.get(i + 1) ? lines.get(i + 1).words.getFirst() : null;
             float natural = natural(l, t) - room;
             boolean soft = next != null && HYPHENS.contains(last.text)
-                    && (dropHyphens || last.text.equals("\u00AD")) && Character.isLowerCase(next.first().text.charAt(0));
+                    && (last.text.equals("\u00AD") || !compound(lastWord.text, next.text))
+                    && Character.isLowerCase(next.first().text.charAt(0));
             int spaces = spaces(l);
             float over = Float.MAX_VALUE;
             if (next != null && (soft || !HYPHENS.contains(last.text))) {
@@ -964,6 +1019,7 @@ final class RunBuilder {
     }
 
     private void appendLogical(Sink sink, Line line, int fromWord, int toWord, float hostSize, boolean rtlBase) {
+        sink.eatLeadingHyphen = false;
         for (LogicalOrder.Token t : LogicalOrder.of(line, fromWord, toWord, rtlBase)) {
             if (t.glyph() == null) {
                 if (t.gap() == Line.SPACE) {

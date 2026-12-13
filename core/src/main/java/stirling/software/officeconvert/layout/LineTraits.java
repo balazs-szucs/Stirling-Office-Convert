@@ -167,12 +167,11 @@ final class LineTraits {
 
     static boolean endsWithHyphen(Line l) {
         String t = l.words.getLast().text;
-        if (t.length() < 2) {
-            return false;
+        int end = t.length();
+        while (end > 0 && DocStats.hyphenChar(t.charAt(end - 1))) {
+            end--;
         }
-        char c = t.charAt(t.length() - 1);
-        char before = t.charAt(t.length() - 2);
-        return (c == '-' || c == '­' || c == '‐') && Character.isLetter(before);
+        return end > 0 && end < t.length() && Character.isLetterOrDigit(t.charAt(end - 1));
     }
 
     static boolean isCentred(Line l, float colLeft, float colRight) {

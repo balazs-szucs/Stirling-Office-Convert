@@ -89,34 +89,51 @@ record CellText(
             if (i == 0 && p.marker != null && p.marker.isBullet() && !marker.isEmpty() && text.startsWith(marker)) {
                 text = bullet(marker) + text.substring(marker.length());
             }
+            String append = text;
             if (i > 0) {
                 if (p.hardBreaks.get(i)) {
                     sb.append('\n');
                 } else {
-                    join(sb, text, dropHyphens);
+                    append = join(sb, text, dropHyphens);
                 }
             }
-            sb.append(text);
+            sb.append(append);
         }
     }
 
-    private static void join(StringBuilder sb, String next, boolean dropHyphens) {
+    private static String join(StringBuilder sb, String next, boolean dropHyphens) {
         if (sb.isEmpty() || next.isEmpty()) {
-            return;
+            return next;
+        }
+        int run = 0;
+        boolean soft = false;
+        for (int i = sb.length() - 1; i >= 0 && hyphenChar(sb.charAt(i)); i--) {
+            run++;
+            soft |= sb.charAt(i) == '\u00AD';
+        }
+        if (run > 0) {
+            int lead = 0;
+            while (lead < next.length() && hyphenChar(next.charAt(lead))) {
+                lead++;
+            }
+            char after = lead < next.length() ? next.charAt(lead) : 0;
+            if (Character.isLowerCase(after) && (dropHyphens || soft)) {
+                sb.setLength(sb.length() - run);
+            } else {
+                sb.setLength(sb.length() - run + 1);
+            }
+            return next.substring(lead);
         }
         char last = sb.charAt(sb.length() - 1);
-        char first = next.charAt(0);
-        boolean hyphen = last == '-' || last == '\u00AD' || last == '‐';
-        if (hyphen && Character.isLowerCase(first)) {
-            if (dropHyphens || last == '\u00AD') {
-                sb.setLength(sb.length() - 1);
-            }
-            return;
-        }
-        if (hyphen || isCjk(last) && isCjk(first) || last == '\n') {
-            return;
+        if (isCjk(last) && isCjk(next.charAt(0)) || last == '\n') {
+            return next;
         }
         sb.append(' ');
+        return next;
+    }
+
+    private static boolean hyphenChar(char c) {
+        return c == '-' || c == '\u00AD' || c == '\u2010';
     }
 
     private static String bullet(String marker) {

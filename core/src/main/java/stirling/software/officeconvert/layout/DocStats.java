@@ -53,18 +53,26 @@ public final class DocStats {
     private final Set<String> words = new HashSet<>();
 
     public boolean keepsHyphen(CharSequence before, String next) {
-        int end = before.length() - 1;
+        int end = before.length();
+        while (end > 0 && hyphenChar(before.charAt(end - 1))) {
+            end--;
+        }
         int start = end;
         while (start > 0 && wordChar(before.charAt(start - 1))) {
             start--;
         }
         String head = before.subSequence(start, end).toString();
-        int stop = 0;
+        int from = 0;
+        while (from < next.length() && hyphenChar(next.charAt(from))) {
+            from++;
+        }
+        int stop = from;
         while (stop < next.length() && wordChar(next.charAt(stop))) {
             stop++;
         }
-        String tail = next.substring(0, stop);
-        if (head.indexOf('-') >= 0 || tail.indexOf('-') > 0 && tail.indexOf('-') < tail.length() - 1) {
+        String tail = next.substring(from, stop);
+        int tailHyphen = firstHyphen(tail);
+        if (firstHyphen(head) >= 0 || tailHyphen > 0 && tailHyphen < tail.length() - 1) {
             return true;
         }
         String h = head.toLowerCase(Locale.ROOT);
@@ -83,9 +91,9 @@ public final class DocStats {
             b--;
         }
         String w = text.substring(a, b).toLowerCase(Locale.ROOT);
-        if (w.indexOf('-') > 0) {
+        if (firstHyphen(w) > 0) {
             if (compounds.size() < MAX_WORDS) {
-                compounds.add(w);
+                compounds.add(w.replace('\u2010', '-'));
             }
         } else if (inside && !w.isEmpty() && words.size() < MAX_WORDS) {
             words.add(w);
@@ -93,7 +101,20 @@ public final class DocStats {
     }
 
     private static boolean wordChar(char c) {
-        return Character.isLetterOrDigit(c) || c == '-';
+        return Character.isLetterOrDigit(c) || c == '-' || c == '\u2010';
+    }
+
+    static boolean hyphenChar(char c) {
+        return c == '-' || c == '\u2010' || c == '\u00AD';
+    }
+
+    private static int firstHyphen(String s) {
+        int hyphen = s.indexOf('-');
+        int unicode = s.indexOf('\u2010');
+        if (hyphen < 0) {
+            return unicode;
+        }
+        return unicode < 0 ? hyphen : Math.min(hyphen, unicode);
     }
 
     private static final int MAX_WORDS = 200_000;
@@ -177,7 +198,11 @@ public final class DocStats {
                 wrappedLines++;
                 String last = a.words.getLast().text;
                 String next = b.words.getFirst().text;
-                if (last.length() > 2 && last.endsWith("-") && Character.isLetter(last.charAt(last.length() - 2))
+                int e = last.length();
+                while (e > 0 && hyphenChar(last.charAt(e - 1))) {
+                    e--;
+                }
+                if (e > 1 && e < last.length() && Character.isLetterOrDigit(last.charAt(e - 1))
                         && Character.isLowerCase(next.charAt(0))) {
                     hyphenatedLines++;
                 }
