@@ -2,6 +2,7 @@ package stirling.software.officeconvert.model;
 
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -474,17 +475,139 @@ public final class Scripts {
         return best;
     }
 
-    private record Census(Character.UnicodeScript complex, Character.UnicodeScript other, Character.UnicodeScript latinScript,
-            int latin, int eastAsian, int complexCount, int otherCount, int kana, int hangul, int emoji, String text) {
+    // The census and the per-text Profile built from it read the whole text, so both are cached
+    // under the exact text. Writers ask for fonts and languages of the same run back to back and
+    // the same run text recurs across a document; without the cache each question recounts it.
+    private static final int CENSUS_CACHE_LIMIT = 1024;
 
+    private static final int CENSUS_CACHE_MAX_CHARS = 8192;
+
+    private static final Map<String, Census> CENSUSES = new LinkedHashMap<>(256, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Census> eldest) {
+            return size() > CENSUS_CACHE_LIMIT;
+        }
+    };
+
+    private static long censusHits;
+
+    private static long censusMisses;
+
+    private static long censusOwnBuilds;
+
+    /** Census computations served from the shared cache. */
+    public static long censusCacheHits() {
+        synchronized (CENSUSES) {
+            return censusHits;
+        }
+    }
+
+    /** Census computations that had to be counted (cache misses, plus over-long texts never cached). */
+    public static long censusCacheMisses() {
+        synchronized (CENSUSES) {
+            return censusMisses;
+        }
+    }
+
+    /** Per-text Profiles built for language voting; at most one per cached census. */
+    public static long censusOwnBuilds() {
+        synchronized (CENSUSES) {
+            return censusOwnBuilds;
+        }
+    }
+
+    /** Entries currently held by the bounded census cache. */
+    public static int censusCacheSize() {
+        synchronized (CENSUSES) {
+            return CENSUSES.size();
+        }
+    }
+
+    private static final class Census {
+
+        private final Character.UnicodeScript complex;
+
+        private final Character.UnicodeScript other;
+
+        private final Character.UnicodeScript latinScript;
+
+        private final int latin;
+
+        private final int eastAsian;
+
+        private final int complexCount;
+
+        private final int otherCount;
+
+        private final int kana;
+
+        private final int hangul;
+
+        private final int emoji;
+
+        private final String text;
+
+        private Profile own;
+
+        Census(Character.UnicodeScript complex, Character.UnicodeScript other, Character.UnicodeScript latinScript, int latin,
+                int eastAsian, int complexCount, int otherCount, int kana, int hangul, int emoji, String text) {
+            this.complex = complex;
+            this.other = other;
+            this.latinScript = latinScript;
+            this.latin = latin;
+            this.eastAsian = eastAsian;
+            this.complexCount = complexCount;
+            this.otherCount = otherCount;
+            this.kana = kana;
+            this.hangul = hangul;
+            this.emoji = emoji;
+            this.text = text;
+        }
+
+        /** The Profile counted from this census's text, built once and then only read. */
         Profile own() {
-            Profile own = new Profile();
-            own.add(text);
-            return own;
+            synchronized (this) {
+                if (own == null) {
+                    Profile built = new Profile();
+                    built.add(text);
+                    synchronized (CENSUSES) {
+                        censusOwnBuilds++;
+                    }
+                    own = built;
+                }
+                return own;
+            }
         }
     }
 
     private static Census census(String text) {
+        if (text.length() > CENSUS_CACHE_MAX_CHARS) {
+            synchronized (CENSUSES) {
+                censusMisses++;
+            }
+            return count(text);
+        }
+        synchronized (CENSUSES) {
+            Census cached = CENSUSES.get(text);
+            if (cached != null) {
+                censusHits++;
+                return cached;
+            }
+        }
+        Census counted = count(text);
+        synchronized (CENSUSES) {
+            Census cached = CENSUSES.get(text);
+            if (cached != null) {
+                censusHits++;
+                return cached;
+            }
+            censusMisses++;
+            CENSUSES.put(text, counted);
+            return counted;
+        }
+    }
+
+    private static Census count(String text) {
         int[] complex = new int[SCRIPTS.length];
         int[] other = new int[SCRIPTS.length];
         int[] latins = new int[SCRIPTS.length];
@@ -572,29 +695,39 @@ public final class Scripts {
     private static Fonts fonts(String family, Census c, Profile profile) {
         boolean serif = serif(family);
         String latin = family;
-        if (c.otherCount() > 0 && c.otherCount() >= c.latin()) {
-            latin = otherFont(c.other(), family);
-        } else if (c.emoji() > 0 && c.emoji() >= c.latin() && c.eastAsian() == 0 && c.complex() == null) {
+        if (c.otherCount > 0 && c.otherCount >= c.latin) {
+            latin = otherFont(c.other, family);
+        } else if (c.emoji > 0 && c.emoji >= c.latin && c.eastAsian == 0 && c.complex == null) {
             latin = "Segoe UI Emoji";
         }
-        String eastAsian = c.eastAsian() > 0 ? eastAsianFont(family, eastAsian(c, profile), serif)
-                : c.emoji() > 0 ? "Segoe UI Emoji" : family;
-        String complex = c.complex() != null ? complexFont(c.complex(), family, serif) : family;
-        return new Fonts(latin, eastAsian, complex, c.eastAsian() > 0 && c.eastAsian() >= c.latin());
+        String eastAsian = c.eastAsian > 0 ? eastAsianFont(family, eastAsian(c, profile), serif)
+                : c.emoji > 0 ? "Segoe UI Emoji" : family;
+        String complex = c.complex != null ? complexFont(c.complex, family, serif) : family;
+        return new Fonts(latin, eastAsian, complex, c.eastAsian > 0 && c.eastAsian >= c.latin);
     }
 
     public static Languages languages(String text, Profile profile) {
         if (text == null || text.isEmpty()) {
             return new Languages(null, null, null);
         }
-        if (western(text)) {
-            boolean letters = text.chars().anyMatch(Character::isLetter);
+        boolean letters = false;
+        boolean westernText = true;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (cp >= 0x0370) {
+                westernText = false;
+                break;
+            }
+            letters |= Character.isLetter(cp);
+            i += Character.charCount(cp);
+        }
+        if (westernText) {
             return new Languages(letters && profile != null && profile.latinScript() == Character.UnicodeScript.LATIN
                     ? profile.latin() : null, null, null);
         }
         Census c = census(text);
-        Character.UnicodeScript hAnsi = c.otherCount() > 0 && c.otherCount() >= c.latin() ? c.other()
-                : c.latin() > 0 ? c.latinScript() : null;
+        Character.UnicodeScript hAnsi = c.otherCount > 0 && c.otherCount >= c.latin ? c.other
+                : c.latin > 0 ? c.latinScript : null;
         String latin = null;
         Profile own = null;
         if (hAnsi != null && profile != null && hAnsi == profile.latinScript()) {
@@ -605,13 +738,13 @@ public final class Scripts {
                 latin = own.language(hAnsi);
             }
         }
-        String eastAsian = c.eastAsian() > 0 ? eastAsian(c, profile) : null;
+        String eastAsian = c.eastAsian > 0 ? eastAsian(c, profile) : null;
         String complex = null;
-        if (c.complex() != null) {
-            if (profile != null && c.complex() == profile.complexScript()) {
+        if (c.complex != null) {
+            if (profile != null && c.complex == profile.complexScript()) {
                 complex = profile.complex();
             } else {
-                complex = (own == null ? c.own() : own).language(c.complex());
+                complex = (own == null ? c.own() : own).language(c.complex);
             }
         }
         return new Languages(latin, eastAsian, complex);
@@ -632,12 +765,12 @@ public final class Scripts {
         }
         Census c = census(text);
         Fonts f = family == null ? new Fonts(null, null, null, false) : fonts(family, c, profile);
-        int latin = c.latin() + c.otherCount();
-        if (c.eastAsian() > 0 && c.eastAsian() >= latin && c.eastAsian() >= c.complexCount()) {
+        int latin = c.latin + c.otherCount;
+        if (c.eastAsian > 0 && c.eastAsian >= latin && c.eastAsian >= c.complexCount) {
             return f.eastAsian();
         }
-        boolean coversLatin = c.complex() == Character.UnicodeScript.ARABIC || c.complex() == Character.UnicodeScript.HEBREW;
-        return c.complexCount() > 0 && (coversLatin || c.complexCount() >= latin) ? f.complex() : f.latin();
+        boolean coversLatin = c.complex == Character.UnicodeScript.ARABIC || c.complex == Character.UnicodeScript.HEBREW;
+        return c.complexCount > 0 && (coversLatin || c.complexCount >= latin) ? f.complex() : f.latin();
     }
 
     public static boolean rightToLeft(String text) {
@@ -683,10 +816,10 @@ public final class Scripts {
     }
 
     private static String eastAsian(Census c, Profile profile) {
-        if (c.kana() > 0) {
+        if (c.kana > 0) {
             return "ja-JP";
         }
-        if (c.hangul() > 0) {
+        if (c.hangul > 0) {
             return "ko-KR";
         }
         String doc = profile == null ? null : profile.eastAsian();
