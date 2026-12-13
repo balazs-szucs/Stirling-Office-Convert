@@ -1905,15 +1905,27 @@ final class Flow {
         }
         para.inlines.addAll(pendingEdges);
         pendingEdges.clear();
-        if (in instanceof Inline.Text t && !t.text().isBlank() && para.lineRule != Paragraph.LineRule.EXACT) {
+        if (in instanceof Inline.Text t) {
+            // Codepoints the run's face lacks take the next family of the stack that has them, named on
+            // the run itself, rather than whatever the drawing stage finds first in the library
+            for (Inline.Text piece : Glyphs.split(t, look.fontStack())) {
+                addText(piece, look);
+            }
+            return;
+        }
+        para.inlines.add(in);
+    }
+
+    private void addText(Inline.Text in, Look look) {
+        if (!in.text().isBlank() && para.lineRule != Paragraph.LineRule.EXACT) {
             boolean fixed = para.lineRule == Paragraph.LineRule.AT_LEAST;
-            RunStyle rs = t.style();
+            RunStyle rs = in.style();
             float line = look.linePoints > 0 ? look.linePoints
                     : look.lineMultiple > 0 ? look.lineMultiple * look.size
                     : fixed ? Glyphs.lineHeight(rs.size(), rs.font(), rs.bold(), rs.italic()) : 0;
             float own = fixed ? para.lineHeight : 0;
             if (line > own + 0.01f) {
-                in = new Inline.Text(t.text(), t.style().withLineHeight(line), t.link(), t.anchorPage());
+                in = new Inline.Text(in.text(), in.style().withLineHeight(line), in.link(), in.anchorPage());
             }
         }
         para.inlines.add(in);

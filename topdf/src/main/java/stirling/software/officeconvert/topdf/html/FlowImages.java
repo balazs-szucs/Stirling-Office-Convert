@@ -81,7 +81,11 @@ final class FlowImages {
         };
         line.lineRule = Paragraph.LineRule.EXACT;
         line.lineHeight = size * LABEL_LINE;
-        line.inlines.add(new Inline.Text(label.text(), style, null, -1));
+        // As in flowed text: codepoints the label's family lacks take the next family of its stack
+        List<String> stack = family == null ? List.of(style.font()) : Look.stack(label.family());
+        for (Inline.Text piece : Glyphs.split(new Inline.Text(label.text(), style, null, -1), stack)) {
+            line.inlines.add(piece);
+        }
         return new Inline.TextBox(left + x, label.baseline() - size * LABEL_ASCENT, width, line.lineHeight, -1, 0, 0, 0,
                 List.of(line), -1, 0, false, true, 0, -1, false, 0, true, false);
     }

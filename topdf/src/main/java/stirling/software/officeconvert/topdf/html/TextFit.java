@@ -73,7 +73,10 @@ final class TextFit {
         int column = 0;
         for (Inline i : p.inlines) {
             if (i instanceof Inline.Text t) {
-                line += t.text().length() * t.style().size() * charWidth(t.style().font());
+                // As drawn where a face is known: codepoints it lacks count at their fallback's advance
+                float measured = Glyphs.measured(t.text(), t.style().size(), t.style().font(), t.style().bold(),
+                        t.style().italic());
+                line += Math.max(measured, t.text().length() * t.style().size() * charWidth(t.style().font()));
                 column += t.text().length();
             } else if (i instanceof Inline.Tab t) {
                 // a tab moves to the next stop eight characters along

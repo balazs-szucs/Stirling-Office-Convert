@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.topdf.html;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -28,6 +29,9 @@ final class Look {
     private static final int MAX_LINES = 20;
 
     String font = generic("serif");
+    // The families of the font stack that set font, in order, for codepoints font itself lacks;
+    // empty until a font-family declaration sets one (the inherited stack then carries over)
+    List<String> stack = List.of();
     float size = ROOT_SIZE;
     boolean bold;
     boolean italic;
@@ -65,6 +69,7 @@ final class Look {
     Look copy() {
         Look l = new Look();
         l.font = font;
+        l.stack = stack;
         l.size = size;
         l.bold = bold;
         l.italic = italic;
@@ -126,6 +131,10 @@ final class Look {
             String f = family(v);
             if (f != null) {
                 l.font = f;
+            }
+            List<String> listed = stack(v);
+            if (!listed.isEmpty()) {
+                l.stack = listed;
             }
             l.monoOnly = v.strip().equalsIgnoreCase("monospace");
         }
@@ -346,6 +355,39 @@ final class Look {
         } catch (NumberFormatException e) {
             return inherited;
         }
+    }
+
+    /** The families a CSS font stack names that can be drawn, in stack order, generics resolved. */
+    static List<String> stack(String list) {
+        List<String> out = new ArrayList<>();
+        for (String raw : Css.splitTopLevel(list, ',')) {
+            String f = QUOTES.matcher(raw.strip()).replaceAll("").strip();
+            if (f.isEmpty() || f.startsWith("-") || f.equalsIgnoreCase("inherit") || f.equalsIgnoreCase("initial")) {
+                continue;
+            }
+            boolean quoted = !raw.strip().equals(f);
+            String generic = quoted ? null : generic(f.toLowerCase(Locale.ROOT));
+            if (generic != null) {
+                if (!out.contains(generic)) {
+                    out.add(generic);
+                }
+                continue;
+            }
+            if (quoted && generic(f.toLowerCase(Locale.ROOT)) != null) {
+                continue;
+            }
+            if (f.length() <= 64 && DRAWABLE.get().test(f) && !out.contains(f)) {
+                out.add(f);
+            }
+            if (out.size() >= 16) {
+                break;
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    List<String> fontStack() {
+        return stack.isEmpty() ? List.of(font) : stack;
     }
 
     static String family(String list) {

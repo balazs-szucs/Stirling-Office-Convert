@@ -127,9 +127,9 @@ final class Controls {
         String text = own != null ? own : shownText(e, kind, field);
         boolean placeholder = field != null && field.placeholderShown();
         if (field != null && field.kind() == FormField.Kind.LIST) {
-            listLines(shown, field, style);
+            listLines(shown, field, style, look.fontStack());
         } else {
-            lines(shown, text, placeholder ? withColor(style, PLACEHOLDER_GREY) : style);
+            lines(shown, text, placeholder ? withColor(style, PLACEHOLDER_GREY) : style, look.fontStack());
         }
         if (link != null) {
             shown.inlines.replaceAll(i -> i instanceof Inline.Text t ? new Inline.Text(t.text(), t.style(), link, -1) : i);
@@ -290,19 +290,22 @@ final class Controls {
         };
     }
 
-    private static void lines(Paragraph p, String text, RunStyle style) {
+    private static void lines(Paragraph p, String text, RunStyle style, List<String> stack) {
         String[] lines = text.split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
             if (i > 0) {
                 p.inlines.add(new Inline.Break());
             }
             if (!lines[i].isEmpty()) {
-                p.inlines.add(new Inline.Text(lines[i], style, null, -1));
+                // Codepoints the style's face lacks take the next family of the stack that has them
+                for (Inline.Text piece : Glyphs.split(new Inline.Text(lines[i], style, null, -1), stack)) {
+                    p.inlines.add(piece);
+                }
             }
         }
     }
 
-    private static void listLines(Paragraph p, FormField field, RunStyle style) {
+    private static void listLines(Paragraph p, FormField field, RunStyle style, List<String> stack) {
         RunStyle chosen = new RunStyle(style.font(), style.size(), style.bold(), style.italic(), style.underline(),
                 style.strike(), style.rgb(), SELECTED_GREY, 0, false, style.spacing(), 100, style.smallCaps());
         for (FormField.Choice c : field.choices()) {
@@ -310,7 +313,10 @@ final class Controls {
                 p.inlines.add(new Inline.Break());
             }
             if (!c.label().isEmpty()) {
-                p.inlines.add(new Inline.Text(c.label(), c.selected() ? chosen : style, null, -1));
+                RunStyle own = c.selected() ? chosen : style;
+                for (Inline.Text piece : Glyphs.split(new Inline.Text(c.label(), own, null, -1), stack)) {
+                    p.inlines.add(piece);
+                }
             }
         }
     }
