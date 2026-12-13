@@ -321,10 +321,10 @@ public final class Main {
         return notes(notes);
     }
 
-    private static void pdfToOffice(Path pdf, Path target, OutputFormat.Settings settings) throws IOException {
+    static void pdfToOffice(Path pdf, Path target, OutputFormat.Settings settings) throws IOException {
         OutputFormat format = OutputFormat.of(extension(target));
         if (format == null) {
-            throw new UnsupportedFormatException("unknown output format ." + extension(target));
+            throw new UnsupportedFormatException(OutputFormat.refusal(extension(target)));
         }
         format.convert(pdf, target, settings);
     }

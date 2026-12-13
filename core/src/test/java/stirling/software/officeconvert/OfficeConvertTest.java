@@ -249,6 +249,39 @@ class OfficeConvertTest {
     }
 
     @Test
+    void hintedOutputFormatsNameTheirSupportedAlternative() throws IOException {
+        assertHint(Path.of("out.mobi"), "retired", ".azw3");
+        assertHint(Path.of("out.MOBI"), "retired", ".azw3");
+        assertHint(Path.of("out.SnB"), "legacy", ".epub");
+        assertHint(Path.of("out.fb2"), ".epub");
+        assertHint(Path.of("out.kepub"), ".epub");
+        assertHint(Path.of("out.txtz"), ".txt");
+        assertHint(Path.of("out.htmlz"), ".html", ".epub");
+        for (String ext : new String[] {"pdb", "pmlz", "snb", "tcr", "lrf", "lit", "rb", "oeb"}) {
+            assertHint(Path.of("out." + ext), "legacy", ".epub");
+            assertFalse(OfficeConvert.Format.supports(Path.of("out." + ext)));
+        }
+        assertHint(Path.of("out.zip"), "input package", ".html", ".epub");
+        IllegalArgumentException generic = assertThrows(IllegalArgumentException.class,
+                () -> OfficeConvert.Format.of(Path.of("out.pdfx")));
+        assertTrue(generic.getMessage().contains(": use .docx, .odt, "), generic.getMessage());
+        Path pdf = sample();
+        Path out = dir.resolve("book.mobi");
+        UnsupportedFormatException e = assertThrows(UnsupportedFormatException.class,
+                () -> OfficeConvert.convert(pdf, out));
+        assertTrue(e.getMessage().contains(".azw3"), e.getMessage());
+        assertFalse(Files.exists(out));
+    }
+
+    private static void assertHint(Path out, String... fragments) {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> OfficeConvert.Format.of(out));
+        for (String fragment : fragments) {
+            assertTrue(e.getMessage().contains(fragment), out + " lacks '" + fragment + "': " + e.getMessage());
+        }
+        assertFalse(e.getMessage().contains(": use .docx, .odt, "), out + ": " + e.getMessage());
+    }
+
+    @Test
     void anUnknownOutputExtensionIsRefusedAsUnsupported() throws IOException {
         Path pdf = sample();
         Path out = dir.resolve("out.pdfx");

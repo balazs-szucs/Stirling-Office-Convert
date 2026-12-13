@@ -3,6 +3,7 @@ package stirling.software.officeconvert.cli;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Predicate;
 
 import stirling.software.officeconvert.EbookOptions;
@@ -44,6 +45,24 @@ enum OutputFormat {
             s.document().lastPage(), s.document().password(), WebFonts::toTrueType, s.writable())));
 
     static final String PDF = "pdf";
+
+    // Formats users reach for from other ebook tools, each with the supported
+    // alternative that replaces it; anything not listed keeps the generic choices list
+    private static final Map<String, String> HINTS = Map.ofEntries(
+            Map.entry("mobi", "Kindle retired MOBI for Send-to-Kindle in 2022; use azw3 instead (epub also works)"),
+            Map.entry("fb2", "use epub instead"),
+            Map.entry("kepub", "KEPUB is Kobo's enhanced epub; use epub instead"),
+            Map.entry("txtz", "use txt instead"),
+            Map.entry("htmlz", "use html instead (one file, pictures inline), or epub"),
+            Map.entry("pdb", "a legacy PalmOS book format with no writer here; use epub for a book or txt for plain text"),
+            Map.entry("pmlz", "a legacy Palm PenBook format with no writer here; use epub instead"),
+            Map.entry("snb", "a legacy binary book format with no writer here; use epub instead"),
+            Map.entry("tcr", "a legacy compressed-text book format with no writer here; use txt for plain text or epub for a book"),
+            Map.entry("lrf", "a legacy Sony BBeB format with no writer here; use epub instead"),
+            Map.entry("lit", "a legacy Microsoft Reader format (discontinued in 2012) with no writer here; use epub instead"),
+            Map.entry("rb", "a legacy Gemstar Rocket eBook format with no writer here; use epub instead"),
+            Map.entry("oeb", "a legacy intermediate folder format, not a single file; use epub instead"),
+            Map.entry("zip", "zip is an input package here (--allow-packages), not an output document; use html (one file) or epub instead"));
 
     record Settings(PdfToDocx.Options document, PdfToPptx.Options slides, PdfToXlsx.Options books, EbookOptions ebook,
             Predicate<Path> writable) {
@@ -90,9 +109,20 @@ enum OutputFormat {
             throw new Usage("Word 97-2003 .doc output is not supported: use docx, or rtf for a file Word 97 opens");
         }
         if (!PDF.equals(format) && of(format) == null) {
-            throw new Usage("unknown output format '" + format + "': use " + choices() + " (pdf for Office input)");
+            throw new Usage(refusal(format));
         }
         return format;
+    }
+
+    // The one refusal text for an unknown format, shared by the fail-fast check in
+    // known() and by Main.pdfToOffice, so a format that slips past the check still
+    // carries its hint (or the choices) instead of a bare "unknown output format"
+    static String refusal(String format) {
+        String hint = HINTS.get(format);
+        if (hint != null) {
+            return "unknown output format '" + format + "': " + hint;
+        }
+        return "unknown output format '" + format + "': use " + choices() + " (pdf for Office input)";
     }
 
     static String choices() {

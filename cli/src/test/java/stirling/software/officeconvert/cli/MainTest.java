@@ -224,6 +224,54 @@ class MainTest {
     }
 
     @Test
+    void formatHintsRefuseEachKindOfUnknownOutputAndTheControlConversionSucceeds() throws Exception {
+        assertTrue(Main.class.getResourceAsStream("/synth/format-hints/README.txt") != null, "synth README");
+        Path pdf = dir.resolve("input.pdf");
+        try (InputStream in = Main.class.getResourceAsStream("/synth/format-hints/input.pdf")) {
+            assertTrue(in != null, "synth input.pdf");
+            Files.copy(in, pdf);
+        }
+        assertUsage(run(pdf.toString(), "--format", "mobi"), "Kindle retired MOBI");
+        assertHintRefused(pdf, "mobi", "azw3", "retired");
+        Path upper = dir.resolve("OUT.MOBI");
+        Result upperResult = run(pdf.toString(), "-o", upper.toString());
+        assertEquals(2, upperResult.code(), upperResult.err());
+        assertTrue(upperResult.err().contains("azw3"), upperResult.err());
+        assertFalse(Files.exists(upper));
+        assertHintRefused(pdf, "fb2", "epub");
+        assertHintRefused(pdf, "kepub", "epub");
+        assertHintRefused(pdf, "txtz", "txt");
+        assertHintRefused(pdf, "htmlz", "html", "epub");
+        for (String ext : new String[] {"pdb", "pmlz", "snb", "tcr", "lrf", "lit", "rb", "oeb"}) {
+            assertHintRefused(pdf, ext, "legacy", "epub");
+        }
+        assertHintRefused(pdf, "zip", "input package", "html", "epub");
+        Path foo = dir.resolve("out.foo");
+        Result generic = run(pdf.toString(), "-o", foo.toString());
+        assertEquals(2, generic.code(), generic.err());
+        assertTrue(generic.err().contains("unknown output format 'foo': use docx, odt, "), generic.err());
+        assertTrue(generic.err().contains("csv or svg (pdf for Office input)"), generic.err());
+        assertFalse(Files.exists(foo));
+        Path control = dir.resolve("output.pdf");
+        Result ok = run(pdf.toString(), "--optimize", "-o", control.toString(), "-q");
+        assertEquals(0, ok.code(), ok.err());
+        assertTrue(Files.size(control) > 0);
+        assertTrue(Files.readString(control, StandardCharsets.ISO_8859_1).startsWith("%PDF"), "control output.pdf");
+    }
+
+    private void assertHintRefused(Path pdf, String ext, String... fragments) {
+        Path out = dir.resolve("out." + ext);
+        Result r = run(pdf.toString(), "-o", out.toString());
+        assertEquals(2, r.code(), ext + ": " + r.err());
+        assertTrue(r.err().contains("unknown output format '" + ext + "'"), ext + ": " + r.err());
+        for (String fragment : fragments) {
+            assertTrue(r.err().contains(fragment), ext + " lacks '" + fragment + "': " + r.err());
+        }
+        assertFalse(r.err().contains("docx, odt"), ext + " printed the generic list: " + r.err());
+        assertFalse(Files.exists(out), ext);
+    }
+
+    @Test
     void pdfInputStillConvertsToOfficeFormats() throws Exception {
         Path pdf = helloPdf(dir.resolve("in.pdf"));
         Path txt = dir.resolve("in.txt");

@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -44,6 +45,25 @@ public final class OfficeConvert {
         ODS,
         CSV;
 
+        // Formats users reach for from other ebook tools, each with the supported
+        // alternative that replaces it; anything not listed keeps the generic list below.
+        // The CLI has its own copy of this map (cli OutputFormat), in its bare-extension style.
+        private static final Map<String, String> HINTS = Map.ofEntries(
+                Map.entry("mobi", "Kindle retired MOBI for Send-to-Kindle in 2022; use .azw3 instead (.epub also works)"),
+                Map.entry("fb2", "use .epub instead"),
+                Map.entry("kepub", "KEPUB is Kobo's enhanced EPUB; use .epub instead"),
+                Map.entry("txtz", "use .txt instead"),
+                Map.entry("htmlz", "use .html instead (one file, pictures inline), or .epub"),
+                Map.entry("pdb", "a legacy PalmOS book format with no writer here; use .epub for a book or .txt for plain text"),
+                Map.entry("pmlz", "a legacy Palm PenBook format with no writer here; use .epub instead"),
+                Map.entry("snb", "a legacy binary book format with no writer here; use .epub instead"),
+                Map.entry("tcr", "a legacy compressed-text book format with no writer here; use .txt for plain text or .epub for a book"),
+                Map.entry("lrf", "a legacy Sony BBeB format with no writer here; use .epub instead"),
+                Map.entry("lit", "a legacy Microsoft Reader format (discontinued in 2012) with no writer here; use .epub instead"),
+                Map.entry("rb", "a legacy Gemstar Rocket eBook format with no writer here; use .epub instead"),
+                Map.entry("oeb", "a legacy intermediate folder format, not a single file; use .epub instead"),
+                Map.entry("zip", "zip is an input package here, not an output document; use .html (one file) or .epub instead"));
+
         public static Format of(Path file) {
             Format format = lookup(file);
             if (format != null) {
@@ -53,6 +73,10 @@ public final class OfficeConvert {
             if (ext.equals("doc")) {
                 throw new IllegalArgumentException("No output format for " + file.getFileName()
                         + ": Word 97-2003 .doc output is not supported; use .docx or .rtf");
+            }
+            String hint = HINTS.get(ext);
+            if (hint != null) {
+                throw new IllegalArgumentException("No output format for " + file.getFileName() + ": " + hint);
             }
             throw new IllegalArgumentException("No output format for " + file.getFileName()
                     + ": use .docx, .odt, .fodt, .xml, .rtf, .txt, .html, .htm, .json, .md, .epub, .azw3, .pptx, .odp, .xlsx, .ods or .csv");
