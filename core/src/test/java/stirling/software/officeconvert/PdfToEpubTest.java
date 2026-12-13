@@ -254,4 +254,51 @@ class PdfToEpubTest {
         String tablet = part("OEBPS/styles/book.css");
         assertTrue(tablet.contains(".s-Heading1{font-family:'Arial', 'Liberation Sans', 'Arimo', sans-serif;font-size:24pt;"), tablet);
     }
+
+    @Test
+    void kindleSmallerTextKeepsItsOwnLineHeightRatio() throws IOException {
+        Path pdf = dir.resolve("small-text.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, BOLD, 24, 72, 700, "Small Text Title");
+                float y = 660;
+                for (int line = 0; line < 4; line++, y -= 14.4f) {
+                    text(cs, REGULAR, 12, 72, y, "Body twelve point line " + (line + 1) + " of the page.");
+                }
+                text(cs, BOLD, 9, 72, 560, "SMALLMARK small nine point line one here.");
+                text(cs, BOLD, 9, 72, 549.2f, "SMALLMARK small nine point line two here.");
+            }
+            doc.getDocumentInformation().setTitle("Small Text");
+            doc.save(pdf.toFile());
+        }
+        Path kindleEpub = dir.resolve("small-text-kindle.epub");
+        OfficeConvert.convert(pdf, kindleEpub, OfficeConvert.Settings.defaults()
+                .ebook(EbookOptions.defaults().device(EbookOptions.Device.KINDLE)));
+        String kindle = "";
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(kindleEpub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                if (e.getName().endsWith(".xhtml")) {
+                    kindle += new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+        }
+        int at = kindle.indexOf("SMALLMARK");
+        assertTrue(at >= 0, kindle);
+        String para = kindle.substring(kindle.lastIndexOf("<p", at), at);
+        assertTrue(para.contains("line-height:1.2;"), para);
+        assertFalse(para.contains("line-height:1;"), para);
+        Path tabletEpub = dir.resolve("small-text-tablet.epub");
+        OfficeConvert.convert(pdf, tabletEpub);
+        String tablet = "";
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(tabletEpub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                if (e.getName().endsWith(".xhtml")) {
+                    tablet += new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+        }
+        assertTrue(tablet.contains("line-height:10.8pt"), tablet);
+    }
 }

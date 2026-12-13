@@ -107,7 +107,7 @@ final class HtmlBlocks {
         }
         boolean gaps = justified(p);
         Paragraph.TabStop rightTab = rightTab(p);
-        String css = paragraphCss(p, base(p).size()) + (columnBreak(p) ? "break-after:column;" : "")
+        String css = paragraphCss(p, ownTextSize(p)) + (columnBreak(p) ? "break-after:column;" : "")
                 + (shapes.isEmpty() ? "" : "position:relative;")
                 + (rightTab != null ? "display:flex;align-items:baseline;" : "");
         if (!css.isEmpty()) {
@@ -172,6 +172,27 @@ final class HtmlBlocks {
 
     private RunStyle base(Paragraph p) {
         return styles.get(p.style).run();
+    }
+
+    // The size the paragraph's own text mostly has, by characters; its exact line height was
+    // settled for that size, so a Kindle ratio against the style's size would tighten (or
+    // loosen) smaller (or larger) text that merely wears the Normal style
+    private float ownTextSize(Paragraph p) {
+        Map<Float, Integer> sizes = new HashMap<>();
+        for (Inline in : p.inlines) {
+            if (in instanceof Inline.Text t && t.style() != null && t.style().vertAlign() == 0) {
+                sizes.merge(t.style().size(), t.text().length(), Integer::sum);
+            }
+        }
+        float size = base(p).size();
+        int best = -1;
+        for (Map.Entry<Float, Integer> e : sizes.entrySet()) {
+            if (e.getValue() > best) {
+                best = e.getValue();
+                size = e.getKey();
+            }
+        }
+        return size;
     }
 
     private static String tag(String style) {
