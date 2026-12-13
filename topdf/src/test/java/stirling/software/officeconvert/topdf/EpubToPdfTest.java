@@ -306,6 +306,97 @@ class EpubToPdfTest {
     }
 
     @Test
+    void htmlzLinkedChaptersFollowInsideTheArchive() throws IOException {
+        Path in = dir.resolve("linked.htmlz");
+        try (OutputStream os = Files.newOutputStream(in); ZipOutputStream zip = new ZipOutputStream(os)) {
+            zip.putNextEntry(new ZipEntry("index.html"));
+            zip.write(utf8("<html><head><title>Linked Book</title></head><body><h1>First chapter</h1>"
+                    + "<p><a href=\"ch2.html\">Chapter two</a> <a href=\"https://example.invalid/x.html\">External</a></p>"
+                    + "</body></html>"));
+            zip.putNextEntry(new ZipEntry("ch2.html"));
+            zip.write(utf8("<html><head><title>Two</title></head><body><h1>Second chapter</h1>"
+                    + "<p><a href=\"nested/deep3.html\">Chapter three</a> <a href=\"index.html\">Back to start</a></p>"
+                    + "<img src=\"p.png\" alt=\"\"></body></html>"));
+            zip.putNextEntry(new ZipEntry("nested/deep3.html"));
+            zip.write(utf8("<html><body><h1>Third chapter</h1></body></html>"));
+            zip.putNextEntry(new ZipEntry("unlinked.html"));
+            zip.write(utf8("<html><body><h1>Unlinked page</h1></body></html>"));
+            zip.putNextEntry(new ZipEntry("p.png"));
+            zip.write(png(Color.GREEN));
+        }
+        Path out = dir.resolve("linked.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("First chapter") && text.contains("Second chapter")
+                    && text.contains("Third chapter"), text);
+            assertFalse(text.contains("Unlinked page"), text);
+            assertEquals("Linked Book", doc.getDocumentInformation().getTitle());
+            int images = 0;
+            for (PDPage page : doc.getPages()) {
+                images += images(page);
+            }
+            assertEquals(1, images, text);
+        }
+    }
+
+    @Test
+    void htmlzLinkedPagesWithoutPageExtensionsAreFollowedWhenTheyLookLikeHtml() throws IOException {
+        Path in = dir.resolve("extensionless.htmlz");
+        try (OutputStream os = Files.newOutputStream(in); ZipOutputStream zip = new ZipOutputStream(os)) {
+            zip.putNextEntry(new ZipEntry("index.html"));
+            zip.write(utf8("<html><body><h1>Start page</h1><p><a href=\"chapter-two\">Two</a> "
+                    + "<a href=\"extra.shtml\">Extra</a> <a href=\"notes.txt\">Notes</a></p></body></html>"));
+            zip.putNextEntry(new ZipEntry("chapter-two"));
+            zip.write(utf8("<html><body><h1>Extensionless chapter</h1></body></html>"));
+            zip.putNextEntry(new ZipEntry("extra.shtml"));
+            zip.write(utf8("<html><body><h1>Shtml chapter</h1></body></html>"));
+            zip.putNextEntry(new ZipEntry("notes.txt"));
+            zip.write(utf8("plain text notes, definitely not a page"));
+        }
+        Path out = dir.resolve("extensionless.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Start page") && text.contains("Extensionless chapter")
+                    && text.contains("Shtml chapter"), text);
+            assertFalse(text.contains("plain text notes"), text);
+        }
+    }
+
+    @Test
+    void htmlzTopLevelOpfSuppliesTitleAndCover() throws IOException {
+        String opf = "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\">"
+                + "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\">"
+                + "<dc:title>Opf Titled Book</dc:title><dc:creator opf:role=\"aut\">Opf Author</dc:creator>"
+                + "<meta name=\"cover\" content=\"cover\"/></metadata>"
+                + "<manifest><item id=\"cover\" href=\"cover.jpg\" media-type=\"image/jpeg\"/>"
+                + "<item id=\"page\" href=\"index.html\" media-type=\"text/html\"/></manifest></package>";
+        Path in = dir.resolve("opf.htmlz");
+        try (OutputStream os = Files.newOutputStream(in); ZipOutputStream zip = new ZipOutputStream(os)) {
+            zip.putNextEntry(new ZipEntry("index.html"));
+            zip.write(utf8("<html><body><h1>Opf body page</h1></body></html>"));
+            zip.putNextEntry(new ZipEntry("metadata.opf"));
+            zip.write(utf8(opf));
+            zip.putNextEntry(new ZipEntry("cover.jpg"));
+            zip.write(png(Color.RED));
+        }
+        Path out = dir.resolve("opf.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("Opf body page"), text);
+            assertEquals("Opf Titled Book", doc.getDocumentInformation().getTitle());
+            assertTrue(doc.getNumberOfPages() >= 2, "cover page plus body page, got " + doc.getNumberOfPages());
+            int images = 0;
+            for (PDPage page : doc.getPages()) {
+                images += images(page);
+            }
+            assertTrue(images >= 1, "cover image drawn, got " + images);
+        }
+    }
+
+    @Test
     void obfuscatedFontsAreReadBack() throws IOException {
         byte[] font;
         try (var in = PDDocument.class.getResourceAsStream("/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {

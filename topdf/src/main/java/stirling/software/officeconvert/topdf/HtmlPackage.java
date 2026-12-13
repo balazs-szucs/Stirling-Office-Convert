@@ -26,11 +26,23 @@ final class HtmlPackage implements HtmlAssets, Closeable {
         this.page = page;
         for (ZipEntry e : entries) {
             if (!e.isDirectory()) {
-                String name = BoundedZip.normalised(e.getName());
+                String name = entryName(e.getName());
                 byName.putIfAbsent(name, e);
                 byFolded.putIfAbsent(name.toLowerCase(Locale.ROOT), e);
             }
         }
+    }
+
+    /** Entry names as paths: backslashes become slashes and "." segments drop, so "./index.html" is a top-level page. */
+    static String entryName(String raw) {
+        String name = BoundedZip.normalised(raw);
+        while (name.startsWith("./")) {
+            name = name.substring(2);
+        }
+        while (name.contains("/./")) {
+            name = name.replace("/./", "/");
+        }
+        return name;
     }
 
     static HtmlPackage open(Path source) throws IOException {
@@ -59,12 +71,14 @@ final class HtmlPackage implements HtmlAssets, Closeable {
     static String page(List<? extends ZipEntry> entries) {
         String best = null;
         for (ZipEntry e : entries) {
-            String name = BoundedZip.normalised(e.getName());
+            String name = entryName(e.getName());
             String lower = name.toLowerCase(Locale.ROOT);
             if (lower.equals("[content_types].xml") || lower.equals("mimetype") || lower.equals("meta-inf/manifest.xml")) {
                 return null;
             }
+            String file = lower.substring(lower.lastIndexOf('/') + 1);
             if (e.isDirectory() || !HtmlAssets.packagePath(name) || lower.startsWith("__macosx/")
+                    || file.startsWith("._")
                     || !(lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".xhtml"))) {
                 continue;
             }
@@ -77,11 +91,27 @@ final class HtmlPackage implements HtmlAssets, Closeable {
 
     private static final Comparator<String> PAGE_ORDER = Comparator.<String>comparingInt(n -> n.split("/").length)
             .thenComparing(n -> !index(n))
+            .thenComparingInt(HtmlPackage::indexRank)
             .thenComparing(n -> n.toLowerCase(Locale.ROOT));
 
     private static boolean index(String name) {
         String file = name.substring(name.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
         return file.startsWith("index.");
+    }
+
+    /** Among index pages at the same depth, .html beats .xhtml beats .htm, as in a reader's index search order. */
+    private static int indexRank(String name) {
+        String file = name.substring(name.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+        if (file.equals("index.html")) {
+            return 0;
+        }
+        if (file.equals("index.xhtml")) {
+            return 1;
+        }
+        if (file.equals("index.htm")) {
+            return 2;
+        }
+        return file.startsWith("index.") ? 3 : 4;
     }
 
     @Override

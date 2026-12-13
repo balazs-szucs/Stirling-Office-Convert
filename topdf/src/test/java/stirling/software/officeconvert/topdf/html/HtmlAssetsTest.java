@@ -191,6 +191,49 @@ class HtmlAssetsTest {
     }
 
     @Test
+    void dotPrefixedEntriesAreTopLevelPages() throws IOException {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("./index.html", utf8("<html><body><p>Dot index page</p><img src='p.png'></body></html>"));
+        entries.put("./p.png", png(20, 20, Color.BLUE));
+        entries.put("about.html", utf8("<p>about page</p>"));
+        Pdf pdf = convert(zip("dot.zip", entries), packages());
+        assertTrue(pdf.text().contains("Dot index page"), pdf.text());
+        assertFalse(pdf.text().contains("about page"), pdf.text());
+        assertEquals(1, pdf.images());
+    }
+
+    @Test
+    void appleDoublePagesAreNotChosen() throws IOException {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("._index.html", utf8("Mac OS X resource fork junk"));
+        entries.put("book.html", utf8("<p>Real book page</p>"));
+        Pdf pdf = convert(zip("fork.zip", entries), packages());
+        assertTrue(pdf.text().contains("Real book page"), pdf.text());
+        assertFalse(pdf.text().contains("resource fork junk"), pdf.text());
+    }
+
+    @Test
+    void indexHtmlBeatsIndexHtmAtTheSameDepth() throws IOException {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("index.htm", utf8("<p>htm front page</p>"));
+        entries.put("index.html", utf8("<p>html front page</p>"));
+        Pdf pdf = convert(zip("both-index.zip", entries), packages());
+        assertTrue(pdf.text().contains("html front page"), pdf.text());
+        assertFalse(pdf.text().contains("htm front page"), pdf.text());
+    }
+
+    @Test
+    void anEmptyChosenPageIsRefused() throws IOException {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("index.html", new byte[0]);
+        entries.put("real.html", utf8("<p>real page</p>"));
+        Path z = zip("empty.zip", entries);
+        IOException e = assertThrows(IOException.class, () -> convert(z, packages()));
+        assertTrue(e.getMessage().contains("empty"), e.getMessage());
+        assertFalse(Files.exists(dir.resolve("empty.zip.pdf")));
+    }
+
+    @Test
     void zipWithoutAPageIsRefused() throws IOException {
         Map<String, byte[]> entries = new LinkedHashMap<>();
         entries.put("notes.txt", utf8("plain"));

@@ -7,11 +7,20 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
+
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.jsoup.parser.Parser;
 
 import stirling.software.officeconvert.UnsupportedFormatException;
 import stirling.software.officeconvert.memory.Admission;
@@ -211,6 +220,15 @@ final class HtmlInput {
             if (pkg.pageSize() > MAX_BYTES) {
                 throw new IOException("The HTML file is larger than " + (MAX_BYTES >> 20) + " MB");
             }
+            if (pkg.pageSize() == 0) {
+                throw new IOException("The HTML page in the ZIP file is empty");
+            }
+            if (htmlBook(source)) {
+                Result assembled = renderHtmlzBook(pkg, sink, options, renderer);
+                if (assembled != null) {
+                    return assembled;
+                }
+            }
             Path page = Files.createTempFile("office-to-pdf-", ".html");
             try {
                 pkg.extractPage(page);
@@ -218,6 +236,167 @@ final class HtmlInput {
             } finally {
                 OfficeToPdf.deleteQuietly(page);
             }
+        }
+    }
+
+    /** How far an HTMLZ book's local page links are followed, counting the starting page as level 0. */
+    private static final int MAX_LINK_DEPTH = 5;
+
+    private record OpfMeta(String title, String author, String cover) {
+        boolean empty() {
+            return title == null && author == null && cover == null;
+        }
+    }
+
+    /**
+     * An HTMLZ is a book: pages its starting page links to (inside the archive) follow in link
+     * order, and a top-level OPF, when present, supplies the title, author and cover. Returns
+     * null for a single unlinked page with no OPF, which renders as one web page instead.
+     */
+    private static Result renderHtmlzBook(HtmlPackage pkg, OutputStream sink, Options options,
+            OfficeToPdf.Renderer renderer) throws IOException {
+        CachingAssets files = new CachingAssets(pkg);
+        List<String> chapters = new ArrayList<>();
+        visit(files, pkg.page(), 0, new HashSet<>(), chapters);
+        OpfMeta opf = opfMeta(pkg, files);
+        if (chapters.size() == 1 && opf.empty()) {
+            return null;
+        }
+        String title = opf.title() != null ? opf.title() : pageTitle(files, chapters.get(0));
+        EpubBook.Book book = EpubBook.assemble(files, chapters, title, opf.author(), opf.cover());
+        pkg.page(Ebook.PAGE);
+        return renderBook(new Ebook(book, pkg), sink, options, renderer);
+    }
+
+    private static void visit(HtmlAssets files, String path, int depth, Set<String> seen, List<String> ordered)
+            throws IOException {
+        if (ordered.size() >= EpubBook.MAX_CHAPTERS || !seen.add(path)) {
+            return;
+        }
+        ordered.add(path);
+        if (depth >= MAX_LINK_DEPTH) {
+            return;
+        }
+        byte[] bytes = files.read(path);
+        if (bytes == null) {
+            return;
+        }
+        Document doc = Jsoup.parse(EpubBook.xhtmlAsHtml(EpubBook.markup(bytes)), "");
+        for (Element a : doc.select("a[href]")) {
+            OfficeToPdf.stopIfInterrupted();
+            String target = EpubBook.resolve(path, a.attr("href"));
+            if (target == null || seen.contains(target)) {
+                continue;
+            }
+            String lower = target.toLowerCase(Locale.ROOT);
+            String file = lower.substring(lower.lastIndexOf('/') + 1);
+            if (lower.startsWith("__macosx/") || file.startsWith("._")) {
+                continue;
+            }
+            byte[] targetBytes = files.read(target);
+            boolean pageExt = lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".xhtml");
+            if (targetBytes != null && (pageExt || looksLikeHtml(targetBytes))) {
+                visit(files, target, depth + 1, seen, ordered);
+            }
+        }
+    }
+
+    private static final Pattern LOOKS_HTML = Pattern.compile("<\\s*html", Pattern.CASE_INSENSITIVE);
+
+    /** A linked page with no recognised extension still counts when its head looks like HTML. */
+    private static boolean looksLikeHtml(byte[] bytes) {
+        String head = new String(bytes, 0, Math.min(bytes.length, 4096), StandardCharsets.ISO_8859_1);
+        return LOOKS_HTML.matcher(head).find();
+    }
+
+    private static String pageTitle(HtmlAssets files, String path) throws IOException {
+        byte[] bytes = files.read(path);
+        if (bytes == null) {
+            return null;
+        }
+        String title = Jsoup.parse(EpubBook.xhtmlAsHtml(EpubBook.markup(bytes)), "").title().strip();
+        return title.isEmpty() ? null : title;
+    }
+
+    /** The first top-level OPF in sorted order, as HTMLZ readers look for package metadata there. */
+    private static OpfMeta opfMeta(HtmlPackage pkg, HtmlAssets files) throws IOException {
+        String opfName = null;
+        for (String name : pkg.names()) {
+            if (!name.contains("/") && name.toLowerCase(Locale.ROOT).endsWith(".opf")
+                    && (opfName == null || name.compareTo(opfName) < 0)) {
+                opfName = name;
+            }
+        }
+        if (opfName == null) {
+            return new OpfMeta(null, null, null);
+        }
+        byte[] bytes = files.read(opfName);
+        if (bytes == null) {
+            return new OpfMeta(null, null, null);
+        }
+        Document opf = Jsoup.parse(EpubBook.markup(bytes), "", Parser.xmlParser());
+        Map<String, Element> manifest = new HashMap<>();
+        for (Element item : opf.select("item[href]")) {
+            if (!item.attr("id").isEmpty()) {
+                manifest.put(item.attr("id"), item);
+            }
+        }
+        String cover = null;
+        for (Element item : manifest.values()) {
+            if (item.attr("properties").toLowerCase(Locale.ROOT).contains("cover-image")) {
+                cover = EpubBook.resolve("", item.attr("href"));
+                break;
+            }
+        }
+        if (cover == null) {
+            Element meta = opf.selectFirst("meta[name=cover][content]");
+            Element item = meta == null ? null : manifest.get(meta.attr("content"));
+            if (item != null && item.attr("media-type").toLowerCase(Locale.ROOT).startsWith("image/")) {
+                cover = EpubBook.resolve("", item.attr("href"));
+            }
+        }
+        if (cover == null) {
+            Element ref = opf.selectFirst("reference[type=cover][href]");
+            if (ref != null) {
+                cover = EpubBook.resolve("", ref.attr("href"));
+            }
+        }
+        if (cover != null && files.read(cover) == null) {
+            cover = null;
+        }
+        return new OpfMeta(text(opf.selectFirst("dc|title, title")), text(opf.selectFirst("dc|creator, creator")),
+                cover);
+    }
+
+    private static String text(Element e) {
+        if (e == null) {
+            return null;
+        }
+        String t = e.text().strip();
+        return t.isEmpty() ? null : t;
+    }
+
+    /** Reads each archive entry once, so link discovery and book assembly share the bytes. */
+    private static final class CachingAssets implements HtmlAssets {
+
+        private final HtmlAssets delegate;
+        private final Map<String, byte[]> cache = new HashMap<>();
+
+        CachingAssets(HtmlAssets delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public String base() {
+            return delegate.base();
+        }
+
+        @Override
+        public byte[] read(String reference) throws IOException {
+            if (!cache.containsKey(reference)) {
+                cache.put(reference, delegate.read(reference));
+            }
+            return cache.get(reference);
         }
     }
 
