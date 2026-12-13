@@ -31,6 +31,11 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationHighlight;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationText;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -237,6 +242,116 @@ class PdfToEpubTest {
             assertTrue(nav.contains(chapter), nav);
             assertTrue(book.get("OEBPS/text/ch1.xhtml").contains(chapter));
         }
+    }
+
+    private static Map<String, String> readParts(Path epub) throws IOException {
+        Map<String, String> out = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                out.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        return out;
+    }
+
+    private static PDOutlineItem bookmark(String title, PDPage page) {
+        PDOutlineItem item = new PDOutlineItem();
+        item.setTitle(title);
+        PDPageXYZDestination dest = new PDPageXYZDestination();
+        dest.setPage(page);
+        item.setDestination(dest);
+        return item;
+    }
+
+    @Test
+    void bookmarksWithoutHeadingsReachTheNavigation() throws IOException {
+        Path pdf = dir.resolve("bookmarks.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            List<PDPage> pages = new ArrayList<>();
+            for (int c = 0; c < 2; c++) {
+                PDPage page = new PDPage(PDRectangle.LETTER);
+                doc.addPage(page);
+                pages.add(page);
+                try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                    text(cs, REGULAR, 12, 72, 700, "Plain body words on page " + (c + 1)
+                            + " with no heading at all to be found here.");
+                    text(cs, REGULAR, 12, 72, 660, "More ordinary sentences follow in order.");
+                }
+            }
+            PDDocumentOutline outline = new PDDocumentOutline();
+            PDOutlineItem preface = bookmark("Preface Overview", pages.get(0));
+            preface.addLast(bookmark("Deep Section", pages.get(1)));
+            outline.addLast(preface);
+            doc.getDocumentCatalog().setDocumentOutline(outline);
+            doc.save(pdf.toFile());
+        }
+        Path epub = dir.resolve("bookmarks.epub");
+        OfficeConvert.convert(pdf, epub);
+        Map<String, String> book = readParts(epub);
+        String nav = book.get("OEBPS/nav.xhtml");
+        String ncx = book.get("OEBPS/toc.ncx");
+        assertTrue(nav.contains("Preface Overview"), nav);
+        assertTrue(nav.contains("Deep Section"), nav);
+        assertTrue(nav.contains("#_Pg2"), nav);
+        assertTrue(ncx.contains("Preface Overview"), ncx);
+        assertTrue(ncx.contains("Deep Section"), ncx);
+        assertTrue(ncx.indexOf("Preface Overview") < ncx.indexOf("Deep Section"), ncx);
+    }
+
+    @Test
+    void annotationCommentsBecomeNotes() throws IOException {
+        Path pdf = dir.resolve("annotated-p.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, REGULAR, 12, 72, 700, "A highlighted passage with a comment attached.");
+            }
+            PDAnnotationHighlight highlight = new PDAnnotationHighlight();
+            highlight.setRectangle(new PDRectangle(60, 680, 300, 710));
+            highlight.setQuadPoints(new float[] {60, 710, 300, 710, 60, 680, 300, 680});
+            highlight.setContents("ANNOTNOTE keep this highlight comment");
+            highlight.getCOSObject().setString(org.apache.pdfbox.cos.COSName.T, "Reviewer T");
+            page.getAnnotations().add(highlight);
+            PDAnnotationText sticky = new PDAnnotationText();
+            sticky.setRectangle(new PDRectangle(320, 680, 340, 700));
+            sticky.setContents("STICKYNOTE keep this sticky comment");
+            sticky.getCOSObject().setString(org.apache.pdfbox.cos.COSName.T, "Editor U");
+            page.getAnnotations().add(sticky);
+            doc.save(pdf.toFile());
+        }
+        Path epub = dir.resolve("annotated-p.epub");
+        OfficeConvert.convert(pdf, epub);
+        Map<String, String> book = readParts(epub);
+        String notes = book.get("OEBPS/text/notes.xhtml");
+        assertTrue(notes != null, book.keySet().toString());
+        assertTrue(notes.contains("ANNOTNOTE keep this highlight comment"), notes);
+        assertTrue(notes.contains("STICKYNOTE keep this sticky comment"), notes);
+        assertTrue(notes.contains("Reviewer T"), notes);
+        assertTrue(notes.contains("page 1"), notes);
+        assertTrue(book.get("OEBPS/nav.xhtml").contains("Notes"), book.get("OEBPS/nav.xhtml"));
+        assertTrue(book.get("OEBPS/content.opf").contains("text/notes.xhtml"),
+                book.get("OEBPS/content.opf"));
+    }
+
+    @Test
+    void aPlainDocumentGainsNoNotesOrBookmarkEntries() throws IOException {
+        Path pdf = dir.resolve("plain-p.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, BOLD, 20, 72, 700, "Only Heading");
+                text(cs, REGULAR, 12, 72, 660, "Body words under the only heading here.");
+            }
+            doc.save(pdf.toFile());
+        }
+        Path epub = dir.resolve("plain-p.epub");
+        OfficeConvert.convert(pdf, epub);
+        Map<String, String> book = readParts(epub);
+        assertFalse(book.containsKey("OEBPS/text/notes.xhtml"), book.keySet().toString());
+        assertFalse(book.get("OEBPS/nav.xhtml").contains(">Notes<"), book.get("OEBPS/nav.xhtml"));
+        assertTrue(book.get("OEBPS/nav.xhtml").contains("Only Heading"), book.get("OEBPS/nav.xhtml"));
     }
 
     @Test

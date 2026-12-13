@@ -39,6 +39,7 @@ import stirling.software.officeconvert.model.StyleSheet;
 import stirling.software.officeconvert.model.Table;
 import stirling.software.officeconvert.sink.FixedTimeZip;
 import stirling.software.officeconvert.sink.KeepOpen;
+import stirling.software.officeconvert.sink.Links;
 import stirling.software.officeconvert.sink.ListLabels;
 import stirling.software.officeconvert.sink.MediaStore;
 import stirling.software.officeconvert.sink.SpillBuffer;
@@ -92,6 +93,8 @@ public final class EpubWriter implements DocSink, Closeable {
     private int headings;
     private final byte[] cover;
     private final EbookOptions options;
+    private final List<Outline> outline;
+    private final List<AnnotationNote> annotations;
     private String language;
     private int paragraphs;
     private int rightToLeft;
@@ -100,15 +103,28 @@ public final class EpubWriter implements DocSink, Closeable {
     private StyleSheet styles;
     private boolean started;
 
-    public record Book(byte[] cover, String language, EbookOptions options) {
+    /** A PDF bookmark: level from the outline tree, page as the document's 0-based page index. */
+    public record Outline(String title, int level, int page) {}
+
+    /** A PDF annotation's comment, kept as a note: kind is the annotation subtype, page is 0-based. */
+    public record AnnotationNote(String kind, String author, int page, String text) {}
+
+    public record Book(byte[] cover, String language, EbookOptions options, List<Outline> outline,
+            List<AnnotationNote> annotations) {
 
         public static final Book NONE = new Book(null, null, EbookOptions.defaults());
 
         private static final Pattern TAG = Pattern.compile("[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,7}");
 
+        public Book(byte[] cover, String language, EbookOptions options) {
+            this(cover, language, options, List.of(), List.of());
+        }
+
         public Book {
             language = language == null || !TAG.matcher(language.strip()).matches() ? "und" : language.strip();
             Objects.requireNonNull(options, "options");
+            outline = outline == null ? List.of() : List.copyOf(outline);
+            annotations = annotations == null ? List.of() : List.copyOf(annotations);
         }
     }
 
@@ -123,6 +139,8 @@ public final class EpubWriter implements DocSink, Closeable {
         this.cover = book.cover();
         this.language = book.language();
         this.options = book.options();
+        this.outline = book.outline();
+        this.annotations = book.annotations();
         blocks.relativeSizes(options.device() == EbookOptions.Device.KINDLE);
         blocks.pictureFiles(this::pictureFile);
     }
@@ -230,6 +248,26 @@ public final class EpubWriter implements DocSink, Closeable {
         notes.put(id, paragraphs);
     }
 
+    // PDF annotation comments have no anchor in the reflowed text, so they join the notes
+    // chapter after the page footnotes, labelled with their kind, author and source page.
+    private void addAnnotationNotes() {
+        if (annotations.isEmpty() || styles == null) {
+            return;
+        }
+        int next = notes.keySet().stream().mapToInt(Integer::intValue).max().orElse(0) + 1;
+        for (AnnotationNote a : annotations) {
+            StringBuilder sb = new StringBuilder();
+            sb.append(a.kind() == null || a.kind().isBlank() ? "Annotation" : a.kind());
+            if (a.author() != null && !a.author().isBlank()) {
+                sb.append(" by ").append(a.author().strip());
+            }
+            sb.append(", page ").append(a.page() + 1).append(": ").append(a.text());
+            Paragraph p = new Paragraph();
+            p.inlines.add(new Inline.Text(sb.toString(), styles.normal, null, -1));
+            notes.put(next++, List.of(p));
+        }
+    }
+
     @Override
     public void finish(Section last, HeaderFooterSet runningSet, Numbering numbering, StyleSheet finalStyles,
             String title, String author) throws IOException {
@@ -246,6 +284,7 @@ public final class EpubWriter implements DocSink, Closeable {
         if (chapters.isEmpty()) {
             chapters.add(new Chapter(chapterFile(1), null));
         }
+        addAnnotationNotes();
         String notesFile = notes.isEmpty() ? null : "text/notes.xhtml";
         if (notesFile != null) {
             for (Integer id : notes.keySet()) {
@@ -528,6 +567,7 @@ public final class EpubWriter implements DocSink, Closeable {
         } else if (!toc.get(0).file().equals(chapters.get(0).file()) || chapterStartsLater()) {
             entries.add(0, new Entry(entries.get(0).level(), "Start", chapters.get(0).file(), null, false));
         }
+        mergeOutline(entries);
         if (notesFile != null) {
             entries.add(new Entry(entries.stream().mapToInt(Entry::level).min().orElse(1), "Notes", notesFile, null, false));
         }
@@ -536,6 +576,57 @@ public final class EpubWriter implements DocSink, Closeable {
 
     private boolean chapterStartsLater() {
         return chapters.get(0).title() == null;
+    }
+
+    // PDF bookmarks the headings did not already name join the contents at their target
+    // chapter, keeping the outline's level and reading order.
+    private void mergeOutline(List<Entry> entries) {
+        if (outline.isEmpty()) {
+            return;
+        }
+        Map<String, Integer> chapterIndex = new HashMap<>();
+        for (int i = 0; i < chapters.size(); i++) {
+            chapterIndex.put(chapters.get(i).file(), i);
+        }
+        for (Outline o : outline) {
+            String anchor = null;
+            String file = null;
+            for (int pg = o.page(); pg >= 0 && file == null; pg--) {
+                anchor = Links.PAGE_PREFIX + (pg + 1);
+                file = idFile.get(anchor);
+            }
+            if (file == null) {
+                continue;
+            }
+            String title = escaped(plainTitle(o.title()));
+            if (title.isBlank()) {
+                continue;
+            }
+            String target = file;
+            if (entries.stream().anyMatch(e -> e.title().equals(title) && e.file().equals(target))) {
+                continue;
+            }
+            int at = entries.size();
+            int ci = chapterIndex.getOrDefault(file, Integer.MAX_VALUE);
+            for (int i = 0; i < entries.size(); i++) {
+                if (chapterIndex.getOrDefault(entries.get(i).file(), -1) > ci) {
+                    at = i;
+                    break;
+                }
+            }
+            entries.add(at, new Entry(Math.max(1, o.level()), title, file, anchor, false));
+        }
+    }
+
+    private static String plainTitle(String title) {
+        if (title == null) {
+            return "";
+        }
+        String t = title.replaceAll("\\s+", " ").strip();
+        if (t.codePointCount(0, t.length()) > 200) {
+            t = t.substring(0, t.offsetByCodePoints(0, 200)).strip();
+        }
+        return t;
     }
 
     private String ncx(String bookTitle, String uid, String notesFile) {
