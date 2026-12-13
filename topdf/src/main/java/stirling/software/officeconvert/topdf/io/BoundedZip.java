@@ -11,7 +11,9 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
 public final class BoundedZip implements Closeable {
@@ -20,11 +22,14 @@ public final class BoundedZip implements Closeable {
 
     private final OfficeZip.Limits limits;
 
+    private final Path scratch;
+
     private long budget;
 
-    private BoundedZip(ZipFile zip, OfficeZip.Limits limits) {
+    private BoundedZip(ZipFile zip, OfficeZip.Limits limits, Path scratch) {
         this.zip = zip;
         this.limits = limits;
+        this.scratch = scratch;
         this.budget = limits.maxTotalBytes();
     }
 
@@ -34,14 +39,39 @@ public final class BoundedZip implements Closeable {
 
     public static BoundedZip open(Path file, OfficeZip.Limits limits) throws IOException {
         OfficeZip.checkNotInterrupted();
-        ZipFile zip = new ZipFile(file.toFile());
+        ZipFile zip;
+        Path scratch = null;
         try {
-            BoundedZip bounded = new BoundedZip(zip, limits);
+            zip = new ZipFile(file.toFile());
+        } catch (ZipException e) {
+            // No readable central directory: a truncated package lost its end record with the tail. Rebuild it
+            // from its local headers, as OfficeZip does for Office Open XML, keeping exactly the entries that
+            // still inflate whole (and the well-formed start of a cut markup entry); when nothing reads, refuse
+            // in plain words instead of leaking the zip END complaint
+            ZipRepair.Repaired repaired = ZipRepair.rebuild(file, limits, Set.of(), false);
+            if (repaired == null) {
+                throw new IOException("The document is damaged: its zip directory is missing or broken"
+                        + " and no readable entries could be recovered", e);
+            }
+            scratch = repaired.file();
+            try {
+                zip = new ZipFile(scratch.toFile());
+            } catch (IOException | RuntimeException x) {
+                Files.deleteIfExists(scratch);
+                x.addSuppressed(e);
+                throw x;
+            }
+        }
+        try {
+            BoundedZip bounded = new BoundedZip(zip, limits, scratch);
             bounded.checkEntries();
-            bounded.checkOverlap(Files.size(file));
+            bounded.checkOverlap(Files.size(scratch == null ? file : scratch));
             return bounded;
         } catch (IOException | RuntimeException e) {
             zip.close();
+            if (scratch != null) {
+                Files.deleteIfExists(scratch);
+            }
             throw e;
         }
     }
@@ -147,7 +177,13 @@ public final class BoundedZip implements Closeable {
 
     @Override
     public void close() throws IOException {
-        zip.close();
+        try {
+            zip.close();
+        } finally {
+            if (scratch != null) {
+                Files.deleteIfExists(scratch);
+            }
+        }
     }
 
     private static OfficeZip.Oversized partTooLarge(ZipEntry e, long cap) {

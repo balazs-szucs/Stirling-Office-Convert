@@ -2,6 +2,8 @@ package stirling.software.officeconvert.topdf;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,16 +13,20 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipOutputStream;
 
 import javax.imageio.ImageIO;
@@ -423,6 +429,85 @@ class EpubToPdfTest {
         String out = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(10),
                 () -> EpubBook.packageUrls(css, "OEBPS/s.css"));
         assertTrue(out.endsWith("c{d:url(\"/OEBPS/e(1).png\")}"), out.substring(out.length() - 40));
+    }
+
+    private Map<String, byte[]> truncatedBook() {
+        Map<String, byte[]> e = new LinkedHashMap<>();
+        e.put("META-INF/container.xml", utf8("<?xml version=\"1.0\"?><container version=\"1.0\" "
+                + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
+                + "<rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>"
+                + "</rootfiles></container>"));
+        e.put("OEBPS/content.opf", utf8("<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" "
+                + "version=\"3.0\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>Truncated Tale"
+                + "</dc:title><dc:creator>A. Writer</dc:creator></metadata><manifest>"
+                + "<item id=\"c1\" href=\"chap1.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "<item id=\"c2\" href=\"chap2.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "</manifest><spine><itemref idref=\"c1\"/><itemref idref=\"c2\"/></spine></package>"));
+        e.put("OEBPS/chap1.xhtml", utf8(chapter("", "<h1>Chapter One</h1><p>TOKEPUBALPHA1 opens the recovered tale.</p><p>"
+                + "filler one repeated for length and compression padding text here. ".repeat(20) + "</p>")));
+        e.put("OEBPS/chap2.xhtml", utf8(chapter("", "<h1>Chapter Two</h1><p>TOKEPUBCHARLIE3 closes the recovered tale.</p><p>"
+                + "filler two repeated for length and compression padding text here. ".repeat(20) + "</p>")));
+        return e;
+    }
+
+    private static int directoryOffset(byte[] zip) {
+        for (int i = zip.length - 22; i >= 0; i--) {
+            if (zip[i] == 'P' && zip[i + 1] == 'K' && zip[i + 2] == 5 && zip[i + 3] == 6) {
+                return ByteBuffer.wrap(zip, i + 16, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+            }
+        }
+        throw new IllegalArgumentException("no end record");
+    }
+
+    private Path writeCut(String name, byte[] zip, int bytes) throws IOException {
+        Path file = dir.resolve(name);
+        Files.write(file, Arrays.copyOf(zip, bytes));
+        return file;
+    }
+
+    private String textOf(Path epub) throws IOException {
+        Path out = dir.resolve(epub.getFileName() + ".pdf");
+        OfficeToPdf.convert(epub, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            return new PDFTextStripper().getText(doc);
+        }
+    }
+
+    @Test
+    void anEpubCutBeforeItsZipDirectoryConvertsFromItsLocalHeaders() throws IOException {
+        byte[] clean = Files.readAllBytes(epub("whole.epub", truncatedBook()));
+        String text = textOf(writeCut("no-directory.epub", clean, directoryOffset(clean)));
+        assertTrue(text.contains("TOKEPUBALPHA1") && text.contains("TOKEPUBCHARLIE3"), text);
+    }
+
+    @Test
+    void anEpubCutInsideItsLastChapterKeepsTheTextBeforeTheCut() throws IOException {
+        byte[] clean = Files.readAllBytes(epub("whole-cut.epub", truncatedBook()));
+        String text = textOf(writeCut("mid-chapter.epub", clean, directoryOffset(clean) - 24));
+        assertTrue(text.contains("TOKEPUBALPHA1") && text.contains("TOKEPUBCHARLIE3"), text);
+    }
+
+    @Test
+    void anEpubWithNothingReadableIsRefusedInPlainWords() throws IOException {
+        byte[] clean = Files.readAllBytes(epub("whole-tiny.epub", truncatedBook()));
+        Path in = writeCut("tiny.epub", clean, 10);
+        IOException e = assertThrows(IOException.class,
+                () -> OfficeToPdf.convert(in, dir.resolve("tiny.pdf"),
+                        OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2))));
+        assertTrue(e.getMessage().contains("no readable entries could be recovered"), e.getMessage());
+        assertFalse(e instanceof ZipException, e.getMessage());
+    }
+
+    @Test
+    void aParentStepEntryIsNotReadableFromARebuiltEpub() throws IOException {
+        Map<String, byte[]> entries = truncatedBook();
+        entries.put("../evil.xhtml", utf8("<p>evil</p>"));
+        byte[] clean = Files.readAllBytes(epub("evil.epub", entries));
+        Path in = writeCut("evil-cut.epub", clean, directoryOffset(clean));
+        try (HtmlPackage pkg = HtmlPackage.open(in)) {
+            assertNull(pkg.read("../evil.xhtml"));
+            assertNotNull(pkg.read("OEBPS/chap1.xhtml"));
+        }
     }
 
     @Test

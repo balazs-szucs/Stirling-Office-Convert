@@ -76,6 +76,13 @@ final class ZipRepair {
 
     // The dropped parts (lower case, no leading slash) are made again as for a package that lost them
     static Repaired rebuild(Path file, OfficeZip.Limits limits, Set<String> drop) throws IOException {
+        return rebuild(file, limits, drop, true);
+    }
+
+    // guessOfficeParts makes up the [Content_Types].xml and package relationships an Office package lost; a
+    // format-agnostic rebuild (BoundedZip) keeps exactly the entries that were readable, nothing invented
+    static Repaired rebuild(Path file, OfficeZip.Limits limits, Set<String> drop, boolean guessOfficeParts)
+            throws IOException {
         ZipRepair scan;
         try (FileChannel in = FileChannel.open(file, StandardOpenOption.READ)) {
             scan = new ZipRepair(in, limits);
@@ -86,11 +93,12 @@ final class ZipRepair {
                 return null;
             }
             int recovered = scan.parts.size();
-            boolean guessed = !scan.seen.contains("[content_types].xml");
+            boolean guessed = guessOfficeParts && !scan.seen.contains("[content_types].xml");
             if (guessed) {
                 scan.addContentTypes();
             }
-            boolean main = !scan.seen.contains("_rels/.rels") && scan.addPackageRelationships();
+            boolean main = guessOfficeParts && !scan.seen.contains("_rels/.rels")
+                    && scan.addPackageRelationships();
             Path out = Files.createTempFile("office-repair-", ".zip");
             try {
                 scan.write(out);
@@ -159,11 +167,14 @@ final class ZipRepair {
         }
     }
 
-    // An XML part cut short keeps its well-formed start; any other part is lost
+    // An XML part cut short keeps its well-formed start; an EPUB chapter (XHTML/HTML) cut short keeps its
+    // inflated prefix, which the chapter reader's lenient parser still reads up to the cut; any other part is lost
     private void shortened(byte[] name, int flags, int method, long data, long available) throws IOException {
         String n = new String(name, StandardCharsets.UTF_8);
         String lower = n.toLowerCase(Locale.ROOT);
-        if (!(lower.endsWith(".xml") || lower.endsWith(".rels")) || seen.contains(key(n))) {
+        boolean xml = lower.endsWith(".xml") || lower.endsWith(".rels") || lower.endsWith(".opf");
+        boolean html = lower.endsWith(".xhtml") || lower.endsWith(".html") || lower.endsWith(".htm");
+        if ((!xml && !html) || seen.contains(key(n))) {
             lost++;
             return;
         }
@@ -171,8 +182,9 @@ final class ZipRepair {
         charge(data, prefix.inflated());
         total += prefix.inflated();
         compressed += available;
-        byte[] kept = XmlSalvage.salvage(prefix.bytes());
-        if (kept == null || salvaged + kept.length > Math.max(XmlSalvage.MAX_BYTES, limits.maxDenseBytes())) {
+        byte[] kept = xml ? XmlSalvage.salvage(prefix.bytes()) : prefix.bytes();
+        if (kept == null || kept.length == 0
+                || salvaged + kept.length > Math.max(XmlSalvage.MAX_BYTES, limits.maxDenseBytes())) {
             lost++;
             return;
         }

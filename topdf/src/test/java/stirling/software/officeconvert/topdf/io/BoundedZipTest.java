@@ -1,6 +1,8 @@
 package stirling.software.officeconvert.topdf.io;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,6 +19,7 @@ import java.util.List;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -152,6 +155,38 @@ class BoundedZipTest {
             }
             assertArrayEquals(filled(100), z.read(e, 100));
         }
+    }
+
+    private static int directoryOffset(byte[] zip) {
+        for (int i = zip.length - 22; i >= 0; i--) {
+            if (zip[i] == 'P' && zip[i + 1] == 'K' && zip[i + 2] == 5 && zip[i + 3] == 6) {
+                return ByteBuffer.wrap(zip, i + 16, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+            }
+        }
+        throw new IllegalArgumentException("no end record");
+    }
+
+    @Test
+    void aPackageWithoutItsDirectoryIsRebuiltFromItsLocalHeaders() throws IOException {
+        byte[] zip = new ZipBytes().add("content.xml", "<office>recovered body</office>".getBytes(StandardCharsets.UTF_8))
+                .add("styles.xml", "<styles/>".getBytes(StandardCharsets.UTF_8)).bytes();
+        Path file = Files.write(dir.resolve("cut.odt"), Arrays.copyOf(zip, directoryOffset(zip)));
+        try (BoundedZip z = BoundedZip.open(file)) {
+            assertTrue(new String(z.read(z.entry("content.xml"), 1 << 20), StandardCharsets.UTF_8)
+                    .contains("recovered body"));
+            assertTrue(z.entry("styles.xml") != null);
+            // a format-agnostic rebuild invents no Office parts: it holds exactly the readable entries
+            assertNull(z.entry("[Content_Types].xml"));
+        }
+    }
+
+    @Test
+    void aPackageWithNothingReadableIsRefusedInPlainWords() throws IOException {
+        byte[] zip = new ZipBytes().add("content.xml", filled(100)).bytes();
+        Path file = Files.write(dir.resolve("tiny.odt"), Arrays.copyOf(zip, 10));
+        IOException e = assertThrows(IOException.class, () -> BoundedZip.open(file));
+        assertTrue(e.getMessage().contains("no readable entries could be recovered"), e.getMessage());
+        assertFalse(e instanceof ZipException, e.getMessage());
     }
 
     @Test
