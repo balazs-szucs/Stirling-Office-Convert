@@ -133,8 +133,11 @@ public final class ParagraphBuilder {
         return prev.font.mono() != cur.font.mono();
     }
 
-    private static float leadingUnit(Word w) {
-        int n = w.glyphs.size() > 1 && ParagraphMeasure.HANGING.indexOf(w.glyphs.get(1).text.charAt(0)) >= 0 ? 2 : 1;
+    // The first unit of a line that cannot be split: two glyphs when a break between them is a
+    // kinsoku violation (non-starter second, opening bracket first), otherwise one glyph.
+    static float leadingUnit(Word w) {
+        int n = w.glyphs.size() > 1 && ParagraphMeasure.unbreakablePair(w.glyphs.get(0).text.charAt(0),
+                w.glyphs.get(1).text.charAt(0)) ? 2 : 1;
         return w.glyphs.get(n - 1).right() - w.first().x;
     }
 

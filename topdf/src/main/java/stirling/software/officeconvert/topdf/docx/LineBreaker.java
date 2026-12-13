@@ -718,10 +718,14 @@ final class LineBreaker {
     private static List<Line.Slice> splitPrefix(List<Line.Slice> word, float avail) {
         List<Line.Slice> out = new ArrayList<>();
         float used = 0;
+        int before = -1;
         for (Line.Slice s : word) {
             if (used + s.w <= avail + EPS) {
                 out.add(s);
                 used += s.w;
+                if (s.item.kind == Item.Kind.TEXT && s.to > s.from) {
+                    before = s.item.text.codePointBefore(s.to);
+                }
                 continue;
             }
             Item it = s.item;
@@ -737,6 +741,13 @@ final class LineBreaker {
                 k = nk;
             }
             if (k == s.from && out.isEmpty()) {
+                k = next(it.text, k, s.to);
+                w = it.width(s.from, k);
+            }
+            // An unbreakable pair wider than the line overflows whole, as in browsers, instead of
+            // stranding a non-starter at the next line start or an opening bracket at this line end
+            while (k < s.to && (Breaks.noBreakBefore(it.text.codePointAt(k)) || Breaks.noBreakAfter(
+                    k > s.from ? it.text.codePointBefore(k) : before))) {
                 k = next(it.text, k, s.to);
                 w = it.width(s.from, k);
             }

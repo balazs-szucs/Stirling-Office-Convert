@@ -299,7 +299,8 @@ final class ParagraphMeasure {
             Line l = lines.get(i);
             Line after = lines.get(i + 1);
             Word next = after.words.getFirst();
-            float unit = LineTraits.ideographic(after) ? next.first().width : spaceWidth(l) + next.width();
+            float unit = LineTraits.ideographic(after) ? ParagraphBuilder.leadingUnit(next)
+                    : spaceWidth(l) + next.width();
             upper = Math.min(upper, textRight(l) + unit);
         }
         float edge = upper == Float.MAX_VALUE ? Math.max(measure, maxRight) : (lower + upper) / 2f;
@@ -309,7 +310,19 @@ final class ParagraphMeasure {
         return Math.min(Math.max(edge, lower + 0.5f), Math.max(colRight, lower + 0.5f));
     }
 
-    static final String HANGING = "\u3001\u3002\uFF0C\uFF0E\uFF1A\uFF1B\uFF01\uFF1F\u300D\u300F\uFF09\u3015\u3011\u300B\u3009\uFF5D\uFF3D";
+    static final String HANGING = "\u3001\u3002\uFF0C\uFF0E\uFF1A\uFF1B\uFF01\uFF1F\u300D\u300F\uFF09\u3015\u3011\u3017\u3019\u301B\u300B\u3009\uFF5D\uFF3D\uFF61\uFF64";
+
+    // Kinsoku pairs that may not be split between glyphs, mirroring the :topdf Breaks sets:
+    // a non-starter may not start a line and an opening bracket may not end one.
+    private static final String NO_BREAK_BEFORE = "、。！？：；）」』】〛〕〗〙〉》｝］・ーっゃゅょゎァィゥェォヵヶ"
+            + "｡､｣ｰｧｨｩｪｫｬｭｮｯ･ﾞﾟ﹐﹒‥›";
+
+    private static final String NO_BREAK_AFTER = "「『【〚〔〖〘〈《（［｛｟｢‹«";
+
+    static boolean unbreakablePair(char first, char second) {
+        return NO_BREAK_BEFORE.indexOf(second) >= 0 || NO_BREAK_AFTER.indexOf(first) >= 0
+                || second >= '\u31F0' && second <= '\u31FF';
+    }
 
     static float textRight(Line l) {
         Word w = l.words.getLast();
