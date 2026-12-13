@@ -80,18 +80,20 @@ final class TableXml {
         if (continued) {
             sb.append(" vMerge=\"1\"");
         }
-        sb.append("><a:txBody><a:bodyPr/><a:lstStyle/>");
         List<Paragraph> paras = continued ? List.of() : cell.paragraphs;
+        float lead = offset != null ? offset : paras.isEmpty() ? 0 : cell.top.width() + paras.getFirst().spaceBefore;
+        float top = paras.isEmpty() ? 0 : topInset(cell, rowSpan > 1 ? Float.MAX_VALUE : rowHeight, lead);
+        float left = t.cellMarginLeft + (cell.left.visible() ? 0.5f : 0);
+        float right = t.cellMarginRight + (cell.right.visible() ? 0.5f : 0);
+        sb.append("><a:txBody><a:bodyPr>");
+        SlideXml.autofit(sb, cellNeeded(paras), Math.max(room - top, 0), 0, 0, true);
+        sb.append("</a:bodyPr><a:lstStyle/>");
         if (paras.isEmpty()) {
             emptyParagraph(sb, room);
         }
         for (int i = 0; i < paras.size(); i++) {
             text.cellParagraph(sb, paras.get(i), i == 0);
         }
-        float lead = offset != null ? offset : paras.isEmpty() ? 0 : cell.top.width() + paras.getFirst().spaceBefore;
-        float top = paras.isEmpty() ? 0 : topInset(cell, rowSpan > 1 ? Float.MAX_VALUE : rowHeight, lead);
-        float left = t.cellMarginLeft + (cell.left.visible() ? 0.5f : 0);
-        float right = t.cellMarginRight + (cell.right.visible() ? 0.5f : 0);
         sb.append("</a:txBody><a:tcPr marL=\"").append(Ooxml.emu(left)).append("\" marR=\"").append(Ooxml.emu(right))
                 .append("\" marT=\"").append(Ooxml.emu(top))
                 .append("\" marB=\"0\" anchor=\"").append(switch (cell.vAlign) {
@@ -109,6 +111,20 @@ final class TableXml {
             sb.append("<a:noFill/>");
         }
         sb.append("</a:tcPr></a:tc>");
+    }
+
+    // Height the cell paragraphs occupy as emitted: cellParagraph writes the
+    // exact line height only for EXACT rules, otherwise a single (1.2x) pitch.
+    private static float cellNeeded(List<Paragraph> paras) {
+        float needed = 0;
+        for (int i = 0; i < paras.size(); i++) {
+            Paragraph p = paras.get(i);
+            float size = TextXml.sizeOf(p);
+            float pitch = p.lineRule == Paragraph.LineRule.EXACT && p.lineHeight > 0 ? p.lineHeight
+                    : size > 0 ? 1.2f * size : Math.max(p.lineHeight, 12f);
+            needed += (i == 0 ? 0 : p.spaceBefore) + Math.max(1, p.sourceLines) * pitch;
+        }
+        return needed;
     }
 
     private static void emptyCell(StringBuilder sb, float room) {

@@ -94,12 +94,63 @@ final class SlideXml {
                 .append(t.wrap() ? "square" : "none")
                 .append("\" lIns=\"").append(Ooxml.emu(t.insetLeft()))
                 .append("\" tIns=\"").append(Ooxml.emu(t.insetTop())).append("\" rIns=\"").append(Ooxml.emu(t.insetRight()))
-                .append("\" bIns=\"0\" rtlCol=\"0\" anchor=\"t\" anchorCtr=\"0\">")
-                .append(t.title() ? "<a:noAutofit/>" : "<a:spAutoFit/>").append("</a:bodyPr><a:lstStyle/>");
+                .append("\" bIns=\"0\" rtlCol=\"0\" anchor=\"t\" anchorCtr=\"0\">");
+        autofit(sb, t);
+        sb.append("</a:bodyPr><a:lstStyle/>");
         for (TextPara p : t.paras()) {
             text.paragraph(sb, p, t.invisible());
         }
         sb.append("</p:txBody></p:sp>");
+    }
+
+    // A PDF text frame is fixed geometry: overflow must shrink the text in the
+    // frame (normAutofit), never grow the shape (spAutoFit) or spill (noAutofit).
+    private static void autofit(StringBuilder sb, TextShape t) {
+        float blockNeeded = 0;
+        float inlineNeeded = 0;
+        for (TextPara p : t.paras()) {
+            float lh = p.lineHeight() > 0 ? p.lineHeight() : 1.2f * Math.max(p.size(), 1f);
+            blockNeeded += p.spaceBefore() + Math.max(1, p.content().sourceLines) * lh;
+            float w = p.content().textWidth;
+            if (w > 0) {
+                inlineNeeded = Math.max(inlineNeeded, p.marginLeft() + w + p.marginRight());
+            }
+        }
+        Frame f = t.frame();
+        float blockAvail = t.vertical() ? f.width() - t.insetLeft() - t.insetRight() : f.height() - t.insetTop();
+        float inlineAvail = t.vertical() ? f.height() - t.insetTop() : f.width() - t.insetLeft() - t.insetRight();
+        autofit(sb, blockNeeded, Math.max(blockAvail, 0), inlineNeeded, Math.max(inlineAvail, 0), t.wrap());
+    }
+
+    // fontScale/lnSpcReduction whose product matches the fitting ratio: enough
+    // font shrink for a no-wrap width overflow, otherwise the deficit is
+    // shared equally (square root) between font size and line spacing so the
+    // glyphs stay as close to the source size as the frame allows.
+    static void autofit(StringBuilder sb, float blockNeeded, float blockAvail, float inlineNeeded,
+            float inlineAvail, boolean wraps) {
+        float rBlock = blockNeeded > 0 && blockAvail > 0 ? blockAvail / blockNeeded : 1;
+        float rInline = !wraps && inlineNeeded > 0 && inlineAvail > 0 ? inlineAvail / inlineNeeded : 1;
+        float font = 1;
+        if (rBlock < 1) {
+            font = Math.min(font, (float) Math.sqrt(rBlock));
+        }
+        if (rInline < 1) {
+            font = Math.min(font, rInline);
+        }
+        font = Math.clamp(font, 0.05f, 1f);
+        float lnRed = 0;
+        if (rBlock < 1 && font > 0) {
+            lnRed = Math.clamp(1 - rBlock / font, 0, 0.9f);
+        }
+        if (font >= 0.999f && lnRed <= 0.001f) {
+            sb.append("<a:normAutofit/>");
+        } else {
+            sb.append("<a:normAutofit fontScale=\"").append(Math.round(font * 100000)).append('"');
+            if (lnRed > 0.001f) {
+                sb.append(" lnSpcReduction=\"").append(Math.round(lnRed * 100000)).append('"');
+            }
+            sb.append("/>");
+        }
     }
 
     private void picture(StringBuilder sb, PictureShape p) {

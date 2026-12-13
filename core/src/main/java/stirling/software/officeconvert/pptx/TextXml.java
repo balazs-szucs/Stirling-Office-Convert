@@ -109,7 +109,7 @@ final class TextXml {
         sb.append("<a:lnSpc><a:spcPct val=\"").append(Math.clamp(pct, 1000L, 13200000L)).append("\"/></a:lnSpc>");
     }
 
-    private static float sizeOf(Paragraph p) {
+    static float sizeOf(Paragraph p) {
         float size = 0;
         for (Inline in : p.inlines) {
             if (in instanceof Inline.Text t) {
