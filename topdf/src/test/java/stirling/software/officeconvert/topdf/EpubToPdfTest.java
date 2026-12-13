@@ -142,6 +142,33 @@ class EpubToPdfTest {
         }
     }
 
+    private String authorOf(String name, String creators) throws IOException {
+        Map<String, byte[]> entries = book();
+        String opf = new String(entries.get("OEBPS/content.opf"), StandardCharsets.UTF_8)
+                .replace("<dc:creator>A. Writer</dc:creator>", creators);
+        entries.put("OEBPS/content.opf", utf8(opf));
+        Path out = dir.resolve(name + ".pdf");
+        OfficeToPdf.convert(epub(name + ".epub", entries), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            return doc.getDocumentInformation().getAuthor();
+        }
+    }
+
+    @Test
+    void everyCreatorIsNamedAsAuthor() throws IOException {
+        assertEquals("Jane Q. Doe & Alan Z. Smith", authorOf("two-authors",
+                "<dc:creator>Jane Q. Doe</dc:creator><dc:creator>Alan Z. Smith</dc:creator>"));
+        assertEquals("Jane Q. Doe", authorOf("twice-named",
+                "<dc:creator>Jane Q. Doe</dc:creator><dc:creator>Jane Q. Doe</dc:creator>"));
+        assertEquals("Jane Q. Doe", authorOf("one-author", "<dc:creator>Jane Q. Doe</dc:creator>"));
+        assertEquals(null, authorOf("no-author", ""));
+        assertEquals("Jane Q. Doe & Alan Z. Smith", authorOf("edited-book",
+                "<dc:creator id=\"a1\">Jane Q. Doe</dc:creator><dc:creator id=\"a2\">Alan Z. Smith</dc:creator>"
+                        + "<dc:creator id=\"e1\">Edna Editor</dc:creator>"
+                        + "<meta refines=\"#e1\" property=\"role\" scheme=\"marc:relators\">edt</meta>"));
+    }
+
     @Test
     void tableOfContentsFollowsTheBookWithPageNumbersAndLinks() throws IOException {
         Path in = epub("contents.epub", book());

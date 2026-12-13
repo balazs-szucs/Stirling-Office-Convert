@@ -122,7 +122,7 @@ final class EpubBook {
         }
         refuseDrm(pkg, opfPath, manifest.values(), chapters);
         String title = text(opf, "dc|title, title");
-        String author = text(opf, "dc|creator, creator");
+        String author = authors(opf);
         String cover = cover(opf, manifest, opfPath);
         return assemble(pkg, chapters, title, author, cover);
     }
@@ -484,6 +484,34 @@ final class EpubBook {
             }
         }
         return null;
+    }
+
+    private static String authors(Document opf) {
+        Map<String, String> roles = new HashMap<>();
+        for (Element m : opf.select("meta[property=role]")) {
+            String ref = m.attr("refines").replaceFirst("^#", "");
+            if (!ref.isEmpty()) {
+                roles.put(ref, m.text().strip());
+            }
+        }
+        List<String> names = new ArrayList<>();
+        List<String> all = new ArrayList<>();
+        for (Element e : opf.select("dc|creator, creator")) {
+            String t = e.text().strip();
+            if (t.isEmpty() || all.contains(t)) {
+                continue;
+            }
+            all.add(t);
+            String role = roles.getOrDefault(e.id(), "");
+            if (role.isEmpty()) {
+                role = e.hasAttr("opf:role") ? e.attr("opf:role") : e.attr("role");
+            }
+            if (role.isEmpty() || role.equalsIgnoreCase("aut")) {
+                names.add(t);
+            }
+        }
+        List<String> picked = names.isEmpty() ? all : names;
+        return picked.isEmpty() ? null : String.join(" & ", picked);
     }
 
     private static String text(Document opf, String query) {
