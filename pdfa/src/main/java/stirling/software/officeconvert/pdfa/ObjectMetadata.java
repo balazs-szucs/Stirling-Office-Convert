@@ -88,6 +88,7 @@ final class ObjectMetadata {
             String header = text.substring(at[0], at[1]);
             fixed = text.substring(0, at[0]) + withoutSizeAttributes(header) + text.substring(at[1]);
         }
+        fixed = withoutPacketPadding(fixed);
         byte[] repaired = fixed.getBytes(StandardCharsets.UTF_8);
         if (level.part() == 2 || level.part() == 3) {
             repaired = ObjectXmp.predefined(repaired, report);
@@ -102,6 +103,28 @@ final class ObjectMetadata {
             }
         }
         return true;
+    }
+
+    // Same compaction as the optimize pass (Xmp.withoutPadding): a long whitespace
+    // run before the closing packet marker becomes one newline. Short runs and
+    // packets without an end marker keep their exact bytes.
+    static String withoutPacketPadding(String text) {
+        int end = text.lastIndexOf("<?xpacket end=");
+        if (end < 0) {
+            return text;
+        }
+        int start = end;
+        while (start > 0 && packetWhitespace(text.charAt(start - 1))) {
+            start--;
+        }
+        if (end - start < 16 || start == 0) {
+            return text;
+        }
+        return text.substring(0, start) + "\n" + text.substring(end);
+    }
+
+    private static boolean packetWhitespace(char c) {
+        return c == ' ' || c == '\n' || c == '\r' || c == '\t';
     }
 
     static int[] header(String text) {

@@ -134,7 +134,8 @@ final class XmpCarryOver {
             String q = qualified.get(a.getKey());
             String prefix = q.substring(0, q.indexOf(':'));
             declared.putIfAbsent(prefix, a.getKey().substring(0, a.getKey().length() - q.length() + prefix.length() + 1));
-            body.append('<').append(q).append('>').append(escape(a.getValue())).append("</").append(q).append('>');
+            body.append('<').append(q).append('>').append(escape(a.getValue().strip())).append("</").append(q)
+                    .append('>');
         }
         StringBuilder out = new StringBuilder("<rdf:Description rdf:about=\"\"");
         for (Map.Entry<String, String> e : declared.entrySet()) {
@@ -149,6 +150,13 @@ final class XmpCarryOver {
         return out.toString();
     }
 
+    /*
+     * Whitespace between elements is formatting, not content, and a leaf text node is
+     * stripped of surrounding whitespace: pretty-printed input pads typed values
+     * (Integer, Boolean, Date, ...) with newlines and spaces, and veraPDF rejects those
+     * ("does not correspond to type") even though the typed checks above strip before
+     * validating. CDATA and mixed text keep their exact characters.
+     */
     private static void write(Node n, StringBuilder out) {
         if (n.getNodeType() == Node.TEXT_NODE || n.getNodeType() == Node.CDATA_SECTION_NODE) {
             out.append(escape(n.getNodeValue()));
@@ -164,10 +172,64 @@ final class XmpCarryOver {
             out.append(' ').append(a.getNodeName()).append("=\"").append(escape(a.getNodeValue())).append('"');
         }
         out.append('>');
+        boolean hasElement = false;
+        boolean hasCdata = false;
+        int texts = 0;
         for (Node c = n.getFirstChild(); c != null; c = c.getNextSibling()) {
-            write(c, out);
+            if (c.getNodeType() == Node.ELEMENT_NODE) {
+                hasElement = true;
+            } else if (c.getNodeType() == Node.CDATA_SECTION_NODE) {
+                hasCdata = true;
+            } else if (c.getNodeType() == Node.TEXT_NODE) {
+                texts++;
+            }
+        }
+        for (Node c = n.getFirstChild(); c != null; c = c.getNextSibling()) {
+            if (c.getNodeType() == Node.TEXT_NODE || c.getNodeType() == Node.CDATA_SECTION_NODE) {
+                String value = c.getNodeValue();
+                if (hasElement) {
+                    if (!value.isBlank()) {
+                        out.append(escape(value));
+                    }
+                } else if (!hasCdata && texts == 1 && c.getNodeType() == Node.TEXT_NODE) {
+                    out.append(escape(value.strip()));
+                } else {
+                    out.append(escape(value));
+                }
+            } else {
+                write(c, out);
+            }
         }
         out.append("</").append(n.getNodeName()).append('>');
+    }
+
+    static boolean hasPaddedLeafText(Node n) {
+        if (n.getNodeType() != Node.ELEMENT_NODE) {
+            return false;
+        }
+        boolean hasElement = false;
+        boolean hasCdata = false;
+        int texts = 0;
+        String text = null;
+        for (Node c = n.getFirstChild(); c != null; c = c.getNextSibling()) {
+            if (c.getNodeType() == Node.ELEMENT_NODE) {
+                hasElement = true;
+            } else if (c.getNodeType() == Node.CDATA_SECTION_NODE) {
+                hasCdata = true;
+            } else if (c.getNodeType() == Node.TEXT_NODE) {
+                texts++;
+                text = c.getNodeValue();
+            }
+        }
+        if (!hasElement && !hasCdata && texts == 1 && text != null && !text.strip().equals(text)) {
+            return true;
+        }
+        for (Node child : children(n)) {
+            if (hasPaddedLeafText(child)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String escape(String s) {

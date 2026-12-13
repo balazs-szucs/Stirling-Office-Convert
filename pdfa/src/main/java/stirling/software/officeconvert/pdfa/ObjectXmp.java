@@ -10,6 +10,7 @@ import javax.xml.XMLConstants;
 import org.verapdf.model.tools.xmp.SchemasDefinition;
 import org.verapdf.model.tools.xmp.SchemasDefinitionCreator;
 import org.verapdf.xmp.impl.VeraPDFMeta;
+import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
 final class ObjectXmp {
@@ -25,7 +26,12 @@ final class ObjectXmp {
             return null;
         }
         try {
-            var metadata = VeraPDFMeta.parse(new ByteArrayInputStream(bytes));
+            // Decide predefined-typed properties on the whitespace-normalised packet:
+            // veraPDF's own parser rejects a padded Integer/Boolean/Date, so judging the
+            // raw bytes would drop a property that is valid once its formatting
+            // whitespace is stripped (the catalog path keeps and strips such values).
+            boolean padded = XmpCarryOver.hasPaddedLeafText(document.getDocumentElement());
+            var metadata = VeraPDFMeta.parse(new ByteArrayInputStream(packet(document)));
             Set<String> allowed = new HashSet<>();
             for (var property : metadata.getProperties()) {
                 if (PREDEFINED.isDefinedProperty(property)
@@ -60,14 +66,18 @@ final class ObjectXmp {
                 }
             }
             if (!changed) {
-                return bytes;
+                return padded ? packet(document) : bytes;
             }
-            String output = "<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>"
-                    + XmpCarryOver.serialise(document.getDocumentElement()) + "<?xpacket end=\"w\"?>";
             report.warn("Removed non-predefined or invalid properties from object metadata for PDF/A-2 and 3");
-            return output.getBytes(StandardCharsets.UTF_8);
+            return packet(document);
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static byte[] packet(Document document) {
+        String output = "<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>"
+                + XmpCarryOver.serialise(document.getDocumentElement()) + "\n<?xpacket end=\"w\"?>";
+        return output.getBytes(StandardCharsets.UTF_8);
     }
 }
