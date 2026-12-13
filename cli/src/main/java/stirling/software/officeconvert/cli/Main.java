@@ -16,6 +16,9 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.simple.SimpleLogger;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 
 import stirling.software.officeconvert.OfficeConvert;
@@ -70,6 +73,9 @@ public final class Main {
             if (args == null) {
                 usage();
                 return 0;
+            }
+            if (args.debug()) {
+                debugLogging();
             }
             if (!args.urls().isEmpty()) {
                 checkUrl(args);
@@ -379,6 +385,22 @@ public final class Main {
         return peak >> 20;
     }
 
+    // The per-page layout dump logs at debug level through commons-logging,
+    // which discovers the log4j-api simple backend here (no log4j-core or JUL
+    // in the jar) and that backend ships at OFF (log4j2.simplelog.properties),
+    // so the dump never prints. --debug raises the two dump loggers by name --
+    // the instances LogManager caches and commons-logging then wraps -- to
+    // DEBUG on stderr. A one-shot command: not restored before exit.
+    private static void debugLogging() {
+        for (String name : new String[] {"stirling.software.officeconvert.PdfToDocx",
+                "stirling.software.officeconvert.slides.SlideConversion"}) {
+            if (LogManager.getLogger(name) instanceof SimpleLogger dump) {
+                dump.setLevel(Level.DEBUG);
+                dump.setStream(System.err);
+            }
+        }
+    }
+
     // Messages quote document content; keep each to one line without terminal control codes
     static String oneLine(String s) {
         StringBuilder b = new StringBuilder(s.length());
@@ -524,7 +546,7 @@ public final class Main {
                 "Usage: office-convert <in.pdf|dir>... [-o out.docx|dir] [--format ext] [--sheets page|table|single]"
                         + " [--table-filter strict|balanced|lenient] [--pages a-b] [--no-tables] [--dpi n]"
                         + " [--password p] [--picture-fallback]"
-                        + " [--pictures compact|lossless] [--no-chapters] [--device tablet|kindle] [--overwrite] [-q]"
+                        + " [--pictures compact|lossless] [--no-chapters] [--device tablet|kindle] [--overwrite] [-q] [--debug]"
                         + System.lineSeparator()
                         + "       office-convert <in.docx|in.pptx|in.xlsx|in.doc|in.rtf|in.xls|in.ppt|in.odt|in.ods|in.odp|in.txt|in.csv|in.html|in.json|dir>..."
                         + " [-o out.pdf|dir] [--format pdf] [--password p]"
@@ -613,6 +635,9 @@ public final class Main {
                         + "An .epub or .azw3 book starts a chapter at each top-level heading unless --no-chapters is given;"
                         + " --device kindle sizes its text relative to the reader's own font setting, tablet (the default)"
                         + " keeps the PDF's sizes."
+                        + System.lineSeparator()
+                        + "--debug prints each converted PDF page's layout dump (bands, columns and the text in them)"
+                        + " to stderr, for diagnosing a badly laid-out conversion; it prints even with -q."
                         + System.lineSeparator()
                         + "An output that exists already is left alone and its input skipped unless --overwrite is given."
                         + " An input is never overwritten: an output that would take an input's name keeps that input's"

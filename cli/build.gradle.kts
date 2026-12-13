@@ -12,11 +12,22 @@ dependencies {
     implementation(project(":pdfa"))
     implementation(project(":lineart"))
     implementation(project(":optimize"))
+    // Compile-time only, for --debug: commons-logging discovers log4j-api's
+    // simple backend (already bundled via PDFBox) and Main lifts the layout
+    // dump loggers on it; see Main.debugLogging.
+    implementation("org.apache.logging.log4j:log4j-api:2.24.3")
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.poi.ooxml)
     testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    // log4j-api's class files reference optional annotations (bnd baseline,
+    // FindBugs) that are not on the classpath; the resulting [classfile]
+    // warnings would otherwise fail the build's -Werror.
+    options.compilerArgs.add("-Xlint:-classfile")
 }
 
 application {

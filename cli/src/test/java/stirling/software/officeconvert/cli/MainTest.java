@@ -23,6 +23,9 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.simple.SimpleLogger;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -809,6 +812,27 @@ class MainTest {
     private static void assertUsage(Result r, String fragment) {
         assertEquals(2, r.code(), r.err());
         assertTrue(r.err().contains(fragment), r.err());
+    }
+
+
+    @Test
+    void debugPrintsTheLayoutDumpToStderrEvenWhenQuiet() throws Exception {
+        Path pdf = helloPdf(dir.resolve("debug.pdf"));
+        String dumpLogger = "stirling.software.officeconvert.PdfToDocx";
+        try {
+            Result plain = run(pdf.toString(), "-o", dir.resolve("plain.docx").toString(), "-q");
+            assertEquals(0, plain.code(), plain.err());
+            assertFalse(plain.err().contains("=== page"), plain.err());
+            Result debug = run(pdf.toString(), "-o", dir.resolve("debug.docx").toString(), "-q", "--debug");
+            assertEquals(0, debug.code(), debug.err());
+            assertTrue(debug.err().contains("=== page 1"), debug.err());
+            assertFalse(debug.out().contains("OK "), debug.out());
+        } finally {
+            if (LogManager.getLogger(dumpLogger) instanceof SimpleLogger dump) {
+                dump.setLevel(Level.OFF);
+                dump.setStream(System.err);
+            }
+        }
     }
 
     private static Path helloPdf(Path file) throws IOException {
