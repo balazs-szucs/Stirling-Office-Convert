@@ -771,10 +771,12 @@ PdfToSvg.convert(pdf, Path.of("out.svg"), PdfToSvg.Options.defaults().fonts(WebF
 - EPUB is an EPUB 3 book (with an EPUB 2 table of contents for older readers): a new chapter at each top-level
   heading or every 150,000 characters, pictures as files, footnotes in a notes chapter, links kept across chapters,
   and a table of contents from the headings. Running headers and footers are left out, as a reflowing book has no
-  pages; the title comes from the PDF's metadata, else its first heading.
+  pages; the title comes from the PDF's metadata, else its first heading. The cover picture is the first page
+  that is not blank, drawn with its long side at 800 pixels and its aspect kept (a book of only blank pages has
+  no cover).
 - AZW3 is the EPUB's book as a Kindle KF8 file: the same chapters, pictures, style sheet, footnotes and links
   (`kindle:pos`), PalmDOC-compressed text, the table of contents as an NCX index, and the title, author and
-  language (`und`) in its metadata. It has no cover picture and no DRM.
+  language (`und`) in its metadata. Its cover is the same first non-blank page, as a JPEG, and it has no DRM.
 - Fixed-layout HTML keeps every page as it looks instead of reflowing it, like `pdftohtml -c`: one self-contained
   file with a box per page at the page's size. `Text.LIVE` (the default) draws the page's graphics and pictures without
   its text as a picture (left out when the page has nothing else) and places the text over it as real SVG text at its

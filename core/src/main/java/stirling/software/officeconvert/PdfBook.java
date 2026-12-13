@@ -47,8 +47,15 @@ final class PdfBook {
 
     static byte[] cover(PDDocument doc, PdfToDocx.Options options, boolean palette) throws IOException {
         try {
-            int page = PdfFiles.pageRange(doc.getNumberOfPages(), options.firstPage(), options.lastPage())[0];
-            return render(doc, page, palette);
+            int[] range = PdfFiles.pageRange(doc.getNumberOfPages(), options.firstPage(), options.lastPage());
+            // A blank opening page (inside cover, scanner separator) must not leave the book coverless.
+            for (int page = range[0]; page <= range[1]; page++) {
+                byte[] picture = render(doc, page, palette);
+                if (picture != null) {
+                    return picture;
+                }
+            }
+            return null;
         } catch (InterruptedIOException e) {
             throw e;
         } catch (IOException e) {

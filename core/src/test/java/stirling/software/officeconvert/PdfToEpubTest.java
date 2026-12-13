@@ -210,6 +210,82 @@ class PdfToEpubTest {
         assertFalse(opf.contains("<itemref idref=\"cover\""), opf);
     }
 
+    private static Map<String, byte[]> epubParts(String name, PDDocument doc) throws IOException {
+        Path pdf = dir.resolve(name + ".pdf");
+        try (doc) {
+            doc.save(pdf.toFile());
+        }
+        Path epub = dir.resolve(name + ".epub");
+        OfficeConvert.convert(pdf, epub);
+        Map<String, byte[]> out = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                out.put(e.getName(), zip.readAllBytes());
+            }
+        }
+        return out;
+    }
+
+    private static byte[] coverOf(Map<String, byte[]> parts) {
+        for (Map.Entry<String, byte[]> e : parts.entrySet()) {
+            if (e.getKey().startsWith("OEBPS/images/cover.")) {
+                return e.getValue();
+            }
+        }
+        return null;
+    }
+
+    private static void textPage(PDDocument doc, PDRectangle box, String heading) throws IOException {
+        PDPage page = new PDPage(box);
+        doc.addPage(page);
+        try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+            text(cs, BOLD, 24, 72, box.getHeight() - 92, heading);
+            text(cs, REGULAR, 12, 72, box.getHeight() - 132, "Body text under the heading for the cover page.");
+        }
+    }
+
+    @Test
+    void aBlankFirstPageFallsBackToTheSecondPageForTheCover() throws IOException {
+        PDDocument doc = new PDDocument();
+        doc.addPage(new PDPage(PDRectangle.LETTER));
+        textPage(doc, PDRectangle.LETTER, "Second Page Heading");
+        Map<String, byte[]> book = epubParts("blank-first", doc);
+        byte[] cover = coverOf(book);
+        assertTrue(cover != null, "a blank first page must not leave the book coverless: " + book.keySet());
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(cover));
+        assertEquals(PdfBook.COVER_SIDE, image.getHeight(), 1);
+        assertEquals(Math.round(PdfBook.COVER_SIDE * 612f / 792f), image.getWidth(), 1);
+        String opf = new String(book.get("OEBPS/content.opf"), StandardCharsets.UTF_8);
+        assertTrue(opf.contains("properties=\"cover-image\""), opf);
+        assertTrue(opf.contains("<meta name=\"cover\" content=\"cover\"/>"), opf);
+    }
+
+    @Test
+    void theCoverKeepsTheSecondPagesAspectAfterABlankFirstPage() throws IOException {
+        PDDocument doc = new PDDocument();
+        doc.addPage(new PDPage(new PDRectangle(200, 2000)));
+        textPage(doc, new PDRectangle(792, 612), "Landscape Heading");
+        Map<String, byte[]> book = epubParts("blank-tall-first", doc);
+        byte[] cover = coverOf(book);
+        assertTrue(cover != null, "the landscape second page must supply the cover: " + book.keySet());
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(cover));
+        assertEquals(PdfBook.COVER_SIDE, image.getWidth(), 1);
+        assertEquals(Math.round(PdfBook.COVER_SIDE * 612f / 792f), image.getHeight(), 1);
+    }
+
+    @Test
+    void aBookWithOnlyBlankPagesHasNoCover() throws IOException {
+        PDDocument doc = new PDDocument();
+        doc.getDocumentInformation().setTitle("Blank Book");
+        doc.addPage(new PDPage(PDRectangle.LETTER));
+        doc.addPage(new PDPage(PDRectangle.LETTER));
+        Map<String, byte[]> book = epubParts("all-blank", doc);
+        assertTrue(coverOf(book) == null, "blank pages must not become a cover: " + book.keySet());
+        String opf = new String(book.get("OEBPS/content.opf"), StandardCharsets.UTF_8);
+        assertFalse(opf.contains("cover-image"), opf);
+        assertFalse(opf.contains("<meta name=\"cover\""), opf);
+    }
+
     @Test
     void landmarksStartAtTheFirstChapter() {
         assertTrue(part("OEBPS/nav.xhtml").contains("<a epub:type=\"bodymatter\" href=\"text/ch1.xhtml\">"));
