@@ -21,6 +21,8 @@ public final class CidLookup {
 
     private static final Map<String, Optional<CMap>> OWN_ENTRIES = new ConcurrentHashMap<>();
 
+    private static final Map<String, Optional<CMap>> UCS2_BY_ORDERING = new ConcurrentHashMap<>();
+
     private CidLookup() {}
 
     public static int cid(PDType0Font font, int code) {
@@ -48,14 +50,15 @@ public final class CidLookup {
         if (cmap != null && UNICODE_CMAP.matcher(cmap).matches()) {
             t = (code & 0xFFFF0000) == 0 ? String.valueOf((char) code)
                     : new String(new char[] {(char) (code >>> 16), (char) code});
-            if (privateUse(t) && font.getCMapUCS2() != null) {
-                String collected = font.getCMapUCS2().toUnicode(cid(font, code));
+            CMap ucs2 = privateUse(t) ? ucs2(font) : null;
+            if (ucs2 != null) {
+                String collected = ucs2.toUnicode(cid(font, code));
                 t = collected != null && !privateUse(collected) ? collected : t;
             }
         } else {
             try {
-                t = font.getCMapUCS2() != null ? font.getCMapUCS2().toUnicode(cid(font, code))
-                        : font.toUnicode(code);
+                CMap ucs2 = ucs2(font);
+                t = ucs2 != null ? ucs2.toUnicode(cid(font, code)) : font.toUnicode(code);
             } catch (RuntimeException e) {
                 return null;
             }
@@ -85,6 +88,35 @@ public final class CidLookup {
         PDCIDFont cid = font.getDescendantFont();
         PDCIDSystemInfo info = cid == null ? null : cid.getCIDSystemInfo();
         return info != null && "Adobe".equals(info.getRegistry()) && CJK_ORDERINGS.contains(info.getOrdering());
+    }
+
+    /**
+     * The collection UCS2 map for the font, supplement-independent. PDFBox loads it by first
+     * resolving {@code Adobe-<Ordering>-<Supplement>} as a predefined Identity CMap; a
+     * supplement newer than the bundled resources (GB1-6, Korea1-3, Japan1-8, CNS1-7 in
+     * FontBox 3.0.8) misses there and leaves {@code getCMapUCS2()} null even though
+     * {@code Adobe-<Ordering>-UCS2} is bundled. Fall back to that map (fixed at Japan1-6,
+     * GB1-5, Korea1-2, CNS1-5); CIDs past it stay unmapped rather than being invented.
+     */
+    static CMap ucs2(PDType0Font font) {
+        CMap own = font.getCMapUCS2();
+        if (own != null) {
+            return own;
+        }
+        PDCIDFont cid = font.getDescendantFont();
+        PDCIDSystemInfo info = cid == null ? null : cid.getCIDSystemInfo();
+        if (info == null || !"Adobe".equals(info.getRegistry()) || !CJK_ORDERINGS.contains(info.getOrdering())) {
+            return null;
+        }
+        return UCS2_BY_ORDERING.computeIfAbsent(info.getOrdering(), CidLookup::loadUcs2).orElse(null);
+    }
+
+    private static Optional<CMap> loadUcs2(String ordering) {
+        try {
+            return Optional.of(new CMapParser().parsePredefined("Adobe-" + ordering + "-UCS2"));
+        } catch (IOException | RuntimeException e) {
+            return Optional.empty();
+        }
     }
 
     static Optional<CMap> ownEntries(String name) {

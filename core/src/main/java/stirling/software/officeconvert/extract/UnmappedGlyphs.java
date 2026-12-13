@@ -18,7 +18,6 @@ import java.util.regex.Pattern;
 
 import org.apache.fontbox.cff.CFFType1Font;
 import org.apache.fontbox.cmap.CMap;
-import org.apache.fontbox.cmap.CMapParser;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.font.PDCIDFont;
@@ -377,10 +376,8 @@ final class UnmappedGlyphs {
         if (!"Adobe".equals(info.getRegistry()) || !CJK_ORDERINGS.contains(info.getOrdering())) {
             return null;
         }
-        CMap ucs2;
-        try {
-            ucs2 = new CMapParser().parsePredefined("Adobe-" + info.getOrdering() + "-UCS2");
-        } catch (IOException | RuntimeException e) {
+        CMap ucs2 = CidLookup.ucs2(t0);
+        if (ucs2 == null) {
             return null;
         }
         return code -> {
