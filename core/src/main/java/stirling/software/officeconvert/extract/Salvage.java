@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.extract;
 
+import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
@@ -49,6 +50,8 @@ public final class Salvage {
     private static final int MAX_UNPACKED = 64 << 20;
 
     public record Rebuilt(int pages, int unpacked) {}
+
+    private record Inflated(byte[] decoded, boolean complete, boolean damaged) {}
 
     private Salvage() {}
 
@@ -166,7 +169,7 @@ public final class Salvage {
         StringBuilder table = xrefTable(size, all, extra, generations, pagesNumber, pagesGeneration);
         table.append("trailer\n<</Size ").append(size).append("/Root ").append(catalogNumber)
                 .append(' ').append(catalogGeneration).append(" R>>\nstartxref\n").append(xref).append("\n%%EOF\n");
-        try (OutputStream os = Files.newOutputStream(out)) {
+        try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(out), 1 << 16)) {
             os.write(data);
             os.write('\n');
             os.write(added.toString().getBytes(StandardCharsets.ISO_8859_1));
@@ -294,25 +297,14 @@ public final class Salvage {
         byte[] decoded;
         boolean complete;
         if (flate) {
-            java.util.zip.Inflater inflater = new java.util.zip.Inflater();
-            java.io.ByteArrayOutputStream plain = new java.io.ByteArrayOutputStream();
-            byte[] buffer = new byte[256];
-            inflater.setInput(raw);
-            try {
-                while (!inflater.finished() && !inflater.needsInput() && plain.size() < cap) {
-                    int got = inflater.inflate(buffer);
-                    if (got == 0 && (inflater.needsDictionary() || inflater.needsInput())) {
-                        break;
-                    }
-                    plain.write(buffer, 0, got);
-                }
-                complete = inflater.finished();
-            } catch (java.util.zip.DataFormatException e) {
-                complete = false;
-            } finally {
-                inflater.end();
+            int bufferSize = (int) Math.min(1 << 16, Math.max(256, Math.min((long) raw.length, cap)));
+            Inflated inflated = inflateFlate(raw, cap, bufferSize);
+            if (inflated.damaged() && bufferSize > 256) {
+                // The failing call discards its whole chunk; redoing at 256 bytes keeps the old prefix.
+                inflated = inflateFlate(raw, cap, 256);
             }
-            decoded = plain.toByteArray();
+            decoded = inflated.decoded();
+            complete = inflated.complete();
         } else if (brotli) {
             decoded = brotli(raw, cap, budget);
             if (decoded == null) {
@@ -365,6 +357,32 @@ public final class Salvage {
                 order.put(members.get(i)[0], ((long) start << 20) + 1 + i);
             }
         }
+    }
+
+    private static Inflated inflateFlate(byte[] raw, int cap, int bufferSize) {
+        java.util.zip.Inflater inflater = new java.util.zip.Inflater();
+        java.io.ByteArrayOutputStream plain = new java.io.ByteArrayOutputStream();
+        byte[] buffer = new byte[bufferSize];
+        inflater.setInput(raw);
+        boolean complete = false;
+        boolean damaged = false;
+        try {
+            while (!inflater.finished() && !inflater.needsInput() && plain.size() < cap) {
+                // Near the cap, keep 256-byte steps so the stopping point is unchanged.
+                int limit = plain.size() + buffer.length <= cap ? buffer.length : Math.min(buffer.length, 256);
+                int got = inflater.inflate(buffer, 0, limit);
+                if (got == 0 && (inflater.needsDictionary() || inflater.needsInput())) {
+                    break;
+                }
+                plain.write(buffer, 0, got);
+            }
+            complete = inflater.finished();
+        } catch (java.util.zip.DataFormatException e) {
+            damaged = true;
+        } finally {
+            inflater.end();
+        }
+        return new Inflated(plain.toByteArray(), complete, damaged);
     }
 
     private static int indexOf(byte[] data, String word, int from, int end) {
