@@ -9,11 +9,11 @@ import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSString;
 
-final class ParsedStreams {
+public final class ParsedStreams {
 
-    static final int MAX_TOKENS = 500_000;
+    public static final int MAX_TOKENS = 500_000;
 
-    static final long MAX_BYTES = 32L * 1024 * 1024;
+    public static final long MAX_BYTES = 32L * 1024 * 1024;
 
     private static final int TOKEN_BYTES = 32;
 
@@ -23,7 +23,7 @@ final class ParsedStreams {
     private long heldTokens;
     private long heldBytes;
 
-    void put(COSBase key, Object[] tokens, boolean reusable) {
+    public void put(COSBase key, Object[] tokens, boolean reusable) {
         long bytes = 0;
         for (Object token : tokens) {
             bytes += weight(token);
@@ -49,7 +49,7 @@ final class ParsedStreams {
         }
     }
 
-    Object[] take(COSBase key) {
+    public Object[] take(COSBase key) {
         if (key == null) {
             return null;
         }
@@ -68,7 +68,7 @@ final class ParsedStreams {
         return heldBytes;
     }
 
-    static long weight(Object token) {
+    public static long weight(Object token) {
         if (token instanceof COSString s) {
             return TOKEN_BYTES + s.getBytes().length;
         }
