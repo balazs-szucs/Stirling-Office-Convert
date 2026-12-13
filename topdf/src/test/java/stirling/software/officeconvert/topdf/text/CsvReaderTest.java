@@ -57,6 +57,23 @@ class CsvReaderTest {
     }
 
     @Test
+    void singleQuotedFieldsKeepSeparatorsAndDoubledQuotes() throws IOException {
+        CsvReader r = new CsvReader(new StringReader("'a;b';'it''s';c\n'd';\"e,f\";g"), ';', '\'');
+        List<List<String>> out = new ArrayList<>();
+        List<String> row = new ArrayList<>();
+        while (r.next(row)) {
+            out.add(List.copyOf(row));
+        }
+        assertEquals(List.of(List.of("a;b", "it's", "c"), List.of("d", "\"e,f\"", "g")), out);
+        assertEquals(3, r.quotedFields());
+    }
+
+    @Test
+    void apostrophesInsideAFieldStayPlainText() throws IOException {
+        assertEquals(List.of(List.of("O'Brien", "3"), List.of("D'Angelo", "4")), rows("O'Brien,3\nD'Angelo,4\n"));
+    }
+
+    @Test
     void tabSeparatedFilesSplitOnTabsOnly() throws IOException {
         assertEquals(List.of(List.of("a,b", "c d", "e\tf")), rows("a,b\tc d\t\"e\tf\"\n", '\t'));
     }

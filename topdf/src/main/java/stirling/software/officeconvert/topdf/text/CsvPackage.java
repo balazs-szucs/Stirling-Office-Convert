@@ -30,13 +30,18 @@ public final class CsvPackage {
         return v < 0 ? Long.MAX_VALUE : v;
     }
 
+    /**
+     * @param separator the extension's delimiter (comma for {@code .csv}, tab for {@code .tsv}), used as the
+     *                  sniffing hint; a clearly more consistent {@code ;}, tab, comma or {@code |} dialect wins
+     */
     public static Converted write(Path source, OutputStream out, char separator, String sheetName, int maxPages,
             FontLibrary fonts) throws IOException {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(out, "out");
         Objects.requireNonNull(fonts, "fonts");
         TextEncoding encoding = TextEncoding.detect(source);
-        Scan scan = scan(source, encoding, separator, new ColumnWidths(fonts));
+        CsvDialect.Dialect dialect = CsvDialect.sniff(source, encoding, separator);
+        Scan scan = scan(source, encoding, dialect, new ColumnWidths(fonts));
         int bands = SheetXml.bands(scan.widths());
         int rows = scan.rows();
         boolean cutAtPages = false;
@@ -54,7 +59,7 @@ public final class CsvPackage {
             Writer w = Parts.open(zip, "xl/worksheets/sheet1.xml");
             SheetXml sheet = new SheetXml(w, scan.widths());
             sheet.start();
-            CsvReader csv = new CsvReader(in, separator);
+            CsvReader csv = new CsvReader(in, dialect.separator(), dialect.quote());
             List<String> row = new ArrayList<>();
             for (int r = 0; r < rows && csv.next(row); r++) {
                 if ((r & 0xFFF) == 0 && Thread.currentThread().isInterrupted()) {
@@ -82,13 +87,13 @@ public final class CsvPackage {
         return new Converted(warnings, cutAtPages || scan.more() || scan.clipped());
     }
 
-    private static Scan scan(Path source, TextEncoding encoding, char separator, ColumnWidths widths)
+    private static Scan scan(Path source, TextEncoding encoding, CsvDialect.Dialect dialect, ColumnWidths widths)
             throws IOException {
         int rows = 0;
         boolean more = false;
         boolean clipped;
         try (Reader in = encoding.open(source)) {
-            CsvReader csv = new CsvReader(in, separator);
+            CsvReader csv = new CsvReader(in, dialect.separator(), dialect.quote());
             List<String> row = new ArrayList<>();
             while (csv.next(row)) {
                 if (rows == MAX_ROWS) {

@@ -23,6 +23,8 @@ final class CsvReader {
 
     private final char sep;
 
+    private final char quote;
+
     private final StringBuilder field = new StringBuilder();
 
     private int rowChars;
@@ -31,13 +33,25 @@ final class CsvReader {
 
     private boolean ended;
 
+    private int quotedFields;
+
     CsvReader(Reader in, char sep) {
+        this(in, sep, '"');
+    }
+
+    CsvReader(Reader in, char sep, char quote) {
         this.in = new BufferedReader(in, 1 << 16);
         this.sep = sep;
+        this.quote = quote == '\'' || quote == '"' ? quote : '"';
     }
 
     boolean clipped() {
         return clipped;
+    }
+
+    /** Fields read as cleanly quoted text: an opening quote, a closing quote, then a separator or end of line. */
+    int quotedFields() {
+        return quotedFields;
     }
 
     boolean next(List<String> row) throws IOException {
@@ -94,7 +108,7 @@ final class CsvReader {
             spaces++;
             c = in.read();
         }
-        if (c == '"') {
+        if (c == quote) {
             in.mark(MAX_QUOTED_CHARS + 2);
             int before = rowChars;
             int end = quoted();
@@ -104,7 +118,7 @@ final class CsvReader {
             in.reset();
             rowChars = before;
             field.setLength(0);
-            c = '"';
+            c = quote;
         }
         for (int i = 0; i < spaces; i++) {
             append(' ');
@@ -133,26 +147,27 @@ final class CsvReader {
                 continue;
             }
             afterCr = c == '\r';
-            if (c != '"') {
+            if (c != quote) {
                 append(afterCr ? '\n' : c);
                 continue;
             }
             int next = in.read();
             seen++;
-            if (next == '"') {
-                append('"');
+            if (next == quote) {
+                append(quote);
                 continue;
             }
             if (next == EOF || next == sep || next == '\n' || next == '\r') {
+                quotedFields++;
                 return next;
             }
-            String inner = field.toString().replace("\"", "\"\"");
+            String inner = field.toString().replace(String.valueOf(quote), String.valueOf(quote) + quote);
             field.setLength(0);
-            append('"');
+            append(quote);
             for (int i = 0; i < inner.length(); i++) {
                 append(inner.charAt(i));
             }
-            append('"');
+            append(quote);
             return plain(next);
         }
     }
