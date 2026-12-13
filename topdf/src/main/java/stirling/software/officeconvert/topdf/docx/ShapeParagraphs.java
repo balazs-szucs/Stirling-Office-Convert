@@ -153,6 +153,9 @@ final class ShapeParagraphs {
         if (pPr == null) {
             return;
         }
+        if (pPr.attr("rtl") != null) {
+            pp.bidi = Ooxml.flag(pPr.attr("rtl"), false);
+        }
         String algn = pPr.attr("algn");
         if (algn != null) {
             pp.jc = switch (algn) {
