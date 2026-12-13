@@ -19,6 +19,7 @@ final class Clusters {
     private Clusters() {}
 
     static List<Glyph> join(List<Glyph> glyphs) {
+        glyphs = attachFvs(glyphs);
         boolean marks = false;
         boolean indic = false;
         for (Glyph g : glyphs) {
@@ -27,6 +28,35 @@ final class Clusters {
         }
         List<Glyph> out = marks ? attachMarks(glyphs) : glyphs;
         return indic ? reorderIndic(out) : out;
+    }
+
+    // A Mongolian free variation selector picks the form of the letter before it in reading
+    // order, wherever the producer parked its (often zero-advance) glyph: at the next letter's
+    // x, centred on the base, or a full advance past it. Geometric mark attachment would give
+    // it to the following letter or drop its advance and split the word, so it joins the
+    // preceding glyph in sequence, widened to cover both.
+    private static List<Glyph> attachFvs(List<Glyph> glyphs) {
+        List<Glyph> out = new ArrayList<>(glyphs.size());
+        for (Glyph g : glyphs) {
+            if (!fvs(g.text) || out.isEmpty()) {
+                out.add(g);
+                continue;
+            }
+            Glyph prev = out.get(out.size() - 1);
+            if (prev.isSpace()
+                    || Math.abs(prev.baseline - g.baseline) > 0.3f * Math.max(prev.size, g.size)) {
+                out.add(g);
+                continue;
+            }
+            float lo = Math.min(prev.x, g.x);
+            float hi = Math.max(prev.right(), g.right());
+            out.set(out.size() - 1, copy(prev, prev.text + g.text, lo, hi - lo));
+        }
+        return out;
+    }
+
+    private static boolean fvs(String text) {
+        return text.length() == 1 && text.charAt(0) >= '\u180B' && text.charAt(0) <= '\u180D';
     }
 
     private static List<Glyph> attachMarks(List<Glyph> glyphs) {
@@ -44,7 +74,9 @@ final class Clusters {
         int[] after = new int[2];
         int[] before = new int[2];
         for (Glyph m : glyphs) {
-            if (!GlyphCollector.combiningMarks(m.text)) {
+            // An FVS that attachFvs could not place (after a space, at the start) stays its
+            // own glyph rather than being given to the following letter here.
+            if (!GlyphCollector.combiningMarks(m.text) || fvs(m.text)) {
                 continue;
             }
             List<Glyph> candidates = candidates(m, bases, widest);

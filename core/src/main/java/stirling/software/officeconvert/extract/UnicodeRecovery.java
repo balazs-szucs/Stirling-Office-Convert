@@ -92,10 +92,20 @@ final class UnicodeRecovery {
             if (!drawn.isEmpty()) {
                 return drawn;
             }
-            return !Character.isWhitespace(unicode.codePointAt(0)) && lookup.blank(code) ? " " : unicode;
+            int cp = unicode.codePointAt(0);
+            // A combining mark or joiner with an empty glyph is a selector by design (Mongolian
+            // FVS, variation selectors, ZWJ/ZWNJ): it must stay attached to its base, not become
+            // the word-splitting space a blank letter glyph is taken for.
+            return !Character.isWhitespace(cp) && lookup.blank(code) && !selector(cp) ? " " : unicode;
         }
         String found = lookup.text(code);
         return found == null ? unicode : found;
+    }
+
+    private static boolean selector(int cp) {
+        int type = Character.getType(cp);
+        return type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK
+                || cp >= 0x200B && cp <= 0x200D || cp == 0x2060;
     }
 
     static boolean privateUse(String s) {
