@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
+import org.apache.fontbox.ttf.TTFParser;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSDictionary;
@@ -24,6 +25,7 @@ import org.apache.pdfbox.pdmodel.font.PDSimpleFont;
 import org.apache.pdfbox.pdmodel.font.PDTrueTypeFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.font.PDVectorFont;
+import org.apache.pdfbox.io.RandomAccessReadBuffer;
 
 import stirling.software.officeconvert.extract.CidLookup;
 import stirling.software.officeconvert.extract.PdfFiles;
@@ -65,7 +67,19 @@ final class FontRebuild {
         String original = font.getName();
         boolean type0 = font instanceof PDType0Font;
         PDCIDFont cid = type0 ? ((PDType0Font) font).getDescendantFont() : null;
-        TrueTypeFont own = mode == Mode.OWN ? ownTrueType(font) : null;
+        // PDFBox cannot read CFF2 outlines in an OpenType program and loads a substitute
+        // glyf font in their place, so ownTrueType would return that substitute. For
+        // CFF2 programs the embedded program converts to glyf outlines (WebFonts) and
+        // those are the font's own, so they take precedence over the loaded TrueType font.
+        TrueTypeFont own = null;
+        boolean convertedOwn = false;
+        if (mode == Mode.OWN && TrueTypeSanity.cff2Outlines(font.getFontDescriptor())) {
+            own = convertedOwnFont(font);
+            convertedOwn = own != null;
+        }
+        if (mode == Mode.OWN && own == null) {
+            own = ownTrueType(font);
+        }
         TrueTypeWriter w;
         if (mode == Mode.SUBSTITUTE) {
             w = substitute.copies() ? new TrueTypeWriter(substitute.font())
@@ -131,7 +145,7 @@ final class FontRebuild {
                     }
                 }
             } else if (own != null) {
-                int gid = ownGid(font, code);
+                int gid = convertedOwn ? convertedGid(font, code, text, own) : ownGid(font, code);
                 slot = w.addCopy(gid > 0 && gid < own.getNumberOfGlyphs() ? gid : 0, advance);
             } else if (type1 != null) {
                 int gid = type0 ? type1.gidForCid(key) : type1.gid(encodingName(font, code));
@@ -228,6 +242,74 @@ final class FontRebuild {
         } catch (IOException | RuntimeException e) {
             return null;
         }
+    }
+
+    // The font's own OpenType program converted to glyf outlines, for programs PDFBox
+    // cannot draw itself (CFF2). Only SFNT programs with a CFF2 table qualify; every
+    // other program keeps its existing outline path. Null when not convertible here.
+    private static TrueTypeFont convertedOwnFont(PDFont font) throws IOException {
+        PDFontDescriptor fd = font.getFontDescriptor();
+        if (fd == null) {
+            return null;
+        }
+        var stream = fd.getFontFile3() != null ? fd.getFontFile3() : fd.getFontFile2();
+        if (stream == null) {
+            return null;
+        }
+        byte[] data;
+        try {
+            data = Decoded.bytes(stream.getCOSObject(), FontProgramBounds.MAX_BYTES, "A font program");
+        } catch (IOException | RuntimeException e) {
+            PdfFiles.stopIfInterrupted();
+            return null;
+        }
+        if (WebFonts.sniff(data) != WebFonts.FontKind.TRUETYPE || !hasTable(data, "CFF2")) {
+            return null;
+        }
+        try {
+            TrueTypeFont parsed = new TTFParser(true)
+                    .parse(new RandomAccessReadBuffer(WebFonts.toTrueType(font)));
+            return parsed.getTableMap().get("glyf") != null ? parsed : null;
+        } catch (IOException | RuntimeException e) {
+            PdfFiles.stopIfInterrupted();
+            return null;
+        }
+    }
+
+    private static boolean hasTable(byte[] sfnt, String tag) {
+        if (sfnt.length < 12) {
+            return false;
+        }
+        int count = ((sfnt[4] & 0xFF) << 8) | (sfnt[5] & 0xFF);
+        if (count == 0 || 12 + 16L * count > sfnt.length) {
+            return false;
+        }
+        for (int i = 0; i < count; i++) {
+            int at = 12 + 16 * i;
+            if (sfnt[at] == tag.charAt(0) && sfnt[at + 1] == tag.charAt(1)
+                    && sfnt[at + 2] == tag.charAt(2) && sfnt[at + 3] == tag.charAt(3)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Glyph ids in a converted program follow the converted font's own cmap; a composite
+    // font falls back to its CID, which for an OpenType program is the glyph id itself
+    // (an OpenType CFF2 table carries no charset of its own).
+    private static int convertedGid(PDFont font, int code, String text, TrueTypeFont own) throws IOException {
+        if (text != null && text.codePointCount(0, text.length()) == 1) {
+            var cmap = own.getUnicodeCmapLookup();
+            int gid = cmap == null ? 0 : cmap.getGlyphId(text.codePointAt(0));
+            if (gid > 0 && gid < own.getNumberOfGlyphs()) {
+                return gid;
+            }
+        }
+        if (font instanceof PDType0Font t0) {
+            int cid = CidLookup.cid(t0, code);
+            return cid >= 0 && cid < own.getNumberOfGlyphs() ? cid : 0;
+        }
+        return 0;
     }
 
     private static int ownGid(PDFont font, int code) throws IOException {

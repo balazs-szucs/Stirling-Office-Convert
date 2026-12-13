@@ -98,7 +98,7 @@ public final class PdfWebFonts implements FixedHtml.FontSource {
         for (COSName name : resources.getFontNames()) {
             try {
                 PDFont font = resources.getFont(name);
-                if (font == null || !font.isEmbedded()) {
+                if (font == null || !hasProgram(font)) {
                     continue;
                 }
                 FontInfo info = resolver.resolve(font);
@@ -333,8 +333,36 @@ public final class PdfWebFonts implements FixedHtml.FontSource {
         return webFont(font, null);
     }
 
+    // PDFBox reports a CFF2 OpenType program as not embedded (it cannot draw CFF2
+    // outlines and loads a substitute instead), so program presence in the descriptor
+    // counts alongside the font's own embedded flag.
+    private static boolean hasProgram(PDFont font) {
+        if (font.isEmbedded()) {
+            return true;
+        }
+        PDFontDescriptor fd = font.getFontDescriptor();
+        return fd != null && (fd.getFontFile() != null || fd.getFontFile2() != null || fd.getFontFile3() != null);
+    }
+
+    static boolean hasCff2Table(byte[] sfnt) {
+        if (sfnt == null || sfnt.length < 12) {
+            return false;
+        }
+        int count = ((sfnt[4] & 0xFF) << 8) | (sfnt[5] & 0xFF);
+        if (count == 0 || 12 + 16L * count > sfnt.length) {
+            return false;
+        }
+        for (int i = 0; i < count; i++) {
+            int at = 12 + 16 * i;
+            if (sfnt[at] == 'C' && sfnt[at + 1] == 'F' && sfnt[at + 2] == 'F' && sfnt[at + 3] == '2') {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static byte[] webFont(PDFont font, Set<Integer> codePoints) throws IOException {
-        if (font == null || !font.isEmbedded()) {
+        if (font == null || !hasProgram(font)) {
             return null;
         }
         PDFontDescriptor fd = font.getFontDescriptor();
@@ -342,12 +370,20 @@ public final class PdfWebFonts implements FixedHtml.FontSource {
             return null;
         }
         if (fd.getFontFile2() != null) {
+            // An OpenType program with a CFF2 table arrives here after PDFBox renames
+            // FontFile3 to FontFile2 in memory; trueType(font) is then PDFBox's
+            // substitute font, not the embedded one. The program travels whole (the
+            // FontFile3/OpenType path below) instead of being subset from wrong outlines.
+            byte[] program = bytes(fd.getFontFile2());
+            if (hasCff2Table(program)) {
+                return program;
+            }
             TrueTypeFont ttf = trueType(font);
             if (ttf == null) {
                 return null;
             }
             if (codePoints == null) {
-                return Unhinted.strip(bytes(fd.getFontFile2()), font.getName(), fd.getFontName(), fd.getFontFamily());
+                return Unhinted.strip(program, font.getName(), fd.getFontName(), fd.getFontFamily());
             }
             TTFSubsetter subset = new TTFSubsetter(ttf, KEEP_TABLES);
             subset.addAll(codePoints);

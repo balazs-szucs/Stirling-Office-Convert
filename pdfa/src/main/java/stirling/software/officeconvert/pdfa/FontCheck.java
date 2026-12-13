@@ -42,7 +42,16 @@ final class FontCheck {
         try {
             if (font instanceof PDType0Font t0) {
                 PDCIDFont cid = t0.getDescendantFont();
-                if (cid == null || !embedded(cid.getFontDescriptor()) || t0.isDamaged() || isDamaged(cid)) {
+                if (cid == null) {
+                    return Verdict.SUBSTITUTE;
+                }
+                // PDFBox marks CFF2 programs damaged and substitutes its own TrueType
+                // program, but the embedded outlines convert cleanly (WebFonts), so the
+                // font is rebuilt from its own program rather than replaced.
+                if (TrueTypeSanity.cff2Outlines(cid.getFontDescriptor())) {
+                    return Verdict.REBUILD;
+                }
+                if (!embedded(cid.getFontDescriptor()) || t0.isDamaged() || isDamaged(cid)) {
                     return Verdict.SUBSTITUTE;
                 }
                 if (!TrueTypeSanity.sane(cid.getFontDescriptor())
@@ -57,6 +66,9 @@ final class FontCheck {
             }
             if (!(font instanceof PDSimpleFont simple)) {
                 return Verdict.OK;
+            }
+            if (TrueTypeSanity.cff2Outlines(font.getFontDescriptor())) {
+                return Verdict.REBUILD;
             }
             if (!embedded(font.getFontDescriptor()) || font.isDamaged()) {
                 return Verdict.SUBSTITUTE;

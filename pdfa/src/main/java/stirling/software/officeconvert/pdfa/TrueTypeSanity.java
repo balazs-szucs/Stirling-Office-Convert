@@ -29,6 +29,35 @@ final class TrueTypeSanity {
         return b != null && b.length >= 4 && b[0] == 'O' && b[1] == 'T' && b[2] == 'T' && b[3] == 'O';
     }
 
+    // An OpenType program with a CFF2 outline table (FontFile3 /OpenType, or FontFile2
+    // after PDFBox has renamed the key in memory). PDFBox cannot draw CFF2 outlines, so
+    // it flags such fonts damaged and loads a substitute TrueType program instead; the
+    // embedded program itself is still readable and convertible (see WebFonts).
+    static boolean cff2Outlines(PDFontDescriptor fd) {
+        if (fd == null) {
+            return false;
+        }
+        var stream = fd.getFontFile2() != null ? fd.getFontFile2() : fd.getFontFile3();
+        if (stream == null) {
+            return false;
+        }
+        byte[] b = StreamFixer.read(stream.getCOSObject());
+        if (b == null || b.length < 12) {
+            return false;
+        }
+        ByteBuffer buf = ByteBuffer.wrap(b);
+        int tables = buf.getShort(4) & 0xFFFF;
+        if (12 + 16L * tables > b.length) {
+            return false;
+        }
+        for (int i = 0; i < tables; i++) {
+            if (new String(b, 12 + 16 * i, 4, StandardCharsets.ISO_8859_1).equals("CFF2")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static boolean sane(byte[] b) {
         if (b.length < 12) {
             return false;

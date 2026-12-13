@@ -611,6 +611,10 @@ final class Fonts {
         Set<Integer> gids = new TreeSet<>();
         boolean simple = TYPE1C.equals(subtype);
         if (!simple && !CID_FONT_TYPE0C.equals(subtype)) {
+            // The remaining FontFile3 subtypes (OpenType, with CFF, CFF2 or glyf outlines)
+            // are kept whole: CffSubset.hollow only rewrites a bare CFF1 program, and
+            // Sfnt.subset only rewrites glyf outlines, so shrinking either here would
+            // corrupt the embedded program rather than shrink it.
             return null;
         }
         CFFType1Font first = null;
