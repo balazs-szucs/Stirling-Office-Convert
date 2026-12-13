@@ -66,8 +66,61 @@ final class Conversions {
         return c > 216.0 / 24389 ? c : (116 * f - 16) * 27 / 24389;
     }
 
+    // The pow branch below rounds to 256 levels, so its result only changes at 255 known
+    // thresholds. Segments within two of a threshold are left as -1 and fall back to pow;
+    // that distance is far above pow's rounding error, so marked segments are exact.
+    private static final int GAMMA_SEGMENTS = 65536;
+
+    private static final double GAMMA_MIN = 0.0031308;
+
+    private static final double GAMMA_MAX = 4.0;
+
+    private static final double GAMMA_SCALE = GAMMA_SEGMENTS / (GAMMA_MAX - GAMMA_MIN);
+
+    private static final short[] GAMMA = gammaTable();
+
+    private static short[] gammaTable() {
+        double[] thresholds = new double[256];
+        for (int q = 1; q < thresholds.length; q++) {
+            thresholds[q] = Math.pow(((q - 0.5) / 255 + 0.055) / 1.055, 2.4);
+        }
+        boolean[] near = new boolean[GAMMA_SEGMENTS];
+        for (int q = 1; q < thresholds.length; q++) {
+            double t = thresholds[q];
+            if (t <= GAMMA_MIN || t >= GAMMA_MAX) {
+                continue;
+            }
+            int at = (int) ((t - GAMMA_MIN) * GAMMA_SCALE);
+            for (int d = -2; d <= 2; d++) {
+                if (at + d >= 0 && at + d < GAMMA_SEGMENTS) {
+                    near[at + d] = true;
+                }
+            }
+        }
+        short[] table = new short[GAMMA_SEGMENTS];
+        int level = 0;
+        for (int i = 0; i < GAMMA_SEGMENTS; i++) {
+            double mid = GAMMA_MIN + (i + 0.5) / GAMMA_SCALE;
+            while (level < 255 && thresholds[level + 1] <= mid) {
+                level++;
+            }
+            table[i] = near[i] ? -1 : (short) level;
+        }
+        return table;
+    }
+
     private static int gamma(double v) {
-        double c = v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+        if (v <= GAMMA_MIN) {
+            double c = 12.92 * v;
+            return Math.clamp(Math.round(c * 255), 0, 255);
+        }
+        if (v < GAMMA_MAX) {
+            int at = (int) ((v - GAMMA_MIN) * GAMMA_SCALE);
+            if (at >= 0 && at < GAMMA_SEGMENTS && GAMMA[at] >= 0) {
+                return GAMMA[at];
+            }
+        }
+        double c = 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
         return Math.clamp(Math.round(c * 255), 0, 255);
     }
 }
