@@ -6,7 +6,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -16,6 +19,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -58,6 +62,10 @@ final class Kf8Writer {
 
     private static final Pattern ID = Pattern.compile("\\sid=\"([^\"]+)\"");
 
+    private static final Pattern CSS_URL = Pattern.compile("url\\(\\s*(['\"]?)([^'\")]+)\\1\\s*\\)");
+
+    private static final int MAX_FONT_BYTES = 32 << 20;
+
     private record Chapter(String path, String html) {}
 
     private record Fragment(int file, long insert, long within, long layout, byte[] bytes) {}
@@ -70,6 +78,8 @@ final class Kf8Writer {
     private final List<TocEntry> toc = new ArrayList<>();
     private final Map<String, Integer> resources = new HashMap<>();
     private final List<ZipEntry> resourceEntries = new ArrayList<>();
+    private final Map<String, Integer> fontResources = new HashMap<>();
+    private final List<byte[]> fontRecords = new ArrayList<>();
     private final List<byte[]> flows = new ArrayList<>();
     private final Map<String, Integer> svgFlows = new HashMap<>();
     private final List<Target> links = new ArrayList<>();
@@ -167,6 +177,95 @@ final class Kf8Writer {
                 known = resourceEntries.size();
             }
             cover = known == null ? -1 : known - 1;
+        }
+        fonts(zip);
+    }
+
+    // Fonts referenced from the style flow become FONT resource records, after
+    // the pictures: kindle:embed references carry no mime for fonts.
+    private void fonts(ZipFile zip) throws IOException {
+        if (flows.size() < 2 || flows.get(1) == null) {
+            return;
+        }
+        String css = new String(flows.get(1), StandardCharsets.UTF_8);
+        Matcher m = CSS_URL.matcher(css);
+        StringBuilder out = new StringBuilder(css.length() + 64);
+        while (m.find()) {
+            String ref = unescape(m.group(2).strip());
+            String replacement = m.group();
+            String lower = ref.toLowerCase(Locale.ROOT);
+            if (!ref.isEmpty() && !ref.matches("(?i)^[a-z][a-z0-9+.-]*:.*")
+                    && (lower.endsWith(".ttf") || lower.endsWith(".otf") || lower.endsWith(".ttc"))) {
+                String path = resolve("styles/book.css", ref);
+                Integer index = fontResources.get(path);
+                if (index == null) {
+                    PdfFiles.stopIfInterrupted();
+                    ZipEntry entry = resource(zip, "OEBPS/" + path);
+                    if (entry != null && entry.getSize() >= 12 && entry.getSize() <= MAX_FONT_BYTES) {
+                        byte[] sfnt;
+                        try (InputStream in = zip.getInputStream(entry)) {
+                            sfnt = in.readAllBytes();
+                        }
+                        if (sfnt.length == entry.getSize()) {
+                            fontRecords.add(fontRecord(sfnt));
+                            index = resourceEntries.size() + fontRecords.size();
+                            fontResources.put(path, index);
+                        }
+                    }
+                }
+                if (index != null) {
+                    replacement = "url(kindle:embed:" + base32(index, 4) + ")";
+                }
+            }
+            m.appendReplacement(out, Matcher.quoteReplacement(replacement));
+        }
+        m.appendTail(out);
+        flows.set(1, out.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    // KF8 FONT record: 24-byte header, optional key, zlib data. The payload is
+    // XOR-scrambled over its first 1040 bytes when it is at least that long;
+    // the key is derived from the font so the output stays reproducible.
+    private static byte[] fontRecord(byte[] sfnt) {
+        byte[] data = deflate(sfnt);
+        int flags = 1;
+        byte[] key = new byte[0];
+        if (data.length >= 1040) {
+            flags |= 2;
+            try {
+                key = Arrays.copyOf(MessageDigest.getInstance("SHA-256").digest(sfnt), 20);
+            } catch (NoSuchAlgorithmException e) {
+                throw new IllegalStateException(e);
+            }
+            for (int i = 0; i < 1040; i++) {
+                data[i] ^= key[i % key.length];
+            }
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream(24 + key.length + data.length);
+        out.writeBytes("FONT".getBytes(StandardCharsets.US_ASCII));
+        Kf8Index.u32(out, sfnt.length);
+        Kf8Index.u32(out, flags);
+        Kf8Index.u32(out, 24L + key.length);
+        Kf8Index.u32(out, key.length);
+        Kf8Index.u32(out, 24);
+        out.writeBytes(key);
+        out.writeBytes(data);
+        return out.toByteArray();
+    }
+
+    private static byte[] deflate(byte[] raw) {
+        Deflater deflater = new Deflater(Deflater.BEST_COMPRESSION);
+        try {
+            deflater.setInput(raw);
+            deflater.finish();
+            ByteArrayOutputStream out = new ByteArrayOutputStream(raw.length / 2 + 16);
+            byte[] buf = new byte[8192];
+            while (!deflater.finished()) {
+                out.write(buf, 0, deflater.deflate(buf));
+            }
+            return out.toByteArray();
+        } finally {
+            deflater.end();
         }
     }
 
@@ -357,6 +456,7 @@ final class Kf8Writer {
         for (int i = 0; i < resourceEntries.size(); i++) {
             records.add(null);
         }
+        records.addAll(fontRecords);
         int fdst = records.size();
         records.add(fdst(flowTable));
         int flis = records.size();
@@ -616,7 +716,7 @@ final class Kf8Writer {
         put32(h, 80, firstNonBook);
         put32(h, 104, 8);
         put32(h, 108, firstResource);
-        put32(h, 128, 0x50);
+        put32(h, 128, fontRecords.isEmpty() ? 0x50 : 0x50 | 0x1000);
         put32(h, 164, 0xFFFFFFFFL);
         put32(h, 168, 0xFFFFFFFFL);
         put32(h, 192, fdst);
@@ -669,7 +769,11 @@ final class Kf8Writer {
             count += exth(body, 527, "rtl".getBytes(StandardCharsets.US_ASCII));
         }
         count += exth(body, 501, "EBOK".getBytes(StandardCharsets.US_ASCII));
-        count += exth(body, 125, new byte[] {0, 0, (byte) (resourceEntries.size() >>> 8), (byte) resourceEntries.size()});
+        int total = resourceEntries.size() + fontRecords.size();
+        count += exth(body, 125, new byte[] {0, 0, (byte) (total >>> 8), (byte) total});
+        if (!fontRecords.isEmpty()) {
+            count += exth(body, 528, "true".getBytes(StandardCharsets.US_ASCII));
+        }
         count += exth(body, 131, new byte[4]);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.writeBytes("EXTH".getBytes(StandardCharsets.US_ASCII));

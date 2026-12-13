@@ -24,6 +24,7 @@ import stirling.software.officeconvert.build.RgbPixels;
 import stirling.software.officeconvert.extract.GuardedRenderer;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.html.EpubWriter;
+import stirling.software.officeconvert.html.PdfWebFonts;
 import stirling.software.officeconvert.memory.Admission;
 
 final class PdfBook {
@@ -34,15 +35,15 @@ final class PdfBook {
 
     private PdfBook() {}
 
-    static EpubWriter.Book of(PDDocument doc, PdfToDocx.Options options, EbookOptions book, boolean paletteCover)
-            throws IOException {
+    static EpubWriter.Book of(PDDocument doc, PdfToDocx.Options options, EbookOptions book, boolean paletteCover,
+            PdfWebFonts fonts) throws IOException {
         String language = null;
         try {
             language = doc.getDocumentCatalog().getLanguage();
         } catch (RuntimeException e) {
             LOG.debug("No language for the book", e);
         }
-        return new EpubWriter.Book(cover(doc, options, paletteCover), language, book);
+        return new EpubWriter.Book(cover(doc, options, paletteCover), language, book, fonts);
     }
 
     static byte[] cover(PDDocument doc, PdfToDocx.Options options, boolean palette) throws IOException {

@@ -92,6 +92,7 @@ public final class EpubWriter implements DocSink, Closeable {
     private int headings;
     private final byte[] cover;
     private final EbookOptions options;
+    private final PdfWebFonts fonts;
     private String language;
     private int paragraphs;
     private int rightToLeft;
@@ -100,9 +101,9 @@ public final class EpubWriter implements DocSink, Closeable {
     private StyleSheet styles;
     private boolean started;
 
-    public record Book(byte[] cover, String language, EbookOptions options) {
+    public record Book(byte[] cover, String language, EbookOptions options, PdfWebFonts fonts) {
 
-        public static final Book NONE = new Book(null, null, EbookOptions.defaults());
+        public static final Book NONE = new Book(null, null, EbookOptions.defaults(), null);
 
         private static final Pattern TAG = Pattern.compile("[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,7}");
 
@@ -123,6 +124,10 @@ public final class EpubWriter implements DocSink, Closeable {
         this.cover = book.cover();
         this.language = book.language();
         this.options = book.options();
+        this.fonts = book.fonts();
+        if (fonts != null) {
+            blocks.fonts(fonts);
+        }
         blocks.relativeSizes(options.device() == EbookOptions.Device.KINDLE);
         blocks.pictureFiles(this::pictureFile);
     }
@@ -274,13 +279,28 @@ public final class EpubWriter implements DocSink, Closeable {
         if (cover != null) {
             ZipParts.picture(zip, "OEBPS/" + COVER + coverExtension(), cover);
         }
-        String css = css();
+        List<Media> fontFiles = new ArrayList<>();
+        StringBuilder faces = new StringBuilder();
+        if (fonts != null) {
+            for (PdfWebFonts.Embedded e : fonts.embedded()) {
+                boolean otf = e.sfnt().length > 3 && e.sfnt()[0] == 'O' && e.sfnt()[1] == 'T' && e.sfnt()[2] == 'T'
+                        && e.sfnt()[3] == 'O';
+                String file = "fonts/font" + (fontFiles.size() + 1) + (otf ? ".otf" : ".ttf");
+                entry("OEBPS/" + file, e.sfnt());
+                fontFiles.add(new Media(file, otf ? "font/otf" : "font/ttf"));
+                faces.append("@font-face{font-family:'").append(HtmlText.name(e.family())).append("';font-weight:")
+                        .append(e.bold() ? "bold" : "normal").append(";font-style:")
+                        .append(e.italic() ? "italic" : "normal").append(";src:url(../").append(file)
+                        .append(") format('").append(otf ? "opentype" : "truetype").append("')}\n");
+            }
+        }
+        String css = faces + css();
         entry("OEBPS/styles/book.css", css.getBytes(StandardCharsets.UTF_8));
         entry("OEBPS/nav.xhtml", nav(bookTitle, notesFile).getBytes(StandardCharsets.UTF_8));
         String uid = "urn:uuid:" + UUID.nameUUIDFromBytes((bookTitle + "\n" + author + "\n" + toc).getBytes(
                 StandardCharsets.UTF_8));
         entry("OEBPS/toc.ncx", ncx(bookTitle, uid, notesFile).getBytes(StandardCharsets.UTF_8));
-        entry("OEBPS/content.opf", opf(bookTitle, author, uid, notesFile).getBytes(StandardCharsets.UTF_8));
+        entry("OEBPS/content.opf", opf(bookTitle, author, uid, notesFile, fontFiles).getBytes(StandardCharsets.UTF_8));
         entry("META-INF/container.xml", ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                 + "<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">\n"
                 + "<rootfiles><rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>"
@@ -574,7 +594,7 @@ public final class EpubWriter implements DocSink, Closeable {
         return sb.toString();
     }
 
-    private String opf(String bookTitle, String author, String uid, String notesFile) {
+    private String opf(String bookTitle, String author, String uid, String notesFile, List<Media> fontFiles) {
         StringBuilder sb = new StringBuilder(4096);
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
                 .append("<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"uid\">\n")
@@ -610,6 +630,11 @@ public final class EpubWriter implements DocSink, Closeable {
         for (int i = 0; i < pictureFiles.size(); i++) {
             Media m = pictureFiles.get(i);
             sb.append("<item id=\"img").append(i + 1).append("\" href=\"").append(m.file()).append("\" media-type=\"")
+                    .append(m.type()).append("\"/>\n");
+        }
+        for (int i = 0; i < fontFiles.size(); i++) {
+            Media m = fontFiles.get(i);
+            sb.append("<item id=\"font").append(i + 1).append("\" href=\"").append(m.file()).append("\" media-type=\"")
                     .append(m.type()).append("\"/>\n");
         }
         sb.append("</manifest>\n<spine toc=\"ncx\"")
