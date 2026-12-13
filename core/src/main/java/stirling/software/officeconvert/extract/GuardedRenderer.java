@@ -16,6 +16,8 @@ import org.apache.fontbox.FontBoxFont;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.font.PDFont;
@@ -178,6 +180,9 @@ public class GuardedRenderer extends PDFRenderer {
                 left = true;
                 return;
             }
+            if ("gs".equals(operator.getName())) {
+                softMaskGroup(operands);
+            }
             if (!PAINTS.contains(operator.getName())) {
                 super.processOperator(operator, operands);
                 return;
@@ -187,6 +192,34 @@ public class GuardedRenderer extends PDFRenderer {
             } catch (RuntimeException e) {
                 getLinePath().reset();
                 left = true;
+            }
+        }
+
+        // PDFBox only honours an ExtGState soft mask when its form is classified as a transparency
+        // group, which needs a /Group dictionary with /S /Transparency; other renderers mask with
+        // the form as written. Supply the missing attributes on the form dictionary so the mask
+        // applies instead of being silently dropped.
+        private void softMaskGroup(List<COSBase> operands) {
+            try {
+                if (operands.isEmpty() || !(operands.get(0) instanceof COSName name) || getResources() == null) {
+                    return;
+                }
+                var state = getResources().getExtGState(name);
+                COSDictionary mask = state == null ? null : state.getCOSObject().getCOSDictionary(COSName.SMASK);
+                if (mask == null || !(mask.getDictionaryObject(COSName.G) instanceof COSStream form)) {
+                    return;
+                }
+                COSDictionary group = form.getCOSDictionary(COSName.GROUP);
+                if (group == null) {
+                    group = new COSDictionary();
+                    group.setItem(COSName.TYPE, COSName.GROUP);
+                    group.setItem(COSName.S, COSName.TRANSPARENCY);
+                    form.setItem(COSName.GROUP, group);
+                } else if (!COSName.TRANSPARENCY.equals(group.getCOSName(COSName.S))) {
+                    group.setItem(COSName.S, COSName.TRANSPARENCY);
+                }
+            } catch (RuntimeException ignored) {
+                // Leave the mask to PDFBox's own handling.
             }
         }
 
