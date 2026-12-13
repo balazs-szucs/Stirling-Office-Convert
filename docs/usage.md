@@ -281,7 +281,9 @@ gives other converters, such as `PdfToPpt`, the same worker, timeout and failure
 `OfficeConvert.convertWithResult` takes the same arguments as `convert` and also returns a `Result`: the pages
 converted, the warnings in plain words, and `partial()`, true when content of the PDF was left out of the output (a
 picture that could not be decoded or was past a limit, a figure that could not be rendered, a page cut short by its
-operator or form limit, a stream emptied as a compression bomb). A page kept as a picture is a warning only.
+operator or form limit, a stream emptied as a compression bomb). A Sound or Movie annotation is left out of every
+document output, because none of them can carry sound or a movie file: the conversion warns naming the subtype and
+the page (its poster appearance, if any, may still be drawn). A page kept as a picture is a warning only.
 
 Damaged input is read the way viewers read it: a broken operator is skipped, and a content stream that breaks off
 keeps what it drew before the break. Limits that keep one document from exhausting a shared server, each far above

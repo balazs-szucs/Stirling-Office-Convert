@@ -3,6 +3,7 @@ package stirling.software.officeconvert.extract;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Point2D;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -79,6 +80,22 @@ public final class PageReader {
     public static final float MAX_PAGE_SIDE = 1584f;
 
     static final int MAX_LINKS = 5_000;
+
+    /** Names the Sound and Movie annotations on pages {@code first}..{@code last} that a document output
+     * cannot carry, once per subtype and page. Callers that drop them (every DocSink conversion) call this
+     * once, before reading, so the warning is not repeated for pages read twice. */
+    public void leftOutMedia(int first, int last) throws IOException {
+        for (int i = first; i <= last; i++) {
+            PdfFiles.stopIfInterrupted();
+            try {
+                Annotations.leftOutMedia(document.getPage(i), i + 1, layers);
+            } catch (InterruptedIOException e) {
+                throw e;
+            } catch (IOException | RuntimeException e) {
+                // An unreadable page reports itself when it is read; naming its media must not lose the page
+            }
+        }
+    }
 
     public void read(int first, int last, boolean withGraphics, PageConsumer consumer)
             throws IOException {

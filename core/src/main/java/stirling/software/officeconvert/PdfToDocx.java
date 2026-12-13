@@ -179,6 +179,9 @@ public final class PdfToDocx {
         int first = range[0];
         int last = range[1];
         PageReader reader = new PageReader(doc);
+        // No DocSink output can carry a sound or movie file (a poster appearance may still be drawn):
+        // name them once here, for DOCX, EPUB and every other format this engine writes.
+        reader.leftOutMedia(first, last);
         if (format.keepsSlantedText()) {
             reader.keepSlantedText();
         }

@@ -1,0 +1,4 @@
+Sound annotation on page 1 left out: this output cannot carry sound
+Movie annotation on page 1 left out: this output cannot carry a movie
+Sound annotation on page 2 left out: this output cannot carry sound
+2 Movie annotations on page 2 left out: this output cannot carry a movie
