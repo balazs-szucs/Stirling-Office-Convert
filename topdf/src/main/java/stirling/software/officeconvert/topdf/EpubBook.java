@@ -364,15 +364,33 @@ final class EpubBook {
         Element pack = opf.selectFirst("package, opf|package");
         String uidId = pack == null ? "" : pack.attr("unique-identifier");
         String uid = null;
+        String firstId = null;
         String uuid = null;
+        String uniqueUuid = null;
         for (Element id : opf.select("dc|identifier, identifier")) {
             String text = id.text().strip();
-            if (uid == null && (uidId.isEmpty() || uidId.equals(id.id()))) {
+            if (firstId == null && !text.isEmpty()) {
+                firstId = text;
+            }
+            boolean unique = uidId.isEmpty() || uidId.equals(id.id());
+            if (uid == null && unique) {
                 uid = text;
             }
-            if (uuid == null && text.toLowerCase(Locale.ROOT).startsWith("urn:uuid:")) {
-                uuid = text.substring(9);
+            String candidate = uuidCandidate(text);
+            if (candidate != null) {
+                if (uuid == null) {
+                    uuid = candidate;
+                }
+                if (unique && uniqueUuid == null) {
+                    uniqueUuid = candidate;
+                }
             }
+        }
+        if (uniqueUuid != null) {
+            uuid = uniqueUuid;
+        }
+        if (uid == null) {
+            uid = firstId;
         }
         Map<String, byte[]> keys = new HashMap<>();
         Document enc = Jsoup.parse(markup(encryption), "", Parser.xmlParser());
@@ -385,7 +403,7 @@ final class EpubBook {
                 continue;
             }
             String path = resolve("", ref.attr("URI"));
-            byte[] key = switch (method.attr("Algorithm")) {
+            byte[] key = switch (method.attr("Algorithm").strip()) {
                 case IDPF_FONTS -> uid == null ? null : sha1(uid.replaceAll("[ \\t\\r\\n]", ""));
                 case ADOBE_FONTS -> uuid == null ? null : adobeKey(uuid);
                 default -> null;
@@ -441,11 +459,19 @@ final class EpubBook {
     }
 
     private static byte[] adobeKey(String uuid) {
-        String hex = uuid.replace("-", "").strip();
-        if (!hex.matches("[0-9A-Fa-f]{32}")) {
-            return null;
+        String hex = uuidCandidate(uuid);
+        return hex == null ? null : HexFormat.of().parseHex(hex);
+    }
+
+    // The Adobe key is the book UUID as sixteen bytes: an identifier holding a UUID, with any
+    // urn:uuid: prefix, hyphens, whitespace or braces removed, is thirty-two hex digits
+    private static String uuidCandidate(String text) {
+        String t = text == null ? "" : text.strip();
+        if (t.regionMatches(true, 0, "urn:uuid:", 0, 9)) {
+            t = t.substring(9);
         }
-        return HexFormat.of().parseHex(hex);
+        t = t.replaceAll("[\\s\\-]", "").replace("{", "").replace("}", "");
+        return t.matches("[0-9A-Fa-f]{32}") ? t : null;
     }
 
     private static String rootFile(HtmlPackage pkg) throws IOException {

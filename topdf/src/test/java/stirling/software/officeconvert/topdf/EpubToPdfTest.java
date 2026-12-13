@@ -10,12 +10,15 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,9 +40,15 @@ import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDDestination;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDNamedDestination;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination;
+import org.apache.fontbox.ttf.TTFParser;
+import org.apache.fontbox.ttf.TrueTypeFont;
+import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import stirling.software.officeconvert.topdf.testing.TestFonts;
 
 class EpubToPdfTest {
 
@@ -305,32 +314,171 @@ class EpubToPdfTest {
         }
     }
 
+    private static final String IDPF = "http://www.idpf.org/2008/embedding";
+
+    private static final String ADOBE = "http://ns.adobe.com/pdf/enc#RC";
+
+    // The EPUB font-obfuscation generator, written from the specifications rather than from the
+    // reader: IDPF (EPUB 3.3 section 4.4) XORs the first 1040 bytes with the SHA-1 of the unique
+    // identifier with all whitespace removed; Adobe XORs the first 1024 bytes with the sixteen
+    // bytes of the book UUID (urn:uuid: prefix and hyphens removed)
+    private static byte[] obfuscated(byte[] font, String algorithm, String identifier) {
+        byte[] key;
+        int count;
+        if (IDPF.equals(algorithm)) {
+            key = sha1(identifier.replaceAll("[ \\t\\r\\n]+", ""));
+            count = 1040;
+        } else {
+            String t = identifier.strip();
+            if (t.regionMatches(true, 0, "urn:uuid:", 0, 9)) {
+                t = t.substring(9);
+            }
+            key = HexFormat.of().parseHex(t.replace("-", ""));
+            count = 1024;
+        }
+        byte[] hidden = font.clone();
+        for (int i = 0; i < Math.min(count, hidden.length); i++) {
+            hidden[i] ^= key[i % key.length];
+        }
+        return hidden;
+    }
+
+    private static String encryptionXml(String... methodAndUri) {
+        StringBuilder xml = new StringBuilder("<?xml version=\"1.0\"?><encryption "
+                + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\" "
+                + "xmlns:enc=\"http://www.w3.org/2001/04/xmlenc#\">");
+        for (int i = 0; i < methodAndUri.length; i += 2) {
+            xml.append("<enc:EncryptedData><enc:EncryptionMethod Algorithm=\"").append(methodAndUri[i])
+                    .append("\"/><enc:CipherData><enc:CipherReference URI=\"").append(methodAndUri[i + 1])
+                    .append("\"/></enc:CipherData></enc:EncryptedData>");
+        }
+        return xml.append("</encryption>").toString();
+    }
+
+    // The phrase must be drawn with the book font itself: its embedded name, the advances of its
+    // glyphs and rendered ink all have to match the font that was obfuscated in the EPUB
+    private static void assertBookFontUsed(PDDocument doc, byte[] font, String phrase) throws IOException {
+        String text = new PDFTextStripper().getText(doc);
+        assertTrue(text.contains(phrase), text);
+        StringBuilder names = new StringBuilder();
+        float[] widths = {0};
+        float[] expected = {0};
+        List<TextPosition> seen = new ArrayList<>();
+        PDFTextStripper stripper = new PDFTextStripper() {
+            @Override
+            protected void processTextPosition(TextPosition t) {
+                seen.add(t);
+                super.processTextPosition(t);
+            }
+        };
+        stripper.getText(doc);
+        try (TrueTypeFont ttf = new TTFParser().parse(new RandomAccessReadBuffer(font))) {
+            for (TextPosition t : seen) {
+                widths[0] += t.getWidthDirAdj();
+                for (int cp : t.getUnicode().codePoints().toArray()) {
+                    expected[0] += ttf.getAdvanceWidth(ttf.getUnicodeCmapLookup().getGlyphId(cp))
+                            * t.getFontSizeInPt() / ttf.getUnitsPerEm();
+                }
+            }
+        }
+        for (PDPage page : doc.getPages()) {
+            for (COSName n : page.getResources().getFontNames()) {
+                names.append(page.getResources().getFont(n).getName()).append(' ');
+            }
+        }
+        assertTrue(names.toString().contains("ZedObf467"), names + " / " + text);
+        assertFalse(names.toString().contains("LiberationSans"), names.toString());
+        assertEquals(expected[0], widths[0], Math.max(2f, expected[0] * 0.02f),
+                "glyph widths " + widths[0] + " vs " + expected[0] + " / " + names);
+        BufferedImage img = new org.apache.pdfbox.rendering.PDFRenderer(doc).renderImage(0, 0.5f);
+        long ink = 0;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                if ((img.getRGB(x, y) & 0xFFFFFF) != 0xFFFFFF) {
+                    ink++;
+                }
+            }
+        }
+        assertTrue(ink > 100, "rendered ink " + ink);
+    }
+
     @Test
     void obfuscatedFontsAreReadBack() throws IOException {
-        byte[] font;
-        try (var in = PDDocument.class.getResourceAsStream("/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {
-            font = in.readAllBytes();
-        }
-        String uid = "urn:uuid:0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
-        byte[] chapter = utf8("<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><style>"
-                + "@font-face{font-family:'ZedObf';src:url(f.ttf)} p{font-family:'ZedObf',serif}</style></head>"
-                + "<body><p>Obfuscated quick brown fox</p></body></html>");
-        byte[][] keys = {sha1(uid), java.util.HexFormat.of().parseHex("0f1e2d3c4b5a69788796a5b4c3d2e1f0")};
-        String[] methods = {"http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"};
-        for (int k = 0; k < 2; k++) {
-            byte[] hidden = font.clone();
-            for (int i = 0; i < (k == 0 ? 1040 : 1024); i++) {
-                hidden[i] ^= keys[k][i % keys[k].length];
+        byte[] font = TestFonts.renamed("ZedObf467");
+        String uuid = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
+        String uid = "urn:uuid:" + uuid;
+        String phrase = "Obfuscated quick brown fox 467";
+        byte[] chapter = utf8("<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
+                + "<link rel=\"stylesheet\" href=\"styles/s.css\"/></head><body><p class=\"x\">" + phrase
+                + "</p></body></html>");
+        byte[] css = utf8("@font-face{font-family:'ZedObf467';src:url(../fonts/f.ttf)}"
+                + " .x{font-family:'ZedObf467',serif}");
+        String manifest = "<item id=\"f\" href=\"fonts/f.ttf\" media-type=\"application/vnd.ms-opentype\"/>"
+                + "<item id=\"css\" href=\"styles/s.css\" media-type=\"text/css\"/>";
+        String[][] cases = {{IDPF, uid}, {ADOBE, uid}, {ADOBE, uuid}};
+        for (int k = 0; k < cases.length; k++) {
+            Map<String, byte[]> extra = new LinkedHashMap<>();
+            extra.put("OEBPS/styles/s.css", css);
+            extra.put("OEBPS/fonts/f.ttf", obfuscated(font, cases[k][0], cases[k][1]));
+            extra.put("META-INF/encryption.xml", utf8(encryptionXml(cases[k][0], "OEBPS/fonts/f.ttf")));
+            Path out = dir.resolve("font" + k + ".pdf");
+            OfficeToPdf.convert(epub("font" + k + ".epub", single(chapter, cases[k][1], extra, manifest)), out,
+                    OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+            try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+                assertBookFontUsed(doc, font, phrase);
             }
-            String encryption = "<?xml version=\"1.0\"?><encryption xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\" "
-                    + "xmlns:enc=\"http://www.w3.org/2001/04/xmlenc#\"><enc:EncryptedData><enc:EncryptionMethod Algorithm=\""
-                    + methods[k] + "\"/><enc:CipherData><enc:CipherReference URI=\"OEBPS/f.ttf\"/></enc:CipherData>"
-                    + "</enc:EncryptedData></encryption>";
-            String text = converted("font" + k, single(chapter, uid, Map.of("OEBPS/f.ttf", hidden,
-                    "META-INF/encryption.xml", utf8(encryption)),
-                    "<item id=\"f\" href=\"f.ttf\" media-type=\"application/vnd.ms-opentype\"/>"));
-            assertTrue(text.contains("Obfuscated quick brown fox"), text);
-            assertTrue(text.substring(text.indexOf("FONTS")).contains("LiberationSans"), text);
+        }
+    }
+
+    @Test
+    void deobfuscationTouchesOnlyListedEntries() throws IOException {
+        byte[] font = TestFonts.renamed("ZedObf467");
+        String uid = "urn:uuid:0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
+        byte[] chapter = utf8("<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\">"
+                + "<body><p>Plain and hidden</p></body></html>");
+        Map<String, byte[]> extra = new LinkedHashMap<>();
+        extra.put("OEBPS/fonts/plain.ttf", font);
+        extra.put("OEBPS/fonts/hidden.ttf", obfuscated(font, IDPF, uid));
+        extra.put("META-INF/encryption.xml", utf8(encryptionXml(IDPF, "OEBPS/fonts/hidden.ttf")));
+        Map<String, byte[]> book = single(chapter, uid, extra,
+                "<item id=\"p\" href=\"fonts/plain.ttf\" media-type=\"application/vnd.ms-opentype\"/>"
+                        + "<item id=\"h\" href=\"fonts/hidden.ttf\" media-type=\"application/vnd.ms-opentype\"/>");
+        Path in = epub("listed.epub", book);
+        try (HtmlPackage pkg = HtmlPackage.open(in)) {
+            HtmlAssets assets = EpubBook.fonts(pkg);
+            assertTrue(Arrays.equals(font, assets.read("OEBPS/fonts/hidden.ttf")),
+                    "listed entry is deobfuscated");
+            assertTrue(Arrays.equals(font, assets.read("OEBPS/fonts/plain.ttf")),
+                    "unlisted entry passes through untouched");
+            assertTrue(Arrays.equals(pkg.read("OEBPS/c1.xhtml"), assets.read("OEBPS/c1.xhtml")),
+                    "chapters pass through untouched");
+        }
+    }
+
+    @Test
+    void synthFontObfuscationTrio() throws IOException {
+        byte[] input;
+        byte[] golden;
+        try (InputStream in = getClass().getResourceAsStream("/synth/font-obfuscation/input.epub")) {
+            assertTrue(in != null, "synth/font-obfuscation/input.epub missing");
+            input = in.readAllBytes();
+        }
+        try (InputStream in = getClass().getResourceAsStream("/synth/font-obfuscation/output.pdf")) {
+            assertTrue(in != null, "synth/font-obfuscation/output.pdf missing");
+            golden = in.readAllBytes();
+        }
+        byte[] font = TestFonts.renamed("ZedObf467");
+        ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+        try (InputStream in = new java.io.ByteArrayInputStream(input)) {
+            OfficeToPdf.convert(in, OfficeToPdf.Format.EPUB, pdf,
+                    OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        }
+        try (PDDocument doc = Loader.loadPDF(pdf.toByteArray())) {
+            assertBookFontUsed(doc, font, "Idpf phrase drawn by the book font");
+        }
+        try (PDDocument doc = Loader.loadPDF(golden)) {
+            assertBookFontUsed(doc, font, "Idpf phrase drawn by the book font");
+            assertTrue(new PDFTextStripper().getText(doc).contains("Adobe phrase drawn by the book font"));
         }
     }
 

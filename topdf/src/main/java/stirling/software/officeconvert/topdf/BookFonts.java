@@ -1,11 +1,10 @@
 package stirling.software.officeconvert.topdf;
 
 import java.io.IOException;
-import java.util.List;
 import java.util.Map;
-import java.util.SortedSet;
 
 import stirling.software.officeconvert.topdf.OfficeToPdf.Options;
+import stirling.software.officeconvert.topdf.font.FontFace;
 import stirling.software.officeconvert.topdf.font.FontLibrary;
 import stirling.software.officeconvert.topdf.font.FontSet;
 
@@ -28,13 +27,13 @@ final class BookFonts {
             if (data == null || data.length > FontSet.MAX_FONT_BYTES || total + data.length > MAX_TOTAL_BYTES) {
                 continue;
             }
-            SortedSet<String> families = FontLibrary.of(List.of()).withFonts(List.of(data)).families();
-            if (families.isEmpty()) {
+            FontFace font = FontLibrary.documentFont(data);
+            if (font == null) {
                 continue;
             }
             total += data.length;
             set.font(data);
-            String family = families.first();
+            String family = font.family();
             if (!family.equalsIgnoreCase(face.getKey())) {
                 set.substitute(face.getKey(), family);
             }
