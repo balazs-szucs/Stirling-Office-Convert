@@ -1,0 +1,4 @@
+The Src Image Book
+Src Image Chapter
+Body text before the named picture FD338SRC.
+Body text after the named picture.

@@ -132,8 +132,18 @@ final class MobiBook {
         if (first < 0 || !reference.startsWith("images/")) {
             return -1;
         }
+        // MOBI6 producers also name a picture by file, images/00002.png, where the
+        // record is chosen by the number and the record's own bytes say its type
+        String tail = reference.substring(7);
+        int end = 0;
+        while (end < tail.length() && Character.isDigit(tail.charAt(end))) {
+            end++;
+        }
+        if (end == 0 || end < tail.length() && tail.charAt(end) != '.') {
+            return -1;
+        }
         try {
-            int n = Integer.parseInt(reference.substring(7));
+            int n = Integer.parseInt(tail.substring(0, end));
             return n < 1 ? -1 : first + n - 1;
         } catch (NumberFormatException e) {
             return -1;

@@ -155,6 +155,81 @@ class EbookToPdfTest {
         assertTrue(html.contains("text-indent:20pt"), html);
     }
 
+    // A MOBI6 picture named by file, images/00002.png, instead of by recindex:
+    // the record is chosen by the number, as Calibre's MOBI reader chooses it.
+    private static byte[] srcImageMobi() throws IOException {
+        String text = "<html><body><h1>Src Image Chapter</h1>"
+                + "<p>Body text before the named picture FD338SRC.</p>"
+                + "<p><img src=\"images/00002.png\"></p>"
+                + "<p>Body text after the named picture.</p></body></html>";
+        byte[] bytes = utf8(text);
+        List<byte[]> chunks = MobiWriter.chunks(bytes);
+        MobiWriter w = MobiWriter.create();
+        for (byte[] c : chunks) {
+            w.add(MobiWriter.withTrailing(MobiWriter.palmDoc(c)));
+        }
+        w.add(new byte[] {0, 0});
+        int firstImage = w.add(png(Color.RED));
+        w.add(png(Color.BLUE));
+        w.add(new byte[] {'F', 'L', 'I', 'S'});
+        byte[] exth = MobiWriter.exth(MobiHeader.EXTH_AUTHOR, "A. Writer", MobiHeader.EXTH_TITLE,
+                "The Src Image Book", MobiHeader.EXTH_COVER, 0);
+        w.records.set(0, MobiWriter.header(MobiHeader.PALMDOC, bytes.length, chunks.size(), 0, 6, firstImage, -1, 0,
+                3, -1, 0, -1, -1, exth));
+        return w.build("BOOKMOBI");
+    }
+
+    @Test
+    void mobiNamedPictureFilesResolveByNumber() throws IOException {
+        Path in = write("named-picture.mobi", srcImageMobi());
+        Ebook book = MobiBook.read(in);
+        assertArrayEquals(png(Color.BLUE), book.assets().read("images/00002.png"));
+        assertArrayEquals(png(Color.BLUE), book.assets().read("images/2"));
+        Converted c = convert(in);
+        assertTrue(c.text().contains("FD338SRC"), c.text());
+        assertEquals("The Src Image Book", c.title());
+        assertEquals(List.of(1, 1), c.images(), c.text());
+    }
+
+    @Test
+    void pictureReferencesKeepTheirNumberOnlyShape() {
+        assertEquals(11, MobiBook.picture("images/00002.png", 10));
+        assertEquals(11, MobiBook.picture("images/2", 10));
+        assertEquals(10, MobiBook.picture("images/00001.jpg", 10));
+        assertEquals(-1, MobiBook.picture("images/00002x.png", 10));
+        assertEquals(-1, MobiBook.picture("images/.png", 10));
+        assertEquals(-1, MobiBook.picture("images/0.png", 10));
+        assertEquals(-1, MobiBook.picture("images/999999999999.png", 10));
+        assertEquals(-1, MobiBook.picture("flows/2.css", 10));
+    }
+
+    private static Path synthMobiInputDir() {
+        Path dir = Path.of("").toAbsolutePath();
+        for (int i = 0; i < 6 && dir != null; i++, dir = dir.getParent()) {
+            Path candidate = dir.resolve("core/src/test/resources/synth/mobi-input");
+            if (Files.exists(candidate.resolve("input.mobi"))) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    @Test
+    void trioFixtureMatchesTheCheckedInMobi() throws IOException {
+        Path trio = synthMobiInputDir();
+        assertTrue(trio != null, "core/src/test/resources/synth/mobi-input/input.mobi not found from "
+                + Path.of("").toAbsolutePath());
+        assertArrayEquals(srcImageMobi(), Files.readAllBytes(trio.resolve("input.mobi")));
+        Converted c = convert(trio.resolve("input.mobi"));
+        for (String line : Files.readString(trio.resolve("expected.txt")).lines().toList()) {
+            String expected = line.strip();
+            if (!expected.isEmpty()) {
+                assertTrue(c.text().contains(expected) || expected.equals(c.title()), expected + " in " + c.text());
+            }
+        }
+        assertEquals(List.of(1, 1), c.images());
+    }
+
     @Test
     void missingPalmDocRecordsOrTextCannotReturnPartialBooks() throws IOException {
         byte[] text = utf8("Only the first text chunk remains.");
