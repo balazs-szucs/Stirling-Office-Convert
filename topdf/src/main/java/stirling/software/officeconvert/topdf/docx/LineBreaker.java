@@ -2,6 +2,7 @@ package stirling.software.officeconvert.topdf.docx;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import stirling.software.officeconvert.topdf.io.OfficeZip;
 
@@ -774,10 +775,7 @@ final class LineBreaker {
         for (Line.Slice s : word) {
             if (s.item.kind == Item.Kind.TEXT) {
                 String t = s.text();
-                int dot = t.indexOf('.');
-                if (dot < 0) {
-                    dot = t.indexOf(',');
-                }
+                int dot = decimalIndex(t, s.item.look == null ? null : s.item.look.lang());
                 if (dot >= 0) {
                     g.decimal = acc + s.item.width(s.from, s.from + dot);
                     return;
@@ -785,6 +783,21 @@ final class LineBreaker {
             }
             acc += s.w;
         }
+    }
+
+    private static int decimalIndex(String t, String lang) {
+        if (lang == null || lang.isBlank()) {
+            // No language to pick a separator from: keep the old fallback and align on
+            // a full stop if there is one, else on a comma
+            int dot = t.indexOf('.');
+            return dot >= 0 ? dot : t.indexOf(',');
+        }
+        Locale locale = Locale.forLanguageTag(lang.trim().replace('_', '-'));
+        if (locale.getLanguage().isEmpty()) {
+            int dot = t.indexOf('.');
+            return dot >= 0 ? dot : t.indexOf(',');
+        }
+        return t.indexOf(new java.text.DecimalFormatSymbols(locale).getDecimalSeparator());
     }
 
     private static float close(Group g, Line line) {

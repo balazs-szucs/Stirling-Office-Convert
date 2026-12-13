@@ -91,6 +91,10 @@ final class FieldValues {
     }
 
     String text(List<String> args) {
+        return text(args, null);
+    }
+
+    String text(List<String> args, String lang) {
         if (args.isEmpty()) {
             return null;
         }
@@ -107,7 +111,7 @@ final class FieldValues {
                     yield saved != null ? saved : time(core.get("created"));
                 }
             };
-            String date = DatePicture.text(kind, args, t);
+            String date = DatePicture.text(kind, args, t, lang);
             return date == null ? null : FieldCase.apply(date, args);
         }
         String value = switch (kind) {

@@ -29,7 +29,15 @@ final class Shading {
             }
             Color back = fill == null ? Color.WHITE : fill;
             Color fore = pattern == null ? Color.BLACK : pattern;
-            float p = Math.max(0, Math.min(100, pct)) / 100f;
+            // pct12, pct37, pct62 and pct87 are eighths: 12.5%, 37.5%, 62.5% and 87.5%
+            float percent = switch (pct) {
+                case 12 -> 12.5f;
+                case 37 -> 37.5f;
+                case 62 -> 62.5f;
+                case 87 -> 87.5f;
+                default -> pct.floatValue();
+            };
+            float p = Math.max(0, Math.min(100, percent)) / 100f;
             return new Color(mix(back.getRed(), fore.getRed(), p), mix(back.getGreen(), fore.getGreen(), p),
                     mix(back.getBlue(), fore.getBlue(), p));
         }

@@ -1,7 +1,10 @@
 package stirling.software.officeconvert.topdf.field;
 
 import java.time.DateTimeException;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.Month;
+import java.time.format.TextStyle;
 import java.util.List;
 import java.util.Locale;
 
@@ -25,6 +28,10 @@ public final class DatePicture {
     }
 
     public static String text(String kind, List<String> args, int[] t) {
+        return text(kind, args, t, null);
+    }
+
+    public static String text(String kind, List<String> args, int[] t, String lang) {
         if (!valid(t)) {
             return null;
         }
@@ -36,7 +43,16 @@ public final class DatePicture {
                 default -> "M/d/yyyy h:mm:ss AM/PM";
             };
         }
-        return format(picture.length() > MAX_PICTURE ? picture.substring(0, MAX_PICTURE) : picture, t);
+        return format(picture.length() > MAX_PICTURE ? picture.substring(0, MAX_PICTURE) : picture, t,
+                localeFor(lang));
+    }
+
+    private static Locale localeFor(String lang) {
+        if (lang == null || lang.isBlank()) {
+            return null;
+        }
+        Locale locale = Locale.forLanguageTag(lang.trim().replace('_', '-'));
+        return locale.getLanguage().isEmpty() ? null : locale;
     }
 
     public static boolean valid(int[] t) {
@@ -54,6 +70,10 @@ public final class DatePicture {
     }
 
     public static String format(String p, int[] t) {
+        return format(p, t, null);
+    }
+
+    private static String format(String p, int[] t, Locale locale) {
         StringBuilder out = new StringBuilder();
         int i = 0;
         while (i < p.length()) {
@@ -79,12 +99,13 @@ public final class DatePicture {
             }
             switch (c) {
                 case 'y', 'Y' -> out.append(n <= 2 ? two(t[0] % 100) : Integer.toString(t[0]));
-                case 'M' -> out.append(n >= 4 ? MONTHS[t[1] - 1] : n == 3 ? MONTHS[t[1] - 1].substring(0, 3)
-                        : n == 2 ? two(t[1]) : Integer.toString(t[1]));
+                case 'M' -> out.append(n >= 4 ? monthName(t[1], locale, true)
+                        : n == 3 ? monthName(t[1], locale, false) : n == 2 ? two(t[1])
+                                : Integer.toString(t[1]));
                 case 'd', 'D' -> {
-                    String day = DAYS[dayOfWeek(t[0], t[1], t[2])];
-                    out.append(n >= 4 ? day : n == 3 ? day.substring(0, 3) : n == 2 ? two(t[2])
-                            : Integer.toString(t[2]));
+                    String day = dayName(t[0], t[1], t[2], locale, true);
+                    out.append(n >= 4 ? day : n == 3 ? dayName(t[0], t[1], t[2], locale, false)
+                            : n == 2 ? two(t[2]) : Integer.toString(t[2]));
                 }
                 case 'H' -> out.append(n >= 2 ? two(t[3]) : Integer.toString(t[3]));
                 case 'h' -> {
@@ -101,6 +122,23 @@ public final class DatePicture {
             i += n;
         }
         return out.toString();
+    }
+
+    private static String monthName(int month, Locale locale, boolean full) {
+        if (locale == null) {
+            String name = MONTHS[month - 1];
+            return full ? name : name.substring(0, 3);
+        }
+        return Month.of(month).getDisplayName(full ? TextStyle.FULL : TextStyle.SHORT, locale);
+    }
+
+    private static String dayName(int y, int m, int d, Locale locale, boolean full) {
+        int idx = dayOfWeek(y, m, d);
+        if (locale == null) {
+            String name = DAYS[idx];
+            return full ? name : name.substring(0, 3);
+        }
+        return DayOfWeek.of(idx + 1).getDisplayName(full ? TextStyle.FULL : TextStyle.SHORT, locale);
     }
 
     private static String two(int v) {

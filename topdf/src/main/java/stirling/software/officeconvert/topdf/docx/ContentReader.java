@@ -496,7 +496,7 @@ final class ContentReader {
         }
         Inline.Link inner = name.equals("HYPERLINK") ? fieldLink(instr) : null;
         if (k.child("w:r") == null && !inInstruction() && computedParentAllowsOutput()) {
-            String value = storedValue(instr);
+            String value = storedValue(instr, paraRun == null ? null : paraRun.lang);
             if (value != null) {
                 text(value, runProps(null, paraRun), out, link);
                 return;
@@ -520,8 +520,8 @@ final class ContentReader {
         MathReader.read(zone, out, rp, link, drawings.fonts(), r -> r == null ? rp : runProps(r, rp));
     }
 
-    private String storedValue(String instr) {
-        return pkg == null ? null : pkg.fieldValues().text(tokens(instr));
+    private String storedValue(String instr, String lang) {
+        return pkg == null ? null : pkg.fieldValues().text(tokens(instr), lang);
     }
 
     // A page field's format switch picks its number format; applying it is formatting, not execution
@@ -693,7 +693,7 @@ final class ContentReader {
                     } else if (!result && "AUTONUM".equals(f.name) && !inInstruction() && computedParentAllowsOutput()) {
                         text(++autonum + autonumSeparator(f.instr.toString()), f.rp, out, fieldLinkInScope(link));
                     } else if (!result && !f.computed && !inInstruction() && computedParentAllowsOutput()) {
-                        String value = storedValue(f.instr.toString());
+                        String value = storedValue(f.instr.toString(), f.rp == null ? null : f.rp.lang);
                         if (value != null) {
                             text(value, f.rp, out, fieldLinkInScope(link));
                         }
