@@ -152,6 +152,12 @@ final class ParaFlow {
             return;
         }
         if (p.sectionMark() && r.paginated()) {
+            // A mark paragraph shows nothing, but a bookmark in it still points at the end of its section
+            for (Inline in : p.items) {
+                if (in instanceof Inline.Bookmark b) {
+                    r.dest(b.name(), r.left() + p.pp.left(), r.y);
+                }
+            }
             if (r instanceof PageFlow pf && pf.breaksToNewPage()) {
                 // The space after the paragraph before it ends with the page and never makes a page of its own
                 r.lastAfter = after(p, next, r);
@@ -366,6 +372,13 @@ final class ParaFlow {
                 if (lb.restEmpty() && "page".equals(lastPlaced.breakType)) {
                     if (r instanceof PageFlow pf) {
                         pf.pageBreakTop();
+                    }
+                    // The bookmarks after the break open the new page, at the top the next paragraph starts from
+                    for (int i = lb.position(); i < pi.items.size(); i++) {
+                        Item it = pi.items.get(i);
+                        if (it.kind == Item.Kind.BOOKMARK && it.bookmark != null) {
+                            r.dest(it.bookmark, r.left() + lastPlaced.left, r.y);
+                        }
                     }
                     after = 0;
                     break;

@@ -15,7 +15,9 @@ import java.util.Calendar;
 import java.util.GregorianCalendar;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -24,15 +26,18 @@ import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.io.MemoryUsageSetting;
+import org.apache.pdfbox.pdmodel.PDDestinationNameTreeNode;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDDocumentCatalog;
 import org.apache.pdfbox.pdmodel.PDDocumentInformation;
+import org.apache.pdfbox.pdmodel.PDDocumentNameDictionary;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PageMode;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDBorderStyleDictionary;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
@@ -66,7 +71,9 @@ public final class PdfOutput implements Closeable {
 
     private final List<PdfCanvas> open = new ArrayList<>();
 
-    private final Map<String, Target> destinations = new HashMap<>();
+    private final Map<String, Target> destinations = new LinkedHashMap<>();
+
+    private Map<String, Target> destinationsByLowerCase;
 
     private final List<Link> links = new ArrayList<>();
 
@@ -179,7 +186,23 @@ public final class PdfOutput implements Closeable {
     public void destination(String name, int pageIndex, float x, float yTop) {
         Objects.requireNonNull(name, "name");
         checkWritable();
-        destinations.putIfAbsent(name, new Target(pageIndex, x, yTop));
+        if (destinations.putIfAbsent(name, new Target(pageIndex, x, yTop)) == null) {
+            destinationsByLowerCase = null;
+        }
+    }
+
+    // Word treats bookmark names as case-insensitive, so a link whose anchor differs only in case still lands
+    private Target findDestination(String name) {
+        Target target = destinations.get(name);
+        if (target != null || name == null) {
+            return target;
+        }
+        if (destinationsByLowerCase == null) {
+            destinationsByLowerCase = new HashMap<>();
+            destinations.forEach((key, value) -> destinationsByLowerCase.putIfAbsent(
+                    key.toLowerCase(Locale.ROOT), value));
+        }
+        return destinationsByLowerCase.get(name.toLowerCase(Locale.ROOT));
     }
 
     public int destinationPage(String name) {
@@ -239,6 +262,7 @@ public final class PdfOutput implements Closeable {
         }
         forms.write(document);
         writeOutline();
+        writeNamedDestinations();
         writeInfo();
         finished = true;
     }
@@ -315,7 +339,7 @@ public final class PdfOutput implements Closeable {
     }
 
     private PDPageXYZDestination resolve(Target target, String name) {
-        Target t = target != null ? target : destinations.get(name);
+        Target t = target != null ? target : findDestination(name);
         if (t == null || t.page() < 0 || t.page() >= document.getNumberOfPages()) {
             return null;
         }
@@ -326,6 +350,37 @@ public final class PdfOutput implements Closeable {
         dest.setTop(Math.round(page.getMediaBox().getHeight() - Math.max(0, t.yTop())));
         dest.setZoom(0);
         return dest;
+    }
+
+    // Bookmarks are registered under an internal "bm:" name; in the PDF they are named destinations under the
+    // bookmark's own name, hidden ones included, so other tools can find and jump to them. Destinations under
+    // other names are internal bookkeeping and stay out of the catalog.
+    private void writeNamedDestinations() {
+        Map<String, PDPageDestination> named = new LinkedHashMap<>();
+        destinations.forEach((key, target) -> {
+            if (!key.startsWith("bm:")) {
+                return;
+            }
+            String name = key.substring(3);
+            if (name.isBlank()) {
+                return;
+            }
+            PDPageXYZDestination dest = resolve(target, null);
+            if (dest != null) {
+                named.put(name, dest);
+            }
+        });
+        if (named.isEmpty()) {
+            return;
+        }
+        PDDocumentCatalog catalog = document.getDocumentCatalog();
+        PDDocumentNameDictionary names = catalog.getNames();
+        if (names == null) {
+            names = new PDDocumentNameDictionary(catalog);
+        }
+        PDDestinationNameTreeNode tree = new PDDestinationNameTreeNode();
+        tree.setNames(named);
+        names.setDests(tree);
     }
 
     private void writeOutline() {

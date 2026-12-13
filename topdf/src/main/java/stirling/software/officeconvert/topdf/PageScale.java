@@ -3,13 +3,17 @@ package stirling.software.officeconvert.topdf;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSString;
@@ -77,6 +81,7 @@ final class PageScale {
             if (outline != null) {
                 outlines(outline, zoom, 0);
             }
+            namedDestinations(doc.getDocumentCatalog().getCOSObject(), zoom);
             doc.save(out);
         }
     }
@@ -108,6 +113,43 @@ final class PageScale {
         for (var item : node.children()) {
             target(item.getDestination(), zoom);
             outlines(item, zoom, depth + 1);
+        }
+    }
+
+    // Named destinations point at a spot on a page too, in the catalog's name tree and its older /Dests dictionary
+    private static void namedDestinations(COSDictionary catalog, float zoom) throws IOException {
+        COSDictionary legacy = catalog.getCOSDictionary(COSName.DESTS);
+        if (legacy != null) {
+            for (COSBase value : legacy.getValues()) {
+                target(PDDestination.create(value), zoom);
+            }
+        }
+        COSDictionary names = catalog.getCOSDictionary(COSName.NAMES);
+        COSDictionary tree = names == null ? null : names.getCOSDictionary(COSName.DESTS);
+        Set<COSDictionary> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<COSDictionary> pending = new ArrayList<>();
+        if (tree != null) {
+            pending.add(tree);
+        }
+        while (!pending.isEmpty()) {
+            COSDictionary node = pending.remove(pending.size() - 1);
+            if (node == null || !seen.add(node)) {
+                continue;
+            }
+            COSArray values = node.getCOSArray(COSName.NAMES);
+            if (values != null) {
+                for (int i = 1; i < values.size(); i += 2) {
+                    target(PDDestination.create(values.getObject(i)), zoom);
+                }
+            }
+            COSArray kids = node.getCOSArray(COSName.KIDS);
+            if (kids != null) {
+                for (COSBase kid : kids) {
+                    if (kid instanceof COSDictionary dict) {
+                        pending.add(dict);
+                    }
+                }
+            }
         }
     }
 

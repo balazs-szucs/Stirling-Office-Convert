@@ -168,18 +168,35 @@ final class DocxPackage {
     private void readBody() throws IOException {
         ContentReader reader = new ContentReader(this, main);
         List<Block> pending = new ArrayList<>();
+        List<Inline.Bookmark> marks = new ArrayList<>();
         int[] breaks = new int[1];
         long most = XTree.bodyElements();
         long[] left = {most};
         try (InputStream in = zip.open(main)) {
             XEl outside = XTree.streamBody(in, left, e -> {
                 job.checkpoint();
+                // A bookmark start between body blocks points at the first line of the block after it
+                if (e.is("w:bookmarkStart")) {
+                    String name = e.attr("name");
+                    if (name != null && !name.isEmpty()) {
+                        marks.add(new Inline.Bookmark(name));
+                    }
+                    return;
+                }
+                if (e.is("w:bookmarkEnd")) {
+                    return;
+                }
                 if (e.is("w:sectPr")) {
+                    if (!marks.isEmpty()) {
+                        ContentReader.attach(pending, 0, marks, false);
+                        marks.clear();
+                    }
                     sections.add(new Section(SectionProps.parse(e), ContentReader.joinMarks(pending)));
                     pending.clear();
                     return;
                 }
                 if (pastPageLimit(breaks[0], job.maxPages())) {
+                    marks.clear();
                     job.truncate();
                     XEl mark = pending.isEmpty() ? null : sectionMark(e);
                     if (mark != null) {
@@ -191,6 +208,9 @@ final class DocxPackage {
                 breaks[0] += pageBreaks(e);
                 List<Block> added = new ArrayList<>();
                 reader.block(e, added, null);
+                if (!marks.isEmpty() && ContentReader.attach(added, 0, marks, true)) {
+                    marks.clear();
+                }
                 for (Block b : added) {
                     pending.add(b);
                     if (b instanceof Para p && p.section != null) {
@@ -207,6 +227,12 @@ final class DocxPackage {
             if (bg != null && settings.displayBackgroundShape && !"auto".equals(bg.attr("color"))) {
                 pageColor = Colors.attribute(bg, theme);
             }
+        }
+        if (!marks.isEmpty()) {
+            if (!ContentReader.attach(pending, 0, marks, false) && !sections.isEmpty()) {
+                ContentReader.attach(sections.get(sections.size() - 1).blocks(), 0, marks, false);
+            }
+            marks.clear();
         }
         if (sections.isEmpty()) {
             sections.add(new Section(new SectionProps(), ContentReader.joinMarks(pending)));

@@ -39,6 +39,10 @@ abstract class Region {
 
     abstract void place(Strip s, float x, float y, float gap);
 
+    // A bookmark with no line of its own, such as one right after a page break, still needs its destination
+    void dest(String name, float x, float yTop) {
+    }
+
     abstract void newFrame(boolean page, boolean hard);
 
     abstract List<Object> anchor(Drawing d, Para p, float paraX, float paraTop);

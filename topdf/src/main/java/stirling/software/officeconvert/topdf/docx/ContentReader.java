@@ -2,6 +2,7 @@ package stirling.software.officeconvert.topdf.docx;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
@@ -65,13 +66,128 @@ final class ContentReader {
             return out;
         }
         try {
-            for (XEl k : container.kids) {
+            List<Inline.Bookmark> pending = new ArrayList<>();
+            for (XEl k : expanded(container.kids)) {
+                if (k.is("w:bookmarkStart")) {
+                    String name = k.attr("name");
+                    if (name != null && !name.isEmpty()) {
+                        pending.add(new Inline.Bookmark(name));
+                    }
+                    continue;
+                }
+                if (k.is("w:bookmarkEnd")) {
+                    continue;
+                }
+                int before = out.size();
                 block(k, out, layer);
+                if (!pending.isEmpty() && attach(out, before, pending, true)) {
+                    pending.clear();
+                }
+            }
+            if (!pending.isEmpty() && !attach(out, 0, pending, false)) {
+                out.add(bookmarkPara(pending, layer));
             }
         } finally {
             depth--;
         }
         return joinMarks(out);
+    }
+
+    // Block-level wrappers hold their blocks directly, so a bookmark start among them belongs to the block after it
+    private static List<XEl> expanded(List<XEl> kids) {
+        List<XEl> out = new ArrayList<>(kids.size());
+        List<XEl> stack = new ArrayList<>(kids);
+        Collections.reverse(stack);
+        while (!stack.isEmpty()) {
+            XEl k = stack.remove(stack.size() - 1);
+            List<XEl> inner = switch (k.name) {
+                case "w:sdt" -> {
+                    XEl content = k.child("w:sdtContent");
+                    yield content == null ? List.of() : content.kids;
+                }
+                case "w:customXml", "w:ins", "w:moveTo", "w:smartTag" -> k.kids;
+                default -> null;
+            };
+            if (inner == null) {
+                out.add(k);
+            } else {
+                for (int i = inner.size() - 1; i >= 0; i--) {
+                    stack.add(inner.get(i));
+                }
+            }
+        }
+        return out;
+    }
+
+    // A bookmark start between blocks points at the first line of the block after it, or at the last line
+    // of the blocks before it when nothing follows in this container
+    static boolean attach(List<Block> blocks, int from, List<Inline.Bookmark> pending, boolean first) {
+        if (first) {
+            for (int i = from; i < blocks.size(); i++) {
+                Para p = firstPara(blocks.get(i));
+                if (p != null) {
+                    p.items.addAll(0, pending);
+                    return true;
+                }
+            }
+        } else {
+            for (int i = blocks.size() - 1; i >= from; i--) {
+                Para p = lastPara(blocks.get(i));
+                if (p != null) {
+                    p.items.addAll(pending);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static Para firstPara(Block b) {
+        if (b instanceof Para p) {
+            return p;
+        }
+        if (b instanceof TableBlock t) {
+            for (TableBlock.Row row : t.rows) {
+                for (TableBlock.Cell cell : row.cells) {
+                    for (Block inner : cell.blocks) {
+                        Para p = firstPara(inner);
+                        if (p != null) {
+                            return p;
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Para lastPara(Block b) {
+        if (b instanceof Para p) {
+            return p;
+        }
+        if (b instanceof TableBlock t) {
+            for (int i = t.rows.size() - 1; i >= 0; i--) {
+                List<TableBlock.Cell> cells = t.rows.get(i).cells;
+                for (int j = cells.size() - 1; j >= 0; j--) {
+                    List<Block> blocks = cells.get(j).blocks;
+                    for (int k = blocks.size() - 1; k >= 0; k--) {
+                        Para p = lastPara(blocks.get(k));
+                        if (p != null) {
+                            return p;
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private Para bookmarkPara(List<Inline.Bookmark> pending, Layer layer) {
+        List<XEl> kids = new ArrayList<>(pending.size());
+        for (Inline.Bookmark b : pending) {
+            kids.add(new XEl("w:bookmarkStart", new String[] {"name", b.name()}, List.of(), null));
+        }
+        return paragraph(new XEl("w:p", new String[0], kids, null), layer);
     }
 
     // A deleted or hidden paragraph mark runs the paragraph into the next one, as Word's final view shows it
@@ -118,18 +234,37 @@ final class ContentReader {
             case "w:sdt" -> {
                 XEl content = e.child("w:sdtContent");
                 if (content != null) {
-                    for (XEl k : content.kids) {
-                        block(k, out, layer);
-                    }
+                    wrapped(content.kids, out, layer);
                 }
             }
-            case "w:customXml", "w:ins", "w:moveTo", "w:smartTag" -> {
-                for (XEl k : e.kids) {
-                    block(k, out, layer);
-                }
-            }
+            case "w:customXml", "w:ins", "w:moveTo", "w:smartTag" -> wrapped(e.kids, out, layer);
             default -> {
             }
+        }
+    }
+
+    // The blocks inside a wrapper, with a bookmark start among them pointing at the block that follows it
+    private void wrapped(List<XEl> kids, List<Block> out, Layer layer) {
+        List<Inline.Bookmark> pending = new ArrayList<>();
+        for (XEl k : kids) {
+            if (k.is("w:bookmarkStart")) {
+                String name = k.attr("name");
+                if (name != null && !name.isEmpty()) {
+                    pending.add(new Inline.Bookmark(name));
+                }
+                continue;
+            }
+            if (k.is("w:bookmarkEnd")) {
+                continue;
+            }
+            int before = out.size();
+            block(k, out, layer);
+            if (!pending.isEmpty() && attach(out, before, pending, true)) {
+                pending.clear();
+            }
+        }
+        if (!pending.isEmpty()) {
+            attach(out, 0, pending, false);
         }
     }
 
@@ -471,8 +606,16 @@ final class ContentReader {
         return c != null && Ooxml.flag(c.attr("m:val", c.attr("val")), true);
     }
 
+    // Some producers write an anchor as a fragment, with a leading '#'; bookmark names never start with one
+    private static String anchor(String anchor) {
+        if (anchor != null && anchor.startsWith("#")) {
+            anchor = anchor.substring(1);
+        }
+        return anchor == null || anchor.isEmpty() ? null : anchor;
+    }
+
     private Inline.Link hyperlink(XEl k) {
-        String anchor = k.attr("anchor");
+        String anchor = anchor(k.attr("anchor"));
         String id = k.attr("r:id");
         String url = null;
         if (id != null) {
@@ -574,7 +717,7 @@ final class ContentReader {
         for (int i = 0; i < tokens.size(); i++) {
             String t = tokens.get(i);
             if (t.equalsIgnoreCase("\\l") && i + 1 < tokens.size()) {
-                anchor = tokens.get(++i);
+                anchor = anchor(tokens.get(++i));
             } else if (t.startsWith("\\")) {
                 if (t.length() == 2 && "otm".indexOf(Character.toLowerCase(t.charAt(1))) >= 0 && i + 1 < tokens.size()) {
                     i++;

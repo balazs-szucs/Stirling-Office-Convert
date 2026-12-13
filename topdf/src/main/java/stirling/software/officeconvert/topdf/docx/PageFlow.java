@@ -893,6 +893,14 @@ final class PageFlow extends Region {
         return soft;
     }
 
+    // Destinations are not content: they ride with the page's decoration so they move no frame and leave no strip
+    @Override
+    void dest(String name, float x, float yTop) {
+        if (page != null) {
+            page.decor.add(new Op.Dest(name, x, yTop));
+        }
+    }
+
     @Override
     void place(Strip s, float x, float atY, float gap) {
         page.placed.add(new Placed(s, x, atY, col, sectionIndex, gap));
