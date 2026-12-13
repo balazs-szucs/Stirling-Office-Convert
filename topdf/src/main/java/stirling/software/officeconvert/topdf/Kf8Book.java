@@ -241,14 +241,21 @@ final class Kf8Book {
 
     private static String page(String html, List<Fragment> fragments, List<byte[]> parts, List<Long> starts,
             Map<Integer, PartAnchors> anchors) {
-        Matcher m = POS.matcher(html);
-        StringBuilder out = new StringBuilder(html.length());
-        while (m.find() && !Thread.currentThread().isInterrupted()) {
-            m.appendReplacement(out, Matcher.quoteReplacement(target(base32(m.group(1)), base32(m.group(2)),
-                    fragments, parts, starts, anchors)));
+        String replaced = html;
+        if (MobiBook.containsIgnoreCase(html, "kindle:pos:fid:")) {
+            Matcher m = POS.matcher(html);
+            StringBuilder out = new StringBuilder(html.length());
+            while (m.find() && !Thread.currentThread().isInterrupted()) {
+                m.appendReplacement(out, Matcher.quoteReplacement(target(base32(m.group(1)), base32(m.group(2)),
+                        fragments, parts, starts, anchors)));
+            }
+            m.appendTail(out);
+            replaced = out.toString();
         }
-        m.appendTail(out);
-        String s = resourcesIn(out.toString());
+        String s = resourcesIn(replaced);
+        if (!MobiBook.containsIgnoreCase(s, "aid")) {
+            return s;
+        }
         Matcher a = AID.matcher(s);
         StringBuilder ids = new StringBuilder(s.length());
         while (a.find()) {
@@ -267,13 +274,20 @@ final class Kf8Book {
     }
 
     private static String resourcesIn(String s) {
-        Matcher e = EMBED.matcher(s);
-        StringBuilder out = new StringBuilder(s.length());
-        while (e.find()) {
-            e.appendReplacement(out, "/images/" + base32(e.group(1)));
+        String out = s;
+        if (MobiBook.containsIgnoreCase(s, "kindle:embed:")) {
+            Matcher e = EMBED.matcher(s);
+            StringBuilder built = new StringBuilder(s.length());
+            while (e.find()) {
+                e.appendReplacement(built, "/images/" + base32(e.group(1)));
+            }
+            e.appendTail(built);
+            out = built.toString();
         }
-        e.appendTail(out);
-        Matcher f = FLOW.matcher(out.toString());
+        if (!MobiBook.containsIgnoreCase(out, "kindle:flow:")) {
+            return out;
+        }
+        Matcher f = FLOW.matcher(out);
         StringBuilder flows = new StringBuilder(out.length());
         while (f.find()) {
             String mime = f.group(2) == null ? "" : f.group(2);
@@ -322,11 +336,42 @@ final class Kf8Book {
         }
     }
 
-    private record PartAnchors(String block, Anchors ids, Anchors names, Anchors aids) {
+    // Anchor scans are built on first use: most lookups stop at ids, so the name and aid
+    // scans of a part are usually wasted work (reads run on one thread, so no locking)
+    private static final class PartAnchors {
+
+        private final String block;
+        private Anchors byId;
+        private Anchors byName;
+        private Anchors byAid;
+
+        private PartAnchors(String block) {
+            this.block = block;
+        }
 
         static PartAnchors of(byte[] part) {
-            String block = new String(part, StandardCharsets.ISO_8859_1);
-            return new PartAnchors(block, Anchors.of(block, ID), Anchors.of(block, NAME), Anchors.of(block, AID_TARGET));
+            return new PartAnchors(new String(part, StandardCharsets.ISO_8859_1));
+        }
+
+        private Anchors ids() {
+            if (byId == null) {
+                byId = Anchors.of(block, ID);
+            }
+            return byId;
+        }
+
+        private Anchors names() {
+            if (byName == null) {
+                byName = Anchors.of(block, NAME);
+            }
+            return byName;
+        }
+
+        private Anchors aids() {
+            if (byAid == null) {
+                byAid = Anchors.of(block, AID_TARGET);
+            }
+            return byAid;
         }
 
         String idBefore(int at) {
@@ -336,12 +381,12 @@ final class Kf8Book {
             if (gt >= 0 && (lt == at || lt < 0 || gt < lt)) {
                 end = gt + 1;
             }
-            String id = ids.lastBefore(end);
+            String id = ids().lastBefore(end);
             if (id == null) {
-                id = names.lastBefore(end);
+                id = names().lastBefore(end);
             }
             if (id == null) {
-                String aid = aids.lastBefore(end);
+                String aid = aids().lastBefore(end);
                 id = aid == null ? null : "aid-" + aid;
             }
             return id == null ? null : new String(id.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);

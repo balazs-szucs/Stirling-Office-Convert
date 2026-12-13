@@ -268,23 +268,36 @@ final class MobiBook {
         anchored.append(raw, from, raw.length());
         String s = new String(anchored.toString().getBytes(StandardCharsets.ISO_8859_1), charset);
         s = withoutGuides(s);
-        s = PAGE_BREAK.matcher(s).replaceAll("<div style=\"page-break-before:always\"></div>");
-        s = MBP.matcher(s).replaceAll("");
-        s = BREAK_END.matcher(s).replaceAll("");
-        s = LINK.matcher(s).replaceAll("$1href=\"#filepos$2\"");
-        s = OTHER_RECINDEX.matcher(s).replaceAll("");
-        s = RECINDEX.matcher(s).replaceAll("src=\"images/$1\"");
+        if (containsIgnoreCase(s, "<mbp:pagebreak")) {
+            s = PAGE_BREAK.matcher(s).replaceAll("<div style=\"page-break-before:always\"></div>");
+        }
+        if (containsIgnoreCase(s, "mbp:")) {
+            s = MBP.matcher(s).replaceAll("");
+        }
+        if (containsIgnoreCase(s, "</br")) {
+            s = BREAK_END.matcher(s).replaceAll("");
+        }
+        if (containsIgnoreCase(s, "filepos")) {
+            s = LINK.matcher(s).replaceAll("$1href=\"#filepos$2\"");
+        }
+        if (containsIgnoreCase(s, "recindex")) {
+            s = OTHER_RECINDEX.matcher(s).replaceAll("");
+            s = RECINDEX.matcher(s).replaceAll("src=\"images/$1\"");
+        }
         return BASE_STYLE + paragraphSizes(fontSizes(s));
     }
 
     private static String fontSizes(String s) {
+        if (!containsIgnoreCase(s, "<font")) {
+            return s;
+        }
         Matcher m = FONT_SIZE.matcher(s);
         StringBuilder out = new StringBuilder(s.length());
         while (m.find()) {
             String size = m.group(2);
             int n = size.startsWith("+") || size.startsWith("-") ? 3 + Integer.parseInt(size) : Integer.parseInt(size);
             String attrs = m.group(1) + m.group(3);
-            String replacement = attrs.toLowerCase(Locale.ROOT).contains("style") ? m.group(0)
+            String replacement = containsIgnoreCase(attrs, "style") ? m.group(0)
                     : "<font" + attrs + " style=\"font-size:" + FONT_SIZES[Math.max(1, Math.min(7, n)) - 1] + "\">";
             m.appendReplacement(out, Matcher.quoteReplacement(replacement));
         }
@@ -293,6 +306,9 @@ final class MobiBook {
     }
 
     private static String withoutGuides(String s) {
+        if (!containsIgnoreCase(s, "<guide")) {
+            return s;
+        }
         Matcher start = GUIDE_START.matcher(s);
         Matcher end = GUIDE_END.matcher(s);
         StringBuilder out = new StringBuilder(s.length());
@@ -311,22 +327,58 @@ final class MobiBook {
             String attrs = m.group(2);
             Matcher size = SIZE.matcher(attrs);
             StringBuilder style = new StringBuilder();
+            StringBuilder stripped = null;
+            int last = 0;
             while (size.find()) {
                 String value = size.group(2);
-                if (!value.matches(".*[a-z%]$")) {
+                char unit = value.charAt(value.length() - 1);
+                if (!((unit >= 'a' && unit <= 'z') || unit == '%')) {
                     value += "px";
                 }
                 style.append(size.group(1).equalsIgnoreCase("width") ? "text-indent:" : "margin-top:").append(value)
                         .append(';');
+                if (stripped == null) {
+                    stripped = new StringBuilder(attrs.length());
+                }
+                stripped.append(attrs, last, size.start());
+                last = size.end();
             }
             String replacement = m.group(0);
-            if (!style.isEmpty() && !attrs.toLowerCase(Locale.ROOT).contains("style")) {
-                replacement = "<" + m.group(1) + SIZE.matcher(attrs).replaceAll("") + " style=\"" + style + "\">";
+            if (!style.isEmpty() && !containsIgnoreCase(attrs, "style")) {
+                stripped.append(attrs, last, attrs.length());
+                replacement = "<" + m.group(1) + stripped + " style=\"" + style + "\">";
             }
             m.appendReplacement(out, Matcher.quoteReplacement(replacement));
         }
         m.appendTail(out);
         return out.toString();
+    }
+
+    // ASCII case-insensitive substring search: false proves the literal (and every pattern
+    // requiring it) is absent; true only means the regex pass is worth running
+    static boolean containsIgnoreCase(String s, String literal) {
+        int max = s.length() - literal.length();
+        if (max < 0) {
+            return false;
+        }
+        char first = fold(literal.charAt(0));
+        for (int i = 0; i <= max; i++) {
+            if (fold(s.charAt(i)) != first) {
+                continue;
+            }
+            int j = 1;
+            while (j < literal.length() && fold(s.charAt(i + j)) == fold(literal.charAt(j))) {
+                j++;
+            }
+            if (j == literal.length()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static char fold(char c) {
+        return c >= 'A' && c <= 'Z' ? (char) (c + ('a' - 'A')) : c;
     }
 
     private static String plainText(byte[] text, Charset charset) {

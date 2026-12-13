@@ -3,6 +3,7 @@ package stirling.software.officeconvert.topdf;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,6 +13,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -892,5 +894,72 @@ class EbookToPdfTest {
         String html = MobiBook.html("<p>a<br></br>b<BR></BR >c</p>".getBytes(StandardCharsets.ISO_8859_1),
                 StandardCharsets.ISO_8859_1);
         assertTrue(html.contains("a<br>b<BR>c"), html);
+    }
+
+    @Test
+    void sizedParagraphsKeepTheirExactStyles() {
+        String html = MobiBook.html(("<p width=\"10\" height=\"2em\">A</p><p width=\"30%\">B</p>"
+                + "<p width=\"20PT\">C</p><p style=\"color:red\" width=\"15\">D</p><p width=\"5px\">E</p>")
+                .getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.ISO_8859_1);
+        assertTrue(html.contains("<p style=\"text-indent:10px;margin-top:2em;\">A</p>"), html);
+        assertTrue(html.contains("<p style=\"text-indent:30%;\">B</p>"), html);
+        assertTrue(html.contains("<p style=\"text-indent:20PTpx;\">C</p>"), html);
+        assertTrue(html.contains("<p style=\"color:red\" width=\"15\">D</p>"), html);
+        assertTrue(html.contains("<p style=\"text-indent:5px;\">E</p>"), html);
+    }
+
+    @Test
+    void uppercaseMarksConvertAndStyledFontStays() {
+        String html = MobiBook.html(("<p><img RECINDEX=\"00002\"></p><p>a<br></BR>b</p>"
+                + "<p><font size=\"+1\" style=\"font-weight:bold\">S</font></p>")
+                .getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.ISO_8859_1);
+        assertTrue(html.contains("<img src=\"images/2\">"), html);
+        assertTrue(html.contains("a<br>b"), html);
+        assertTrue(html.contains("<font size=\"+1\" style=\"font-weight:bold\">S</font>"), html);
+    }
+
+    @Test
+    void literalGuardsAreCaseInsensitiveAscii() {
+        assertTrue(MobiBook.containsIgnoreCase("<Guide>", "<guide"));
+        assertTrue(MobiBook.containsIgnoreCase("aBcDe", "bcd"));
+        assertTrue(MobiBook.containsIgnoreCase("RECINDEX=1", "recindex"));
+        assertFalse(MobiBook.containsIgnoreCase("café", "CAFE"));
+        assertFalse(MobiBook.containsIgnoreCase("x", "xyz"));
+        assertFalse(MobiBook.containsIgnoreCase("", "x"));
+    }
+
+    @Test
+    void synthFixtureBookReadsWithItsGuardsIntact() throws IOException {
+        Path in = dir.resolve("fixture.mobi");
+        try (InputStream source = getClass().getResourceAsStream("/synth/mobi-readspeed/input.mobi")) {
+            assertNotNull(source);
+            Files.copy(source, in);
+        }
+        Ebook book = MobiBook.read(in);
+        assertEquals("The Mobi Book", book.book().title());
+        assertEquals("A. Writer", book.book().author());
+        String html = book.book().html();
+        assertTrue(html.contains("First sized paragraph"), html);
+        assertTrue(html.contains("text-indent:20pt"), html);
+        assertTrue(html.contains("text-indent:10px"), html);
+        assertTrue(html.contains("margin-top:2em"), html);
+        assertTrue(html.contains("text-indent:30%"), html);
+        assertTrue(html.contains("text-indent:20PTpx"), html);
+        assertTrue(html.contains("Styled paragraph stays"), html);
+        assertTrue(html.contains("color:red"), html);
+        assertFalse(html.contains("Contents"), html);
+        assertTrue(html.contains("Jump to chapter two"), html);
+        assertTrue(html.contains("filepos"), html);
+        assertTrue(html.indexOf("Chapter One") < html.indexOf("Chapter Two"), html);
+        assertNotNull(book.assets().read("images/1"));
+        assertNotNull(book.assets().read("images/2"));
+    }
+
+    @Test
+    void kf8LinkToANameOnlyOrAidOnlyHeadingKeepsItsLink() throws IOException {
+        String byName = MobiBook.read(write("name-only.azw3", kf8(false, false, "", "name=\"nm\""))).book().html();
+        assertTrue(byName.contains("href=\"#epub-c0-nm\""), byName);
+        String byAid = MobiBook.read(write("aid-only.azw3", kf8(false, false, "", "aid=\"zz\""))).book().html();
+        assertTrue(byAid.contains("href=\"#epub-c0-aid-zz\""), byAid);
     }
 }
