@@ -75,10 +75,12 @@ final class Flow {
 
     private static final int MISSING_EDGE = 0xC0C0C0;
 
+    // MathML <annotation>/<annotation-xml> hold alternate encodings (often TeX source) of the
+    // rendered equation beside it; browsers never paint them, so their text must not print either
     static final Set<String> SKIPPED = Set.of("head", "script", "style", "template", "title", "meta", "link",
             "base", "iframe", "object", "embed", "applet", "frame", "frameset", "video", "audio", "canvas",
             "area", "input", "select", "option", "datalist", "param", "source", "track", "noembed", "noframes",
-            "dialog", "colgroup", "col");
+            "dialog", "colgroup", "col", "annotation", "annotation-xml");
 
     static final Set<String> BLOCKS = Set.of("address", "article", "aside", "blockquote", "body", "center",
             "dd", "details", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3",

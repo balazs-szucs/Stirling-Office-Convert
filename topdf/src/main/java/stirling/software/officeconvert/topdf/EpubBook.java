@@ -21,6 +21,8 @@ import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.nodes.Node;
+import org.jsoup.nodes.TextNode;
 import org.jsoup.parser.Parser;
 
 import stirling.software.officeconvert.topdf.html.HtmlDocument;
@@ -174,6 +176,7 @@ final class EpubBook {
             }
             Element b = doc.body();
             unwrapSvgPictures(b);
+            lineariseMath(b);
             rewrite(b, path, i, chapterOf);
             if (cover != null && b.select("img[src], image").stream()
                     .anyMatch(e -> ("/" + cover).equals(e.attr("src")) || ("/" + cover).equals(e.attr("href"))
@@ -539,6 +542,162 @@ final class EpubBook {
             }
         }
         return s;
+    }
+
+    // The HTML flow lays <math> out as flat inline text, so a fraction reads as its numerator
+    // glued to its denominator, fences lose their delimiters and a <semantics> annotation prints
+    // its TeX source as body text. Replace each math element's content with a linear reading
+    // (a/b, x^2, x_i, √(...), √[3](...), fences kept, matrix rows separated); the <math> element
+    // itself stays, so author CSS for it (e.g. block display) still applies. A full two-dimensional
+    // MathML layout, like the DOCX reader's OMML layout, is not attempted here.
+    static void lineariseMath(Element body) {
+        for (Element math : body.select("math")) {
+            if (math.parents().stream().anyMatch(p -> p.normalName().equals("svg"))) {
+                continue;
+            }
+            String text = new MathLinear().children(math, 0);
+            math.empty();
+            if (!text.isEmpty()) {
+                math.appendChild(new TextNode(text));
+            }
+        }
+    }
+
+    private static final class MathLinear {
+
+        private static final int MAX_DEPTH = 40;
+
+        private static final int MAX_NODES = 20_000;
+
+        private int nodes;
+
+        String children(Element e, int depth) {
+            StringBuilder b = new StringBuilder();
+            for (Node n : e.childNodes()) {
+                b.append(node(n, depth));
+            }
+            return b.toString();
+        }
+
+        private String node(Node n, int depth) {
+            if (n instanceof TextNode t) {
+                return t.getWholeText();
+            }
+            if (!(n instanceof Element e) || depth > MAX_DEPTH || ++nodes > MAX_NODES) {
+                return "";
+            }
+            List<Element> k = e.children();
+            return switch (local(e)) {
+                case "annotation", "annotation-xml", "mspace", "none", "mphantom", "mprescripts",
+                     "maligngroup", "malignmark" -> "";
+                case "semantics", "maction" -> k.isEmpty() ? "" : node(k.get(0), depth + 1);
+                case "mi", "mn", "mo" -> raw(e, depth).strip();
+                case "mtext", "ms" -> raw(e, depth);
+                case "mfrac" -> wrap(linear(k, 0, depth)) + "/" + wrap(linear(k, 1, depth));
+                case "msup" -> linear(k, 0, depth) + "^" + wrap(linear(k, 1, depth));
+                case "msub" -> linear(k, 0, depth) + "_" + wrap(linear(k, 1, depth));
+                case "msubsup" -> linear(k, 0, depth) + "_" + wrap(linear(k, 1, depth)) + "^"
+                        + wrap(linear(k, 2, depth));
+                case "msqrt" -> "√(" + children(e, depth + 1) + ")";
+                case "mroot" -> root(k, depth);
+                case "mfenced" -> fenced(e, k, depth);
+                case "munder" -> linear(k, 0, depth) + "_" + wrap(linear(k, 1, depth));
+                case "mover" -> linear(k, 0, depth) + "^" + wrap(linear(k, 1, depth));
+                case "munderover" -> linear(k, 0, depth) + "_" + wrap(linear(k, 1, depth)) + "^"
+                        + wrap(linear(k, 2, depth));
+                case "mtable" -> table(e, depth);
+                case "mtr", "mlabeledtr" -> cells(e, depth);
+                default -> children(e, depth + 1);
+            };
+        }
+
+        private String root(List<Element> k, int depth) {
+            String base = linear(k, 0, depth).strip();
+            String degree = linear(k, 1, depth).strip();
+            return degree.isEmpty() || degree.equals("2") ? "√(" + base + ")" : "√[" + degree + "](" + base + ")";
+        }
+
+        private String fenced(Element e, List<Element> k, int depth) {
+            String open = e.hasAttr("open") ? e.attr("open") : "(";
+            String close = e.hasAttr("close") ? e.attr("close") : ")";
+            String separators = e.hasAttr("separators") ? e.attr("separators").strip() : ",";
+            int[] seps = separators.codePoints().toArray();
+            StringBuilder b = new StringBuilder(open);
+            for (int i = 0; i < k.size(); i++) {
+                if (i > 0 && seps.length > 0) {
+                    b.appendCodePoint(i - 1 < seps.length ? seps[i - 1] : seps[seps.length - 1]);
+                }
+                b.append(node(k.get(i), depth + 1).strip());
+            }
+            return b.append(close).toString();
+        }
+
+        private String table(Element e, int depth) {
+            List<String> rows = new ArrayList<>();
+            for (Element row : e.children()) {
+                String tag = local(row);
+                if (tag.equals("mtr") || tag.equals("mlabeledtr")) {
+                    rows.add(cells(row, depth + 1));
+                }
+            }
+            return rows.isEmpty() ? children(e, depth + 1) : String.join("; ", rows);
+        }
+
+        private String cells(Element row, int depth) {
+            List<String> cells = new ArrayList<>();
+            for (Element cell : row.children()) {
+                String tag = local(cell);
+                if (tag.equals("mtd") || tag.equals("mth")) {
+                    cells.add(children(cell, depth + 1).strip());
+                }
+            }
+            return cells.isEmpty() ? children(row, depth + 1) : String.join(" ", cells);
+        }
+
+        private String linear(List<Element> k, int i, int depth) {
+            return i < k.size() ? node(k.get(i), depth + 1) : "";
+        }
+
+        private String raw(Element e, int depth) {
+            StringBuilder b = new StringBuilder();
+            raw(e, depth, b);
+            return b.toString();
+        }
+
+        private void raw(Node n, int depth, StringBuilder b) {
+            if (depth > MAX_DEPTH) {
+                return;
+            }
+            if (n instanceof TextNode t) {
+                b.append(t.getWholeText());
+                return;
+            }
+            if (n instanceof Element e) {
+                String tag = local(e);
+                if (tag.equals("annotation") || tag.equals("annotation-xml")) {
+                    return;
+                }
+            }
+            for (Node c : n.childNodes()) {
+                raw(c, depth + 1, b);
+            }
+        }
+
+        private static String wrap(String s) {
+            String t = s.strip();
+            return t.isEmpty() || token(t) ? t : "(" + t + ")";
+        }
+
+        private static boolean token(String t) {
+            return t.codePoints().allMatch(cp -> !Character.isWhitespace(cp)
+                    && "+-*/^_=<>|".indexOf(cp) < 0);
+        }
+
+        private static String local(Element e) {
+            String name = e.normalName();
+            int colon = name.lastIndexOf(':');
+            return colon < 0 ? name : name.substring(colon + 1);
+        }
     }
 
     private static final Set<String> DRAWN = Set.of("path", "rect", "circle", "ellipse", "line", "polyline",

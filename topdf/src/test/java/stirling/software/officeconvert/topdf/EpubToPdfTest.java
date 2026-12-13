@@ -410,6 +410,68 @@ class EpubToPdfTest {
         }
     }
 
+    private static final String MATH = "xmlns=\"http://www.w3.org/1998/Math/MathML\"";
+
+    @Test
+    void mathMlInAnEpubKeepsItsFractionScriptAndRadicalStructure() throws IOException {
+        Map<String, byte[]> e = book();
+        String inline = "<math " + MATH + "><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></math>";
+        e.put("OEBPS/text/one.xhtml", utf8(chapter("", "<p>Inline " + inline + " end</p>"
+                + "<p><math " + MATH + "><mfrac><mrow><mi>NOMMARK</mi><mo>+</mo><mi>NOM2</mi></mrow>"
+                + "<mi>DENMARK</mi></mfrac></math></p>"
+                + "<p><math " + MATH + "><msubsup><mi>BASEMARK</mi><mi>SUBMARK</mi><mn>SUPMARK42</mn>"
+                + "</msubsup></math></p>"
+                + "<p><math " + MATH + "><msqrt><mrow><mi>RADMARK</mi><mo>+</mo><mn>1</mn></mrow></msqrt></math>"
+                + "<math " + MATH + "><mroot><mi>ROOTBASE</mi><mn>ROOTDEG3</mn></mroot></math></p>"
+                + "<p><math " + MATH + "><mfenced open=\"(\" close=\")\" separators=\",\"><mi>FENCEDX</mi>"
+                + "<mi>FENCEDY</mi></mfenced></math></p>"
+                + "<p><math " + MATH + "><munderover><mo>∑</mo><mi>UNDERLIM</mi><mi>OVERLIM</mi>"
+                + "</munderover></math></p>"
+                + "<p><math " + MATH + "><mtable><mtr><mtd><mi>CELLAA</mi></mtd><mtd><mi>CELLAB</mi></mtd></mtr>"
+                + "<mtr><mtd><mi>CELLBA</mi></mtd><mtd><mi>CELLBB</mi></mtd></mtr></mtable></math></p>"
+                + "<p><math " + MATH + "><mrow><mtext>MTEXTWORDS</mtext><mo>=</mo><mn>42</mn></mrow></math></p>")));
+        Path in = epub("math.epub", e);
+        Path out = dir.resolve("math.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String flat = new PDFTextStripper().getText(doc).replaceAll("\\s+", " ").strip();
+            assertTrue(flat.contains("E=mc^2"), flat);
+            assertTrue(flat.contains("(NOMMARK+NOM2)/DENMARK"), flat);
+            assertTrue(flat.contains("BASEMARK_SUBMARK^SUPMARK42"), flat);
+            assertTrue(flat.contains("√(RADMARK+1)"), flat);
+            assertTrue(flat.contains("√[ROOTDEG3](ROOTBASE)"), flat);
+            assertTrue(flat.contains("(FENCEDX,FENCEDY)"), flat);
+            assertTrue(flat.contains("∑_UNDERLIM^OVERLIM"), flat);
+            assertTrue(flat.contains("CELLAA CELLAB; CELLBA CELLBB"), flat);
+            assertTrue(flat.contains("MTEXTWORDS=42"), flat);
+        }
+    }
+
+    @Test
+    void mathMlAnnotationsPrintNeitherInAnEpubNorInAPlainHtmlPage() throws IOException {
+        String semantics = "<math " + MATH + "><semantics><msup><mi>SEMANTX</mi><mi>ANNMARK</mi></msup>"
+                + "<annotation encoding=\"application/x-tex\">x^{TEXONLYMARK}</annotation></semantics></math>";
+        Map<String, byte[]> e = book();
+        e.put("OEBPS/text/one.xhtml", utf8(chapter("", "<p>" + semantics + "</p>")));
+        Path in = epub("semantics.epub", e);
+        Path out = dir.resolve("semantics.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String flat = new PDFTextStripper().getText(doc).replaceAll("\\s+", " ").strip();
+            assertTrue(flat.contains("SEMANTX^ANNMARK"), flat);
+            assertFalse(flat.contains("TEXONLYMARK"), flat);
+        }
+        Path page = dir.resolve("semantics.html");
+        Files.writeString(page, "<html><body><p>" + semantics + "</p></body></html>", StandardCharsets.UTF_8);
+        Path htmlOut = dir.resolve("semantics-html.pdf");
+        OfficeToPdf.convert(page, htmlOut, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(htmlOut.toFile())) {
+            String flat = new PDFTextStripper().getText(doc).replaceAll("\\s+", " ").strip();
+            assertTrue(flat.contains("SEMANTXANNMARK"), flat);
+            assertFalse(flat.contains("TEXONLYMARK"), flat);
+        }
+    }
+
     @Test
     void inlinedSheetUrlsStayRelativeToTheSheet() {
         assertEquals("a{background:url(\"/OEBPS/images/a.png\")} b{src:url(data:x)} c{x:url(\"/OEBPS/f.otf\")}",
