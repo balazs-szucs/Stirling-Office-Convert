@@ -106,8 +106,17 @@ final class ContentReader {
         return out;
     }
 
+    // A subdocument's content lives in a separate file: never resolve it to a same-named part inside this
+    // package, and never drop the reference silently, whatever its relationship (or lack of one) says
+    private void subDocumentNotShown() {
+        if (pkg != null) {
+            pkg.leftOut("A subdocument was not shown: its content is in a separate file");
+        }
+    }
+
     void block(XEl e, List<Block> out, Layer layer) {
         switch (e.name) {
+            case "w:subDoc" -> subDocumentNotShown();
             case "w:p" -> out.add(paragraph(e, layer));
             case "w:tbl" -> {
                 TableBlock t = table(e);
@@ -243,6 +252,7 @@ final class ContentReader {
     void inline(List<XEl> kids, List<Inline> out, RunProps paraRun, Inline.Link link) {
         for (XEl k : kids) {
             switch (k.name) {
+                case "w:subDoc" -> subDocumentNotShown();
                 case "w:r" -> run(k, out, paraRun, link);
                 case "w:hyperlink" -> inline(k.kids, out, paraRun, hyperlink(k));
                 case "w:fldSimple" -> simpleField(k, out, paraRun, link);

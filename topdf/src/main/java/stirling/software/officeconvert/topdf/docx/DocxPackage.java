@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -296,6 +297,10 @@ final class DocxPackage {
         if (r == null || !ActiveContent.mayFollow(r)) {
             return null;
         }
+        if (isGlossaryPart(r.part()) && !isGlossaryPart(main)) {
+            leftOut("A header or footer stored in the glossary part was not shown");
+            return null;
+        }
         return headerFooterCache.computeIfAbsent(r.part(), p -> {
             try {
                 XEl root = partXml(r);
@@ -324,11 +329,28 @@ final class DocxPackage {
 
     Relationship first(String sourcePart, String typeName) {
         try {
-            Relationship r = zip.relationships(sourcePart).first(typeName);
-            return r != null && ActiveContent.mayFollow(r) ? r : null;
+            for (Relationship r : zip.relationships(sourcePart).ofType(typeName)) {
+                if (!ActiveContent.mayFollow(r)) {
+                    continue;
+                }
+                // The glossary part holds building blocks (Quick Parts and autotext), not definitions for the
+                // main document: a part under glossary/ named from the main document must not supply its styles,
+                // numbering, theme or notes, however the relationships are ordered
+                if (isGlossaryPart(r.part()) && !isGlossaryPart(sourcePart)) {
+                    leftOut("Left out a glossary part named as the document's " + typeName
+                            + ": glossary parts hold building blocks, not document definitions");
+                    continue;
+                }
+                return r;
+            }
+            return null;
         } catch (IOException e) {
             return null;
         }
+    }
+
+    static boolean isGlossaryPart(String part) {
+        return part != null && part.toLowerCase(Locale.ROOT).contains("/glossary/");
     }
 
     XEl partXml(Relationship r) throws IOException {
