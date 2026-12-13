@@ -665,7 +665,7 @@ final class CanvasText {
         FontFace drawn = embedded.face();
         float size = style.size();
         float th = style.horizontalScale() / 100f;
-        float skew = face.syntheticItalic() ? PdfCanvas.ITALIC_SKEW : 0;
+        float skew = drawn.syntheticItalic() ? PdfCanvas.ITALIC_SKEW : 0;
         int[] glyphs = new int[text.length()];
         int[] codes = new int[text.length()];
         int n = 0;

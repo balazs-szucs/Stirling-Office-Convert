@@ -492,6 +492,10 @@ final class Css {
                 out.put("font-weight", token);
             } else if (token.equals("italic") || token.equals("oblique")) {
                 out.put("font-style", token);
+                if (token.equals("oblique") && i + 1 < t.size()
+                        && t.get(i + 1).toLowerCase(Locale.ROOT).matches("-?[0-9.]+(deg|rad|grad|turn)")) {
+                    i++;
+                }
             } else if (token.equals("small-caps")) {
                 out.put("font-variant", token);
             } else if (Character.isDigit(token.charAt(0)) || token.startsWith(".")) {

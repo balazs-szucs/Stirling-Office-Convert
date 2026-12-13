@@ -1,0 +1,43 @@
+FD606 faux bold/italic oracle (regular-only family "FauxProbe" in every fixture)
+
+Method: content-stream operators of LibreOffice (DOCX) and Chrome (HTML) PDFs
+converted from these inputs with FauxProbe installed. S = synthetic bold stroke
+(Tr 2 + line width), K = synthetic oblique skew (Tm shear), . = neither.
+
+bcs.docx (LibreOffice, 24pt, one run per line, Latin prefix then cs text):
+  PlainLatin            .
+  BoldLatin             S        (w:b)
+  ItalLatin             K        (w:i)
+  BoldItalLatin         S K      (w:b + w:i)
+  bCsOnlyLatin          .        (w:bCs on Latin text: no synthesis)
+  iCsOnlyLatin          .        (w:iCs on Latin text: no synthesis)
+  HebPlain              . .
+  HebBoldCs             . S      (w:bCs only)
+  HebItalCs             . K      (w:iCs only)
+  HebBoldItalCs         . S K
+  HebBOnly              S .      (w:b only: Latin synthesized, Hebrew not)
+  HebCsB                . S K    (w:cs + w:bCs/w:iCs: Latin plain)
+  ArabPlain             . .
+  ArabBoldCs            . S
+  ArabItalCs            . K
+  ArabBoldOnly          S .
+  Stroke at 24pt: w=0.8 (0.033em). Skew: Tm c=0.346 (a=1).
+
+faux.html (Chrome, 48pt):
+  Plain400              .
+  Weight700             S        (Type3 glyphs in Chrome)
+  Weight500             .        (no synthesis below 600)
+  Weight900             S
+  Italic                K        (Tm c=0.25)
+  Oblique               K
+  Oblique20             K        (angle ignored for synthesis, same 0.25)
+  BoldItalic            S K
+  TagBold/TagItalic     S . K    (<b> then <i> on one line)
+  ShorthandOblique      K        (font: oblique 20deg 48pt ...)
+  ShorthandBoldItalic   S K      (font: italic 700 48pt ...)
+
+SOC divergences kept deliberately (asserted in FauxStylesTest):
+  - HebBOnly/ArabBoldOnly Hebrew/Arabic runs inherit w:b/w:i when w:bCs/w:iCs is
+    absent (ParaItems.face), where LibreOffice synthesises nothing on cs text.
+  - Arial/Liberation coverage: the test font has no Arabic glyphs, so Arabic
+    runs draw missing-glyph boxes; boxes take the skew but no stroke.

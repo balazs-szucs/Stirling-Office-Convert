@@ -192,8 +192,11 @@ final class Fonts {
         if (name == null && slot == Slot.EAST_ASIA) {
             name = pick(rp.hAnsiTheme, rp.hAnsi);
         }
+        if (name == null && slot == Slot.COMPLEX) {
+            name = pick(rp.asciiTheme, rp.ascii);
+        }
         if (name == null) {
-            name = slot == Slot.COMPLEX ? pick(rp.asciiTheme, rp.ascii) : null;
+            name = pick(rp.csTheme, rp.cs);
         }
         return name == null || name.isBlank() ? "Times New Roman" : name;
     }
@@ -215,7 +218,7 @@ final class Fonts {
 
     static Slot slot(int cp, RunProps rp) {
         boolean cs = Boolean.TRUE.equals(rp.complex) || Boolean.TRUE.equals(rp.rtl);
-        if (cs) {
+        if (cs && !Character.isLetter(cp)) {
             return Slot.COMPLEX;
         }
         if (cp < 0x80) {
