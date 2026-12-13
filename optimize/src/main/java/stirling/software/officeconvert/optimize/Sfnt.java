@@ -27,6 +27,12 @@ final class Sfnt {
 
     private static final Set<String> LOOKUP = Set.of("cmap", "OS/2");
 
+    // Tables that only make sense with an fvar axis list. Subsetting drops
+    // them, which silently instances a variable font at its default
+    // coordinates, so variable fonts are kept whole instead.
+    private static final Set<String> VARIATION = Set.of("fvar", "avar", "gvar", "cvar", "HVAR", "VVAR", "MVAR",
+            "STAT");
+
     private static final int MAX_COMPONENT_DEPTH = 64;
 
     private static final int TRUE = 0x74727565;
@@ -98,7 +104,7 @@ final class Sfnt {
 
     static byte[] subset(byte[] font, BitSet used, boolean simple) {
         List<Table> tables = tables(font);
-        if (tables == null || !glyphsInside(font, tables)) {
+        if (tables == null || !glyphsInside(font, tables) || variable(tables)) {
             return null;
         }
         Table head = find(tables, "head");
@@ -222,6 +228,11 @@ final class Sfnt {
         TreeMap<String, byte[]> out = new TreeMap<>();
         for (Table t : whole) {
             out.put(t.tag, Arrays.copyOfRange(font, t.offset, t.offset + t.length));
+        }
+        if (!out.containsKey("fvar")) {
+            // A table cut off by the end of the file can leave variation
+            // tables whose axes are gone; drop them with the rest.
+            out.keySet().removeAll(VARIATION);
         }
         byte[] result = assemble(version, out);
         if (result == null) {
@@ -401,6 +412,15 @@ final class Sfnt {
             }
         }
         return true;
+    }
+
+    private static boolean variable(List<Table> tables) {
+        for (Table t : tables) {
+            if (VARIATION.contains(t.tag)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Table find(List<Table> tables, String tag) {

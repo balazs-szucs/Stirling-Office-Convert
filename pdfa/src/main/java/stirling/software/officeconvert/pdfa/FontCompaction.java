@@ -2,6 +2,8 @@ package stirling.software.officeconvert.pdfa;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -112,6 +114,9 @@ final class FontCompaction {
     }
 
     private void compact(COSStream program, List<COSDictionary> fonts) throws IOException {
+        if (variableFont(StreamFixer.read(program))) {
+            return;
+        }
         List<PDFont> loaded = new ArrayList<>();
         for (COSDictionary d : fonts) {
             TreeSet<Integer> codes = usage.codes().get(d);
@@ -238,6 +243,30 @@ final class FontCompaction {
         return data != null && Type1Lenient.plainCharStrings(data, program.getInt(COSName.LENGTH1),
                 program.getInt(COSName.LENGTH2));
     }
+
+    // Rebuilding drops fvar/gvar/HVAR and so instances a variable font at
+    // its default coordinates. A PDF cannot name other coordinates, but
+    // its widths can encode a named instance; keep variable fonts whole.
+    private static boolean variableFont(byte[] data) {
+        if (data == null || data.length < 12) {
+            return false;
+        }
+        ByteBuffer b = ByteBuffer.wrap(data);
+        int n = b.getShort(4) & 0xFFFF;
+        if (n == 0 || 12L + 16L * n > data.length) {
+            return false;
+        }
+        for (int i = 0; i < n; i++) {
+            String tag = new String(data, 12 + 16 * i, 4, StandardCharsets.ISO_8859_1);
+            if (VARIATION.contains(tag)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final Set<String> VARIATION = Set.of("fvar", "avar", "gvar", "cvar", "HVAR", "VVAR", "MVAR",
+            "STAT", "CFF2");
 
     private static COSName programKey(PDFont f, COSStream program) {
         COSDictionary fd = descriptor(f);
