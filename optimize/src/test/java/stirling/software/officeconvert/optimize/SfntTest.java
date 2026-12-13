@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.apache.fontbox.ttf.NameRecord;
 import org.apache.fontbox.ttf.TTFParser;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.Loader;
@@ -191,6 +192,38 @@ class SfntTest {
         used.set(0, glyphs);
 
         assertNull(Sfnt.subset(font(glyphTables(glyphs, loca.array(), 0x1FFFE), 0), used, true));
+    }
+
+    @Test
+    void aSubsetKeepsTheCopyrightLicenceAndFamilyNameRecords() throws Exception {
+        byte[] font = liberation();
+        int gid;
+        try (TrueTypeFont t = new TTFParser(true).parse(new RandomAccessReadBuffer(font))) {
+            gid = t.getUnicodeCmapLookup().getGlyphId('A');
+        }
+        java.util.Map<Integer, String> source = new java.util.HashMap<>();
+        try (TrueTypeFont t = new TTFParser(true).parse(new RandomAccessReadBuffer(font))) {
+            for (NameRecord r : t.getNaming().getNameRecords()) {
+                source.putIfAbsent(r.getNameId(), r.getString());
+            }
+        }
+        for (boolean simple : new boolean[] {true, false}) {
+            BitSet keep = new BitSet();
+            keep.set(0);
+            keep.set(gid);
+            byte[] out = Sfnt.subset(font, keep, simple);
+            assertNotNull(out, "simple=" + simple);
+            try (TrueTypeFont t = new TTFParser(true).parse(new RandomAccessReadBuffer(out))) {
+                assertNotNull(t.getNaming(), "simple=" + simple);
+                java.util.Map<Integer, String> kept = new java.util.HashMap<>();
+                for (NameRecord r : t.getNaming().getNameRecords()) {
+                    kept.putIfAbsent(r.getNameId(), r.getString());
+                }
+                for (int id : new int[] {0, 1, 4, 6, 13, 14}) {
+                    assertEquals(source.get(id), kept.get(id), "name ID " + id + ", simple=" + simple);
+                }
+            }
+        }
     }
 
     @Test

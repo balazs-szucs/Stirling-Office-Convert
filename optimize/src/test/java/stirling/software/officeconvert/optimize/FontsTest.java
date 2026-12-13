@@ -123,7 +123,12 @@ class FontsTest {
                     assertTrue(outlined(kept, whole.getUnicodeCmapLookup().getGlyphId(c)), String.valueOf(c));
                 }
                 assertFalse(outlined(kept, whole.getUnicodeCmapLookup().getGlyphId('Z')));
-                assertFalse(kept.getTableMap().containsKey("name"));
+                // The name table survives subsetting: its copyright and licence records are not glyph data to shed.
+                assertTrue(kept.getTableMap().containsKey("name"));
+                assertTrue(kept.getNaming().getNameRecords().stream()
+                        .anyMatch(r -> r.getNameId() == 0 && r.getString().contains("Copyright (c) 2012 Red Hat")));
+                assertTrue(kept.getNaming().getNameRecords().stream()
+                        .anyMatch(r -> r.getNameId() == 13 && r.getString().contains("SIL Open Font License")));
                 assertFalse(kept.getTableMap().containsKey("cmap"));
                 assertTrue(kept.getTableMap().containsKey("fpgm"));
             }

@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.util.TreeMap;
 
 import org.apache.fontbox.ttf.CmapSubtable;
+import org.apache.fontbox.ttf.NameRecord;
 import org.apache.fontbox.ttf.TTFParser;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
@@ -56,6 +57,32 @@ class TrueTypeWriterTest {
     }
 
     @Test
+    void copiedGlyphsKeepTheSourceCopyrightLicenceAndFamilyRecords() throws Exception {
+        try (TrueTypeFont src = liberation()) {
+            int a = src.getUnicodeCmapLookup().getGlyphId('A');
+            TrueTypeWriter w = new TrueTypeWriter(src);
+            int s1 = w.addCopy(a, 1000);
+            byte[] bytes = w.build("Test-Font", new TreeMap<>(java.util.Map.of(0xF041, s1)), 0);
+            try (TrueTypeFont out = new TTFParser(true).parse(new RandomAccessReadBuffer(bytes))) {
+                java.util.List<NameRecord> records = out.getNaming().getNameRecords();
+                // Only the PostScript name is the caller's; every other record is the source font's own.
+                assertTrue(records.stream().anyMatch(r -> r.getNameId() == 6 && "Test-Font".equals(r.getString())),
+                        records::toString);
+                assertTrue(records.stream().anyMatch(
+                        r -> r.getNameId() == 0 && r.getString().contains("Copyright (c) 2012 Red Hat")));
+                assertTrue(records.stream().anyMatch(
+                        r -> r.getNameId() == 13 && r.getString().contains("SIL Open Font License")));
+                assertTrue(records.stream().anyMatch(
+                        r -> r.getNameId() == 14 && r.getString().contains("scripts.sil.org/OFL")));
+                assertTrue(records.stream().anyMatch(
+                        r -> r.getNameId() == 1 && "Liberation Sans".equals(r.getString())));
+                assertTrue(records.stream().anyMatch(
+                        r -> r.getNameId() == 8 && "Ascender Corporation".equals(r.getString())));
+            }
+        }
+    }
+
+    @Test
     void cubicOutlinesBecomeCloseQuadraticOnes() throws Exception {
         GeneralPath p = new GeneralPath();
         p.moveTo(100, 0);
@@ -71,6 +98,10 @@ class TrueTypeWriterTest {
             assertEquals(p.getBounds2D().getMaxX(), q.getBounds2D().getMaxX(), 1);
             assertEquals(225, q.getBounds2D().getMaxY(), 2);
             assertEquals(600, out.getAdvanceWidth(g));
+            // No source font, so the name table stays the synthetic one.
+            assertTrue(out.getNaming().getNameRecords().stream()
+                    .anyMatch(r -> r.getNameId() == 6 && "Outline".equals(r.getString())));
+            assertTrue(out.getNaming().getNameRecords().stream().noneMatch(r -> r.getNameId() == 0));
         }
     }
 }

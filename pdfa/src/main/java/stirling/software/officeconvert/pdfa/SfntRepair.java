@@ -12,8 +12,9 @@ final class SfntRepair {
 
     private SfntRepair() {}
 
+    // "name" keeps the copyright and licence records (name IDs 0, 13, 14) in a repaired program.
     static final java.util.Set<String> CORE = java.util.Set.of("head", "hhea", "hmtx", "maxp", "loca", "glyf", "cvt ",
-            "fpgm", "prep", "gasp");
+            "fpgm", "prep", "gasp", "name");
 
     static byte[] repair(byte[] data) throws IOException {
         return repair(data, false, null);
@@ -126,6 +127,9 @@ final class SfntRepair {
         if (dropCmap || !cmapReadable(tables.get("cmap"))) {
             tables.remove("cmap");
         }
+        if (!nameReadable(tables.get("name"))) {
+            tables.remove("name");
+        }
         return Sfnt.write(tables);
     }
 
@@ -211,6 +215,30 @@ final class SfntRepair {
             long length = format >= 8 ? (offset + 8 <= cmap.length ? b.getInt((int) offset + 4) & 0xFFFFFFFFL : -1)
                     : b.getShort((int) offset + 2) & 0xFFFF;
             if (length < 0 || offset + length > cmap.length) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean nameReadable(byte[] name) {
+        if (name == null || name.length < 6) {
+            return false;
+        }
+        ByteBuffer b = ByteBuffer.wrap(name);
+        int format = b.getShort(0) & 0xFFFF;
+        int count = b.getShort(2) & 0xFFFF;
+        int stringOffset = b.getShort(4) & 0xFFFF;
+        if ((format != 0 && format != 1) || count == 0 || 6 + 12L * count > name.length
+                || stringOffset < 6 + 12L * count || stringOffset > name.length) {
+            return false;
+        }
+        int storage = name.length - stringOffset;
+        for (int i = 0; i < count; i++) {
+            int at = 6 + 12 * i;
+            int length = b.getShort(at + 8) & 0xFFFF;
+            int offset = b.getShort(at + 10) & 0xFFFF;
+            if (length > storage || offset > storage - length) {
                 return false;
             }
         }

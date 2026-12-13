@@ -22,8 +22,9 @@ final class Sfnt {
 
     private static final Set<String> UNUSED = Set.of("DSIG", "meta");
 
+    // "name" carries the copyright and licence records (name IDs 0, 13, 14); they must survive subsetting.
     private static final Set<String> RENDERING = Set.of("head", "hhea", "maxp", "hmtx", "loca", "glyf", "cvt ",
-            "fpgm", "prep", "gasp", "vhea", "vmtx", "post");
+            "fpgm", "prep", "gasp", "vhea", "vmtx", "post", "name");
 
     private static final Set<String> LOOKUP = Set.of("cmap", "OS/2");
 

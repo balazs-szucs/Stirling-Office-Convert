@@ -621,11 +621,99 @@ final class TrueTypeWriter {
         return b.array();
     }
 
-    private static byte[] name(String postScriptName) {
+    private byte[] name(String postScriptName) throws IOException {
         String ps = postScriptName.replaceAll("[^!-~]", "").replaceAll("[\\[\\](){}<>/%]", "");
         if (ps.isEmpty()) {
             ps = "Font";
         }
+        if (source != null) {
+            TTFTable table = source.getTableMap().get("name");
+            if (table != null) {
+                byte[] preserved = preservedName(source.getTableBytes(table), ps);
+                if (preserved != null) {
+                    return preserved;
+                }
+            }
+        }
+        return syntheticName(ps);
+    }
+
+    /**
+     * The source font's own name records, verbatim except that the PostScript name (ID 6) becomes the name the
+     * caller asked for. Copyright (0) and licence (13, 14) strings, the family and the vendor records survive
+     * subsetting; a table that does not parse falls back to {@link #syntheticName(String)}.
+     */
+    private static byte[] preservedName(byte[] table, String ps) {
+        if (table == null || table.length < 6) {
+            return null;
+        }
+        ByteBuffer in = ByteBuffer.wrap(table);
+        int format = in.getShort(0) & 0xFFFF;
+        int count = in.getShort(2) & 0xFFFF;
+        int stringOffset = in.getShort(4) & 0xFFFF;
+        if ((format != 0 && format != 1) || count == 0 || 6 + 12L * count > table.length
+                || stringOffset < 6 + 12L * count || stringOffset > table.length) {
+            return null;
+        }
+        int storage = table.length - stringOffset;
+        List<byte[]> strings = new ArrayList<>();
+        List<short[]> records = new ArrayList<>();
+        boolean hasPsName = false;
+        for (int i = 0; i < count; i++) {
+            int at = 6 + 12 * i;
+            int length = in.getShort(at + 8) & 0xFFFF;
+            int offset = in.getShort(at + 10) & 0xFFFF;
+            if (length > storage || offset > storage - length) {
+                return null;
+            }
+            int id = in.getShort(at + 6) & 0xFFFF;
+            byte[] string = id == 6
+                    ? encodeName(ps, in.getShort(at) & 0xFFFF)
+                    : java.util.Arrays.copyOfRange(table, stringOffset + offset, stringOffset + offset + length);
+            hasPsName |= id == 6;
+            records.add(new short[] {in.getShort(at), in.getShort(at + 2), in.getShort(at + 4), (short) id});
+            strings.add(string);
+        }
+        if (!hasPsName) {
+            records.add(new short[] {1, 0, 0, 6});
+            strings.add(encodeName(ps, 1));
+            records.add(new short[] {3, 1, 0x409, 6});
+            strings.add(encodeName(ps, 3));
+        }
+        // Bytes between the records and the string storage (the format-1 language tags) ride along unchanged.
+        byte[] middle = java.util.Arrays.copyOfRange(table, 6 + 12 * count, stringOffset);
+        if (6 + 12L * records.size() + middle.length > 0xFFFF) {
+            return null;
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteBuffer head = ByteBuffer.allocate(6 + 12 * records.size());
+        head.putShort((short) format);
+        head.putShort((short) records.size());
+        head.putShort((short) (6 + 12 * records.size() + middle.length));
+        int offset = 0;
+        for (int i = 0; i < records.size(); i++) {
+            short[] r = records.get(i);
+            head.putShort(r[0]).putShort(r[1]).putShort(r[2]).putShort(r[3]);
+            head.putShort((short) strings.get(i).length);
+            head.putShort((short) offset);
+            offset += strings.get(i).length;
+            if (offset > 0xFFFF) {
+                return null;
+            }
+        }
+        out.writeBytes(head.array());
+        out.writeBytes(middle);
+        for (byte[] s : strings) {
+            out.writeBytes(s);
+        }
+        return out.toByteArray();
+    }
+
+    private static byte[] encodeName(String value, int platform) {
+        return value.getBytes(platform == 1 ? StandardCharsets.ISO_8859_1 : StandardCharsets.UTF_16BE);
+    }
+
+    private static byte[] syntheticName(String ps) {
         String[] values = {ps, "Regular", ps, ps};
         int[] ids = {1, 2, 4, 6};
         ByteArrayOutputStream strings = new ByteArrayOutputStream();
