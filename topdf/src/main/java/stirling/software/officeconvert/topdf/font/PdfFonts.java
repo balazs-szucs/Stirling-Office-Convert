@@ -445,7 +445,8 @@ public final class PdfFonts implements Closeable {
 
     private static boolean mark(int cp) {
         int type = Character.getType(cp);
-        return type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK;
+        return type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK
+                || type == Character.COMBINING_SPACING_MARK;
     }
 
     public float advance(Embedded font, int code) {

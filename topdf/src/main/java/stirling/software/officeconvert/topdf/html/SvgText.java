@@ -844,7 +844,8 @@ final class SvgText {
 
     private static boolean marked(int cp) {
         int t = Character.getType(cp);
-        return t == Character.NON_SPACING_MARK || t == Character.ENCLOSING_MARK;
+        return t == Character.NON_SPACING_MARK || t == Character.ENCLOSING_MARK
+                || t == Character.COMBINING_SPACING_MARK;
     }
 
     private static boolean shapeable(Layout l, int from, int to, float[] dxs, float[] dys, float[] rot) {

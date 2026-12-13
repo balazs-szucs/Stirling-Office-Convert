@@ -169,10 +169,12 @@ public final class GlyphRun {
         return ends;
     }
 
-    // A mark drawn over its letter (a point, a vowel sign above or below) belongs to the letter's group
+    // A mark drawn with its letter (a point, a vowel sign above or below, before it or after it) belongs
+    // to the letter's group: the spacing vowel signs of Tamil and Devanagari count here too
     private static boolean mark(char c) {
         int type = Character.getType(c);
-        return type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK;
+        return type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK
+                || type == Character.COMBINING_SPACING_MARK;
     }
 
     /** The glyph of a group that stands for the group's text: its widest, which the others sit on. */

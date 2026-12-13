@@ -67,6 +67,8 @@ final class Shaper {
         int[] glyphs = new int[count];
         int[] clusters = new int[count];
         int[] advances = new int[count];
+        boolean[] marks = new boolean[count];
+        boolean[] atOrigin = new boolean[count];
         int m = 0;
         for (int i = 0; i < text.length(); ) {
             int cp = text.codePointAt(i);
@@ -74,6 +76,16 @@ final class Shaper {
                 glyphs[m] = face.glyph(cp);
                 advances[m] = face.advance(cp);
                 clusters[m] = i;
+                int type = Character.getType(cp);
+                marks[m] = type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK
+                        || type == Character.COMBINING_SPACING_MARK;
+                // A zero-width mark whose ink starts at its own origin is drawn over its base, not after it:
+                // Tamil signs are shaped that way and a shaper would put them back; Thai and Latin marks
+                // carry negative-side ink and belong at the pen after the base, as they stand here
+                float[] ink = marks[m] && advances[m] == 0
+                        && (type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK)
+                        ? face.inkBounds(cp) : null;
+                atOrigin[m] = ink != null && ink[0] >= 0;
                 m++;
             }
             i += Character.charCount(cp);
@@ -82,11 +94,19 @@ final class Shaper {
         int[] c = new int[m];
         float[] x = new float[m];
         float pen = 0;
+        float clusterX = 0;
         for (int k = 0; k < m; k++) {
             int from = rightToLeft ? m - 1 - k : k;
             g[k] = glyphs[from];
             c[k] = clusters[from];
-            x[k] = pen;
+            if (!rightToLeft && atOrigin[from]) {
+                x[k] = clusterX;
+            } else {
+                x[k] = pen;
+                if (!marks[from]) {
+                    clusterX = pen;
+                }
+            }
             pen += advances[from];
         }
         GlyphRun run = new GlyphRun(face, text, rightToLeft, false, g, x, new float[m], c, pen);

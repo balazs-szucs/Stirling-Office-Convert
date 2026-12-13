@@ -226,7 +226,10 @@ final class Painter {
             for (int i = 0; i < part.length(); ) {
                 int cp = part.codePointAt(i);
                 FontFace f = shows(face, cp) ? face : c.output().fonts().fallback(cp, face);
-                if (f == null || Character.getType(cp) == Character.NON_SPACING_MARK && current != null) {
+                int type = Character.getType(cp);
+                boolean mark = type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK
+                        || type == Character.COMBINING_SPACING_MARK;
+                if (f == null || mark && current != null) {
                     f = current == null ? face : current;
                 }
                 if (current != null && !f.equals(current)) {

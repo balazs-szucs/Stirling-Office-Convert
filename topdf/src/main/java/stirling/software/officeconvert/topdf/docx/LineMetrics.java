@@ -1,5 +1,7 @@
 package stirling.software.officeconvert.topdf.docx;
 
+import stirling.software.officeconvert.topdf.font.FontFace;
+
 final class LineMetrics {
 
     private static final float LEADER_ROOM = 1f;
@@ -45,6 +47,11 @@ final class LineMetrics {
                     } else {
                         textAsc = Math.max(textAsc, look.ascent() + look.leading());
                         textDesc = Math.max(textDesc, look.descent());
+                        float[] ink = markInk(look, s.text());
+                        if (ink != null) {
+                            textAsc = Math.max(textAsc, ink[0] + look.rise() + look.leading());
+                            textDesc = Math.max(textDesc, ink[1] - look.rise());
+                        }
                         runLine = Math.max(runLine, it.lineHeight);
                         content = true;
                     }
@@ -176,6 +183,37 @@ final class LineMetrics {
         } else {
             line.baseline = h - desc;
         }
+    }
+
+    // {height above the baseline, depth below it} of the marks in this text, in points, or null when it
+    // holds no mark with a known outline. A Thai tone stacked over its vowel sign, or a Tamil sign over
+    // its conjunct, can reach past the ascent and descent the font's metrics promise; the line grows to
+    // the ink instead of letting the mark crowd the line above or below.
+    private static float[] markInk(Look look, String text) {
+        FontFace face = look.face();
+        float upm = face.unitsPerEm();
+        if (upm <= 0) {
+            return null;
+        }
+        float scale = look.nominalSize() / upm;
+        float top = 0;
+        float bottom = 0;
+        boolean any = false;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            int type = Character.getType(cp);
+            if (type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK
+                    || type == Character.COMBINING_SPACING_MARK) {
+                float[] box = face.inkBox(cp);
+                if (box != null) {
+                    any = true;
+                    top = Math.max(top, box[3] * scale);
+                    bottom = Math.max(bottom, -box[1] * scale);
+                }
+            }
+        }
+        return any ? new float[] {top, bottom} : null;
     }
 
     private static boolean withinStrut(Look mark, float asc, float desc) {

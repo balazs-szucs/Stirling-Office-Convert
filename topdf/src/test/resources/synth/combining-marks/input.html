@@ -1,0 +1,26 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8"><style>
+@page{size:A4;margin:48pt}
+body{font-family:"Krungthep","Thonburi","Noto Sans Thai","Tahoma",sans-serif;font-size:20px;color:#000}
+p{margin:0}
+.ta{font-family:"Tamil Sangam MN","Tamil MN","Noto Sans Tamil",sans-serif}
+.lab{font-family:Arial,sans-serif;font-size:11px;color:#a00;margin:14px 0 2px}
+.tight{line-height:1}
+.clip{overflow:hidden;height:24px;border:1px solid red;line-height:1;margin-top:2px}
+</style></head><body>
+<p class="lab">Thai, normal line height: above and below marks, tones stacked over vowel signs</p>
+<p lang="th">กํา กั๋ กิ๊ก กู๋ ก่ ที่ คือ กำกับ ภาษาไทย</p>
+<p class="lab">Thai, line-height 1 (two paragraphs, no gap between them)</p>
+<p class="tight" lang="th">กํา กั๋ กิ๊ก กู๋ ก่ ที่ คือ กำกับ ภาษาไทย</p>
+<p class="tight" lang="th">กํา กั๋ กิ๊ก กู๋ ก่ ที่ คือ กำกับ ภาษาไทย</p>
+<p class="lab">Tamil, normal line height: spacing and non-spacing vowel signs, pulli, conjuncts</p>
+<p class="ta" lang="ta">க கா கி கீ கு கூ கெ கே கை கொ கோ கௌ க் க்ஷீ க்ஷு தமிழ் வணக்கம்</p>
+<p class="lab">Tamil, line-height 1 (two paragraphs, no gap between them)</p>
+<p class="tight ta" lang="ta">க கா கி கீ கு கூ கெ கே கை கொ கோ கௌ க் க்ஷீ க்ஷு தமிழ் வணக்கம்</p>
+<p class="tight ta" lang="ta">க கா கி கீ கு கூ கெ கே கை கொ கோ கௌ க் க்ஷீ க்ஷு தமிழ் வணக்கம்</p>
+<p class="lab">Arial covers neither script: fallback faces must carry base and marks together</p>
+<p lang="th" style="font-family:Arial,sans-serif">กํา กั๋ กิ๊ก กู๋ ที่ ภาษาไทย</p>
+<p lang="ta" style="font-family:Arial,sans-serif">கி கீ கு கொ கோ க்ஷீ தமிழ்</p>
+<p class="lab">Overflow hidden, height 24px, line-height 1</p>
+<div class="clip" lang="th">กํา กั๋ กิ๊ก กู๋ ที่ คือ กำกับ</div>
+<div class="clip ta" lang="ta">கி கீ கு கொ கோ க்ஷீ தமிழ்</div>
+</body></html>

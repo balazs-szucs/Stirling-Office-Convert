@@ -450,6 +450,13 @@ public final class FontFace {
         return b == null ? null : b.clone();
     }
 
+    /** The glyph's ink box {xMin, yMin, xMax, yMax} in font units, y up, or null when no outline is known here. */
+    public float[] inkBox(int codePoint) {
+        int g = glyph(codePoint);
+        float[] b = g > 0 ? program.glyphBox(g) : null;
+        return b == null ? null : b.clone();
+    }
+
     public int hintedAdvance(int codePoint, int ppem) {
         int g = glyph(codePoint);
         if (g <= 0) {

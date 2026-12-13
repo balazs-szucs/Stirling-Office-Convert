@@ -188,6 +188,49 @@ class ShapingTest {
     }
 
     @Test
+    void aTamilTwoPartVowelSignIsOneGroupWithItsLetter() throws Exception {
+        FontFace face = bundled().find("Arial", false, false);
+        int ka = face.glyph('a');
+        int left = face.glyph('b');
+        int right = face.glyph('c');
+        // கொ as Tamil Sangam MN shapes it: the sign's left part and the letter share cluster 0,
+        // its right part carries cluster 1, the sign's own index
+        GlyphRun run = run(face, "கொ", false, new int[] {left, ka, right}, new int[] {0, 0, 1});
+        assertArrayEqualsInts(new int[] {3, 0, 0}, run.groups());
+        assertEquals("கொ", run.groupText(0, 3), "both parts of the sign speak with their letter");
+    }
+
+    @Test
+    void unshapedMarksSitWhereTheirInkWasDrawn() {
+        FontFace tamil = FontLibrary.system().fallback(0x0B95, false, false);
+        assumeTrue(tamil != null && tamil.covers(0x0BC0) && tamil.advance(0x0BC0) == 0,
+                "no Tamil face with a zero-width II sign here");
+        float[] ink = tamil.inkBounds(0x0BC0);
+        assumeTrue(ink != null, "no outline for the II sign here");
+        GlyphRun run = Shaper.simple(tamil, "கீ", false);
+        assertEquals(2, run.size(), run.toString());
+        if (ink[0] >= 0) {
+            assertEquals(0, run.x(1), 0.01f, "a sign drawn at its origin stays over its letter");
+        } else {
+            assertEquals(tamil.advance(0x0B95), run.x(1), 0.01f,
+                    "a sign drawn after its letter stays at the pen after it");
+        }
+        FontFace thai = FontLibrary.system().fallback(0x0E01, false, false);
+        assumeTrue(thai != null && thai.covers(0x0E34) && thai.advance(0x0E34) == 0,
+                "no Thai face with a zero-width sara i here");
+        float[] thaiInk = thai.inkBounds(0x0E34);
+        assumeTrue(thaiInk != null, "no outline for sara i here");
+        GlyphRun thaiRun = Shaper.simple(thai, "กิ", false);
+        assertEquals(2, thaiRun.size(), thaiRun.toString());
+        if (thaiInk[0] >= 0) {
+            assertEquals(0, thaiRun.x(1), 0.01f, "a mark drawn at its origin stays over its letter");
+        } else {
+            assertEquals(thai.advance(0x0E01), thaiRun.x(1), 0.01f,
+                    "a mark drawn after its letter stays at the pen after it");
+        }
+    }
+
+    @Test
     void aSplitLetterExtractsOnceAndAGlyphKeepsTheTextItWasShapedFor() throws Exception {
         FontLibrary lib = bundled();
         FontFace face = lib.find("Arial", false, false);

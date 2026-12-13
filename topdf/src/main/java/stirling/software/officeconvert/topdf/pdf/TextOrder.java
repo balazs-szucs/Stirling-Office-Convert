@@ -183,7 +183,8 @@ final class TextOrder {
     static boolean marks(String text) {
         return !text.isEmpty() && text.codePoints().allMatch(cp -> {
             int type = Character.getType(cp);
-            return type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK;
+            return type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK
+                    || type == Character.COMBINING_SPACING_MARK;
         });
     }
 
