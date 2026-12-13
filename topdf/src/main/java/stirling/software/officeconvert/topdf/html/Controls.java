@@ -62,12 +62,15 @@ final class Controls {
         String kind = kind(e);
         switch (kind) {
             case "checkbox", "radio" -> d.put("vertical-align", "-0.2em");
-            case "button", "select" -> {
-                d.put("background-color", "lightgrey");
+            case "button" -> {
+                // Blink's UA sheet paints buttons on ButtonFace, not lightgrey.
+                d.put("background-color", "#efefef");
                 d.put("border-radius", "0.25em");
-                if (kind.equals("button")) {
-                    d.put("text-align", "center");
-                }
+                d.put("text-align", "center");
+            }
+            case "select" -> {
+                // Blink's menulist/listbox sits on Field (white) with radius 0.
+                d.put("background-color", "white");
             }
             default -> { }
         }
@@ -145,10 +148,30 @@ final class Controls {
         } else if (check) {
             contentW = 0.7f * em;
         } else if (kind.equals("button")) {
-            float measured = own != null ? labelWidth(text, look) : textWidth(text, em);
+            // Measure with real glyphs: a 0.55em-per-char estimate clips wide
+            // letters (the w in GoNow) at the edge of the button.
+            float measured = labelWidth(text, look);
             contentW = Math.min(room - outsideX, measured + 0.1f * em);
-        } else if (kind.equals("textarea") && digits(e.attr("cols"))) {
-            contentW = Integer.parseInt(e.attr("cols").strip()) * 0.55f * em;
+        } else if (kind.equals("select")) {
+            // Blink sizes a menulist/listbox to its widest option; a menulist
+            // also reserves room at the right for the dropdown arrow.
+            float widest = 0;
+            int budget = 16_384;
+            List<FormField.Choice> choices = field == null ? List.of() : field.choices();
+            for (FormField.Choice c : choices) {
+                widest = Math.max(widest, Math.max(textWidth(c.label(), em), drawnWidth(c.label(), look)));
+                budget -= c.label().length();
+                if (budget <= 0) {
+                    break;
+                }
+            }
+            boolean list = field != null && field.kind() == FormField.Kind.LIST;
+            float arrow = list && !choices.isEmpty() ? 0 : 1.1f * em;
+            contentW = Math.min(room - outsideX, widest + arrow);
+        } else if (kind.equals("textarea")) {
+            // The cols default is 20 characters wide.
+            int cols = digits(e.attr("cols")) ? Integer.parseInt(e.attr("cols").strip()) : 20;
+            contentW = cols * 0.55f * em;
         } else if (kind.equals("text") && digits(e.attr("size"))) {
             contentW = Integer.parseInt(e.attr("size").strip()) * 0.55f * em;
         } else {
@@ -160,9 +183,10 @@ final class Controls {
         } else if (check) {
             contentH = 0.7f * em;
         } else if (kind.equals("textarea")) {
-            contentH = digits(e.attr("rows")) ? Integer.parseInt(e.attr("rows").strip()) * 1.2f * em : 3 * em;
-        } else if (kind.equals("select") && e.hasAttr("multiple")) {
-            contentH = 3.6f * em;
+            // The rows default is 2.
+            contentH = digits(e.attr("rows")) ? Integer.parseInt(e.attr("rows").strip()) * 1.2f * em : 2.4f * em;
+        } else if (kind.equals("select") && field != null && field.kind() == FormField.Kind.LIST) {
+            contentH = listRows(e) * 1.2f * em;
         } else if (own != null) {
             contentH = lines(text, look, clamp(contentW, 1));
         } else {
@@ -180,7 +204,8 @@ final class Controls {
         if (check) {
             Float v = Css.length(d.getOrDefault("vertical-align", "0"), em, 0);
             lower = v == null ? 0 : Math.max(0, -v);
-        } else if (kind.equals("textarea") || kind.equals("select") && e.hasAttr("multiple")) {
+        } else if (kind.equals("textarea")
+                || kind.equals("select") && field != null && field.kind() == FormField.Kind.LIST) {
             lower = 0;
         } else {
             lower = Math.max(0, contentH / 2 - 0.355f * em + padBottom + edge);
@@ -205,7 +230,9 @@ final class Controls {
                     required, 0);
             case "select" -> {
                 List<FormField.Choice> choices = choices(e);
-                yield new FormField(e.hasAttr("multiple") ? FormField.Kind.LIST : FormField.Kind.COMBO, name, label,
+                // A select with size over 1 renders as a listbox even without multiple.
+                yield new FormField(e.hasAttr("multiple") || sizedList(e) ? FormField.Kind.LIST
+                        : FormField.Kind.COMBO, name, label,
                         selectedValue(choices), choices, false, false, disabled, required, 0);
             }
             default -> {
@@ -331,7 +358,18 @@ final class Controls {
                 sb.append(t.getWholeText());
             }
         }
-        return sb.toString().replace("\r\n", "\n").replace('\r', '\n');
+        String text = sb.toString().replace("\r\n", "\n").replace('\r', '\n');
+        // One newline right after the start tag is not part of the value.
+        return text.startsWith("\n") ? text.substring(1) : text;
+    }
+
+    private static boolean sizedList(Element e) {
+        return digits(e.attr("size")) && Integer.parseInt(e.attr("size").strip()) > 1;
+    }
+
+    private static int listRows(Element e) {
+        // A listbox shows its size rows; multiple without size defaults to 4.
+        return digits(e.attr("size")) ? Integer.parseInt(e.attr("size").strip()) : 4;
     }
 
     static String label(Element e, Element owner) {

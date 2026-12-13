@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html><head><meta charset=utf-8>
+<style>body{font-family:Arial;font-size:11pt} p{margin:5pt 0} .tag{font-weight:bold}</style>
+</head><body>
+<p><span class=tag>Text:</span> <label>Name <input name=fd-text value="Sam Taylor"></label>
+<input name=fd-placeholder placeholder="you@example.com">
+<input type=password name=fd-password value=secret></p>
+<p><span class=tag>Checkbox:</span>
+<input type=checkbox name=fd-check-on checked> CheckedOn
+<input type=checkbox name=fd-check-off> CheckedOff
+<input type=checkbox name=fd-check-falseattr value=yes checked="false"> CheckedFalseAttr</p>
+<p><span class=tag>Radio:</span>
+<input type=radio name=fd-plan value=annual> Annual
+<input type=radio name=fd-plan value=monthly checked> Monthly
+<input type=radio name=fd-twice value=a checked> TwiceA
+<input type=radio name=fd-twice value=b checked> TwiceB</p>
+<p><span class=tag>Select:</span>
+<select name=fd-select-default><option>Alpha</option><option value=beta>Beta label</option></select>
+<select name=fd-select-chosen><option>Alpha</option><option value=beta selected>Beta label</option><option>Gamma</option></select>
+<select name=fd-select-label><option label="Shown A" value=va selected>Text A</option><option label="Shown B" value=vb>Text B</option></select>
+<select name=fd-select-empty></select></p>
+<p><span class=tag>Select lists:</span>
+<select name=fd-select-size size=3><option>Size1</option><option selected>Size2</option><option>Size3</option><option>Size4</option></select>
+<select name=fd-select-multi multiple><option selected>Multi1</option><option>Multi2</option><option selected>Multi3</option></select></p>
+<p><span class=tag>Textarea:</span> <textarea name=fd-ta-leading>
+LeadingNL</textarea>
+<textarea name=fd-ta-blank>
+
+AfterBlank</textarea></p>
+<p><span class=tag>Textarea lines:</span> <textarea name=fd-ta-lines rows=3 cols=20>LineOne
+LineTwo
+LineFour</textarea>
+<textarea name=fd-ta-placeholder placeholder="TA placeholder"></textarea></p>
+<p><span class=tag>Buttons:</span>
+<input type=submit name=fd-submit-default>
+<input type=submit name=fd-submit-value value="GoNow">
+<input type=reset name=fd-reset-default>
+<input type=button name=fd-button-value value="BtnVal">
+<button name=fd-button-elem><b>Bold</b> ElemBtn</button></p>
+</body></html>

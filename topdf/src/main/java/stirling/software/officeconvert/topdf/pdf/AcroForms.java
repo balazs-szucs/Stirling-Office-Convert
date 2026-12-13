@@ -248,14 +248,21 @@ final class AcroForms {
             float[] rgb = color.getRGBColorComponents(null);
             String paint = num(rgb[0]) + " " + num(rgb[1]) + " " + num(rgb[2]);
             if (dot) {
-                float rx = w / 2;
-                float ry = h / 2;
+                // A checked radio shows a dot inset inside the ring, not a disc to its edges.
+                float cx = w / 2;
+                float cy = h / 2;
+                float rx = w * 0.31f;
+                float ry = h * 0.31f;
                 float k = 0.5523f;
-                ops.append(paint).append(" rg\n").append(pt(w, ry)).append(" m\n")
-                        .append(pt(w, ry + ry * k)).append(' ').append(pt(rx + rx * k, h)).append(' ').append(pt(rx, h)).append(" c\n")
-                        .append(pt(rx - rx * k, h)).append(' ').append(pt(0, ry + ry * k)).append(' ').append(pt(0, ry)).append(" c\n")
-                        .append(pt(0, ry - ry * k)).append(' ').append(pt(rx - rx * k, 0)).append(' ').append(pt(rx, 0)).append(" c\n")
-                        .append(pt(rx + rx * k, 0)).append(' ').append(pt(w, ry - ry * k)).append(' ').append(pt(w, ry)).append(" c\nf\n");
+                ops.append(paint).append(" rg\n").append(pt(cx + rx, cy)).append(" m\n")
+                        .append(pt(cx + rx, cy + ry * k)).append(' ').append(pt(cx + rx * k, cy + ry)).append(' ')
+                        .append(pt(cx, cy + ry)).append(" c\n")
+                        .append(pt(cx - rx * k, cy + ry)).append(' ').append(pt(cx - rx, cy + ry * k)).append(' ')
+                        .append(pt(cx - rx, cy)).append(" c\n")
+                        .append(pt(cx - rx, cy - ry * k)).append(' ').append(pt(cx - rx * k, cy - ry)).append(' ')
+                        .append(pt(cx, cy - ry)).append(" c\n")
+                        .append(pt(cx + rx * k, cy - ry)).append(' ').append(pt(cx + rx, cy - ry * k)).append(' ')
+                        .append(pt(cx + rx, cy)).append(" c\nf\n");
             } else {
                 float stroke = Math.max(0.5f, Math.min(w, h) / 7);
                 ops.append(paint).append(" RG ").append(num(stroke)).append(" w 1 J 1 j\n")

@@ -33,6 +33,9 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import stirling.software.officeconvert.model.Block;
+import stirling.software.officeconvert.model.Inline;
+import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.topdf.OfficeToPdf;
 
 class HtmlFormsTest {
@@ -242,6 +245,161 @@ class HtmlFormsTest {
         assertTrue(xml.contains("<w:dropDownList><w:listItem w:displayText=\"One\" w:value=\"One\"/>"), xml);
         assertTrue(xml.contains("<w14:checked w14:val=\"1\"/>"), xml);
         assertEquals(3, xml.split("<wp:inline ", -1).length - 1);
+    }
+
+    @Test
+    void aTextareaDropsOneLeadingNewlineLikeABrowser() throws IOException {
+        // One newline right after <textarea> (or a CRLF there) is not part of
+        // the value; a second newline is a real blank first line.
+        Path pdf = convert(page("<textarea name=lead>\nLeadingNL</textarea>"
+                + "<textarea name=blank>\n\nAfterBlank</textarea>"
+                + "<textarea name=crlf>\r\nCrlfLead</textarea>"
+                + "<textarea name=only>\n</textarea>"));
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            PDAcroForm form = doc.getDocumentCatalog().getAcroForm();
+            assertEquals("LeadingNL", form.getField("lead").getValueAsString());
+            assertEquals("\nAfterBlank", form.getField("blank").getValueAsString());
+            assertEquals("CrlfLead", form.getField("crlf").getValueAsString());
+            assertEquals("", form.getField("only").getValueAsString());
+        }
+    }
+
+    @Test
+    void aSelectSizedOverOneIsAListBoxNotAMenulist() throws IOException {
+        Path pdf = convert(page("""
+                <select name=sized size=3><option>Size1</option><option selected>Size2</option><option>Size3</option><option>Size4</option></select>
+                <select name=multi2 multiple size=2><option selected>MS1</option><option>MS2</option><option selected>MS3</option></select>
+                <select name=plain><option>One</option><option>Two</option></select>
+                """));
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            PDAcroForm form = doc.getDocumentCatalog().getAcroForm();
+            PDListBox sized = assertInstanceOf(PDListBox.class, form.getField("sized"));
+            assertEquals(List.of("Size2"), sized.getValue());
+            PDListBox multi2 = assertInstanceOf(PDListBox.class, form.getField("multi2"));
+            assertEquals(List.of("MS1", "MS3"), multi2.getValue());
+            assertInstanceOf(PDComboBox.class, form.getField("plain"));
+            float sizedH = sized.getWidgets().get(0).getRectangle().getHeight();
+            float multiH = multi2.getWidgets().get(0).getRectangle().getHeight();
+            assertTrue(sizedH > multiH + 8, "three rows are taller than two: " + sizedH + " vs " + multiH);
+            String shown = appearanceText(sized);
+            assertTrue(shown.contains("Size1") && shown.contains("Size2") && shown.contains("Size3"), shown);
+        }
+    }
+
+    @Test
+    void aSelectIsWhiteSquareAndFitToItsOptions() throws IOException {
+        // Blink paints selects on Field white with square corners, sized to
+        // the widest option (plus the arrow); buttons sit on ButtonFace.
+        // A textarea defaults to 20 cols by 2 rows.
+        String html = page("""
+                <select name=country><option>UK</option><option selected>Ireland</option><option>France</option></select>
+                <select name=empty></select>
+                <textarea name=note>Some text</textarea>
+                <button>Go</button>
+                """);
+        List<Inline.FormControl> controls = new java.util.ArrayList<>();
+        HtmlTablesTest.Blocks sink = new HtmlTablesTest.Blocks();
+        HtmlDocument.write(Files.writeString(dir.resolve("select.html"), html, StandardCharsets.UTF_8), sink);
+        for (Block b : sink.blocks) {
+            if (b instanceof Paragraph p) {
+                for (Inline inline : p.inlines) {
+                    if (inline instanceof Inline.FormControl fc) {
+                        controls.add(fc);
+                    }
+                }
+            }
+        }
+        Inline.FormControl country = controls.stream()
+                .filter(fc -> fc.field() != null && fc.field().name().equals("country")).findFirst().orElseThrow();
+        assertEquals(0xFFFFFF, country.fillRgb(), "a select sits on Field white, not lightgrey");
+        assertEquals(0f, country.radius(), "a select has square corners");
+        assertTrue(country.width() < 120f && country.width() > 30f,
+                "a menulist fits its widest option: " + country.width());
+        Inline.FormControl empty = controls.stream()
+                .filter(fc -> fc.field() != null && fc.field().name().equals("empty")).findFirst().orElseThrow();
+        assertTrue(empty.width() < 60f, "an empty select is just its arrow box: " + empty.width());
+        Inline.FormControl note = controls.stream()
+                .filter(fc -> fc.field() != null && fc.field().name().equals("note")).findFirst().orElseThrow();
+        assertTrue(note.width() < 150f, "a textarea defaults to 20 cols, not 20em: " + note.width());
+        assertTrue(note.height() < 32f, "a textarea defaults to 2 rows: " + note.height());
+        Inline.FormControl button = controls.stream().filter(fc -> fc.field() == null).findFirst().orElseThrow();
+        assertEquals(0xEFEFEF, button.fillRgb(), "a button sits on ButtonFace, not lightgrey");
+    }
+
+    @Test
+    void aCheckedRadioPaintsAnInsetDot() throws IOException {
+        // The checked appearance is a dot inside the ring (Chrome insets it
+        // to about 60% of the ring), not a disc reaching the widget edges.
+        Path pdf = convert(page("<input type=radio name=r value=a> <input type=radio name=r value=b checked>"));
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            PDRadioButton r = assertInstanceOf(PDRadioButton.class,
+                    doc.getDocumentCatalog().getAcroForm().getField("r"));
+            PDAnnotationWidget on = r.getWidgets().stream()
+                    .filter(w -> !"Off".equals(w.getAppearanceState().getName())).findFirst().orElseThrow();
+            PDAppearanceStream ap = on.getNormalAppearanceStream();
+            assertNotNull(ap);
+            String ops;
+            try (InputStream s = ap.getContentStream().createInputStream()) {
+                ops = new String(s.readAllBytes(), StandardCharsets.ISO_8859_1);
+            }
+            float width = on.getRectangle().getWidth();
+            float widest = 0;
+            for (String token : ops.split("\\s+")) {
+                try {
+                    widest = Math.max(widest, Float.parseFloat(token));
+                } catch (NumberFormatException ignored) {
+                    // operators and colour keywords are not coordinates
+                }
+            }
+            assertTrue(widest < width * 0.95f, "the dot stops short of the edges: " + widest + " of " + width);
+            assertTrue(widest > width * 0.6f, "the dot is still plainly there: " + widest + " of " + width);
+        }
+    }
+
+    @Test
+    void synthHtmlFormsTrioKeepsValuesCheckedStatesAndButtonLabels() throws Exception {
+        Path in = Path.of(getClass().getResource("/synth/html-forms/input.html").toURI());
+        assertTrue(Files.exists(Path.of(getClass().getResource("/synth/html-forms/README.txt").toURI())),
+                "the trio README sits beside its input");
+        assertTrue(Files.exists(Path.of(getClass().getResource("/synth/html-forms/output.pdf").toURI())),
+                "the trio output.pdf snapshot is present");
+        Path out = dir.resolve("trio.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            PDAcroForm form = doc.getDocumentCatalog().getAcroForm();
+            assertNotNull(form);
+            assertEquals("Sam Taylor", form.getField("fd-text").getValueAsString());
+            assertTrue(appearanceText(form.getField("fd-placeholder")).contains("you@example.com"));
+            assertTrue(assertInstanceOf(PDCheckBox.class, form.getField("fd-check-on")).isChecked());
+            assertFalse(assertInstanceOf(PDCheckBox.class, form.getField("fd-check-off")).isChecked());
+            assertTrue(assertInstanceOf(PDCheckBox.class, form.getField("fd-check-falseattr")).isChecked(),
+                    "the checked attribute counts by presence, even checked=false");
+            assertEquals("monthly", assertInstanceOf(PDRadioButton.class, form.getField("fd-plan")).getValue());
+            assertEquals("b", assertInstanceOf(PDRadioButton.class, form.getField("fd-twice")).getValue(),
+                    "of two checked radios only the last stays checked");
+            PDComboBox chosen = assertInstanceOf(PDComboBox.class, form.getField("fd-select-chosen"));
+            assertEquals(List.of("Alpha", "beta", "Gamma"), chosen.getOptionsExportValues());
+            assertEquals(List.of("Alpha", "Beta label", "Gamma"), chosen.getOptionsDisplayValues());
+            assertEquals(List.of("beta"), chosen.getValue());
+            assertEquals(List.of("Alpha"),
+                    assertInstanceOf(PDComboBox.class, form.getField("fd-select-default")).getValue(),
+                    "with nothing selected the first option is shown");
+            assertEquals(List.of("va"),
+                    assertInstanceOf(PDComboBox.class, form.getField("fd-select-label")).getValue());
+            assertNotNull(form.getField("fd-select-empty"));
+            assertEquals(List.of("Size2"),
+                    assertInstanceOf(PDListBox.class, form.getField("fd-select-size")).getValue());
+            assertEquals(List.of("Multi1", "Multi3"),
+                    assertInstanceOf(PDListBox.class, form.getField("fd-select-multi")).getValue());
+            assertEquals("LeadingNL", form.getField("fd-ta-leading").getValueAsString());
+            assertEquals("\nAfterBlank", form.getField("fd-ta-blank").getValueAsString());
+            assertEquals("LineOne\nLineTwo\nLineFour", form.getField("fd-ta-lines").getValueAsString());
+            assertTrue(appearanceText(form.getField("fd-ta-placeholder")).contains("TA placeholder"));
+            String text = new PDFTextStripper().getText(doc);
+            for (String label : new String[] {"Submit", "GoNow", "Reset", "BtnVal", "Bold", "ElemBtn"}) {
+                assertTrue(text.contains(label), "button label drawn on the page: " + label + " in " + text);
+            }
+        }
     }
 
     private static String part(byte[] zip, String name) throws IOException {
