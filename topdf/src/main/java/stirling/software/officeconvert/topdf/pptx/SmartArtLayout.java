@@ -156,7 +156,12 @@ final class SmartArtLayout {
                     ? deck.job().zip().xml(lo).getDocumentElement().getAttribute("uniqueId") : "";
             Point root = tree(data);
             Kind kind = kind(layout);
-            if (root == null || root.children.isEmpty() || kind == null) {
+            if (root == null || root.children.isEmpty()) {
+                return;
+            }
+            if (kind == null) {
+                deck.job().warn("A SmartArt graphic on slide " + shapes.slideNumber()
+                        + " has a layout that could not be drawn");
                 return;
             }
             Relationship cs = ids[2] == null ? null : rels.get(ids[2]);

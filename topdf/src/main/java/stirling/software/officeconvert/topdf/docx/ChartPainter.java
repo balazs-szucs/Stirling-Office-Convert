@@ -774,6 +774,9 @@ final class ChartPainter {
         Chart.Axis ca = chart.categoryAxis();
         boolean horizontal = chart.groups().get(0).horizontal();
         String format = va == null ? "General" : va.format();
+        if ("General".equalsIgnoreCase(format) && scales.percent(false)) {
+            format = "0%";
+        }
         TextStyle vs = style(va == null ? chart.textSize() : va.size(), false, chart.textColor(),
                 va == null ? null : va.font());
         TextStyle cs = style(ca == null ? chart.textSize() : ca.size(), false, chart.textColor(),
@@ -797,6 +800,9 @@ final class ChartPainter {
                 va2 == null ? null : va2.font());
         boolean showSecond = second && va2.labelsShown();
         String format2 = va2 == null ? "General" : va2.format();
+        if ("General".equalsIgnoreCase(format2) && scales.percent(true)) {
+            format2 = "0%";
+        }
         Scale sc2 = null;
         double[] xr = scatter() ? scales.xRange() : null;
         Scale xs = null;
@@ -827,7 +833,7 @@ final class ChartPainter {
             plotLeft = inner != null ? inner.x : left + (showValues ? widest(ticks, vs) + VALUE_GAP : 0);
             plotW = inner != null ? inner.width : right - plotLeft;
             if (second) {
-                sc2 = scales.scale(va2, estimate, gridGap(vs2), scales.range(true));
+                sc2 = scales.scale(va2, estimate, gridGap(vs2), scales.range(true), true);
                 if (inner == null && showSecond) {
                     plotW -= widest(ticks(sc2, format2), vs2) + VALUE_GAP;
                 }
@@ -857,7 +863,7 @@ final class ChartPainter {
                 ticks = ticks(sc, format);
                 float again = left + (showValues ? widest(ticks, vs) + VALUE_GAP : 0);
                 if (second) {
-                    sc2 = scales.scale(va2, plotH, gridGap(vs2), scales.range(true));
+                    sc2 = scales.scale(va2, plotH, gridGap(vs2), scales.range(true), true);
                 }
                 if (Math.abs(again - plotLeft) > 0.5f) {
                     plotLeft = again;
@@ -865,7 +871,7 @@ final class ChartPainter {
                 }
             }
             if (second && inner != null) {
-                sc2 = scales.scale(va2, plotH, gridGap(vs2), scales.range(true));
+                sc2 = scales.scale(va2, plotH, gridGap(vs2), scales.range(true), true);
             }
         } else {
             if (cTitle != null && inner == null) {

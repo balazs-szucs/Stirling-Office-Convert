@@ -196,6 +196,21 @@ class PptxSmartArtTest {
     }
 
     @Test
+    void aDiagramLayoutWithoutADrawingSaysSoWhenItCannotBeLaidOut() throws IOException {
+        Fixtures.Zip z = Fixtures.edit(smartArt("", true, "drawing1.xml"));
+        z.put("ppt/diagrams/data1.xml", "<dgm:dataModel xmlns:dgm=\"" + DGM + "\" xmlns:a=\"" + Decks.A + "\"><dgm:ptLst>"
+                + "<dgm:pt modelId=\"{00000000-0000-0000-0000-000000000001}\" type=\"doc\"><dgm:prSet/><dgm:spPr/></dgm:pt>"
+                + node(2, "Boss") + node(3, "Staff") + "</dgm:ptLst><dgm:cxnLst>" + link(1, 2, 0) + link(1, 3, 1)
+                + "</dgm:cxnLst></dgm:dataModel>");
+        z.put("ppt/diagrams/layout1.xml", z.text("ppt/diagrams/layout1.xml")
+                .replace("layout/radial1", "layout/orgChart1"));
+        Decks.Converted c = Decks.convert(dir, "orgchart.pptx", z.bytes());
+        assertTrue(c.result().warnings().stream()
+                .anyMatch(w -> w.contains("SmartArt") && w.contains("could not be drawn")),
+                c.result().warnings().toString());
+    }
+
+    @Test
     void layoutNamesPickAnArrangement() {
         String base = "urn:microsoft.com/office/officeart/2005/8/layout/";
         org.junit.jupiter.api.Assertions.assertEquals(SmartArtLayout.Kind.BASIC_RADIAL,

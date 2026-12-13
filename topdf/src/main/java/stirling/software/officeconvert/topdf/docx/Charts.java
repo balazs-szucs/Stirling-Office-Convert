@@ -39,6 +39,9 @@ public final class Charts {
         if (read.chart() == null) {
             return false;
         }
+        if (read.chart().groups().isEmpty()) {
+            job.warn("A chart kind could not be drawn (" + chartPart + ")");
+        }
         Size size = new Size(key, w, h);
         Object form = job.memo(size);
         if (form == null) {

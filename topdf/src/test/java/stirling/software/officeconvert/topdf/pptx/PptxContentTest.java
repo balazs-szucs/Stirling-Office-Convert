@@ -25,8 +25,29 @@ class PptxContentTest {
 
     @Test
     void chartsAreDrawnFromTheirCachedValues() throws IOException {
+        String text = Decks.convert(dir, "chart.pptx", chartPptx(ChartXml.bar("ChartTitleXYZ"))).text();
+        assertTrue(text.contains("ChartTitleXYZ") && text.contains("CatAlpha") && text.contains("CatBeta"), text);
+    }
+
+    @Test
+    void aPercentStackedChartEndsAtAFullStack() throws IOException {
+        String xml = ChartXml.bar("PctTitle").replace("clustered", "percentStacked");
+        String text = Decks.convert(dir, "pct.pptx", chartPptx(xml)).text();
+        assertTrue(text.contains("100%"), text);
+        assertFalse(text.contains("110%"), text);
+    }
+
+    @Test
+    void aChartKindThatCannotBeReadSaysSo() throws IOException {
+        String xml = ChartXml.bar("WaterfallTitle").replace("barChart", "waterfallChart");
+        Decks.Converted c = Decks.convert(dir, "waterfall.pptx", chartPptx(xml));
+        assertTrue(c.result().warnings().stream().anyMatch(w -> w.contains("chart kind")),
+                c.result().warnings().toString());
+    }
+
+    private static byte[] chartPptx(String chartXml) throws IOException {
         Fixtures.Zip z = Fixtures.edit(Decks.deck(ppt -> ppt.createSlide()));
-        z.put("ppt/charts/chart1.xml", ChartXml.bar("ChartTitleXYZ"));
+        z.put("ppt/charts/chart1.xml", chartXml);
         z.override("/ppt/charts/chart1.xml", "application/vnd.openxmlformats-officedocument.drawingml.chart+xml");
         z.relationship("/ppt/slides/slide1.xml", "rIdChart", Fixtures.REL + "chart", "../charts/chart1.xml", false);
         z.insertBefore("ppt/slides/slide1.xml", "</p:spTree>", "<p:graphicFrame " + Decks.NS + "><p:nvGraphicFramePr>"
@@ -35,8 +56,7 @@ class PptxContentTest {
                 + " uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart"
                 + " xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" r:id=\"rIdChart\"/>"
                 + "</a:graphicData></a:graphic></p:graphicFrame>");
-        String text = Decks.convert(dir, "chart.pptx", z.bytes()).text();
-        assertTrue(text.contains("ChartTitleXYZ") && text.contains("CatAlpha") && text.contains("CatBeta"), text);
+        return z.bytes();
     }
 
     @Test

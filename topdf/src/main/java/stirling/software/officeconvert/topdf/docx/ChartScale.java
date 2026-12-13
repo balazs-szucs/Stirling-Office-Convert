@@ -122,14 +122,28 @@ final class ChartScale {
         return zeroRule(lo, hi, Math.min(0, lo), Math.max(0, hi));
     }
 
+    // A 100%-stacked group fills its axis exactly: the axis ends at the full stack, not a step past it
+    boolean percent(boolean secondary) {
+        return chart.groups().stream()
+                .anyMatch(g -> g.secondary() == secondary && g.grouping().equals("percentStacked"));
+    }
+
     Scale fit(Chart.Axis va, double unit, double[] r, boolean clearOfData) {
+        return fit(va, unit, r, clearOfData, false);
+    }
+
+    Scale fit(Chart.Axis va, double unit, double[] r, boolean clearOfData, boolean secondary) {
+        boolean percent = percent(secondary);
         double range = r[1] - r[0];
-        double room = chart.tightScale() ? 0 : 0.05 * range;
+        double room = chart.tightScale() || percent ? 0 : 0.05 * range;
         double top = r[1] > 0 ? r[1] + room : r[1];
         double bottom = r[0] < 0 ? r[0] - room : r[0];
         double max = va != null && va.max() != null ? va.max() : Math.ceil(top / unit - 1e-9) * unit;
+        if (percent && (va == null || va.max() == null) && max > r[1]) {
+            max = r[1];
+        }
         double min = va != null && va.min() != null ? va.min() : Math.floor(bottom / unit + 1e-9) * unit;
-        if (chart.tightScale() && clearOfData) {
+        if (chart.tightScale() && clearOfData && !percent) {
             if ((va == null || va.max() == null) && r[1] > 0 && max - r[1] < unit * 1e-6) {
                 max += unit;
             }
@@ -168,9 +182,13 @@ final class ChartScale {
     }
 
     Scale scale(Chart.Axis va, float length, float spacing, double[] r) {
+        return scale(va, length, spacing, r, false);
+    }
+
+    Scale scale(Chart.Axis va, float length, float spacing, double[] r, boolean secondary) {
         Scale last = null;
         for (double unit : units(va, r)) {
-            Scale sc = fit(va, unit, r, false);
+            Scale sc = fit(va, unit, r, false, secondary);
             last = sc;
             if ((sc.max() - sc.min()) / unit > (chart.tightScale() ? MAX_TIGHT_STEPS : 1000)) {
                 continue;
