@@ -12,6 +12,10 @@ final class GutterSide {
 
     static final int MIN_ROWS = 3;
 
+    // Item.chars counts non-space glyphs, so ten is roughly a dozen characters as typeset:
+    // a phrase, not a word or two. Shorter rows beside a clear gutter are table cells, not columns.
+    private static final int PROSE_CHARS = 10;
+
     private final List<Item> rows;
     private final Set<Float> baselines;
     private final float edge;
@@ -154,7 +158,7 @@ final class GutterSide {
             if (it.right() - it.x() >= 0.6f * width) {
                 full++;
             }
-            if (it.chars() >= 20) {
+            if (it.chars() >= PROSE_CHARS) {
                 prose++;
             }
         }
