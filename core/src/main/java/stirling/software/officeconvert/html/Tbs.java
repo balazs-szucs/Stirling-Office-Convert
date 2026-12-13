@@ -42,14 +42,23 @@ final class Tbs {
         List<Node> byStart = new ArrayList<>(entries);
         byStart.sort(Comparator.comparingLong(Node::start));
         List<List<Map<Integer, List<Local>>>> perRecord = new ArrayList<>();
+        // Single sweep: nodes enter `active` when their start falls in the current record and
+        // leave once their span ends at or before the record start. `active` stays in byStart
+        // order, so each record sees exactly the overlapping nodes the prefix scan used to find.
+        List<Node> active = new ArrayList<>();
+        int next = 0;
         for (long recordStart = 0; recordStart < textLength; recordStart += recordSize) {
             long length = Math.min(recordSize, textLength - recordStart);
-            List<Local> local = new ArrayList<>();
-            for (Node n : byStart) {
-                if (n.start() >= recordStart + length) {
-                    break;
-                }
+            long recordEnd = recordStart + length;
+            while (next < byStart.size() && byStart.get(next).start() < recordEnd) {
+                active.add(byStart.get(next++));
+            }
+            List<Local> local = new ArrayList<>(active.size());
+            var it = active.iterator();
+            while (it.hasNext()) {
+                Node n = it.next();
                 if (n.start() + n.length() <= recordStart) {
+                    it.remove();
                     continue;
                 }
                 long offset = n.start() - recordStart;

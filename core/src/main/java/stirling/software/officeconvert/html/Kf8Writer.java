@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -32,6 +33,19 @@ final class Kf8Writer {
 
     private static final String POS = "kindle:pos:fid:&&&&:off:&&&&&&&&&&";
 
+    private static final byte[] POS_BYTES = POS.getBytes(StandardCharsets.US_ASCII);
+
+    private static final Pattern DOCTYPE = Pattern.compile("<!DOCTYPE html>\\s*");
+
+    private static final Pattern EPUB_TYPE = Pattern.compile(" epub:type=\"[^\"]*\"");
+
+    private static final Pattern LINK_CSS =
+            Pattern.compile("<link rel=\"stylesheet\" type=\"text/css\" href=\"[^\"]*\"/>");
+
+    private static final Pattern SCHEME = Pattern.compile("(?i)^[a-z][a-z0-9+.-]*:.*");
+
+    private static final Pattern AID = Pattern.compile("aid=\"([^\"]+)\"");
+
     private static final Pattern ITEM = Pattern.compile("<item id=\"([^\"]+)\" href=\"([^\"]+)\" media-type=\"([^\"]+)\"");
 
     private static final Pattern ITEMREF = Pattern.compile("<itemref idref=\"([^\"]+)\"");
@@ -49,14 +63,6 @@ final class Kf8Writer {
     private static final Pattern LANGUAGE = Pattern.compile("<dc:language>([A-Za-z0-9-]{1,64})</dc:language>");
 
     private static final Pattern CREATOR = Pattern.compile("<dc:creator>(.*?)</dc:creator>", Pattern.DOTALL);
-
-    private static final Pattern START_TAG = Pattern.compile("<([A-Za-z][A-Za-z0-9:-]*)(\\s[^<>]*?)?(/?)>");
-
-    private static final Pattern HREF = Pattern.compile("href=\"([^\"]*)\"");
-
-    private static final Pattern SRC = Pattern.compile("src=\"([^\"]*)\"");
-
-    private static final Pattern ID = Pattern.compile("\\sid=\"([^\"]+)\"");
 
     private record Chapter(String path, String html) {}
 
@@ -172,43 +178,103 @@ final class Kf8Writer {
 
     private String rewrite(ZipFile zip, Chapter ch) throws IOException {
         currentChapter = ch.path();
-        String s = ch.html().replaceFirst("<!DOCTYPE html>\\s*", "")
-                .replace(" xmlns:epub=\"http://www.idpf.org/2007/ops\"", "")
-                .replaceAll(" epub:type=\"[^\"]*\"", "")
-                .replace("<meta charset=\"utf-8\"/>",
-                        "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"/>");
-        s = s.replaceAll("<link rel=\"stylesheet\" type=\"text/css\" href=\"[^\"]*\"/>",
+        String s = DOCTYPE.matcher(ch.html()).replaceFirst("")
+                .replace(" xmlns:epub=\"http://www.idpf.org/2007/ops\"", "");
+        if (s.contains(" epub:type=\"")) {
+            s = EPUB_TYPE.matcher(s).replaceAll("");
+        }
+        s = s.replace("<meta charset=\"utf-8\"/>",
+                "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"/>");
+        s = LINK_CSS.matcher(s).replaceAll(
                 "<link rel=\"stylesheet\" type=\"text/css\" href=\"kindle:flow:0001?mime=text/css\"/>");
         StringBuilder out = new StringBuilder(s.length() + s.length() / 4);
-        Matcher m = START_TAG.matcher(s);
         int bodyAt = s.indexOf("<body");
         int last = 0;
-        while (m.find()) {
-            out.append(s, last, m.start());
-            last = m.end();
-            String attrs = m.group(2) == null ? "" : m.group(2);
-            if (m.start() >= bodyAt && bodyAt >= 0) {
-                attrs = links(attrs);
-                attrs = pictures(zip, ch.path(), attrs, m.group(1));
-                attrs = attrs + " aid=\"" + base32(aid++, 1) + "\"";
+        int pos = 0;
+        // Manual equivalent of the START_TAG find loop: a match is '<' + letter-led name, then
+        // either nothing, a lone '/', or whitespace-led attrs (no '<' before the first '>')
+        // with a '/' immediately before '>' taken as the self-closing marker. A '<' that
+        // cannot start such a match is skipped one char at a time, as find() does.
+        while (true) {
+            int lt = s.indexOf('<', pos);
+            if (lt < 0) {
+                break;
             }
-            out.append('<').append(m.group(1)).append(attrs).append(m.group(3)).append('>');
+            int gt = s.indexOf('>', lt);
+            if (gt < 0) {
+                break;
+            }
+            if (lt + 1 >= gt || !isLetter(s.charAt(lt + 1))) {
+                pos = lt + 1;
+                continue;
+            }
+            int nameEnd = lt + 2;
+            while (nameEnd < gt && isNameChar(s.charAt(nameEnd))) {
+                nameEnd++;
+            }
+            int inner = s.indexOf('<', lt + 1);
+            if (inner >= 0 && inner < gt) {
+                pos = lt + 1;
+                continue;
+            }
+            int attrsStart = nameEnd;
+            int attrsEnd = gt;
+            boolean slash = false;
+            if (attrsEnd > attrsStart) {
+                char first = s.charAt(attrsStart);
+                if (first == '/' && attrsEnd == attrsStart + 1) {
+                    attrsStart = gt;
+                    slash = true;
+                } else if (regexSpace(first)) {
+                    if (s.charAt(gt - 1) == '/') {
+                        attrsEnd = gt - 1;
+                        slash = true;
+                    }
+                } else {
+                    pos = lt + 1;
+                    continue;
+                }
+            }
+            out.append(s, last, lt);
+            String attrs = s.substring(attrsStart, attrsEnd);
+            boolean inBody = bodyAt >= 0 && lt >= bodyAt;
+            if (inBody) {
+                attrs = links(attrs);
+                attrs = pictures(zip, ch.path(), attrs, s.substring(lt + 1, nameEnd));
+            }
+            out.append('<').append(s, lt + 1, nameEnd).append(attrs);
+            if (inBody) {
+                out.append(" aid=\"").append(base32(aid++, 1)).append('"');
+            }
+            if (slash) {
+                out.append('/');
+            }
+            out.append('>');
+            last = gt + 1;
+            pos = gt + 1;
         }
         out.append(s, last, s.length());
         return out.toString();
     }
 
     private String links(String attrs) {
-        Matcher h = HREF.matcher(attrs);
-        if (!h.find()) {
+        // Same first match as HREF: the first href=" with a closing quote; no closing quote
+        // anywhere after it means the pattern cannot match later either.
+        int at = attrs.indexOf("href=\"");
+        if (at < 0) {
             return attrs;
         }
-        String href = h.group(1);
-        if (href.isEmpty() || href.matches("(?i)^[a-z][a-z0-9+.-]*:.*")) {
+        int value = at + 6;
+        int end = attrs.indexOf('"', value);
+        if (end < 0) {
+            return attrs;
+        }
+        String href = attrs.substring(value, end);
+        if (href.isEmpty() || SCHEME.matcher(href).matches()) {
             return attrs;
         }
         links.add(target(currentChapter, href));
-        return attrs.substring(0, h.start()) + "href=\"" + POS + "\"" + attrs.substring(h.end());
+        return attrs.substring(0, at) + "href=\"" + POS + "\"" + attrs.substring(end + 1);
     }
 
     private Target target(String from, String href) {
@@ -223,11 +289,18 @@ final class Kf8Writer {
         if (!tag.equalsIgnoreCase("img")) {
             return attrs;
         }
-        Matcher s = SRC.matcher(attrs);
-        if (!s.find()) {
+        int at = attrs.indexOf("src=\"");
+        if (at < 0) {
             return attrs;
         }
-        String path = resolve(chapter, unescape(s.group(1)));
+        int value = at + 5;
+        int end = attrs.indexOf('"', value);
+        if (end < 0) {
+            return attrs;
+        }
+        String path = resolve(chapter, unescape(attrs.substring(value, end)));
+        int start = at;
+        int matchEnd = end + 1;
         String lower = path.toLowerCase(Locale.ROOT);
         String replacement;
         if (lower.endsWith(".svg")) {
@@ -256,7 +329,7 @@ final class Kf8Writer {
             String mime = lower.endsWith(".png") ? "image/png" : lower.endsWith(".gif") ? "image/gif" : "image/jpeg";
             replacement = "kindle:embed:" + base32(index, 4) + "?mime=" + mime;
         }
-        return attrs.substring(0, s.start()) + "src=\"" + replacement + "\"" + attrs.substring(s.end());
+        return attrs.substring(0, start) + "src=\"" + replacement + "\"" + attrs.substring(matchEnd);
     }
 
     private static ZipEntry resource(ZipFile zip, String name) {
@@ -288,11 +361,15 @@ final class Kf8Writer {
             firstFragment.add(fragments.size());
             long within = 0;
             int count = 0;
+            long chunkAid = -1;
             for (String piece : split(html.substring(openEnd, close))) {
+                if (chunkAid < 0) {
+                    chunkAid = chunks.text("P-//*[@aid='" + bodyAid + "']");
+                }
                 byte[] bytes = piece.getBytes(StandardCharsets.UTF_8);
                 Fragment fr = new Fragment(f, insert + within, within, flow0.size(), bytes);
                 chunks.add(String.format(Locale.ROOT, "%010d", fr.insert()), Map.of(
-                        2, new long[] {chunks.text("P-//*[@aid='" + bodyAid + "']")},
+                        2, new long[] {chunkAid},
                         3, new long[] {f},
                         4, new long[] {fragments.size()},
                         6, new long[] {within, bytes.length}));
@@ -306,14 +383,15 @@ final class Kf8Writer {
                     6, new long[] {start, skeleton.length, start, skeleton.length}));
         }
         byte[] text0 = flow0.toByteArray();
-        Map<String, Place> places = places(fragments);
+        Indexing indexing = indexFragments(fragments);
+        Map<String, Place> places = indexing.places();
         Map<String, Integer> chapterStarts = new HashMap<>();
         for (int f = 0; f < chapters.size(); f++) {
             if (firstFragment.get(f) < fragments.size()) {
                 chapterStarts.putIfAbsent(chapters.get(f).path(), firstFragment.get(f));
             }
         }
-        resolveLinks(text0, fragments, places, chapterStarts);
+        resolveLinks(text0, fragments, indexing.markers(), places, chapterStarts);
         Kf8Index ncx = ncx(fragments, places, chapterStarts, text0.length);
         Kf8Index guide = guide(fragments, places, chapterStarts);
         ByteArrayOutputStream text = new ByteArrayOutputStream();
@@ -420,20 +498,78 @@ final class Kf8Writer {
 
     private record Place(int fragment, long offset) {}
 
-    private Map<String, Place> places(List<Fragment> fragments) {
+    private record Indexing(Map<String, Place> places, List<int[]> markers) {}
+
+    /**
+     * One byte pass per fragment collecting both anchor places and link markers. The two
+     * searches stay independent exactly as the former regex scan and marker scan were: the id
+     * search resumes after a match (its cursor), the marker search considers every offset.
+     * Id groups are the raw bytes decoded as UTF-8, as the ISO-8859-1 round trip produced.
+     */
+    private Indexing indexFragments(List<Fragment> fragments) {
         Map<String, Place> out = new HashMap<>();
+        List<int[]> markers = new ArrayList<>(fragments.size());
         for (int k = 0; k < fragments.size(); k++) {
             Fragment fr = fragments.get(k);
-            String block = new String(fr.bytes(), StandardCharsets.ISO_8859_1);
-            Matcher m = ID.matcher(block);
+            byte[] b = fr.bytes();
             String path = chapters.get(fr.file()).path();
-            while (m.find()) {
-                int lt = block.lastIndexOf('<', m.start());
-                String id = new String(m.group(1).getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
-                out.putIfAbsent(path + "#" + id, new Place(k, Math.max(0, lt)));
+            int[] found = null;
+            int foundCount = 0;
+            int idResume = 0;
+            for (int i = 0; i < b.length; i++) {
+                byte c = b[i];
+                if (c == 'k' && i + POS_BYTES.length <= b.length && matchesAt(b, i, POS_BYTES)) {
+                    if (found == null) {
+                        found = new int[4];
+                    } else if (foundCount == found.length) {
+                        found = Arrays.copyOf(found, found.length * 2);
+                    }
+                    found[foundCount++] = i;
+                } else if (i >= idResume && regexSpace(c) && i + 4 < b.length && b[i + 1] == 'i'
+                        && b[i + 2] == 'd' && b[i + 3] == '=' && b[i + 4] == '"') {
+                    int value = i + 5;
+                    int end = value;
+                    while (end < b.length && b[end] != '"') {
+                        end++;
+                    }
+                    if (end < b.length && end > value) {
+                        String id = new String(b, value, end - value, StandardCharsets.UTF_8);
+                        int lt = -1;
+                        for (int j = i; j >= 0; j--) {
+                            if (b[j] == '<') {
+                                lt = j;
+                                break;
+                            }
+                        }
+                        out.putIfAbsent(path + "#" + id, new Place(k, Math.max(0, lt)));
+                        idResume = end + 1;
+                    }
+                }
+            }
+            markers.add(found == null ? null : Arrays.copyOf(found, foundCount));
+        }
+        return new Indexing(out, markers);
+    }
+
+    private static boolean regexSpace(int c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == 0x0B || c == '\f' || c == '\r';
+    }
+
+    private static boolean isLetter(char c) {
+        return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z';
+    }
+
+    private static boolean isNameChar(char c) {
+        return isLetter(c) || c >= '0' && c <= '9' || c == '-' || c == ':';
+    }
+
+    private static boolean matchesAt(byte[] b, int at, byte[] needle) {
+        for (int j = 0; j < needle.length; j++) {
+            if (b[at + j] != needle[j]) {
+                return false;
             }
         }
-        return out;
+        return true;
     }
 
     private static Place locate(Target t, Map<String, Place> places, Map<String, Integer> chapterStarts) {
@@ -447,13 +583,20 @@ final class Kf8Writer {
         return new Place(start == null ? 0 : start, 0);
     }
 
-    private void resolveLinks(byte[] text, List<Fragment> fragments, Map<String, Place> places,
-            Map<String, Integer> chapterStarts) {
-        byte[] marker = POS.getBytes(StandardCharsets.US_ASCII);
+    private void resolveLinks(byte[] text, List<Fragment> fragments, List<int[]> markers,
+            Map<String, Place> places, Map<String, Integer> chapterStarts) {
         int k = 0;
-        for (Fragment fr : fragments) {
+        for (int f = 0; f < fragments.size() && k < links.size(); f++) {
+            int[] found = markers.get(f);
+            if (found == null) {
+                continue;
+            }
+            Fragment fr = fragments.get(f);
             byte[] b = fr.bytes();
-            for (int at = indexOf(b, marker, 0); at >= 0 && k < links.size(); at = indexOf(b, marker, at + 1)) {
+            for (int at : found) {
+                if (k >= links.size()) {
+                    return;
+                }
                 Place p = locate(links.get(k++), places, chapterStarts);
                 byte[] value = ("kindle:pos:fid:" + base32(p.fragment(), 4) + ":off:" + base32(p.offset(), 10))
                         .getBytes(StandardCharsets.US_ASCII);
@@ -732,21 +875,8 @@ final class Kf8Writer {
     }
 
     private static String aidOf(String tag) {
-        Matcher m = Pattern.compile("aid=\"([^\"]+)\"").matcher(tag);
+        Matcher m = AID.matcher(tag);
         return m.find() ? m.group(1) : "0";
-    }
-
-    private static int indexOf(byte[] b, byte[] needle, int from) {
-        outer:
-        for (int i = Math.max(0, from); i + needle.length <= b.length; i++) {
-            for (int j = 0; j < needle.length; j++) {
-                if (b[i + j] != needle[j]) {
-                    continue outer;
-                }
-            }
-            return i;
-        }
-        return -1;
     }
 
     static String base32(long v, int width) {

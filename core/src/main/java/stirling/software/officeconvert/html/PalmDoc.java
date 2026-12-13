@@ -11,12 +11,22 @@ final class PalmDoc {
 
     private static final int CANDIDATES = 64;
 
+    // Per-thread scratch reused across records: head is refilled with -1 every call and a
+    // previous[] slot is only read after remember() wrote it during the same call.
+    private static final ThreadLocal<int[][]> WORKSPACE =
+            ThreadLocal.withInitial(() -> new int[][] {new int[1 << 12], new int[0]});
+
     private PalmDoc() {}
 
     static byte[] compress(byte[] in, int from, int to) {
         ByteArrayOutputStream out = new ByteArrayOutputStream(to - from);
-        int[] head = new int[1 << 12];
-        int[] previous = new int[to - from];
+        int[][] workspace = WORKSPACE.get();
+        int[] head = workspace[0];
+        int[] previous = workspace[1];
+        if (previous.length < to - from) {
+            previous = new int[to - from];
+            workspace[1] = previous;
+        }
         Arrays.fill(head, -1);
         int i = from;
         while (i < to) {
