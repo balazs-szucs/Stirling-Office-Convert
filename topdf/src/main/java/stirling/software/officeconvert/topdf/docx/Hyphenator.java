@@ -9,21 +9,41 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 // Liang patterns from the bundled Hyphen dictionaries (BSD-style licence beside them in hyph/)
 final class Hyphenator {
 
-    private static final Map<String, Hyphenator> LOADED = new HashMap<>();
+    // One immutable instance per bundled dictionary, built at most once per language
+    // per JVM and shared by every conversion. Safe for parallel conversions: the
+    // pattern map is never mutated after construction and cached points arrays are
+    // stored once and handed out as clones.
+    private static final Map<String, Hyphenator> LOADED = new ConcurrentHashMap<>();
 
-    private final Map<String, byte[]> patterns = new HashMap<>();
+    private static final AtomicInteger LOADS = new AtomicInteger();
 
-    private int left = 2;
+    private static final AtomicInteger COMPUTED = new AtomicInteger();
 
-    private int right = 3;
+    // Cap on the per-word points cache so a long-lived JVM cannot grow it without bound;
+    // past the cap points are computed uncached, with identical results.
+    private static final int MAX_CACHED_WORDS = 8192;
 
-    private int longest;
+    private final Map<String, byte[]> patterns;
+
+    private final int left;
+
+    private final int right;
+
+    private final int longest;
+
+    private final ConcurrentHashMap<String, int[]> pointsCache = new ConcurrentHashMap<>();
 
     private Hyphenator(String resource) {
+        Map<String, byte[]> loaded = new HashMap<>();
+        int lo = 2;
+        int hi = 3;
+        int max = 0;
         try (InputStream in = Hyphenator.class.getResourceAsStream("hyph/" + resource + ".dic")) {
             if (in == null) {
                 throw new IOException("missing hyphenation patterns " + resource);
@@ -36,19 +56,24 @@ final class Hyphenator {
                     continue;
                 }
                 if (line.startsWith("LEFTHYPHENMIN ")) {
-                    left = Integer.parseInt(line.substring(14).strip());
+                    lo = Integer.parseInt(line.substring(14).strip());
                 } else if (line.startsWith("RIGHTHYPHENMIN ")) {
-                    right = Integer.parseInt(line.substring(15).strip());
+                    hi = Integer.parseInt(line.substring(15).strip());
                 } else if (!Character.isUpperCase(line.charAt(0))) {
-                    add(line);
+                    max = Math.max(max, add(loaded, line));
                 }
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+        patterns = Map.copyOf(loaded);
+        left = lo;
+        right = hi;
+        longest = max;
+        LOADS.incrementAndGet();
     }
 
-    private void add(String pattern) {
+    private static int add(Map<String, byte[]> patterns, String pattern) {
         StringBuilder letters = new StringBuilder();
         byte[] values = new byte[pattern.length() + 1];
         for (int i = 0; i < pattern.length(); i++) {
@@ -62,10 +87,10 @@ final class Hyphenator {
         byte[] v = new byte[letters.length() + 1];
         System.arraycopy(values, 0, v, 0, v.length);
         patterns.put(letters.toString(), v);
-        longest = Math.max(longest, letters.length());
+        return letters.length();
     }
 
-    static synchronized Hyphenator forLanguage(String lang) {
+    static Hyphenator forLanguage(String lang) {
         String l = lang == null ? "en-us" : lang.toLowerCase(Locale.ROOT).replace('_', '-');
         if (!l.equals("en") && !l.startsWith("en-")) {
             return null;
@@ -75,13 +100,36 @@ final class Hyphenator {
         return LOADED.computeIfAbsent(british ? "en_GB" : "en_US", Hyphenator::new);
     }
 
+    static int loadCount() {
+        return LOADS.get();
+    }
+
+    static int pointsComputed() {
+        return COMPUTED.get();
+    }
+
     // Offsets inside the word where a hyphen may go, in ascending order
     int[] points(String word) {
         int n = word.length();
         if (n < left + right) {
             return new int[0];
         }
-        String w = "." + word.toLowerCase(Locale.ROOT) + ".";
+        String lower = word.toLowerCase(Locale.ROOT);
+        if (lower.length() > 64 || pointsCache.size() >= MAX_CACHED_WORDS
+                && !pointsCache.containsKey(lower)) {
+            COMPUTED.incrementAndGet();
+            return compute(lower);
+        }
+        int[] cached = pointsCache.computeIfAbsent(lower, k -> {
+            COMPUTED.incrementAndGet();
+            return compute(k);
+        });
+        return cached.clone();
+    }
+
+    private int[] compute(String lower) {
+        int n = lower.length();
+        String w = "." + lower + ".";
         byte[] best = new byte[w.length() + 1];
         for (int i = 0; i < w.length(); i++) {
             for (int j = i + 1; j <= Math.min(w.length(), i + longest); j++) {
