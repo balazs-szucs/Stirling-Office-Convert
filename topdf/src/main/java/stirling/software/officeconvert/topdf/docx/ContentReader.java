@@ -40,6 +40,8 @@ final class ContentReader {
 
     private int displayMath = -1;
 
+    private String displayMathAlign = "center";
+
     static final int MAX_DEPTH = 40;
 
     ContentReader(DocxPackage pkg, String part) {
@@ -181,11 +183,17 @@ final class ContentReader {
         }
         List<Inline> items = new ArrayList<>();
         int outerMath = displayMath;
+        String outerMathAlign = displayMathAlign;
         displayMath = MathReader.alone(p.kids) ? 0 : -1;
+        // An explicit paragraph alignment governs a lone equation (jc=left stays at the margin,
+        // jc=right at the right tab); without one it keeps the centred display default
+        displayMathAlign = "right".equals(pp.jc) || "end".equals(pp.jc) ? "right"
+                : "left".equals(pp.jc) || "start".equals(pp.jc) ? null : "center";
         try {
             inline(p.kids, items, paraRun, null);
         } finally {
             displayMath = outerMath;
+            displayMathAlign = outerMathAlign;
         }
         boolean deleted = markPr != null && (markPr.child("w:del") != null || markPr.child("w:moveFrom") != null);
         String label = null;
@@ -263,7 +271,7 @@ final class ContentReader {
                 case "m:oMathPara", "m:oMath" -> {
                     if (displayMath >= 0 && k.is("m:oMath")) {
                         if (MathReader.display(k, out, paraRun, link, drawings.fonts(), r -> runProps(r, paraRun),
-                                displayMath == 0)) {
+                                displayMath == 0, displayMathAlign)) {
                             displayMath++;
                             continue;
                         }

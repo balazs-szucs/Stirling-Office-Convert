@@ -24,14 +24,14 @@ final class MathReader {
     }
 
     static boolean display(XEl zone, List<Inline> out, RunProps paraRun, Inline.Link link, Fonts fonts,
-            Function<XEl, RunProps> runProps, boolean first) {
+            Function<XEl, RunProps> runProps, boolean first, String align) {
         if (fonts == null || zone == null) {
             return false;
         }
         try {
             Inline.Obj o = object(zone, paraRun, link, fonts, runProps, true);
-            if (first) {
-                out.add(new Inline.PTab("center", "margin", (char) 0, paraRun));
+            if (first && align != null) {
+                out.add(new Inline.PTab(align, "margin", (char) 0, paraRun));
             }
             out.add(o);
             return true;
