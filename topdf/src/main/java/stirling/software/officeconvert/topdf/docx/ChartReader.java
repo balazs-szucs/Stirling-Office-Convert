@@ -33,10 +33,18 @@ final class ChartReader {
 
     private final Color defaultBorder;
 
+    // Stored values behind a series reference whose part carries no cache, or null to keep only the caches
+    private final Charts.RefResolver refs;
+
     private ChartReader(Theme theme, Color defaultFill, Color defaultBorder) {
+        this(theme, defaultFill, defaultBorder, null);
+    }
+
+    private ChartReader(Theme theme, Color defaultFill, Color defaultBorder, Charts.RefResolver refs) {
         this.theme = theme;
         this.defaultFill = defaultFill;
         this.defaultBorder = defaultBorder;
+        this.refs = refs;
     }
 
     static Chart read(DocxPackage pkg, String part, XEl graphicData) {
@@ -66,7 +74,12 @@ final class ChartReader {
     }
 
     static Chart read(XEl root, Theme theme) {
-        return root == null || !root.is("c:chartSpace") ? null : new ChartReader(theme, Color.WHITE, GRID).chart(root);
+        return read(root, theme, null);
+    }
+
+    static Chart read(XEl root, Theme theme, Charts.RefResolver refs) {
+        return root == null || !root.is("c:chartSpace") ? null
+                : new ChartReader(theme, Color.WHITE, GRID, refs).chart(root);
     }
 
     private Stroke defaultBorder() {
@@ -261,7 +274,7 @@ final class ChartReader {
         } else {
             XEl ref = t.path("c:tx", "c:strRef");
             if (ref != null) {
-                text = capped(String.join(" ", strings(ref.child("c:strCache"))));
+                text = capped(String.join(" ", refStrings(ref)));
             }
         }
         if ((text == null || text.isBlank()) && groups == null) {
@@ -384,7 +397,7 @@ final class ChartReader {
         if (tx != null) {
             XEl ref = tx.child("c:strRef");
             if (ref != null) {
-                name = capped(String.join(" ", strings(ref.child("c:strCache"))));
+                name = capped(String.join(" ", refStrings(ref)));
             } else if (tx.child("c:v") != null) {
                 name = capped(tx.child("c:v").text());
             }
@@ -545,14 +558,20 @@ final class ChartReader {
     private List<String> categoryStrings(XEl cat) {
         XEl str = cat.child("c:strRef");
         if (str != null) {
-            return strings(str.child("c:strCache"));
+            return refStrings(str);
         }
         XEl num = cat.child("c:numRef");
         if (num != null) {
             XEl cache = num.child("c:numCache");
             List<String> out = new ArrayList<>();
-            String format = cache == null || cache.child("c:formatCode") == null ? "General"
-                    : cache.child("c:formatCode").text();
+            if (cache == null) {
+                for (String s : resolve(num.child("c:f"))) {
+                    Double d = finite(s);
+                    out.add(d == null ? s : capped(ChartPainter.format(d, "General", date1904)));
+                }
+                return out;
+            }
+            String format = cache.child("c:formatCode") == null ? "General" : cache.child("c:formatCode").text();
             for (double d : points(cache)) {
                 out.add(Double.isNaN(d) ? "" : capped(ChartPainter.format(d, format, date1904)));
             }
@@ -567,6 +586,50 @@ final class ChartReader {
         }
         XEl lit = cat.child("c:strLit");
         return lit == null ? List.of() : strings(lit);
+    }
+
+    // A reference's cached strings, or the values behind its formula when the part carries no cache
+    private List<String> refStrings(XEl ref) {
+        if (ref == null) {
+            return List.of();
+        }
+        XEl cache = ref.child("c:strCache");
+        return cache != null ? strings(cache) : resolve(ref.child("c:f"));
+    }
+
+    private List<String> resolve(XEl f) {
+        if (refs == null || f == null) {
+            return List.of();
+        }
+        List<String> values;
+        try {
+            values = refs.resolve(f.text().strip());
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+        if (values == null || values.isEmpty()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>(Math.min(values.size(), MAX_POINTS));
+        for (String v : values) {
+            if (out.size() >= MAX_POINTS) {
+                break;
+            }
+            out.add(v == null ? "" : capped(v));
+        }
+        return out;
+    }
+
+    private static Double finite(String s) {
+        if (s == null) {
+            return null;
+        }
+        try {
+            double d = Double.parseDouble(s.strip());
+            return Double.isFinite(d) ? d : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private static List<String> strings(XEl cache) {
@@ -599,13 +662,25 @@ final class ChartReader {
         return text.substring(0, end);
     }
 
-    private static double[] numbers(XEl holder) {
+    private double[] numbers(XEl holder) {
         if (holder == null) {
             return new double[0];
         }
         XEl ref = holder.child("c:numRef");
         XEl cache = ref != null ? ref.child("c:numCache") : holder.child("c:numLit");
-        return points(cache);
+        if (cache != null) {
+            return points(cache);
+        }
+        if (ref == null) {
+            return new double[0];
+        }
+        List<String> values = resolve(ref.child("c:f"));
+        double[] out = new double[values.size()];
+        for (int i = 0; i < values.size(); i++) {
+            Double d = finite(values.get(i));
+            out[i] = d == null ? Double.NaN : d;
+        }
+        return out;
     }
 
     private static double[] points(XEl cache) {
@@ -756,7 +831,7 @@ final class ChartReader {
             text = clipped(sb.toString());
             look = look(rich, look);
         } else if (d.path("c:tx", "c:strRef") != null) {
-            text = clipped(String.join(" ", strings(d.path("c:tx", "c:strRef").child("c:strCache"))));
+            text = clipped(String.join(" ", refStrings(d.path("c:tx", "c:strRef"))));
         }
         float dx = 0;
         float dy = 0;

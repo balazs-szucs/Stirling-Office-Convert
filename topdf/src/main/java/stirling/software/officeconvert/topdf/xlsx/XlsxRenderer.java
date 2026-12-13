@@ -64,7 +64,7 @@ public final class XlsxRenderer {
             int start = job.pageCount();
             if (entry instanceof ChartSheet chart) {
                 number++;
-                chart.print(job, workbook.themePart);
+                chart.print(book);
                 bookmark(job, chart.name(), start);
                 continue;
             }

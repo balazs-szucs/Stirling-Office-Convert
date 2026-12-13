@@ -32,7 +32,7 @@ final class Drawings {
             String picture, Element crop, String geometry, Color fill, Color line, double lineWidth,
             List<Para> text, double[] insets, String textAnchor, double rotation, boolean flipH, boolean flipV,
             boolean connector, Element custom, Map<String, Long> adjust, String head, String tail, String chart,
-            String control, boolean checked) {}
+            String control, boolean checked, String fallback) {}
 
     static final Drawings NONE = new Drawings(List.of(), List.of());
 
@@ -62,7 +62,7 @@ final class Drawings {
                 }
                 Document doc = zip.xml(r);
                 Relationships drels = zip.relationships(r.part());
-                new Reader(book, drels, items).root(doc.getDocumentElement());
+                new Reader(book, drels, items, sheetName, r.part()).root(doc.getDocumentElement());
             }
         } catch (InterruptedIOException e) {
             throw e;
@@ -109,10 +109,16 @@ final class Drawings {
 
         private final List<Item> out;
 
-        Reader(Book book, Relationships rels, List<Item> out) {
+        private final String sheet;
+
+        private final String drawing;
+
+        Reader(Book book, Relationships rels, List<Item> out, String sheet, String drawing) {
             this.book = book;
             this.rels = rels;
             this.out = out;
+            this.sheet = sheet;
+            this.drawing = drawing;
         }
 
         void root(Element wsDr) {
@@ -176,19 +182,12 @@ final class Drawings {
                 return;
             }
             switch (obj.getLocalName()) {
-                case "graphicFrame" -> chart(obj, from, to, ax, ay, aw, ah, child);
+                case "graphicFrame" -> chart(obj, from, to, ax, ay, aw, ah, child, null);
                 case "pic" -> picture(obj, from, to, ax, ay, aw, ah, child);
                 case "sp" -> shape(obj, from, to, ax, ay, aw, ah, child, false);
                 case "cxnSp" -> shape(obj, from, to, ax, ay, aw, ah, child, true);
                 case "grpSp" -> group(obj, from, to, ax, ay, aw, ah, child);
-                case "AlternateContent" -> {
-                    Element fallback = Dom.kid(obj, "Fallback");
-                    if (fallback != null) {
-                        for (Element c : Dom.kids(fallback)) {
-                            object(c, from, to, ax, ay, aw, ah, child);
-                        }
-                    }
-                }
+                case "AlternateContent" -> alternate(obj, from, to, ax, ay, aw, ah, child);
                 default -> {
                 }
             }
@@ -206,17 +205,66 @@ final class Drawings {
             return false;
         }
 
-        // Charts are drawn from their cached values; the embedded workbook is never opened
-        private void chart(Element frame, Anchor from, Anchor to, double ax, double ay, double aw, double ah,
+        // A chart in an AlternateContent choice keeps its fallback picture, for a chart that cannot be drawn
+        private void alternate(Element alt, Anchor from, Anchor to, double ax, double ay, double aw, double ah,
                 Rect child) {
+            Element fallback = Dom.kid(alt, "Fallback");
+            String pic = fallback == null ? null : fallbackPicture(fallback);
+            boolean charted = false;
+            Element choice = Dom.kid(alt, "Choice");
+            if (choice != null) {
+                for (Element c : Dom.kids(choice)) {
+                    if (c.getLocalName().equals("graphicFrame")) {
+                        charted |= chart(c, from, to, ax, ay, aw, ah, child, pic);
+                    }
+                }
+            }
+            if (!charted && fallback != null) {
+                for (Element c : Dom.kids(fallback)) {
+                    object(c, from, to, ax, ay, aw, ah, child);
+                }
+            }
+        }
+
+        // The picture a fallback draws, wherever in it the blip sits
+        private String fallbackPicture(Element fallback) {
+            List<Element> blips = new ArrayList<>();
+            collect(fallback, "blip", blips);
+            for (Element blip : blips) {
+                String id = Dml.attrNs(blip, "embed");
+                Relationship r = id == null ? null : rels.get(id);
+                if (r != null && ActiveContent.mayFollow(r)) {
+                    return r.part();
+                }
+            }
+            return null;
+        }
+
+        private static void collect(Element e, String local, List<Element> out) {
+            for (Element k : Dom.kids(e)) {
+                if (k.getLocalName().equals(local)) {
+                    out.add(k);
+                }
+                collect(k, local, out);
+            }
+        }
+
+        // Charts are drawn from their cached values, or the cells behind their references; no embedded workbook
+        // is ever opened. A chart with neither a part to read nor a fallback picture is named in a warning.
+        private boolean chart(Element frame, Anchor from, Anchor to, double ax, double ay, double aw, double ah,
+                Rect child, String fallback) {
             Element chart = Dml.path(frame, "graphic", "graphicData", "chart");
             String id = chart == null ? null : Dml.attrNs(chart, "id");
             Relationship r = id == null ? null : rels.get(id);
             if (r == null || !ActiveContent.mayFollow(r)) {
-                return;
+                if (fallback == null) {
+                    book.job().warn("A chart on sheet " + sheet + " could not be drawn (" + drawing + ")");
+                }
+                return false;
             }
             out.add(new Item(from, to, ax, ay, aw, ah, child, null, null, null, null, null, 0, null, null, null, 0,
-                    false, false, false, null, null, null, null, r.part(), null, false));
+                    false, false, false, null, null, null, null, r.part(), null, false, fallback));
+            return true;
         }
 
         private void group(Element grp, Anchor from, Anchor to, double ax, double ay, double aw, double ah,
@@ -288,7 +336,7 @@ final class Drawings {
             double rot = Dml.number(xfrm, "rot", 0) / 60000.0;
             out.add(new Item(from, to, ax, ay, aw, ah, child, r.part(), Dml.path(owner, "blipFill", "srcRect"), null,
                     null, null, 0, null, null, null, rot, Dml.flag(xfrm, "flipH"), Dml.flag(xfrm, "flipV"), false, null,
-                    null, null, null, null, null, false));
+                    null, null, null, null, null, false, null));
         }
 
         private void shape(Element sp, Anchor from, Anchor to, double ax, double ay, double aw, double ah,
@@ -380,7 +428,7 @@ final class Drawings {
             double rot = Dml.number(xfrm, "rot", 0) / 60000.0;
             out.add(new Item(from, to, ax, ay, aw, ah, child, null, null, prst, fill, line, width, paras, insets,
                     anchor, rot, Dml.flag(xfrm, "flipH"), Dml.flag(xfrm, "flipV"), connector, custom, adjust,
-                    end(ln, "headEnd"), end(ln, "tailEnd"), null, null, false));
+                    end(ln, "headEnd"), end(ln, "tailEnd"), null, null, false, null));
         }
 
         private static String end(Element ln, String name) {

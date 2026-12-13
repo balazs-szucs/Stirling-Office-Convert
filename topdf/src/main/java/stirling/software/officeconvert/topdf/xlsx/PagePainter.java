@@ -94,7 +94,7 @@ final class PagePainter {
                 canvas.clipRect((float) (mirror ? contentW - bodyX - bodyW : bodyX), (float) bodyY, (float) bodyW,
                         (float) page.bodyRows().length());
                 new DrawingPainter(plan.grid, canvas, page.bodyRows(), page.bodyCols(), bodyX, bodyY,
-                        mirror ? contentW : 0).paint(plan.drawings);
+                        mirror ? contentW : 0, plan.name).paint(plan.drawings);
                 canvas.restore();
             }
             canvas.restore();

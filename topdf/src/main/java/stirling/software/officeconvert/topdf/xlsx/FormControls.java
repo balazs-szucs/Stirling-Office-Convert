@@ -95,7 +95,7 @@ final class FormControls {
         List<Drawings.Para> text = type.equals("drop") || type.equals("list") ? List.of()
                 : text(book, Dom.kid(shape, "textbox"), align);
         return new Drawings.Item(from, to, 0, 0, 0, 0, null, null, null, null, null, null, 0, text, insets, anchor, 0,
-                false, false, false, null, null, null, null, null, type, "1".equals(value(data, "Checked")));
+                false, false, false, null, null, null, null, null, type, "1".equals(value(data, "Checked")), null);
     }
 
     private static Drawings.Anchor anchor(int col, int colPx, int row, int rowPx) {

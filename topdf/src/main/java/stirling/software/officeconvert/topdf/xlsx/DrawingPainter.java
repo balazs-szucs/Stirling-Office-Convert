@@ -43,9 +43,12 @@ final class DrawingPainter {
 
     private final BandOffsets colOffsets;
 
+    private final String sheet;
+
     // A mirror width above zero places each drawing mirrored across it, as a right-to-left sheet shows it
     DrawingPainter(Grid grid, PdfCanvas canvas, Band rows, Band cols, double originX, double originY,
-            double mirror) {
+            double mirror, String sheet) {
+        this.sheet = sheet;
         this.mirror = mirror;
         this.grid = grid;
         this.canvas = canvas;
@@ -75,9 +78,12 @@ final class DrawingPainter {
                 r[0] = mirror - r[0] - r[2];
             }
             if (item.chart() != null) {
-                if (!Charts.draw(grid.book().job(), item.chart(), grid.book().workbook().themePart, canvas,
-                        (float) r[0], (float) r[1], (float) r[2], (float) r[3])) {
-                    grid.book().job().warn("A chart could not be drawn (" + item.chart() + ")");
+                Book book = grid.book();
+                if (!Charts.draw(book.job(), item.chart(), book.workbook().themePart, canvas, (float) r[0],
+                        (float) r[1], (float) r[2], (float) r[3], book.chartResolver(sheet))) {
+                    if (item.fallback() == null || !drawn(item.fallback(), r, item)) {
+                        book.job().warn("A chart on sheet " + sheet + " could not be drawn (" + item.chart() + ")");
+                    }
                 }
             } else if (item.picture() != null) {
                 picture(item, r);
@@ -137,6 +143,17 @@ final class DrawingPainter {
     private double y(Drawings.Anchor a) {
         double h = grid.rowHeight(a.row());
         return originY + rowOffsets.start(a.row()) + Math.min(a.rowOff() * grid.rowFactor(), h);
+    }
+
+    // A chart's fallback picture, drawn where the chart itself could not be
+    private boolean drawn(String part, double[] r, Drawings.Item item) throws IOException {
+        DecodedPicture pic = grid.book().picture(part);
+        if (pic == null) {
+            return false;
+        }
+        canvas.image(pic, (float) r[0], (float) r[1], (float) r[2], (float) r[3], Crop.NONE,
+                (float) item.rotation(), item.flipH(), item.flipV(), 1);
+        return true;
     }
 
     private void picture(Drawings.Item item, double[] r) throws IOException {

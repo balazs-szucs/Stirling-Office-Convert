@@ -22,21 +22,37 @@ public final class Charts {
 
     private Charts() {}
 
+    /** The stored values behind a chart series reference such as {@code Sheet1!$B$2:$B$5}, empty when there are none. */
+    @FunctionalInterface
+    public interface RefResolver {
+        List<String> resolve(String formula);
+    }
+
     /**
      * Draws the chart part into the box on the canvas, with the scheme colours of the theme part (or Office's
      * defaults when null); false when the part is not a chart that can be read.
      */
     public static boolean draw(RenderJob job, String chartPart, String themePart, PdfCanvas canvas, float x, float y,
             float w, float h) throws IOException {
+        return draw(job, chartPart, themePart, canvas, x, y, w, h, null);
+    }
+
+    /**
+     * As {@link #draw(RenderJob, String, String, PdfCanvas, float, float, float, float)}, but a series reference
+     * whose part carries no cached values is read through the resolver (the cells of the workbook being
+     * converted, which some generators leave as the only copy); false also when no series has a value to plot.
+     */
+    public static boolean draw(RenderJob job, String chartPart, String themePart, PdfCanvas canvas, float x, float y,
+            float w, float h, RefResolver resolver) throws IOException {
         OfficeZip zip = job.zip();
         if (chartPart == null || !zip.exists(chartPart)) {
             return false;
         }
-        Key key = new Key(chartPart, themePart);
+        Key key = new Key(chartPart, themePart, resolver);
         Object known = job.memo(key);
-        Read read = known instanceof Read r ? r : read(job, zip, chartPart, themePart);
+        Read read = known instanceof Read r ? r : read(job, zip, chartPart, themePart, resolver);
         job.memo(key, read);
-        if (read.chart() == null) {
+        if (read.chart() == null || resolver != null && !hasPoints(read.chart())) {
             return false;
         }
         Size size = new Size(key, w, h);
@@ -77,7 +93,29 @@ public final class Charts {
         }
     }
 
-    private record Key(String chart, String theme) {}
+    private static boolean hasPoints(Chart chart) {
+        for (Chart.Group g : chart.groups()) {
+            for (Chart.Series s : g.series()) {
+                if (s.values() != null) {
+                    for (double v : s.values()) {
+                        if (Double.isFinite(v)) {
+                            return true;
+                        }
+                    }
+                }
+                if (s.xs() != null) {
+                    for (double v : s.xs()) {
+                        if (Double.isFinite(v)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private record Key(String chart, String theme, Object resolver) {}
 
     private record Size(Key key, float w, float h) {}
 
@@ -87,7 +125,8 @@ public final class Charts {
 
     // A chart part is read once per conversion; the first place it shows at a size draws it there, later ones share
     // a form XObject
-    private static Read read(RenderJob job, OfficeZip zip, String chartPart, String themePart) throws IOException {
+    private static Read read(RenderJob job, OfficeZip zip, String chartPart, String themePart,
+            RefResolver resolver) throws IOException {
         XEl root;
         try (InputStream in = XmlElements.limit(zip.open(chartPart), OfficeZip.canonical(chartPart), XmlElements.MAX_PART)) {
             root = XTree.parse(in);
@@ -100,7 +139,7 @@ public final class Charts {
         }
         try {
             Chart chart = job.format() == OfficeToPdf.Format.PPTX ? ChartReader.readSlide(root, theme)
-                    : ChartReader.read(root, theme);
+                    : ChartReader.read(root, theme, resolver);
             return new Read(chart, theme);
         } catch (RuntimeException | StackOverflowError e) {
             return new Read(null, theme);

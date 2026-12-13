@@ -7,6 +7,7 @@ import java.util.Map;
 import org.apache.poi.xssf.model.StylesTable;
 
 import stirling.software.officeconvert.topdf.RenderJob;
+import stirling.software.officeconvert.topdf.docx.Charts;
 import stirling.software.officeconvert.topdf.io.DecodedPicture;
 import stirling.software.officeconvert.topdf.io.PictureDecoder;
 
@@ -26,6 +27,8 @@ final class Book {
 
     private final PrintMetrics metrics;
 
+    private final ChartRefs chartRefs;
+
     private double indent = Double.NaN;
 
     private double screenIndent = Double.NaN;
@@ -42,6 +45,7 @@ final class Book {
         this.styles = new StyleCache(st, colors);
         this.formatter = new ValueFormatter(colors, workbook.date1904, workbook.strings,
                 SystemDates.of(job.options().formatLocale()));
+        this.chartRefs = new ChartRefs(this);
         this.typesetter = new Typesetter(job.fonts());
         FontSpec def = styles.defaultFont();
         this.metrics = new PrintMetrics(typesetter.measure(def), def.size());
@@ -90,6 +94,11 @@ final class Book {
 
     PrintMetrics metrics() {
         return metrics;
+    }
+
+    // The stored values behind a chart on the named sheet, for references whose part carries no cache
+    Charts.RefResolver chartResolver(String sheet) {
+        return chartRefs.forSheet(sheet);
     }
 
     DecodedPicture picture(String part) {

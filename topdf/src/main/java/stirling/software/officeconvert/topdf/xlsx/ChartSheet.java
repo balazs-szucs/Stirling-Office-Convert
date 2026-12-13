@@ -48,7 +48,9 @@ record ChartSheet(String name, String chart, boolean portrait, double[] margins)
             throw e;
         } catch (IOException | RuntimeException e) {
             job.warn("Chart sheet " + ref.name() + " could not be read");
+            return null;
         }
+        job.warn("Chart sheet " + ref.name() + " could not be drawn (no chart part)");
         return null;
     }
 
@@ -61,15 +63,17 @@ record ChartSheet(String name, String chart, boolean portrait, double[] margins)
         }
     }
 
-    void print(RenderJob job, String themePart) throws IOException {
+    void print(Book book) throws IOException {
+        RenderJob job = book.job();
         PageSize paper = PageSetup.DEFAULT_PAPER;
         float w = portrait ? paper.width() : paper.height();
         float h = portrait ? paper.height() : paper.width();
         try (PdfCanvas canvas = job.newPage(w, h)) {
             float cw = (float) Math.max(36, w - margins[0] - margins[2]);
             float ch = (float) Math.max(36, h - margins[1] - margins[3]);
-            if (!Charts.draw(job, chart, themePart, canvas, (float) margins[0], (float) margins[1], cw, ch)) {
-                job.warn("Chart sheet " + name + " could not be drawn");
+            if (!Charts.draw(job, chart, book.workbook().themePart, canvas, (float) margins[0],
+                    (float) margins[1], cw, ch, book.chartResolver(name))) {
+                job.warn("Chart sheet " + name + " could not be drawn (" + chart + ")");
             }
         }
     }
