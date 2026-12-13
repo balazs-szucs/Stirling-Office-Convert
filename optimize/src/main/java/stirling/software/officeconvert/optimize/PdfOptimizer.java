@@ -9,10 +9,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -263,6 +271,14 @@ public final class PdfOptimizer {
         Objects.requireNonNull(options, "options");
         PdfFiles.stopIfInterrupted();
         PdfFiles.checkOpen(document);
+        // The file form copies a signed input byte-for-byte; this form cannot: it only has the
+        // in-memory document, whose save already rewrites the signed bytes. Writing that save
+        // while reporting "left unchanged" would silently invalidate the signature, so refuse.
+        if (looksSigned(document)) {
+            throw new IOException("The PDF is signed; optimization through the document API would rewrite "
+                    + "its bytes and invalidate its signature, and the original bytes are not available to "
+                    + "copy unchanged. Remove the signature first or use the file API");
+        }
         Path saved = Files.createTempFile("pdf-optimize-", ".pdf");
         try {
             return DEADLINE.run(options.timeout(), () -> {
@@ -292,6 +308,43 @@ public final class PdfOptimizer {
         } finally {
             Files.deleteIfExists(saved);
         }
+    }
+
+    private static final COSName BYTE_RANGE = COSName.getPDFName("ByteRange");
+
+    /** True when any dictionary reachable from the trailer is a signature dictionary. */
+    static boolean looksSigned(PDDocument document) {
+        Set<COSBase> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<COSBase> stack = new ArrayDeque<>();
+        stack.push(document.getDocument().getTrailer());
+        while (!stack.isEmpty()) {
+            COSBase base = stack.pop();
+            if (base instanceof COSObject reference) {
+                base = reference.getObject();
+            }
+            if (base == null || !(base instanceof COSDictionary || base instanceof COSArray) || !seen.add(base)) {
+                continue;
+            }
+            if (base instanceof COSDictionary dict) {
+                if (COSName.SIG.equals(dict.getCOSName(COSName.TYPE))
+                        || COSName.DOC_TIME_STAMP.equals(dict.getCOSName(COSName.TYPE))
+                        || dict.containsKey(BYTE_RANGE)) {
+                    return true;
+                }
+                for (COSBase value : dict.getValues()) {
+                    if (value != null) {
+                        stack.push(value);
+                    }
+                }
+            } else {
+                for (COSBase entry : (COSArray) base) {
+                    if (entry != null) {
+                        stack.push(entry);
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     static void save(PDDocument document, Path saved, long limit) throws IOException {

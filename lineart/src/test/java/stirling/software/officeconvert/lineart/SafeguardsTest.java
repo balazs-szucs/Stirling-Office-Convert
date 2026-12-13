@@ -12,6 +12,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSInteger;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -50,6 +54,28 @@ class SafeguardsTest {
             assertTrue(result.warnings().contains(LineArt.SIGNED));
             assertEquals(8, Pictures.firstImage(doc).getBitsPerComponent());
             assertEquals(before.getCOSObject(), Pictures.firstImage(doc).getCOSObject());
+        }
+    }
+
+    @Test
+    void orphanSignedFileIsCopiedUnchangedWithAWarning() throws IOException {
+        Path in = dir.resolve("orphan.pdf");
+        try (PDDocument doc = orphanSigned(COSName.SIG)) {
+            doc.save(in.toFile());
+        }
+        Path out = dir.resolve("orphan-out.pdf");
+        LineArt.Result result = LineArt.convert(in, out);
+        assertArrayEquals(Files.readAllBytes(in), Files.readAllBytes(out));
+        assertEquals(0, result.converted());
+        assertEquals(List.of(LineArt.SIGNED), result.warnings());
+    }
+
+    @Test
+    void orphanTimestampDocumentIsLeftAlone() throws IOException {
+        try (PDDocument doc = orphanSigned(COSName.DOC_TIME_STAMP)) {
+            LineArt.Result result = LineArt.convert(doc, LineArt.Options.defaults());
+            assertEquals(0, result.converted());
+            assertTrue(result.warnings().contains(LineArt.SIGNED));
         }
     }
 
@@ -101,6 +127,19 @@ class SafeguardsTest {
         assertEquals(LineArt.DEFAULT_MAX_IMAGES, old.maxImages());
         assertThrows(IllegalArgumentException.class, () -> old.timeout(Duration.ofSeconds(-1)));
         assertThrows(IllegalArgumentException.class, () -> old.maxImages(-1));
+    }
+
+    private static PDDocument orphanSigned(COSName type) throws IOException {
+        PDDocument doc = Pictures.onePage(Pictures.scan(120, 90, 3));
+        COSDictionary signature = new COSDictionary();
+        signature.setItem(COSName.TYPE, type);
+        COSArray range = new COSArray();
+        for (int value : new int[] {0, 10, 20, 10}) {
+            range.add(COSInteger.get(value));
+        }
+        signature.setItem(COSName.getPDFName("ByteRange"), range);
+        doc.getDocumentCatalog().getCOSObject().setItem(COSName.getPDFName("MySig"), signature);
+        return doc;
     }
 
     private static PDDocument signed() throws IOException {

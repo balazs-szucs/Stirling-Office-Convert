@@ -228,8 +228,8 @@ final class Roles {
         if (res != null) {
             resourceDicts.add(res);
         }
-        if (COSName.SIG.equals(d.getCOSName(COSName.TYPE)) || d.containsKey(BYTE_RANGE)
-                && d.containsKey(COSName.CONTENTS)) {
+        if (COSName.SIG.equals(d.getCOSName(COSName.TYPE))
+                || COSName.DOC_TIME_STAMP.equals(d.getCOSName(COSName.TYPE)) || d.containsKey(BYTE_RANGE)) {
             signed = true;
         }
         if (TYPE3.equals(d.getCOSName(COSName.SUBTYPE)) && d.containsKey(CHAR_PROCS)) {
