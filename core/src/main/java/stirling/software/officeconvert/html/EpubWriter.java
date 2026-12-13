@@ -11,9 +11,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -29,6 +31,7 @@ import java.util.zip.ZipOutputStream;
 import stirling.software.officeconvert.EbookOptions;
 import stirling.software.officeconvert.Pictures;
 import stirling.software.officeconvert.build.DocSink;
+import stirling.software.officeconvert.extract.FileAttachments;
 import stirling.software.officeconvert.model.Block;
 import stirling.software.officeconvert.model.Inline;
 import stirling.software.officeconvert.model.Numbering;
@@ -83,6 +86,11 @@ public final class EpubWriter implements DocSink, Closeable {
     private final SpillBuffer body = new SpillBuffer();
     private final Map<Integer, List<Paragraph>> notes = new TreeMap<>();
     private final Map<String, Media> pictures = new HashMap<>();
+
+    /** FileAttachment payloads by file name under attachments/, with their media types. */
+    private final Map<String, String> attachmentTypes = new LinkedHashMap<>();
+
+    private final Map<String, byte[]> attachmentBytes = new LinkedHashMap<>();
     private final Map<String, String> byRef = new HashMap<>();
     private final List<Media> pictureFiles = new ArrayList<>();
     private final List<Chapter> chapters = new ArrayList<>();
@@ -136,6 +144,29 @@ public final class EpubWriter implements DocSink, Closeable {
     @Override
     public Picture.MediaRef media(Object key) {
         return media.get(key);
+    }
+
+    @Override
+    public void attachment(FileAttachments.Attachment file) {
+        String name = FileAttachments.packageName(file.fileName());
+        String type = file.mediaType() != null && file.mediaType().matches("[-\\w+.]+/[-\\w+.]+")
+                ? file.mediaType() : "application/octet-stream";
+        if (attachmentBytes.containsKey(name)) {
+            if (Arrays.equals(attachmentBytes.get(name), file.bytes())) {
+                return;
+            }
+            int dot = name.lastIndexOf('.');
+            String base = dot > 0 ? name.substring(0, dot) : name;
+            String ext = dot > 0 ? name.substring(dot) : "";
+            int n = 2;
+            String candidate;
+            do {
+                candidate = base + "-" + n++ + ext;
+            } while (attachmentBytes.containsKey(candidate));
+            name = candidate;
+        }
+        attachmentTypes.put(name, type);
+        attachmentBytes.put(name, file.bytes());
     }
 
     @Override
@@ -273,6 +304,9 @@ public final class EpubWriter implements DocSink, Closeable {
         }
         if (cover != null) {
             ZipParts.picture(zip, "OEBPS/" + COVER + coverExtension(), cover);
+        }
+        for (Map.Entry<String, byte[]> e : attachmentBytes.entrySet()) {
+            entry("OEBPS/attachments/" + e.getKey(), e.getValue());
         }
         String css = css();
         entry("OEBPS/styles/book.css", css.getBytes(StandardCharsets.UTF_8));
@@ -611,6 +645,12 @@ public final class EpubWriter implements DocSink, Closeable {
             Media m = pictureFiles.get(i);
             sb.append("<item id=\"img").append(i + 1).append("\" href=\"").append(m.file()).append("\" media-type=\"")
                     .append(m.type()).append("\"/>\n");
+        }
+        int att = 0;
+        for (Map.Entry<String, String> e : attachmentTypes.entrySet()) {
+            att++;
+            sb.append("<item id=\"att").append(att).append("\" href=\"attachments/").append(escaped(e.getKey()))
+                    .append("\" media-type=\"").append(escaped(e.getValue())).append("\"/>\n");
         }
         sb.append("</manifest>\n<spine toc=\"ncx\"")
                 .append(rightToLeft() ? " page-progression-direction=\"rtl\">\n" : ">\n");

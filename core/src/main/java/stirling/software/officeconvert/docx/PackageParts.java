@@ -98,6 +98,11 @@ final class PackageParts {
     }
 
     static String documentRels(boolean numbering, boolean footnotes, Map<String, String> partRels, PartContext ctx) {
+        return documentRels(numbering, footnotes, partRels, ctx, Map.of());
+    }
+
+    static String documentRels(boolean numbering, boolean footnotes, Map<String, String> partRels, PartContext ctx,
+            Map<String, String> embeddings) {
         StringBuilder sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                 + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
                 + "<Relationship Id=\"rId1\" Type=\"" + REL + "styles\" Target=\"styles.xml\"/>"
@@ -122,6 +127,12 @@ final class PackageParts {
             sb.append("<Relationship Id=\"").append(e.getValue()).append("\" Type=\"").append(REL)
                     .append("hyperlink\" Target=\"").append(Xml.esc(e.getKey())).append("\" TargetMode=\"External\"/>");
         }
+        int attach = 0;
+        for (String part : embeddings.keySet()) {
+            attach++;
+            sb.append("<Relationship Id=\"rIdAttach").append(attach).append("\" Type=\"").append(REL)
+                    .append("oleObject\" Target=\"").append(Xml.esc(part)).append("\"/>");
+        }
         sb.append("</Relationships>");
         return sb.toString();
     }
@@ -131,6 +142,11 @@ final class PackageParts {
     }
 
     static String contentTypes(boolean numbering, boolean footnotes, Map<String, String> partRels, boolean fonts) {
+        return contentTypes(numbering, footnotes, partRels, fonts, Map.of());
+    }
+
+    static String contentTypes(boolean numbering, boolean footnotes, Map<String, String> partRels, boolean fonts,
+            Map<String, String> embeddings) {
         StringBuilder sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                 + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
                 + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
@@ -154,6 +170,10 @@ final class PackageParts {
             String[] kn = v.split("\\|");
             sb.append("<Override PartName=\"/word/").append(kn[1]).append("\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.")
                     .append(kn[0]).append("+xml\"/>");
+        }
+        for (Map.Entry<String, String> e : embeddings.entrySet()) {
+            sb.append("<Override PartName=\"/word/").append(Xml.esc(e.getKey())).append("\" ContentType=\"")
+                    .append(Xml.esc(e.getValue())).append("\"/>");
         }
         sb.append("</Types>");
         return sb.toString();

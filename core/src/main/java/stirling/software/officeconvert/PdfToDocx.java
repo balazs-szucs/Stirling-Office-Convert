@@ -22,6 +22,7 @@ import stirling.software.officeconvert.build.DocSink;
 import stirling.software.officeconvert.build.DocumentBuilder;
 import stirling.software.officeconvert.docx.DocxWriter;
 import stirling.software.officeconvert.html.PdfWebFonts;
+import stirling.software.officeconvert.extract.FileAttachments;
 import stirling.software.officeconvert.extract.PageData;
 import stirling.software.officeconvert.extract.PageReader;
 import stirling.software.officeconvert.extract.PageSamples;
@@ -209,6 +210,9 @@ public final class PdfToDocx {
         stats.finish(count);
 
         try (W writer = format.open(out)) {
+            for (FileAttachments.Attachment file : FileAttachments.onPages(doc, first, last)) {
+                writer.attachment(file);
+            }
             boolean hyphenated = autoHyphenated(doc) || stats.autoHyphenated();
             DocumentBuilder builder =
                     new DocumentBuilder(doc, stats, writer, options.figureDpi(), hyphenated, options.pictures());

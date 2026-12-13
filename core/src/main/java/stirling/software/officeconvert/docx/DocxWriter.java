@@ -8,6 +8,7 @@ import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,6 +19,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import stirling.software.officeconvert.build.DocSink;
+import stirling.software.officeconvert.extract.FileAttachments;
 import stirling.software.officeconvert.html.PdfWebFonts;
 import stirling.software.officeconvert.model.Block;
 import stirling.software.officeconvert.model.ColumnCarriers;
@@ -55,6 +57,39 @@ public final class DocxWriter implements DocSink, Closeable {
     private HeaderFooterSet running;
     private final ColumnCarriers columnCarriers = new ColumnCarriers(this::writeBlock);
     private final StringBuilder footnotes = new StringBuilder();
+
+    /** FileAttachment payloads by package part name (part -> media type), plus the bytes themselves. */
+    private final Map<String, String> embeddingTypes = new LinkedHashMap<>();
+
+    private final Map<String, byte[]> embeddingBytes = new LinkedHashMap<>();
+
+    @Override
+    public void attachment(FileAttachments.Attachment file) {
+        String name = FileAttachments.packageName(file.fileName());
+        String type = file.mediaType() != null && file.mediaType().matches("[-\\w+.]+/[-\\w+.]+")
+                ? file.mediaType() : "application/octet-stream";
+        String part = "embeddings/" + name;
+        if (embeddingBytes.containsKey(part)) {
+            if (Arrays.equals(embeddingBytes.get(part), file.bytes())) {
+                return;
+            }
+            part = uniquePart(name);
+        }
+        embeddingTypes.put(part, type);
+        embeddingBytes.put(part, file.bytes());
+    }
+
+    private String uniquePart(String name) {
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : "";
+        for (int n = 2; ; n++) {
+            String part = "embeddings/" + base + "-" + n + ext;
+            if (!embeddingBytes.containsKey(part)) {
+                return part;
+            }
+        }
+    }
 
     @Override
     public void footnote(int id, List<Paragraph> paragraphs) {
@@ -194,8 +229,15 @@ public final class DocxWriter implements DocSink, Closeable {
         for (Object[] m : mediaFiles) {
             ZipParts.picture(zip, "word/media/" + m[0], m[1] instanceof byte[] b ? b : spill.read((SpillFile.Block) m[1]));
         }
-        entry("word/_rels/document.xml.rels", PackageParts.documentRels(hasNumbering, hasFootnotes(), partRels, ctx));
-        entry("[Content_Types].xml", PackageParts.contentTypes(hasNumbering, hasFootnotes(), partRels, !embeds.isEmpty()));
+        for (Map.Entry<String, byte[]> e : embeddingBytes.entrySet()) {
+            zip.putNextEntry(new ZipEntry("word/" + e.getKey()));
+            zip.write(e.getValue());
+            zip.closeEntry();
+        }
+        entry("word/_rels/document.xml.rels",
+                PackageParts.documentRels(hasNumbering, hasFootnotes(), partRels, ctx, embeddingTypes));
+        entry("[Content_Types].xml", PackageParts.contentTypes(hasNumbering, hasFootnotes(), partRels,
+                !embeds.isEmpty(), embeddingTypes));
         entry("_rels/.rels",
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                         + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"

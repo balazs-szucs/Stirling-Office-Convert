@@ -3,6 +3,10 @@ package stirling.software.officeconvert.build;
 import java.io.IOException;
 import java.util.List;
 
+import org.apache.commons.logging.LogFactory;
+
+import stirling.software.officeconvert.extract.FileAttachments;
+import stirling.software.officeconvert.extract.Warnings;
 import stirling.software.officeconvert.model.Block;
 import stirling.software.officeconvert.model.Numbering;
 import stirling.software.officeconvert.model.Paragraph;
@@ -19,6 +23,15 @@ public interface DocSink {
 
     default boolean showsPictures() {
         return true;
+    }
+
+    /**
+     * A file carried by a page FileAttachment annotation. Sinks with no place for such a file say so by name instead of
+     * dropping it silently; sinks that can carry package parts override this.
+     */
+    default void attachment(FileAttachments.Attachment file) throws IOException {
+        Warnings.leftOut(LogFactory.getLog(DocSink.class),
+                "File attachment '" + file.fileName() + "' was left out of the output");
     }
 
     void begin(StyleSheet styles, HeaderFooterSet running);
