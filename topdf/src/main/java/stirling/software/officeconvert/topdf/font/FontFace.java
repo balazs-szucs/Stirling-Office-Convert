@@ -3,6 +3,8 @@ package stirling.software.officeconvert.topdf.font;
 import java.util.Arrays;
 import java.util.Objects;
 
+import stirling.software.officeconvert.model.HangulText;
+
 public final class FontFace {
 
     public static final int SOFT_HYPHEN = 0x00AD;
@@ -427,9 +429,10 @@ public final class FontFace {
     }
 
     public float width(CharSequence text, float size) {
+        CharSequence s = HangulText.compose(text.toString());
         long units = 0;
-        for (int i = 0; i < text.length(); ) {
-            int cp = Character.codePointAt(text, i);
+        for (int i = 0; i < s.length(); ) {
+            int cp = Character.codePointAt(s, i);
             units += advance(cp);
             i += Character.charCount(cp);
         }
@@ -486,7 +489,7 @@ public final class FontFace {
 
     public GlyphRun shape(String text, boolean rightToLeft) {
         Objects.requireNonNull(text, "text");
-        return Shaper.shape(this, symbols == null ? text : mappedText(text), rightToLeft);
+        return Shaper.shape(this, HangulText.compose(symbols == null ? text : mappedText(text)), rightToLeft);
     }
 
     private String mappedText(String text) {

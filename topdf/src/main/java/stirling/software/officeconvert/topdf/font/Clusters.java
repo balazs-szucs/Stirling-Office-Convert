@@ -31,7 +31,27 @@ public final class Clusters {
             }
             return count % 2 == 1;
         }
+        // Hangul jamo of one syllable stay together: a vowel after its initial, a final after its vowel (or LV syllable)
+        if (vowelJamo(cp) && initialJamo(prev) || finalJamo(cp) && (vowelJamo(prev) || lvSyllable(prev))) {
+            return true;
+        }
         return false;
+    }
+
+    private static boolean initialJamo(int cp) {
+        return cp >= 0x1100 && cp <= 0x1112 || cp >= 0xA960 && cp <= 0xA97C;
+    }
+
+    private static boolean vowelJamo(int cp) {
+        return cp >= 0x1161 && cp <= 0x1175 || cp >= 0xD7B0 && cp <= 0xD7C6;
+    }
+
+    private static boolean finalJamo(int cp) {
+        return cp >= 0x11A8 && cp <= 0x11C2 || cp >= 0xD7FB && cp <= 0xD7FF;
+    }
+
+    private static boolean lvSyllable(int cp) {
+        return cp >= 0xAC00 && cp <= 0xD7A3 && (cp - 0xAC00) % 28 == 0;
     }
 
     // A virama or coeng joins the next consonant to its syllable

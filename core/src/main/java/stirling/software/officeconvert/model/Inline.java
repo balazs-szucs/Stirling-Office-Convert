@@ -4,7 +4,11 @@ import java.util.List;
 
 public sealed interface Inline {
 
-    record Text(String text, RunStyle style, String link, int anchorPage) implements Inline {}
+    record Text(String text, RunStyle style, String link, int anchorPage) implements Inline {
+        public Text {
+            text = HangulText.compose(text);
+        }
+    }
 
     record Tab(RunStyle style) implements Inline {}
 
