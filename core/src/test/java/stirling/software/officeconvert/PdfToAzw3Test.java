@@ -309,6 +309,54 @@ class PdfToAzw3Test {
     }
 
     @Test
+    void seriesHasNoAzw3Carrier() throws IOException {
+        Path pdf = dir.resolve("series.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, BOLD, 24, 72, 700, "Getting Started");
+                text(cs, REGULAR, 12, 72, 660, "Body text under the heading.");
+            }
+            doc.getDocumentInformation().setTitle("Series Manual");
+            doc.getDocumentInformation().setAuthor("Ops Team");
+            String xmp = "<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>"
+                    + "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                    + "<rdf:Description xmlns:calibre=\"http://calibre-ebook.com/xmp-namespace\" "
+                    + "xmlns:calibreSI=\"http://calibre-ebook.com/xmp-namespace-series-index\" rdf:about=\"\">"
+                    + "<calibre:series rdf:parseType=\"Resource\"><rdf:value>Wexford Chronicles</rdf:value>"
+                    + "<calibreSI:series_index>2.50</calibreSI:series_index></calibre:series>"
+                    + "</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>";
+            var metadata = new org.apache.pdfbox.pdmodel.common.PDMetadata(doc);
+            metadata.importXMPMetadata(xmp.getBytes(StandardCharsets.UTF_8));
+            doc.getDocumentCatalog().setMetadata(metadata);
+            doc.save(pdf.toFile());
+        }
+        Path azw3 = dir.resolve("series.azw3");
+        OfficeConvert.convert(pdf, azw3);
+        byte[] bytes = Files.readAllBytes(azw3);
+        int n = u16(bytes, 76);
+        int from = (int) u32(bytes, 78);
+        int to = (int) u32(bytes, 78 + 8);
+        byte[] r0 = java.util.Arrays.copyOfRange(bytes, from, to);
+        int at = 16 + (int) u32(r0, 20);
+        assertEquals("EXTH", new String(r0, at, 4, StandardCharsets.US_ASCII));
+        Map<Integer, String> seriesExth = new HashMap<>();
+        long count = u32(r0, at + 8);
+        int p = at + 12;
+        for (int i = 0; i < count; i++) {
+            int type = (int) u32(r0, p);
+            int size = (int) u32(r0, p + 4);
+            seriesExth.put(type, new String(r0, p + 8, size - 8, StandardCharsets.UTF_8));
+            p += size;
+        }
+        assertEquals("Series Manual", seriesExth.get(503));
+        assertTrue(!seriesExth.containsKey(92) && !seriesExth.containsKey(93), seriesExth.toString());
+        assertTrue(seriesExth.values().stream().noneMatch(v -> v.contains("Wexford")), seriesExth.toString());
+        assertTrue(n > 0);
+    }
+
+    @Test
     void pictureIsAResourceRecord() {
         byte[] r0 = records.get(0);
         byte[] first = records.get((int) u32(r0, 108));

@@ -4,6 +4,9 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -18,6 +21,7 @@ import org.apache.commons.logging.LogFactory;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.common.PDMetadata;
 import org.apache.pdfbox.rendering.ImageType;
 
 import stirling.software.officeconvert.build.RgbPixels;
@@ -32,6 +36,24 @@ final class PdfBook {
 
     static final int COVER_SIDE = 800;
 
+    private static final long MAX_XMP_BYTES = 16L << 20;
+
+    private static final String CALIBRE_XMP = "http://calibre-ebook.com/xmp-namespace";
+
+    private static final Pattern SERIES = Pattern.compile(
+            "<(?:[A-Za-z_][\\w.-]*:)?series(?:\\s[^>]*)?>(.*?)</(?:[A-Za-z_][\\w.-]*:)?series>", Pattern.DOTALL);
+
+    private static final Pattern SERIES_VALUE = Pattern.compile(
+            "<(?:[A-Za-z_][\\w.-]*:)?value(?:\\s[^>]*)?>(.*?)</(?:[A-Za-z_][\\w.-]*:)?value>", Pattern.DOTALL);
+
+    private static final Pattern SERIES_INDEX = Pattern.compile(
+            "<(?:[A-Za-z_][\\w.-]*:)?series_index(?:\\s[^>]*)?>(.*?)</(?:[A-Za-z_][\\w.-]*:)?series_index>",
+            Pattern.DOTALL);
+
+    private static final Pattern ENTITY = Pattern.compile("&(#x[0-9A-Fa-f]+|#[0-9]+|lt|gt|quot|apos|amp);");
+
+    private record Series(String name, double index) {}
+
     private PdfBook() {}
 
     static EpubWriter.Book of(PDDocument doc, PdfToDocx.Options options, EbookOptions book, boolean paletteCover)
@@ -42,7 +64,88 @@ final class PdfBook {
         } catch (RuntimeException e) {
             LOG.debug("No language for the book", e);
         }
-        return new EpubWriter.Book(cover(doc, options, paletteCover), language, book);
+        Series series = series(doc);
+        return new EpubWriter.Book(cover(doc, options, paletteCover), language, book,
+                series == null ? null : series.name(), series == null ? Double.NaN : series.index());
+    }
+
+    // The calibre XMP resource form: <calibre:series rdf:parseType="Resource"><rdf:value>name</rdf:value>
+    // plus a sibling series_index element. Attribute forms and Info-dict keys carry no series for the
+    // readers that honour this carrier, so they are not read here.
+    private static Series series(PDDocument doc) {
+        try {
+            PDMetadata metadata = doc.getDocumentCatalog().getMetadata();
+            if (metadata == null) {
+                return null;
+            }
+            byte[] bytes = metadata.toByteArray();
+            if (bytes.length > MAX_XMP_BYTES) {
+                return null;
+            }
+            String xmp = new String(bytes, StandardCharsets.UTF_8);
+            if (!xmp.contains(CALIBRE_XMP)) {
+                return null;
+            }
+            Matcher series = SERIES.matcher(xmp);
+            if (!series.find()) {
+                return null;
+            }
+            Matcher value = SERIES_VALUE.matcher(series.group(1));
+            if (!value.find()) {
+                return null;
+            }
+            String name = PdfFiles.property(xml(value.group(1)));
+            if (name == null) {
+                return null;
+            }
+            double index = Double.NaN;
+            Matcher at = SERIES_INDEX.matcher(series.group(1));
+            if (at.find()) {
+                try {
+                    double parsed = Double.parseDouble(xml(at.group(1)).strip());
+                    if (Double.isFinite(parsed)) {
+                        index = parsed;
+                    }
+                } catch (NumberFormatException e) {
+                    LOG.debug("No series index for the book", e);
+                }
+            }
+            return new Series(name, index);
+        } catch (IOException | RuntimeException e) {
+            LOG.debug("No series for the book", e);
+            return null;
+        }
+    }
+
+    private static String xml(String s) {
+        StringBuilder out = new StringBuilder(s.length());
+        Matcher m = ENTITY.matcher(s);
+        int last = 0;
+        while (m.find()) {
+            out.append(s, last, m.start());
+            String entity = m.group(1);
+            switch (entity) {
+                case "lt" -> out.append('<');
+                case "gt" -> out.append('>');
+                case "quot" -> out.append('"');
+                case "apos" -> out.append('\'');
+                case "amp" -> out.append('&');
+                default -> {
+                    try {
+                        int cp = entity.startsWith("#x") ? Integer.parseInt(entity.substring(2), 16)
+                                : Integer.parseInt(entity.substring(1));
+                        if (cp >= 0x20 && cp != 0x7F && cp < 0xD800 || cp > 0xDFFF && cp != 0xFFFE && cp != 0xFFFF) {
+                            out.appendCodePoint(cp);
+                        }
+                    } catch (RuntimeException ignored) {
+                        // leave a malformed reference out
+                    }
+                }
+            }
+            last = m.end();
+        }
+        out.append(s, last, s.length());
+        return out.toString();
     }
 
     static byte[] cover(PDDocument doc, PdfToDocx.Options options, boolean palette) throws IOException {

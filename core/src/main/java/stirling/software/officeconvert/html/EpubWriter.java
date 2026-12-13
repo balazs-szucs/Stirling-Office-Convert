@@ -92,6 +92,8 @@ public final class EpubWriter implements DocSink, Closeable {
     private int headings;
     private final byte[] cover;
     private final EbookOptions options;
+    private final String series;
+    private final double seriesIndex;
     private String language;
     private int paragraphs;
     private int rightToLeft;
@@ -100,7 +102,7 @@ public final class EpubWriter implements DocSink, Closeable {
     private StyleSheet styles;
     private boolean started;
 
-    public record Book(byte[] cover, String language, EbookOptions options) {
+    public record Book(byte[] cover, String language, EbookOptions options, String series, double seriesIndex) {
 
         public static final Book NONE = new Book(null, null, EbookOptions.defaults());
 
@@ -109,6 +111,14 @@ public final class EpubWriter implements DocSink, Closeable {
         public Book {
             language = language == null || !TAG.matcher(language.strip()).matches() ? "und" : language.strip();
             Objects.requireNonNull(options, "options");
+            series = series == null || series.isBlank() ? null : series.strip();
+            if (series == null || !Double.isFinite(seriesIndex) && !Double.isNaN(seriesIndex)) {
+                seriesIndex = Double.NaN;
+            }
+        }
+
+        public Book(byte[] cover, String language, EbookOptions options) {
+            this(cover, language, options, null, Double.NaN);
         }
     }
 
@@ -123,6 +133,8 @@ public final class EpubWriter implements DocSink, Closeable {
         this.cover = book.cover();
         this.language = book.language();
         this.options = book.options();
+        this.series = book.series();
+        this.seriesIndex = book.seriesIndex();
         blocks.relativeSizes(options.device() == EbookOptions.Device.KINDLE);
         blocks.pictureFiles(this::pictureFile);
     }
@@ -585,6 +597,16 @@ public final class EpubWriter implements DocSink, Closeable {
         if (author != null && !author.isBlank()) {
             sb.append("<dc:creator>").append(escaped(author.strip())).append("</dc:creator>\n");
         }
+        if (series != null) {
+            String index = seriesIndexText();
+            sb.append("<meta property=\"belongs-to-collection\" id=\"series\">").append(escaped(series))
+                    .append("</meta>\n")
+                    .append("<meta refines=\"#series\" property=\"collection-type\">series</meta>\n")
+                    .append("<meta refines=\"#series\" property=\"group-position\">").append(index)
+                    .append("</meta>\n")
+                    .append("<meta name=\"calibre:series\" content=\"").append(escaped(series)).append("\"/>\n")
+                    .append("<meta name=\"calibre:series_index\" content=\"").append(index).append("\"/>\n");
+        }
         sb.append("<meta property=\"dcterms:modified\">")
                 .append(Timestamps.now().toString()).append("</meta>\n")
                 .append("<meta name=\"generator\" content=\"Stirling Office Convert\"/>\n");
@@ -622,6 +644,17 @@ public final class EpubWriter implements DocSink, Closeable {
         }
         sb.append("</spine>\n</package>\n");
         return sb.toString();
+    }
+
+    private String seriesIndexText() {
+        double value = seriesIndex;
+        if (Double.isNaN(value) || value == 0) {
+            value = 1;
+        }
+        if (value == Math.rint(value) && Math.abs(value) < 1.0e15) {
+            return Long.toString((long) value);
+        }
+        return java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
     }
 
     private static String unescaped(String s) {

@@ -210,6 +210,68 @@ class PdfToEpubTest {
         assertFalse(opf.contains("<itemref idref=\"cover\""), opf);
     }
 
+    private static Path pdfWithSeries(String file, String series, String indexRaw) throws IOException {
+        Path pdf = dir.resolve(file);
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, BOLD, 24, 72, 700, "Getting Started");
+                text(cs, REGULAR, 12, 72, 660, "Body text under the heading.");
+            }
+            doc.getDocumentInformation().setTitle("Series Manual");
+            doc.getDocumentInformation().setAuthor("Ops Team");
+            String index = indexRaw == null ? ""
+                    : "<calibreSI:series_index>" + indexRaw + "</calibreSI:series_index>";
+            String xmp = "<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>"
+                    + "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                    + "<rdf:Description xmlns:calibre=\"http://calibre-ebook.com/xmp-namespace\" "
+                    + "xmlns:calibreSI=\"http://calibre-ebook.com/xmp-namespace-series-index\" rdf:about=\"\">"
+                    + "<calibre:series rdf:parseType=\"Resource\"><rdf:value>" + series + "</rdf:value>" + index
+                    + "</calibre:series></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>";
+            org.apache.pdfbox.pdmodel.common.PDMetadata metadata =
+                    new org.apache.pdfbox.pdmodel.common.PDMetadata(doc);
+            metadata.importXMPMetadata(xmp.getBytes(StandardCharsets.UTF_8));
+            doc.getDocumentCatalog().setMetadata(metadata);
+            doc.save(pdf.toFile());
+        }
+        return pdf;
+    }
+
+    private static String opfOf(Path pdf, String epubName) throws IOException {
+        Path epub = dir.resolve(epubName);
+        OfficeConvert.convert(pdf, epub);
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                if (e.getName().equals("OEBPS/content.opf")) {
+                    return new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+        }
+        return null;
+    }
+
+    @Test
+    void seriesFromPdfXmpReachesTheEpubPackage() throws IOException {
+        String opf = opfOf(pdfWithSeries("float-index.pdf", "Wexford Chronicles", "2.50"), "float-index.epub");
+        assertTrue(opf.contains("<meta property=\"belongs-to-collection\" id=\"series\">Wexford Chronicles</meta>"),
+                opf);
+        assertTrue(opf.contains("<meta refines=\"#series\" property=\"collection-type\">series</meta>"), opf);
+        assertTrue(opf.contains("<meta refines=\"#series\" property=\"group-position\">2.5</meta>"), opf);
+        assertTrue(opf.contains("<meta name=\"calibre:series\" content=\"Wexford Chronicles\"/>"), opf);
+        assertTrue(opf.contains("<meta name=\"calibre:series_index\" content=\"2.5\"/>"), opf);
+        assertFalse(part("OEBPS/content.opf").contains("belongs-to-collection"));
+    }
+
+    @Test
+    void seriesIndexFormatsIntegersPlainlyAndDefaultsToOne() throws IOException {
+        String integral = opfOf(pdfWithSeries("int-index.pdf", "Wexford Chronicles", "3.00"), "int-index.epub");
+        assertTrue(integral.contains("property=\"group-position\">3</meta>"), integral);
+        String absent = opfOf(pdfWithSeries("no-index.pdf", "Wexford Chronicles", null), "no-index.epub");
+        assertTrue(absent.contains("<meta name=\"calibre:series\" content=\"Wexford Chronicles\"/>"), absent);
+        assertTrue(absent.contains("property=\"group-position\">1</meta>"), absent);
+    }
+
     @Test
     void landmarksStartAtTheFirstChapter() {
         assertTrue(part("OEBPS/nav.xhtml").contains("<a epub:type=\"bodymatter\" href=\"text/ch1.xhtml\">"));
