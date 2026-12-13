@@ -202,7 +202,7 @@ public class GuardedRenderer extends PDFRenderer {
         @Override
         public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
             if (budget.form()) {
-                super.showTransparencyGroup(form);
+                super.showTransparencyGroup(BlendBackdrop.of(form));
             } else {
                 left = true;
             }
