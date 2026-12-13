@@ -121,6 +121,9 @@ public final class Main {
         if (a.lineArtTuned() && !a.rewrites().contains(Mode.LINE_ART)) {
             throw new Usage("--threshold, --edge-level, --window, --sauvola-k, --codec and --ink-colour go with --line-art");
         }
+        if (a.rewrites().contains(Mode.PDFA) && a.dpiGiven() && !(a.dpi() >= 36 && a.dpi() <= 600)) {
+            throw new Usage("--dpi with --pdfa needs 36 to 600 (the resolution transparency is flattened at), not '" + a.dpi() + "'");
+        }
         Mode mode = mode(a.rewrites());
         if ((a.effort() != null || a.keepPrivateData() || a.images() != null || a.grayscale())
                 && mode != Mode.OPTIMIZE) {
@@ -261,7 +264,8 @@ public final class Main {
         return switch (batch.mode()) {
             case PDFA -> {
                 PdfToPdfA.Options archival = PdfToPdfA.Options.defaults().level(a.pdfaLevel()).password(a.password())
-                        .timeout(office.timeout()).maxPages(office.maxPages()).fonts(a.fonts()).levelFallback(true);
+                        .timeout(office.timeout()).maxPages(office.maxPages()).fonts(a.fonts()).levelFallback(true)
+                        .flattenDpi(a.dpiGiven() ? a.dpi() : PdfToPdfA.Options.DEFAULT_FLATTEN_DPI);
                 yield (in, target) -> archivalNotes(PdfToPdfA.convert(in, target, archival));
             }
             case LINE_ART -> {
@@ -537,7 +541,7 @@ public final class Main {
                         + " --allow-network --fetch-linked draws http(s) pictures, style sheets and fonts it links"
                         + System.lineSeparator()
                         + "       office-convert <in.pdf|dir>... --pdfa 1a|1b|2a|2b|2u|3a|3b|3u|4 [-o out.pdf|dir] [--password p]"
-                        + " [--timeout s] [--fonts dir]... [--font-map Family=Installed]... [--no-system-fonts] [--overwrite] [-q]"
+                        + " [--timeout s] [--dpi 36-600] [--fonts dir]... [--font-map Family=Installed]... [--no-system-fonts] [--overwrite] [-q]"
                         + System.lineSeparator()
                         + "       office-convert split-photos <scan.png|scan.pdf>... [-o dir] (finds the photos on a flatbed scan;"
                         + " office-convert split-photos --help lists its options)"
@@ -581,8 +585,8 @@ public final class Main {
                         + " .txt, .html (one file, pictures inline), .json (the document model), .md, .epub, .azw3, .pptx, .odp, .ppt, .xlsx, .ods, .csv (cell values only) or .svg (one file per page, name-N.svg past one page, text as text in the PDF's own fonts); --format names it for a directory of outputs."
                         + System.lineSeparator()
                         + "--pdfa makes an archival PDF/A copy of each PDF (in.pdfa.pdf unless -o names it): fonts are embedded,"
-                        + " scripts and actions removed, colours given an sRGB output intent; 1a and 1b draw transparency as pictures;"
-                        + " the a levels need a tagged PDF."
+                        + " scripts and actions removed, colours given an sRGB output intent; 1a and 1b draw transparency as pictures"
+                        + " at --dpi resolution (36 to 600, default 200); the a levels need a tagged PDF."
                         + System.lineSeparator()
                         + "--line-art makes every picture 1-bit black and white (in.lineart.pdf unless -o names it). sauvola, the"
                         + " choice for scans, picks a threshold for each neighbourhood (--window, default from the picture size;"

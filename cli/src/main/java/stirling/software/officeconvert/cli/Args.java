@@ -35,6 +35,7 @@ record Args(
         boolean tables,
         boolean pictureFallback,
         float dpi,
+        boolean dpiGiven,
         String password,
         Pictures pictures,
         PdfToXlsx.Sheets sheets,
@@ -75,6 +76,7 @@ record Args(
         boolean tables = true;
         boolean pictureFallback = false;
         float dpi = 150f;
+        boolean dpiGiven = false;
         String password = null;
         boolean quiet = false;
         boolean overwrite = false;
@@ -111,7 +113,10 @@ record Args(
                     pagesGiven = true;
                 }
                 case "--no-tables" -> tables = false;
-                case "--dpi" -> dpi = number(value(args, ++i, a), a);
+                case "--dpi" -> {
+                    dpi = number(value(args, ++i, a), a);
+                    dpiGiven = true;
+                }
                 case "--password" -> password = value(args, ++i, a);
                 case "--picture-fallback" -> pictureFallback = true;
                 case "--format" -> {
@@ -224,7 +229,7 @@ record Args(
         FontSet fonts = fontSet.directories(fontDirs).build();
         office = office.fonts(fonts).password(password);
         return new Args(List.copyOf(inputs), List.copyOf(urls), output, format, formatGiven, first, last, pagesGiven, tables,
-                pictureFallback, dpi, password, pictures, sheets, tableFilter, ebook, office, fonts, web, localFiles, Set.copyOf(rewrites),
+                pictureFallback, dpi, dpiGiven, password, pictures, sheets, tableFilter, ebook, office, fonts, web, localFiles, Set.copyOf(rewrites),
                 pdfaLevel, lineArt, lineArtTuned, effort, keepPrivateData, images, grayscale, quiet, overwrite);
     }
 

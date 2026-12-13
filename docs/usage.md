@@ -47,8 +47,8 @@ The output file's extension picks the format: `.docx`, `.odt`, `.fodt`, `.xml` (
 `.html`, `.json`, `.md`, `.epub`, `.azw3`, `.pptx`, `.odp`, `.ppt`, `.xlsx`, `.ods` or `.svg` (see Other formats). For a folder of PDFs, `--format ext` names it; `--sheets
 page|table|single` sets a spreadsheet's layout, and `--table-filter strict|balanced|lenient` how sure a grid must look before a sheet per table or a CSV keeps it (default balanced: strict leaves out more headers, letterheads and chart labels and the odd small table, lenient keeps nearly every table and more of those). Each file prints its time and the heap in use when it finished.
 `--pdfa 1a|1b|2a|2b|2u|3a|3b|3u|4` makes an archival PDF/A copy of each PDF instead (see PDF to PDF/A): `in.pdfa.pdf` beside the
-input, or the `-o` file or folder; it takes `--password`, `--timeout`, `--fonts`, `--font-map` and
-`--no-system-fonts`, and prints what it changed as
+input, or the `-o` file or folder; it takes `--password`, `--timeout`, `--fonts`, `--font-map`,
+`--no-system-fonts` and `--dpi n` (36 to 600; the resolution part 1 transparency is flattened at, default 200), and prints what it changed as
 `note: <file>: <message>`.
 
 ## Local test app

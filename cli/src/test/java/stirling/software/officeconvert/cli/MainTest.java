@@ -613,6 +613,53 @@ class MainTest {
         assertEquals(0, run(pdf.toString(), "--pdfa", "2b", "--max-pages", "3").code());
     }
 
+
+    @Test
+    void pdfaHonoursDpiForFlattenedTransparency() throws Exception {
+        Path pdf = dir.resolve("wash.pdf");
+        try (PDDocument d = new PDDocument()) {
+            PDPage page = new PDPage();
+            d.addPage(page);
+            var half = new org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState();
+            half.setNonStrokingAlphaConstant(0.5f);
+            try (PDPageContentStream cs = new PDPageContentStream(d, page)) {
+                cs.saveGraphicsState();
+                cs.setGraphicsStateParameters(half);
+                cs.setNonStrokingColor(java.awt.Color.BLUE);
+                cs.addRect(50, 300, 400, 300);
+                cs.fill();
+                cs.restoreGraphicsState();
+            }
+            d.save(pdf.toFile());
+        }
+        assertUsage(run(pdf.toString(), "--pdfa", "1b", "--dpi", "20"), "36 to 600");
+        Path coarse = dir.resolve("coarse.pdf");
+        Path fine = dir.resolve("fine.pdf");
+        assertEquals(0, run(pdf.toString(), "--pdfa", "1b", "--dpi", "36", "-o", coarse.toString()).code());
+        assertEquals(0, run(pdf.toString(), "--pdfa", "1b", "--dpi", "144", "-o", fine.toString()).code());
+        assertTrue(widestPicture(fine) > 2 * widestPicture(coarse),
+                widestPicture(coarse) + " -> " + widestPicture(fine));
+    }
+
+    private static int widestPicture(Path pdf) throws Exception {
+        try (PDDocument d = Loader.loadPDF(pdf.toFile())) {
+            int widest = 0;
+            for (PDPage page : d.getPages()) {
+                var resources = page.getResources();
+                if (resources == null) {
+                    continue;
+                }
+                for (var name : resources.getXObjectNames()) {
+                    var x = resources.getXObject(name);
+                    if (x instanceof org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject image) {
+                        widest = Math.max(widest, image.getWidth());
+                    }
+                }
+            }
+            return widest;
+        }
+    }
+
     @Test
     void pdfaRefusesOfficeInputAndUnknownLevels() throws Exception {
         Path pdf = helloPdf(dir.resolve("in.pdf"));
