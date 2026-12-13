@@ -43,6 +43,9 @@ final class RunProps {
     Float lineHeight;
     Float kern;
     String vertAlign;
+    String emphasis;
+    Boolean emphasisUnder;
+    Color emphasisColor;
     Border border;
     String styleId;
     String eastAsiaLang;
@@ -108,6 +111,11 @@ final class RunProps {
         lineHeight = o.lineHeight != null ? o.lineHeight : lineHeight;
         kern = o.kern != null ? o.kern : kern;
         vertAlign = o.vertAlign != null ? o.vertAlign : vertAlign;
+        if (o.emphasis != null) {
+            emphasis = o.emphasis;
+            emphasisUnder = o.emphasisUnder;
+            emphasisColor = o.emphasisColor;
+        }
         border = o.border != null ? o.border : border;
         eastAsiaLang = o.eastAsiaLang != null ? o.eastAsiaLang : eastAsiaLang;
         lang = o.lang != null ? o.lang : lang;
@@ -192,6 +200,20 @@ final class RunProps {
                 }
                 case "w:kern" -> kern = Ooxml.halfPoints(k.val());
                 case "w:vertAlign" -> vertAlign = k.val();
+                case "w:em" -> wordEmphasis(k.val());
+                case "so:emphasis" -> {
+                    String mark = k.attr("so:val");
+                    String m = mark == null ? null : mark.strip();
+                    if (m == null || m.isEmpty() || m.equalsIgnoreCase("none")) {
+                        emphasis = "none";
+                        emphasisUnder = null;
+                        emphasisColor = null;
+                    } else {
+                        emphasis = m.startsWith("text:") ? m : m.toLowerCase(java.util.Locale.ROOT);
+                        emphasisUnder = Ooxml.flag(k.attr("so:under"), false);
+                        emphasisColor = Colors.hex(k.attr("so:color"));
+                    }
+                }
                 case "w:bdr" -> border = Border.parse(k, theme);
                 case "w:lang" -> {
                     eastAsiaLang = k.attr("eastAsia");
@@ -203,6 +225,44 @@ final class RunProps {
                 }
             }
         }
+    }
+
+    // Word's four marks: a filled dot or comma or an open circle above, or a filled dot below; none clears them
+    private void wordEmphasis(String v) {
+        emphasisColor = null;
+        if (v == null) {
+            emphasis = "dot";
+            emphasisUnder = false;
+            return;
+        }
+        switch (v.strip()) {
+            case "none" -> {
+                emphasis = "none";
+                emphasisUnder = null;
+            }
+            case "dot" -> {
+                emphasis = "dot";
+                emphasisUnder = false;
+            }
+            case "comma" -> {
+                emphasis = "comma";
+                emphasisUnder = false;
+            }
+            case "circle" -> {
+                emphasis = "open-circle";
+                emphasisUnder = false;
+            }
+            case "underDot" -> {
+                emphasis = "dot";
+                emphasisUnder = true;
+            }
+            default -> {
+            }
+        }
+    }
+
+    boolean emphasized() {
+        return emphasis != null && !emphasis.equals("none");
     }
 
     private void fonts(XEl k) {

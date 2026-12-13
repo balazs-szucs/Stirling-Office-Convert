@@ -216,7 +216,8 @@ final class LineMetrics {
     }
 
     private static boolean inked(Look look) {
-        return look.underline() != null || look.strike() || look.highlight() != null || look.shading() != null;
+        return look.underline() != null || look.strike() || look.highlight() != null || look.shading() != null
+                || look.emphasized();
     }
 
     // Word widens a line by the multiple of its text height only; an inline picture taller than the text keeps its size

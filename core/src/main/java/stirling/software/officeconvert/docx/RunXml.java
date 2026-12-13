@@ -205,11 +205,42 @@ final class RunXml {
         if (s.vertAlign() != 0) {
             sb.append("<w:vertAlign w:val=\"").append(s.vertAlign() > 0 ? "superscript" : "subscript").append("\"/>");
         }
+        if (!Objects.equals(s.emphasis(), base.emphasis()) || s.emphasisUnder() != base.emphasisUnder()
+                || s.emphasisRgb() != base.emphasisRgb()) {
+            emphasis(sb, s);
+        }
         if (s.lineHeight() > 0) {
             sb.append("<so:lineHeight so:val=\"").append(Xml.twips(s.lineHeight())).append("\"/>");
         }
         if (Math.abs(s.size() - base.size()) > 0.01f && Math.abs(s.size() * 2 - Xml.halfPoints(s.size())) > 0.02f) {
             sb.append("<so:size so:val=\"").append(Xml.twips(s.size())).append("\"/>");
         }
+    }
+
+    // Word knows four emphasis marks; the rest travel in the office-convert extension, which our own reader
+    // applies after w:em, so a CSS mark keeps its exact shape, side and colour on the way to PDF
+    private static void emphasis(StringBuilder sb, RunStyle s) {
+        String mark = s.emphasis();
+        if (mark == null) {
+            sb.append("<w:em w:val=\"none\"/>");
+            return;
+        }
+        String standard = switch (mark) {
+            case "dot" -> s.emphasisUnder() ? "underDot" : "dot";
+            case "comma" -> s.emphasisUnder() ? null : "comma";
+            case "circle", "open-circle" -> s.emphasisUnder() ? null : "circle";
+            default -> null;
+        };
+        if (standard != null) {
+            sb.append("<w:em w:val=\"").append(standard).append("\"/>");
+        }
+        sb.append("<so:emphasis so:val=\"").append(Xml.esc(mark)).append('"');
+        if (s.emphasisUnder()) {
+            sb.append(" so:under=\"1\"");
+        }
+        if (s.emphasisRgb() >= 0) {
+            sb.append(" so:color=\"").append(Xml.hex(s.emphasisRgb())).append('"');
+        }
+        sb.append("/>");
     }
 }

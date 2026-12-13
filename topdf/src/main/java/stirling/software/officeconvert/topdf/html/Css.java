@@ -263,7 +263,7 @@ final class Css {
     static final List<String> SHORTHANDS = List.of("margin", "padding", "border", "border-width", "border-color",
             "border-style", "background", "background-image", "font", "list-style", "page-break-before",
             "page-break-after", "margin-inline", "padding-inline", "margin-block", "padding-block", "margin-block-start",
-            "margin-block-end", "padding-block-start", "padding-block-end");
+            "margin-block-end", "padding-block-start", "padding-block-end", "text-emphasis");
 
     /** Splits the shorthands that held var() into their parts, once var() has been filled in. */
     static void expandShorthands(Map<String, String> d) {
@@ -370,11 +370,52 @@ final class Css {
                     out.put("list-style-type", token);
                 }
             }
+            case "text-emphasis" -> emphasis(out, value);
             case "text-decoration-line" -> out.put("text-decoration", value);
             case "page-break-before" -> out.put("break-before", "always".equalsIgnoreCase(value) ? "page" : value);
             case "page-break-after" -> out.put("break-after", "always".equalsIgnoreCase(value) ? "page" : value);
             default -> out.put(name, value);
         }
+    }
+
+    // text-emphasis: a style, a position and a colour in any order; what the shorthand leaves out resets
+    // to its initial value (no mark, over, the text colour), as a shorthand does
+    private static void emphasis(Map<String, String> out, String value) {
+        String shape = null;
+        String style = null;
+        String position = null;
+        String colour = null;
+        boolean open = false;
+        boolean none = false;
+        for (String token : tokens(value)) {
+            String t = token.toLowerCase(Locale.ROOT);
+            switch (t) {
+                case "none" -> none = true;
+                case "filled" -> open = false;
+                case "open" -> open = true;
+                case "dot", "circle", "double-circle", "triangle", "sesame" -> shape = t;
+                case "over", "over-text" -> position = "over";
+                case "under", "under-text" -> position = "under";
+                case "right", "left" -> position = t;
+                default -> {
+                    if ((token.startsWith("\"") || token.startsWith("'")) && token.length() > 1) {
+                        style = token;
+                    } else if (color(token) != null || t.equals("currentcolor") || t.equals("transparent")) {
+                        colour = token;
+                    }
+                }
+            }
+        }
+        if (none) {
+            style = "none";
+        } else if (shape != null) {
+            style = open ? "open " + shape : shape;
+        } else if (style == null) {
+            style = "none";
+        }
+        out.put("text-emphasis-style", style);
+        out.put("text-emphasis-position", position == null ? "over" : position);
+        out.put("text-emphasis-color", colour == null ? "currentColor" : colour);
     }
 
     private static final Set<String> REPEATS = Set.of("repeat", "no-repeat", "repeat-x", "repeat-y", "space", "round");

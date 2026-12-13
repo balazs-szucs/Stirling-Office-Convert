@@ -91,6 +91,46 @@ class CssTest {
     }
 
     @Test
+    void textEmphasisShorthandSplitsIntoStylePositionAndColour() {
+        Map<String, String> d = Css.declarations("text-emphasis:dot");
+        assertEquals("dot", d.get("text-emphasis-style"));
+        assertEquals("over", d.get("text-emphasis-position"));
+        assertEquals("currentColor", d.get("text-emphasis-color"));
+
+        d = Css.declarations("text-emphasis:under red open circle");
+        assertEquals("open circle", d.get("text-emphasis-style"));
+        assertEquals("under", d.get("text-emphasis-position"));
+        assertEquals("red", d.get("text-emphasis-color"));
+
+        d = Css.declarations("text-emphasis:none");
+        assertEquals("none", d.get("text-emphasis-style"));
+
+        // a shorthand resets the parts it leaves out, and a later longhand wins over it
+        d = Css.declarations("text-emphasis-color:blue;text-emphasis:sesame;text-emphasis-position:under");
+        assertEquals("sesame", d.get("text-emphasis-style"));
+        assertEquals("under", d.get("text-emphasis-position"));
+        assertEquals("currentColor", d.get("text-emphasis-color"));
+    }
+
+    @Test
+    void textEmphasisLonghandsReachTheRunStyle() {
+        Look parent = new Look();
+        Map<String, String> d = Map.of("text-emphasis-style", "filled triangle", "text-emphasis-position", "under",
+                "text-emphasis-color", "#ff0000");
+        Look child = parent.child(d, 400, true);
+        assertEquals("triangle", child.run().emphasis());
+        assertTrue(child.run().emphasisUnder());
+        assertEquals(0xFF0000, child.run().emphasisRgb());
+
+        Look cleared = child.child(Map.of("text-emphasis-style", "none"), 400, true);
+        assertNull(cleared.run().emphasis());
+        Look kept = child.child(Map.of("text-emphasis-style", "inherit"), 400, true);
+        assertEquals("triangle", kept.run().emphasis());
+        Look custom = parent.child(Map.of("text-emphasis-style", "\"+\""), 400, true);
+        assertEquals("text:+", custom.run().emphasis());
+    }
+
+    @Test
     void backgroundShorthandKeepsItsColourAfterANoneImage() {
         assertEquals(0xFFD700,
                 Css.color(Css.declarations("background:#ffd700 none repeat scroll 0 0").get("background-color")));

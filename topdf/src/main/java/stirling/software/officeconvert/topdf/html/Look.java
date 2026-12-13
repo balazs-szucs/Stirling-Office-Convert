@@ -33,6 +33,9 @@ final class Look {
     boolean italic;
     boolean underline;
     boolean strike;
+    String emphasis;
+    boolean emphasisUnder;
+    int emphasisRgb = -1;
     int color;
     int highlight = -1;
     int vertAlign;
@@ -70,6 +73,9 @@ final class Look {
         l.italic = italic;
         l.underline = underline;
         l.strike = strike;
+        l.emphasis = emphasis;
+        l.emphasisUnder = emphasisUnder;
+        l.emphasisRgb = emphasisRgb;
         l.color = color;
         l.highlight = highlight;
         l.vertAlign = vertAlign;
@@ -151,6 +157,31 @@ final class Look {
             l.underline = t.contains("underline") || !t.contains("none") && underline;
             l.strike = t.contains("line-through") || !t.contains("none") && strike;
         }
+        if ((v = d.get("text-emphasis-style")) != null) {
+            l.emphasis = emphasisStyle(v, emphasis);
+        }
+        if ((v = d.get("text-emphasis-position")) != null) {
+            switch (v.strip().toLowerCase(Locale.ROOT)) {
+                // right and left are the over side of vertical text, which is not laid out here; they read as over
+                case "under", "under-text" -> l.emphasisUnder = true;
+                case "over", "over-text", "right", "left", "initial" -> l.emphasisUnder = false;
+                default -> {
+                }
+            }
+        }
+        if ((v = d.get("text-emphasis-color")) != null) {
+            String t = v.strip().toLowerCase(Locale.ROOT);
+            if (t.equals("initial") || t.equals("currentcolor")) {
+                l.emphasisRgb = -1;
+            } else if (!t.equals("inherit") && !t.equals("unset")) {
+                Integer marked = Css.color(v);
+                if (marked != null && marked >= 0) {
+                    l.emphasisRgb = marked;
+                } else if (marked != null) {
+                    l.emphasis = null;
+                }
+            }
+        }
         Integer c;
         if ((c = Css.color(d.get("color"))) != null && c >= 0) {
             l.color = c;
@@ -199,6 +230,36 @@ final class Look {
             l.hidden = "hidden".equalsIgnoreCase(v.strip()) || "collapse".equalsIgnoreCase(v.strip());
         }
         return l;
+    }
+
+    private static String emphasisStyle(String v, String parent) {
+        String t = v.strip();
+        String lower = t.toLowerCase(Locale.ROOT);
+        if (lower.isEmpty() || lower.equals("inherit") || lower.equals("unset")) {
+            return parent;
+        }
+        if (lower.equals("initial") || lower.equals("none")) {
+            return null;
+        }
+        if (t.length() > 1 && (t.charAt(0) == '"' || t.charAt(0) == '\'') && t.charAt(t.length() - 1) == t.charAt(0)) {
+            String inside = t.substring(1, t.length() - 1);
+            return inside.isEmpty() ? null : "text:" + inside.substring(0, Character.charCount(inside.codePointAt(0)));
+        }
+        String shape = null;
+        boolean open = false;
+        for (String token : Css.tokens(lower)) {
+            switch (token) {
+                case "filled" -> open = false;
+                case "open" -> open = true;
+                case "dot", "circle", "double-circle", "triangle", "sesame" -> shape = token;
+                default -> {
+                }
+            }
+        }
+        if (shape == null) {
+            return parent;
+        }
+        return open ? "open-" + shape : shape;
     }
 
     private static void autoSpace(Look l, String v) {
@@ -428,7 +489,7 @@ final class Look {
 
     RunStyle run() {
         return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false, spacing, 100,
-                smallCaps);
+                smallCaps).withEmphasis(emphasis, emphasisUnder, emphasisRgb);
     }
 
     String transform(String text) {

@@ -1,6 +1,11 @@
 package stirling.software.officeconvert.topdf.docx;
 
 import java.awt.Color;
+import java.awt.Shape;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Path2D;
+import java.util.ArrayList;
 import java.util.List;
 
 import stirling.software.officeconvert.topdf.font.ColorEmoji;
@@ -482,6 +487,150 @@ final class LinePainter {
                 }
             }
         }
+        emphasis(line, ops);
+    }
+
+    // One mark centred over each character of an emphasised run, above its ascent or below its descent.
+    // The slice width is shared out in proportion to the characters' own advances, so a justified line
+    // (whose spaces or letters were stretched when it was laid out) still centres each mark on its glyph.
+    private static void emphasis(Line line, List<Op> ops) {
+        for (Line.Slice s : line.slices) {
+            Look look = s.item.look;
+            if (look == null || !look.emphasized() || s.item.kind != Item.Kind.TEXT || s.item.label || s.w <= 0) {
+                continue;
+            }
+            String text = s.text();
+            if (text.isBlank()) {
+                continue;
+            }
+            TextStyle style = look.style();
+            if (s.charExtra != 0) {
+                style = style.charSpacing(style.charSpacing() + s.charExtra);
+            }
+            if (s.wordExtra != 0) {
+                style = style.wordSpacing(s.wordExtra);
+            }
+            List<String> clusters = new ArrayList<>();
+            List<Float> advances = new ArrayList<>();
+            float total = 0;
+            for (int i = 0; i < text.length(); ) {
+                int start = i;
+                i += Character.charCount(text.codePointAt(i));
+                while (i < text.length()) {
+                    int type = Character.getType(text.codePointAt(i));
+                    if (type != Character.NON_SPACING_MARK && type != Character.ENCLOSING_MARK
+                            && type != Character.COMBINING_SPACING_MARK) {
+                        break;
+                    }
+                    i += Character.charCount(text.codePointAt(i));
+                }
+                String cluster = text.substring(start, i);
+                float adv = Math.max(0, style.width(cluster));
+                clusters.add(cluster);
+                advances.add(adv);
+                total += adv;
+            }
+            if (total <= 0) {
+                continue;
+            }
+            float scale = s.w / total;
+            float base = line.baseline - look.rise();
+            Color color = look.emphasisColor() != null ? look.emphasisColor() : look.style().color();
+            float pen = s.x;
+            for (int k = 0; k < clusters.size(); k++) {
+                float adv = advances.get(k) * scale;
+                String cluster = clusters.get(k);
+                if (adv > 0 && !marksSkipped(cluster)) {
+                    mark(ops, look, color, pen + adv / 2, base);
+                }
+                pen += adv;
+            }
+        }
+    }
+
+    private static boolean marksSkipped(String cluster) {
+        int cp = cluster.codePointAt(0);
+        return Character.isWhitespace(cp) || Character.isISOControl(cp) || cp == 0x200B || cp == 0xFEFF;
+    }
+
+    private static void mark(List<Op> ops, Look look, Color color, float cx, float base) {
+        String shape = look.emphasis();
+        float size = look.size();
+        if (size <= 0) {
+            return;
+        }
+        boolean under = look.emphasisUnder();
+        float gap = size * 0.04f;
+        if (shape.startsWith("text:")) {
+            String glyph = shape.substring(5);
+            if (!glyph.isEmpty()) {
+                glyph = glyph.substring(0, Character.charCount(glyph.codePointAt(0)));
+                TextStyle style = look.style().color(color).size(Math.max(1, size * 0.55f));
+                float at = under ? base + look.descent() + gap + style.size() * 0.75f
+                        : base - look.ascent() - gap;
+                ops.add(new Op.Text(cx - style.width(glyph) / 2, at, glyph, style));
+            }
+            return;
+        }
+        boolean open = shape.startsWith("open-");
+        String kind = open ? shape.substring(5) : shape;
+        float thick = Math.max(0.5f, size * 0.045f);
+        Fill fill = Fill.solid(color);
+        Stroke stroke = Stroke.solid(thick, color);
+        switch (kind) {
+            case "circle" -> {
+                float r = Math.max(0.9f, size * 0.14f);
+                float cy = centre(base, look, under, gap, r);
+                ellipse(ops, cx, cy, r, open ? null : fill, open ? stroke : null);
+            }
+            case "double-circle" -> {
+                float r = Math.max(0.9f, size * 0.15f);
+                float cy = centre(base, look, under, gap, r);
+                ellipse(ops, cx, cy, r, null, stroke);
+                ellipse(ops, cx, cy, r * 0.52f, open ? null : fill, open ? stroke : null);
+            }
+            case "triangle" -> {
+                float hw = size * 0.13f;
+                float hh = size * 0.11f;
+                float cy = centre(base, look, under, gap, hh);
+                Path2D.Float p = new Path2D.Float();
+                p.moveTo(cx, cy - hh);
+                p.lineTo(cx - hw, cy + hh);
+                p.lineTo(cx + hw, cy + hh);
+                p.closePath();
+                ops.add(new Op.Path(p, open ? null : fill, open ? stroke : null));
+            }
+            case "sesame" -> {
+                float cy = centre(base, look, under, gap, size * 0.08f);
+                Shape seed = new Ellipse2D.Float(cx - size * 0.10f, cy - size * 0.055f, size * 0.20f, size * 0.11f);
+                Shape tilted = AffineTransform.getRotateInstance(-0.7, cx, cy).createTransformedShape(seed);
+                ops.add(new Op.Path(tilted, open ? null : fill, open ? stroke : null));
+            }
+            case "comma" -> {
+                float r = Math.max(0.6f, size * 0.065f);
+                float cy = centre(base, look, under, gap, r * 1.6f);
+                Path2D.Float p = new Path2D.Float();
+                p.append(new Ellipse2D.Float(cx + r * 0.3f - r, cy - r * 0.6f - r, 2 * r, 2 * r), false);
+                p.moveTo(cx - r * 1.1f, cy + r * 1.5f);
+                p.lineTo(cx + r * 0.2f, cy - r * 0.2f);
+                p.lineTo(cx + r * 1.2f, cy + r * 1.1f);
+                p.closePath();
+                ops.add(new Op.Path(p, fill, null));
+            }
+            default -> {
+                float r = Math.max(0.5f, size * 0.065f);
+                float cy = centre(base, look, under, gap, r);
+                ellipse(ops, cx, cy, r, open ? null : fill, open ? stroke : null);
+            }
+        }
+    }
+
+    private static float centre(float base, Look look, boolean under, float gap, float radius) {
+        return under ? base + look.descent() + gap + radius : base - look.ascent() - gap - radius;
+    }
+
+    private static void ellipse(List<Op> ops, float cx, float cy, float r, Fill fill, Stroke stroke) {
+        ops.add(new Op.Path(new Ellipse2D.Float(cx - r, cy - r, 2 * r, 2 * r), fill, stroke));
     }
 
     private static void underline(List<Op> ops, float x0, float x1, float base, Look look, String kind, Color color) {

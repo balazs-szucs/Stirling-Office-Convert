@@ -194,6 +194,7 @@ final class ContentReader {
             String next = pkg.numbering.next(numId, ilvl == null ? 0 : ilvl);
             labelProps = mark.copy();
             labelProps.underline = null;
+            labelProps.emphasis = "none";
             labelProps.mergeFrom(level.rPr);
             if (next != null && !labelProps.hidden()) {
                 label = next;
