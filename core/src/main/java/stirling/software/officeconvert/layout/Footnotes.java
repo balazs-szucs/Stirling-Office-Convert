@@ -33,7 +33,9 @@ final class Footnotes {
         float blockBottom = sep.pos();
         for (int i = 0; i < below.size(); i++) {
             Line l = below.get(i);
-            if (l.top - blockBottom > 1.2f * l.size + 2f) {
+            // The gap from the separator to the first note is the page style's, not the note's line spacing.
+            float reach = (i == 0 ? 2f : 1.2f) * l.size + 2f;
+            if (l.top - blockBottom > reach) {
                 above.addAll(below.subList(i, below.size()));
                 below = new ArrayList<>(below.subList(0, i));
                 break;
@@ -138,11 +140,13 @@ final class Footnotes {
     }
 
     private static Rule separator(List<Rule> rules, float colLeft, float colRight, float pageHeight) {
+        // The measured width comes from the longest line, so on a page of short lines it understates
+        // the column and a normal separator can be over half of it; a rule spanning the text is not one.
         float width = colRight - colLeft;
         Rule best = null;
         for (Rule r : rules) {
             if (!r.horizontal() || r.thickness() > 1.6f || r.pos() < pageHeight * 0.45f
-                    || r.length() < 15 || r.length() > width * 0.5f || Math.abs(r.start() - colLeft) > 8) {
+                    || r.length() < 15 || r.length() > width * 0.75f || Math.abs(r.start() - colLeft) > 8) {
                 continue;
             }
             if (best == null || r.pos() > best.pos()) {
