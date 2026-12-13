@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 
 import stirling.software.officeconvert.memory.Admission;
+import stirling.software.officeconvert.topdf.io.ActiveContent;
 import stirling.software.officeconvert.topdf.io.BoundedZip;
 import stirling.software.officeconvert.topdf.io.OfficeZip;
 import stirling.software.officeconvert.topdf.io.Relationship;
@@ -114,6 +115,9 @@ public final class XlsbPackage {
         }
 
         Outcome write() throws IOException {
+            // The rewrite drops every macro part with the other dropped parts; the drawn package holds none of
+            // them, so its own active-content scan cannot say so.
+            warnings.addAll(ActiveContent.describeKind(ActiveContent.scan(zip), ActiveContent.Kind.MACRO));
             String main = zip.mainPart();
             for (String part : zip.partNames()) {
                 if (part.equalsIgnoreCase(OfficeZip.CONTENT_TYPES) || part.toLowerCase(Locale.ROOT).endsWith(".rels")) {

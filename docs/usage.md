@@ -458,8 +458,11 @@ guessed. Files Office protects only with its built-in read-only password open wi
 Excel binary workbooks (`.xlsb`, found by their content types whatever the extension) have their binary workbook,
 sheets, styles, shared strings and tables rewritten as SpreadsheetML for the XLSX renderer; their drawings, charts,
 pictures and themes are already XML and are kept. Conditional formats that compare with constants, text, blanks,
-ranks or averages are kept; rules built on formulas are left out with a warning. Pivot table styles, comments, macros,
-external links and query definitions are left out.
+ranks or averages are kept; rules built on formulas are left out with a warning. Pivot table styles, comments,
+external links and query definitions are left out. A macro project in a binary workbook is dropped and named in
+the warnings as active content that was not run, as in every other macro-enabled format (`.docm .dotm .xlsm
+.pptm` and the binary workbook behind them): no macro is ever executed, and templates (`.dotx .xltx .potx`)
+convert as the documents they hold.
 
 XML Spreadsheet 2003 files (the SpreadsheetML many systems export, often named `.xls` or `.xml`) are read as a
 stream into SpreadsheetML: styles with their parents, cached values, dates, rich text, merges, column widths, row
@@ -480,7 +483,8 @@ arcs, Bezier curves, NURBS, polylines and ellipses) in its group's and page's co
 gradients and Visio theme styles and colours resolved from the drawing's theme), arrowheads, text with its character
 and paragraph formatting in its text block, and embedded pictures; masters, master shapes and style sheets are
 inherited cell by cell, background pages are drawn beneath their pages, and shapes on layers that do not print are
-left out. Only cached cell values are used: no ShapeSheet formula is evaluated and no macro is run. Each Visio page keeps its own PDF page size; oversized pages are scaled to the PDF limits. Visio 2003 to 2010 drawings (`.vsd .vss .vst .vsw`) are drawn from the preview picture of the first page they keep in their summary information, as described below; `.vdx` is refused with a plain reason.
+left out. Only cached cell values are used: no ShapeSheet formula is evaluated and no macro is run; a macro
+project in a macro-enabled drawing (`.vsdm`) is dropped and named in the warnings like any other. Each Visio page keeps its own PDF page size; oversized pages are scaled to the PDF limits. Visio 2003 to 2010 drawings (`.vsd .vss .vst .vsw`) are drawn from the preview picture of the first page they keep in their summary information, as described below; `.vdx` is refused with a plain reason.
 
 XPS and OpenXPS documents (`.xps .oxps`, found by the fixed document sequence their package names under any accepted
 extension, or by its content type when the package relationships are damaged or missing) are drawn page for page straight into the PDF: every page of every fixed document at its own size, with

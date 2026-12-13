@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import stirling.software.officeconvert.topdf.font.FontLibrary;
+import stirling.software.officeconvert.topdf.io.ActiveContent;
 
 public final class OdfPackage {
 
@@ -39,7 +40,7 @@ public final class OdfPackage {
             PackageOut pkg = new PackageOut(out);
             List<String> warnings = new ArrayList<>();
             if (doc.hasMacros()) {
-                warnings.add("Skipped active content: macros (not run)");
+                warnings.add(ActiveContent.MACRO_WARNING);
             }
             warnings.addAll(switch (doc.kind()) {
                 case TEXT -> new OdtWriter(doc, pkg).write();

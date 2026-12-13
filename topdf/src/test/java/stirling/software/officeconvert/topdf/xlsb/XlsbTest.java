@@ -22,7 +22,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import stirling.software.officeconvert.topdf.OfficeToPdf;
+import stirling.software.officeconvert.topdf.io.ActiveContent;
 import stirling.software.officeconvert.topdf.testing.Allocation;
+import stirling.software.officeconvert.topdf.testing.Fixtures;
 
 class XlsbTest {
 
@@ -150,5 +152,30 @@ class XlsbTest {
     void anXlsbIsFoundByContentWhateverItsName() throws IOException {
         byte[] xlsb = new XlsbFixture().beginData().row(0).text(0, "Renamed", 0).endData().build();
         assertTrue(text(convert("renamed.xlsx", xlsb)).contains("Renamed"));
+    }
+
+    @Test
+    void aMacroProjectIsDroppedWithTheNamedWarning() throws IOException {
+        byte[] xlsb = new XlsbFixture().beginData().row(0).text(0, "Macro binary cell", 0).endData().build();
+        Fixtures.Zip z = Fixtures.edit(xlsb);
+        byte[] marker = "FD477-MACRO-STUB-NEVER-RENDERED".getBytes(StandardCharsets.US_ASCII);
+        byte[] stub = new byte[8 + marker.length];
+        stub[0] = (byte) 0xD0;
+        stub[1] = (byte) 0xCF;
+        stub[2] = 0x11;
+        stub[3] = (byte) 0xE0;
+        System.arraycopy(marker, 0, stub, 8, marker.length);
+        z.put("xl/vbaProject.bin", stub);
+        z.override("/xl/vbaProject.bin", "application/vnd.ms-office.vbaProject");
+        z.relationship("/xl/workbook.bin", "rIdVba477", Fixtures.MS_REL + "vbaProject", "vbaProject.bin", false);
+        byte[] macro = z.bytes();
+        assertEquals(null, part(macro, "xl/vbaProject.bin"), "the rewrite keeps no VBA project");
+        Path in = Files.write(dir.resolve("macro.xlsb"), macro);
+        Path out = dir.resolve("macro.pdf");
+        OfficeToPdf.Result r = OfficeToPdf.convert(in, out);
+        String t = text(out);
+        assertTrue(t.contains("Macro binary cell"), t);
+        assertFalse(t.contains("FD477-MACRO-STUB"), t);
+        assertTrue(r.warnings().contains(ActiveContent.MACRO_WARNING), r.warnings().toString());
     }
 }

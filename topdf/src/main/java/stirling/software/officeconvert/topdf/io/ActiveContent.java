@@ -35,6 +35,10 @@ public final class ActiveContent {
 
     public static final Set<String> COMPUTED_FIELDS = Set.of("PAGE", "NUMPAGES", "SECTIONPAGES", "OCSTRING");
 
+    /** The warning named for a dropped macro project: macros are never run, and the part that held them (a
+     * {@code vbaProject.bin} or its signatures and data) does not reach a PDF, whatever reader dropped it. */
+    public static final String MACRO_WARNING = "Skipped active content: macros (not run)";
+
     private static final Map<String, Kind> RELATIONSHIPS = new HashMap<>();
 
     private static final Map<String, Kind> CONTENT_TYPES = new HashMap<>();
@@ -185,11 +189,21 @@ public final class ActiveContent {
     public static List<String> describe(Map<Kind, Set<String>> found) {
         List<String> out = new ArrayList<>();
         for (Map.Entry<Kind, Set<String>> e : found.entrySet()) {
-            int n = e.getValue().size();
-            String label = label(e.getKey());
-            out.add("Skipped active content: " + (n > 1 ? label.replace(" (", " (" + n + ", ") : label));
+            out.add(describe(e.getKey(), e.getValue().size()));
         }
         return out;
+    }
+
+    /** The line {@link #describe} gives one kind, or nothing when the package holds none of it: for readers that
+     * rewrite a package and drop only this kind (a macro project in a binary workbook or a Visio drawing). */
+    public static List<String> describeKind(Map<Kind, Set<String>> found, Kind kind) {
+        Set<String> parts = found.get(kind);
+        return parts == null || parts.isEmpty() ? List.of() : List.of(describe(kind, parts.size()));
+    }
+
+    private static String describe(Kind kind, int n) {
+        String label = label(kind);
+        return "Skipped active content: " + (n > 1 ? label.replace(" (", " (" + n + ", ") : label);
     }
 
     static String label(Kind kind) {

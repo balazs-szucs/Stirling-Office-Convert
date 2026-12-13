@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 
 import stirling.software.officeconvert.memory.Admission;
+import stirling.software.officeconvert.topdf.io.ActiveContent;
 import stirling.software.officeconvert.topdf.io.BoundedZip;
 import stirling.software.officeconvert.topdf.io.OfficeZip;
 import stirling.software.officeconvert.topdf.io.SourceFile;
@@ -97,6 +98,9 @@ public final class VsdxPackage {
 
     private static Outcome write(Drawing drawing, Parts parts) throws IOException {
         List<String> warnings = new ArrayList<>();
+        // A macro-enabled drawing's VBA project is not rewritten into the slide package drawn afterwards, so
+        // that package's own scan cannot say it was dropped.
+        warnings.addAll(ActiveContent.describeKind(ActiveContent.scan(drawing.zip), ActiveContent.Kind.MACRO));
         List<Drawing.Page> printed = new ArrayList<>();
         for (Drawing.Page p : drawing.pages) {
             if (!p.background()) {

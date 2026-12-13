@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import stirling.software.officeconvert.topdf.OfficeToPdf;
+import stirling.software.officeconvert.topdf.io.ActiveContent;
 
 class VsdxPackageTest {
 
@@ -348,6 +349,33 @@ class VsdxPackageTest {
         assertEquals(2, slide.split("<p:sp>", -1).length - 1, slide);
         assertTrue(slide.contains("<a:off x=\"2642616\" y=\"1788566\"/><a:ext cx=\"100584\" cy=\"80467\"/>"),
                 slide);
+    }
+
+    @Test
+    void aMacroProjectIsDroppedWithTheNamedWarning() throws IOException {
+        Map<String, String> parts = drawing(
+                INSTANCE.replace("</Shape>", "<Text>Own text\n</Text></Shape>"), MASTER);
+        parts.put("visio/vbaProject.bin", "FD477-MACRO-STUB-NEVER-RENDERED");
+        parts.put("[Content_Types].xml", parts.get("[Content_Types].xml").replace("</Types>",
+                "<Override PartName='/visio/vbaProject.bin'"
+                        + " ContentType='application/vnd.ms-office.vbaProject'/></Types>"));
+        parts.put("visio/_rels/document.xml.rels", parts.get("visio/_rels/document.xml.rels")
+                .replace("</Relationships>", rel("rId9", "vbaProject", "vbaProject.bin") + "</Relationships>"));
+        Path in = file("macro.vsdm", parts);
+        VsdxPackage.Outcome outcome = VsdxPackage.write(in, OutputStream.nullOutputStream());
+        assertTrue(outcome.warnings().contains(ActiveContent.MACRO_WARNING), outcome.warnings().toString());
+        Map<String, String> rewritten = pptx(in);
+        assertFalse(rewritten.keySet().stream().anyMatch(k -> k.contains("vbaProject")), rewritten.keySet().toString());
+        assertFalse(rewritten.values().stream().anyMatch(v -> v.contains("FD477-MACRO-STUB")),
+                rewritten.values().toString());
+        Path pdf = dir.resolve("macro.pdf");
+        OfficeToPdf.Result r = OfficeToPdf.convert(in, pdf);
+        assertTrue(r.warnings().contains(ActiveContent.MACRO_WARNING), r.warnings().toString());
+        try (PDDocument d = Loader.loadPDF(pdf.toFile())) {
+            String text = new PDFTextStripper().getText(d);
+            assertTrue(text.contains("Own text"), text);
+            assertFalse(text.contains("FD477-MACRO-STUB"), text);
+        }
     }
 
     @Test
