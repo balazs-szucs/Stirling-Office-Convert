@@ -1,10 +1,13 @@
 package stirling.software.officeconvert.svg;
 
+import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
+import java.awt.geom.Area;
 import java.awt.geom.GeneralPath;
 import java.awt.geom.NoninvertibleTransformException;
 import java.awt.geom.Path2D;
@@ -49,6 +52,7 @@ import org.apache.pdfbox.pdmodel.graphics.pattern.PDAbstractPattern;
 import org.apache.pdfbox.pdmodel.graphics.pattern.PDShadingPattern;
 import org.apache.pdfbox.pdmodel.graphics.pattern.PDTilingPattern;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
+import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.pdmodel.graphics.state.PDGraphicsState;
 import org.apache.pdfbox.pdmodel.graphics.state.PDSoftMask;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
@@ -63,6 +67,7 @@ import org.apache.pdfbox.util.Vector;
 import stirling.software.officeconvert.extract.HiddenContent;
 import stirling.software.officeconvert.extract.ImageBudget;
 import stirling.software.officeconvert.extract.OperatorBudget;
+import stirling.software.officeconvert.extract.Overprint;
 import stirling.software.officeconvert.extract.PdfColours;
 import stirling.software.officeconvert.sink.Links;
 
@@ -115,6 +120,13 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         static final Paint NONE = new Paint("none", 1, null, null);
     }
 
+    private record SolidBack(Path2D path, int fillRgb, double fillAlpha, int strokeRgb, double strokeAlpha,
+            BasicStroke stroke) {}
+
+    private record RasterBack(Rectangle2D bounds, BufferedImage image, double scale) {}
+
+    private static final long MAX_BACKDROP_PIXELS = 16_000_000L;
+
     private final SvgFonts fonts;
     private final float width;
     private final float height;
@@ -126,6 +138,10 @@ final class PageSvg extends PDFGraphicsStreamEngine {
     private final Set<SvgFonts.Face> facesUsed = new LinkedHashSet<>();
     private final StringBuilder links = new StringBuilder();
     private Out out;
+    private final Out pageOut;
+    private final List<Object> backdrop = new ArrayList<>();
+    private boolean backdropUsable = true;
+    private long backdropPixels;
     private final GeneralPath path = new GeneralPath();
     private int clipRule = -1;
     private final OperatorBudget budget = new OperatorBudget("drawing an SVG page");
@@ -153,6 +169,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         this.width = width;
         this.height = height;
         this.out = new Out(new StringBuilder(1 << 14), toSvg, new Rectangle2D.Double(0, 0, width, height), 1, 2);
+        this.pageOut = this.out;
     }
 
     static AffineTransform toSvg(PDRectangle box, int rotation) {
@@ -248,6 +265,28 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             path.reset();
             clipRule = -1;
         }
+        if ("gs".equals(operator.getName())) {
+            fixOverprintDefault(operands);
+        }
+    }
+
+    private void fixOverprintDefault(List<COSBase> operands) {
+        try {
+            if (!operands.isEmpty() && operands.get(0) instanceof COSName name && getResources() != null) {
+                PDExtendedGraphicsState ext = getResources().getExtGState(name);
+                if (ext != null) {
+                    Overprint.fixDefault(getGraphicsState(), ext.getCOSObject());
+                }
+            }
+        } catch (RuntimeException e) {
+            // keep the state PDFBox applied
+        }
+    }
+
+    private void poisonBackdrop() {
+        if (out == pageOut) {
+            backdropUsable = false;
+        }
     }
 
     @Override
@@ -285,6 +324,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         if (alpha <= 0) {
             return;
         }
+        poisonBackdrop();
         String outer = "";
         if (blend != null) {
             outer = openBlend(blend, gs.getCurrentClippingPaths(), out);
@@ -897,6 +937,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         Paint sp = stroke ? paint(true, element, area) : Paint.NONE;
         if (fill && fp.raster() != null) {
             rasterFill(fp, shape, element, rule);
+            poisonBackdrop();
             fill = false;
             fp = Paint.NONE;
             if (!stroke) {
@@ -908,6 +949,16 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         }
         if ((!fill || fp.opacity() <= 0) && (!stroke || sp.opacity() <= 0)) {
             return;
+        }
+        boolean fillOver = fill && Overprint.components(gs, false) != null;
+        boolean strokeOver = stroke && Overprint.components(gs, true) != null;
+        if ((fillOver || strokeOver) && element == null && backdropUsable && out == pageOut && elements < MAX_ELEMENTS
+                && gs.getSoftMask() == null && countSegments(shape) <= MAX_PATH_SEGMENTS) {
+            String image = overprintRaster(shape, gs, fill, stroke, fillOver, strokeOver, fp, sp, rule, ctm);
+            if (image != null) {
+                emit(image);
+                return;
+            }
         }
         StringBuilder sb = new StringBuilder(256);
         sb.append("<path d=\"");
@@ -937,7 +988,235 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             strokeAttributes(sb, sp, gs, element == null ? device : 1, device);
         }
         sb.append("/>");
-        emit(sb);
+        if (emit(sb)) {
+            recordBackdrop(shape, element, gs, fill, stroke, fp, sp, rule, ctm);
+        }
+    }
+
+    private static int countSegments(Shape shape) {
+        int n = 0;
+        PathIterator it = shape.getPathIterator(null);
+        while (!it.isDone()) {
+            it.next();
+            if (++n > MAX_PATH_SEGMENTS) {
+                return n;
+            }
+        }
+        return n;
+    }
+
+    private void recordBackdrop(Shape shape, AffineTransform element, PDGraphicsState gs, boolean fill,
+            boolean stroke, Paint fp, Paint sp, int rule, AffineTransform ctm) {
+        if (out != pageOut) {
+            return;
+        }
+        boolean clipped = false;
+        for (Level level : out.levels) {
+            for (Boolean emitted : level.emitted) {
+                clipped |= emitted;
+            }
+        }
+        if (element != null || !backdropUsable || clipped || gs.getSoftMask() != null
+                || blend(gs.getBlendMode()) != null
+                || (fill && !isSolid(fp, gs.getNonStrokingColor()))
+                || (stroke && !isSolid(sp, gs.getStrokingColor()))) {
+            backdropUsable = false;
+            return;
+        }
+        GeneralPath copy = new GeneralPath(rule);
+        copy.append(shape, false);
+        backdrop.add(new SolidBack(copy, PdfColours.toRgb(gs.getNonStrokingColor(), 0),
+                fill ? fp.opacity() : 0, PdfColours.toRgb(gs.getStrokingColor(), 0),
+                stroke ? sp.opacity() : 0, stroke ? svgStroke(gs, ctm) : null));
+        if (backdrop.size() > 10_000) {
+            backdropUsable = false;
+        }
+    }
+
+    private static boolean isSolid(Paint paint, PDColor colour) {
+        return paint.value() != null && paint.value().startsWith("#") && colour != null
+                && !(colour.getColorSpace() instanceof PDPattern);
+    }
+
+    private static BasicStroke svgStroke(PDGraphicsState gs, AffineTransform ctm) {
+        double device = Math.sqrt(Math.abs(ctm.getDeterminant()));
+        double w = gs.getLineWidth() * device;
+        if (!(gs.getLineWidth() > 0) || !(w > 0)) {
+            w = 0.35;
+        }
+        float[] dash = null;
+        float phase = 0;
+        var pattern = gs.getLineDashPattern();
+        if (pattern != null && pattern.getDashArray() != null && pattern.getDashArray().length > 0) {
+            float[] d = pattern.getDashArray();
+            double total = 0;
+            for (float v : d) {
+                total += Math.max(0, v);
+            }
+            if (total > 0 && d.length <= 64) {
+                dash = new float[d.length];
+                for (int i = 0; i < d.length; i++) {
+                    dash[i] = (float) (Math.max(0, d[i]) * device);
+                }
+                phase = (float) (pattern.getPhase() * device);
+            }
+        }
+        int cap = switch (gs.getLineCap()) {
+            case 1 -> BasicStroke.CAP_ROUND;
+            case 2 -> BasicStroke.CAP_SQUARE;
+            default -> BasicStroke.CAP_BUTT;
+        };
+        int join = switch (gs.getLineJoin()) {
+            case 1 -> BasicStroke.JOIN_ROUND;
+            case 2 -> BasicStroke.JOIN_BEVEL;
+            default -> BasicStroke.JOIN_MITER;
+        };
+        return new BasicStroke((float) w, cap, join, Math.max(1, gs.getMiterLimit()), dash, phase);
+    }
+
+    private String overprintRaster(Shape shape, PDGraphicsState gs, boolean fill, boolean stroke,
+            boolean fillOver, boolean strokeOver, Paint fp, Paint sp, int rule, AffineTransform ctm) {
+        BasicStroke strokeObj = stroke ? svgStroke(gs, ctm) : null;
+        Shape clipShape = shape;
+        if (stroke) {
+            Area stroked = new Area(strokeObj.createStrokedShape(shape));
+            if (fill) {
+                Area both = new Area(shape);
+                both.add(stroked);
+                clipShape = both;
+            } else {
+                clipShape = stroked;
+            }
+        }
+        Rectangle2D bounds = clipShape.getBounds2D();
+        if (out.area != null) {
+            bounds = bounds.createIntersection(out.area);
+        }
+        if (bounds.isEmpty() || !(bounds.getWidth() > 0) || !(bounds.getHeight() > 0)) {
+            return null;
+        }
+        double scale = 2;
+        double px = bounds.getWidth() * scale * bounds.getHeight() * scale;
+        if (px > MAX_RASTER_PIXELS) {
+            scale *= Math.sqrt(MAX_RASTER_PIXELS / px);
+        }
+        int iw = Math.max(1, (int) Math.ceil(bounds.getWidth() * scale));
+        int ih = Math.max(1, (int) Math.ceil(bounds.getHeight() * scale));
+        if (imagePixels + (long) iw * ih > MAX_PAGE_IMAGE_PIXELS) {
+            return null;
+        }
+        imagePixels += (long) iw * ih;
+        BufferedImage img = new BufferedImage(iw, ih, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2 = img.createGraphics();
+        try {
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(Color.WHITE);
+            g2.fillRect(0, 0, iw, ih);
+            AffineTransform at = AffineTransform.getScaleInstance(scale, scale);
+            at.concatenate(AffineTransform.getTranslateInstance(-bounds.getX(), -bounds.getY()));
+            g2.setTransform(at);
+            replayBackdrop(g2, bounds);
+            GeneralPath pathCopy = new GeneralPath(rule);
+            pathCopy.append(shape, false);
+            if (fill) {
+                if (fillOver) {
+                    java.awt.Composite composite = Overprint.composite(gs, false);
+                    if (composite == null) {
+                        return null;
+                    }
+                    g2.setComposite(composite);
+                    g2.setPaint(new Color(PdfColours.toRgb(gs.getNonStrokingColor(), 0)));
+                } else {
+                    g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) fp.opacity()));
+                    g2.setPaint(new Color(PdfColours.toRgb(gs.getNonStrokingColor(), 0)));
+                }
+                g2.fill(pathCopy);
+            }
+            if (stroke) {
+                if (strokeOver) {
+                    java.awt.Composite composite = Overprint.composite(gs, true);
+                    if (composite == null) {
+                        return null;
+                    }
+                    g2.setComposite(composite);
+                    g2.setPaint(new Color(PdfColours.toRgb(gs.getStrokingColor(), 0)));
+                } else {
+                    g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) sp.opacity()));
+                    g2.setPaint(new Color(PdfColours.toRgb(gs.getStrokingColor(), 0)));
+                }
+                g2.setStroke(strokeObj);
+                g2.draw(shape);
+            }
+        } catch (RuntimeException e) {
+            return null;
+        } finally {
+            g2.dispose();
+        }
+        StringBuilder clip = new StringBuilder(256);
+        clip.append("<clipPath id=\"\u0001\" clipPathUnits=\"userSpaceOnUse\"><path d=\"");
+        Num.path(clip, clipShape, null, out.decimals);
+        clip.append("\"/></clipPath>");
+        String clipId = define("c", clip.toString());
+        String image;
+        try {
+            Pictures.Encoded enc = Pictures.encode(img);
+            StringBuilder sb = new StringBuilder(enc.bytes().length * 4 / 3 + 200);
+            sb.append("<image x=\"");
+            Num.append(sb, bounds.getX(), out.decimals);
+            sb.append("\" y=\"");
+            Num.append(sb, bounds.getY(), out.decimals);
+            sb.append("\" width=\"");
+            Num.append(sb, bounds.getWidth(), out.decimals);
+            sb.append("\" height=\"");
+            Num.append(sb, bounds.getHeight(), out.decimals);
+            sb.append("\" preserveAspectRatio=\"none\" xlink:href=\"");
+            enc.appendUri(sb);
+            sb.append("\"/>");
+            image = sb.toString();
+        } catch (IOException e) {
+            return null;
+        }
+        backdrop.add(new RasterBack(new Rectangle2D.Double(bounds.getX(), bounds.getY(), bounds.getWidth(),
+                bounds.getHeight()), img, scale));
+        backdropPixels += (long) iw * ih;
+        if (backdropPixels > MAX_BACKDROP_PIXELS || backdrop.size() > 10_000) {
+            backdropUsable = false;
+        }
+        return "<g clip-path=\"url(#" + clipId + ")\">" + image + "</g>";
+    }
+
+    private void replayBackdrop(Graphics2D g2, Rectangle2D bounds) {
+        for (Object entry : backdrop) {
+            if (entry instanceof SolidBack solid) {
+                Rectangle2D area = solid.path().getBounds2D();
+                if (solid.stroke() != null) {
+                    double grow = solid.stroke().getLineWidth();
+                    area = new Rectangle2D.Double(area.getX() - grow, area.getY() - grow,
+                            area.getWidth() + 2 * grow, area.getHeight() + 2 * grow);
+                }
+                if (!area.intersects(bounds)) {
+                    continue;
+                }
+                if (solid.fillAlpha() > 0) {
+                    g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) solid.fillAlpha()));
+                    g2.setPaint(new Color(solid.fillRgb()));
+                    g2.fill(solid.path());
+                }
+                if (solid.stroke() != null && solid.strokeAlpha() > 0) {
+                    g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) solid.strokeAlpha()));
+                    g2.setPaint(new Color(solid.strokeRgb()));
+                    g2.setStroke(solid.stroke());
+                    g2.draw(solid.path());
+                }
+            } else if (entry instanceof RasterBack raster && raster.bounds().intersects(bounds)) {
+                AffineTransform m = AffineTransform.getTranslateInstance(raster.bounds().getX(),
+                        raster.bounds().getY());
+                m.scale(1 / raster.scale(), 1 / raster.scale());
+                g2.setComposite(AlphaComposite.Src);
+                g2.drawImage(raster.image(), m, null);
+            }
+        }
+        g2.setComposite(AlphaComposite.SrcOver);
     }
 
     private void strokeAttributes(StringBuilder sb, Paint sp, PDGraphicsState gs, double scale, double device) {
@@ -1015,6 +1294,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         String id = define("c", clip.toString());
         String image = raster(fp.raster(), fp.rasterToSvg(), area, fp.opacity());
         if (image != null) {
+            poisonBackdrop();
             emit("<g clip-path=\"url(#" + id + ")\">" + image + "</g>");
         }
     }
@@ -1128,11 +1408,13 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                 sb.append('"');
             }
             sb.append("/>");
+            poisonBackdrop();
             emit(sb);
             return;
         }
         String image = raster(shading, t, area, alpha);
         if (image != null) {
+            poisonBackdrop();
             emit(image);
         }
     }
@@ -1166,6 +1448,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         if (id == null) {
             return;
         }
+        poisonBackdrop();
         images++;
         StringBuilder sb = new StringBuilder(160);
         sb.append("<use xlink:href=\"#").append(id).append("\" transform=\"");
@@ -1403,6 +1686,9 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         run = null;
         if (r == null || r.chars == 0 && r.paths.isEmpty()) {
             return;
+        }
+        if (r.visible || !r.paths.isEmpty()) {
+            poisonBackdrop();
         }
         if (r.inHidden) {
             r.text.append("</tspan>");
