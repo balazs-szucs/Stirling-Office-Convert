@@ -4,6 +4,7 @@ import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.Shape;
@@ -18,6 +19,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -28,6 +30,8 @@ import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 import org.jsoup.nodes.Element;
+import org.jsoup.nodes.Node;
+import org.jsoup.nodes.TextNode;
 
 /** A small SVG painter for the icons, logos and simple charts web pages draw inline: shapes, paths, groups,
  * transforms and same-document {@code <use>}. Nothing outside the document is ever read: external references,
@@ -39,6 +43,7 @@ final class Svg {
     static final int MAX_DEPTH = 48;
     static final int MAX_USE_DEPTH = 8;
     static final long MAX_PIXELS = 4_000_000L;
+    static final int MAX_GLYPHS = 200_000;
 
     // Work is path, point and text characters read plus pixels covered, so neither reused shapes nor big fills run away
     static final long MAX_WORK = 60_000_000L;
@@ -61,6 +66,8 @@ final class Svg {
     private float viewportH;
     private List<Label> labels;
     private float pointsPerPixel;
+    private final Map<Style, Font> fontsByStyle = new HashMap<>();
+    private final Map<Font, FontMetrics> metricsByFont = new HashMap<>();
 
     private Svg(Map<String, Element> ids) {
         this.ids = ids;
@@ -267,30 +274,572 @@ final class Svg {
         }
     }
 
+    private static final class Glyph {
+        int cp;
+        String text;
+        Style style;
+        float opacity = 1;
+        boolean preserve;
+        boolean hidden;
+        boolean skipped;
+        float x;
+        float y;
+        float advance;
+        float rotate;
+        float scaleX = 1;
+    }
+
+    private record Span(Element element, Style style, int start, int end) {}
+
     private void text(Graphics2D g, Element e, Style style) {
-        String text = e.text().strip();
-        charge(text.length());
-        if (text.isEmpty() || style.fill() == null || spent()) {
+        List<Glyph> glyphs = new ArrayList<>();
+        List<Span> spans = new ArrayList<>();
+        collect(e, style, 1, false, false, 0, glyphs, spans);
+        long units = 0;
+        for (Glyph gl : glyphs) {
+            units += gl.text.length();
+        }
+        charge(units);
+        if (spent() || glyphs.isEmpty()) {
             return;
         }
-        Font font = new Font(Look.family(style.fontFamily()) == null ? "SansSerif" : Look.family(style.fontFamily()),
-                style.bold() ? Font.BOLD : Font.PLAIN, 1).deriveFont(Math.max(1f, style.fontSize()));
-        g.setFont(font);
-        float x = first(e.attr("x"));
-        float y = first(e.attr("y"));
-        float width = g.getFontMetrics().stringWidth(text);
-        if (style.anchor().equals("middle")) {
-            x -= width / 2;
-        } else if (style.anchor().equals("end")) {
-            x -= width;
+        whitespace(glyphs);
+        int count = glyphs.size();
+        float[] xs = filled(count);
+        float[] ys = filled(count);
+        float[] dxs = new float[count];
+        float[] dys = new float[count];
+        float[] rot = filled(count);
+        boolean complex = spans.size() > 1;
+        for (Span sp : spans) {
+            int start = firstKept(glyphs, sp.start(), sp.end());
+            if (start < 0 || local(sp.element()).equals("textpath")) {
+                continue;
+            }
+            float[] xv = lengths(attr(sp.element(), "x"), sp.style().fontSize(), viewportW, count);
+            float[] yv = lengths(attr(sp.element(), "y"), sp.style().fontSize(), viewportH, count);
+            float[] dxv = lengths(attr(sp.element(), "dx"), sp.style().fontSize(), viewportW, count);
+            float[] dyv = lengths(attr(sp.element(), "dy"), sp.style().fontSize(), viewportH, count);
+            float[] rv = lengths(attr(sp.element(), "rotate"), 1, 1, count);
+            assign(xs, xv, glyphs, start, sp.end(), false);
+            assign(ys, yv, glyphs, start, sp.end(), false);
+            assign(dxs, dxv, glyphs, start, sp.end(), false);
+            assign(dys, dyv, glyphs, start, sp.end(), false);
+            assign(rot, rv, glyphs, start, sp.end(), true);
+            if (xv.length > 1 || yv.length > 1 || dxv.length > 1 || dyv.length > 1 || rv.length > 0
+                    || has(sp.element(), "textLength")) {
+                complex = true;
+            }
         }
-        y += shift(e.attr("dy"), style.fontSize());
+        int first = firstKept(glyphs, 0, count);
+        if (first < 0) {
+            return;
+        }
+        if (!complex) {
+            simpleText(g, glyphs, xs, ys, dxs, dys, first, style);
+        } else {
+            positionedText(g, e, style, glyphs, spans, xs, ys, dxs, dys, rot);
+        }
+    }
+
+    private void simpleText(Graphics2D g, List<Glyph> glyphs, float[] xs, float[] ys, float[] dxs, float[] dys,
+            int first, Style style) {
+        StringBuilder sb = new StringBuilder();
+        for (Glyph gl : glyphs) {
+            if (!gl.skipped) {
+                sb.append(gl.text);
+            }
+        }
+        String text = sb.toString();
+        if (text.strip().isEmpty() || style.fill() == null) {
+            return;
+        }
+        g.setFont(font(style));
+        float width = metrics(g, font(style)).stringWidth(text);
+        float x = (Float.isNaN(xs[first]) ? 0 : xs[first]) + dxs[first];
+        float y = (Float.isNaN(ys[first]) ? 0 : ys[first]) + dys[first];
+        String anchor = anchorOf(style);
+        x -= width * anchorShare(anchor);
         drawn++;
-        if (label(g, text, x + width * anchorShare(style.anchor()), y, style, width)) {
+        if (label(g, text, x + width * anchorShare(anchor), y, style, width)) {
             return;
         }
         g.setColor(style.fill());
         g.drawString(text, x, y);
+    }
+
+    private void positionedText(Graphics2D g, Element top, Style style, List<Glyph> glyphs, List<Span> spans,
+            float[] xs, float[] ys, float[] dxs, float[] dys, float[] rot) {
+        for (Glyph gl : glyphs) {
+            gl.advance = gl.skipped ? 0 : advance(g, gl);
+        }
+        List<int[]> chunks = new ArrayList<>();
+        float px = 0;
+        float py = 0;
+        int chunk = -1;
+        int prev = -1;
+        for (int i = 0; i < glyphs.size(); i++) {
+            Glyph gl = glyphs.get(i);
+            if (gl.skipped) {
+                continue;
+            }
+            boolean starts = chunk < 0;
+            if (!Float.isNaN(xs[i])) {
+                px = xs[i];
+                starts = true;
+            }
+            if (!Float.isNaN(ys[i])) {
+                py = ys[i];
+                starts = true;
+            }
+            if (starts) {
+                if (chunk >= 0) {
+                    chunks.add(new int[] {chunk, prev});
+                }
+                chunk = i;
+            }
+            px += dxs[i];
+            py += dys[i];
+            gl.x = px;
+            gl.y = py;
+            gl.rotate = Float.isNaN(rot[i]) ? 0 : rot[i];
+            px += gl.advance;
+            prev = i;
+        }
+        if (chunk >= 0) {
+            chunks.add(new int[] {chunk, prev});
+        }
+        textLengths(glyphs, spans, top, style, xs, ys);
+        for (int[] ch : chunks) {
+            anchorChunk(glyphs, ch);
+        }
+        java.awt.Composite base = g.getComposite();
+        float baseAlpha = base instanceof AlphaComposite ac ? ac.getAlpha() : 1f;
+        boolean any = false;
+        for (int[] ch : chunks) {
+            if (spent()) {
+                break;
+            }
+            any |= drawChunk(g, glyphs, ch, base, baseAlpha);
+        }
+        if (any) {
+            drawn++;
+        }
+    }
+
+    private boolean drawChunk(Graphics2D g, List<Glyph> glyphs, int[] chunk, java.awt.Composite base,
+            float baseAlpha) {
+        Glyph head = glyphs.get(chunk[0]);
+        float minX = Float.MAX_VALUE;
+        float maxX = -Float.MAX_VALUE;
+        StringBuilder sb = new StringBuilder();
+        boolean plain = true;
+        float prevEnd = Float.NaN;
+        for (int i = chunk[0]; i <= chunk[1]; i++) {
+            Glyph gl = glyphs.get(i);
+            if (gl.skipped) {
+                continue;
+            }
+            sb.append(gl.text);
+            minX = Math.min(minX, gl.x);
+            maxX = Math.max(maxX, gl.x + gl.advance);
+            if (!Float.isNaN(prevEnd) && Math.abs(gl.x - prevEnd) > 0.01f) {
+                // a dx gap or spaced textLength: a plain label string cannot carry the gaps
+                plain = false;
+            }
+            prevEnd = gl.x + gl.advance;
+            if (!gl.style.equals(head.style) || gl.y != head.y || gl.hidden || gl.rotate != 0 || gl.scaleX != 1
+                    || gl.style.fill() == null || Character.isISOControl(gl.cp)) {
+                plain = false;
+            }
+        }
+        String text = sb.toString();
+        if (minX > maxX || text.strip().isEmpty()) {
+            return false;
+        }
+        if (plain && label(g, text, minX + (maxX - minX) * anchorShare(anchorOf(head.style)), head.y, head.style,
+                maxX - minX)) {
+            return true;
+        }
+        boolean any = false;
+        int i = chunk[0];
+        while (i <= chunk[1]) {
+            Glyph gl = glyphs.get(i);
+            if (gl.skipped || gl.hidden || gl.style.fill() == null || Character.isISOControl(gl.cp)) {
+                i++;
+                continue;
+            }
+            StringBuilder run = new StringBuilder(gl.text);
+            float end = gl.x + gl.advance;
+            int j = i + 1;
+            while (j <= chunk[1]) {
+                Glyph nx = glyphs.get(j);
+                if (nx.skipped || nx.hidden || nx.style.fill() == null || Character.isISOControl(nx.cp)
+                        || !nx.style.equals(gl.style) || nx.rotate != gl.rotate || nx.scaleX != gl.scaleX
+                        || nx.y != gl.y || nx.opacity != gl.opacity || Math.abs(nx.x - end) > 0.01f) {
+                    break;
+                }
+                run.append(nx.text);
+                end = nx.x + nx.advance;
+                j++;
+            }
+            drawRun(g, gl, run.toString(), base, baseAlpha);
+            any = true;
+            i = j;
+        }
+        return any;
+    }
+
+    private void drawRun(Graphics2D g, Glyph first, String text, java.awt.Composite base, float baseAlpha) {
+        g.setFont(font(first.style));
+        g.setColor(first.style.fill());
+        float alpha = baseAlpha * first.opacity;
+        boolean changed = alpha < 0.999f;
+        try {
+            if (changed) {
+                g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,
+                        Math.max(0f, Math.min(1f, alpha))));
+            }
+            if (first.rotate == 0 && first.scaleX == 1) {
+                g.drawString(text, first.x, first.y);
+            } else {
+                AffineTransform saved = g.getTransform();
+                try {
+                    g.translate(first.x, first.y);
+                    if (first.rotate != 0) {
+                        g.rotate(Math.toRadians(first.rotate));
+                    }
+                    if (first.scaleX != 1) {
+                        g.scale(first.scaleX, 1);
+                    }
+                    g.drawString(text, 0, 0);
+                } finally {
+                    g.setTransform(saved);
+                }
+            }
+        } finally {
+            if (changed) {
+                g.setComposite(base);
+            }
+        }
+    }
+
+    private static void anchorChunk(List<Glyph> glyphs, int[] chunk) {
+        Glyph first = glyphs.get(chunk[0]);
+        float minX = Float.MAX_VALUE;
+        float maxX = -Float.MAX_VALUE;
+        for (int i = chunk[0]; i <= chunk[1]; i++) {
+            Glyph gl = glyphs.get(i);
+            if (!gl.skipped) {
+                minX = Math.min(minX, gl.x);
+                maxX = Math.max(maxX, gl.x + gl.advance);
+            }
+        }
+        if (minX > maxX) {
+            return;
+        }
+        float shift = (maxX - minX) * anchorShare(anchorOf(first.style));
+        shift = -shift + (first.x - minX);
+        if (shift == 0) {
+            return;
+        }
+        for (int i = chunk[0]; i <= chunk[1]; i++) {
+            glyphs.get(i).x += shift;
+        }
+    }
+
+    private void textLengths(List<Glyph> glyphs, List<Span> spans, Element top, Style style, float[] xs,
+            float[] ys) {
+        boolean applied = false;
+        for (int s = spans.size() - 1; s >= 0; s--) {
+            Span sp = spans.get(s);
+            if (sp.element() == top || local(sp.element()).equals("textpath")
+                    || !has(sp.element(), "textLength")) {
+                continue;
+            }
+            applied |= applyTextLength(glyphs, sp.element(), sp.style(), sp.start(), sp.end(), xs, ys);
+        }
+        if (!applied) {
+            applyTextLength(glyphs, top, style, 0, glyphs.size(), xs, ys);
+        }
+    }
+
+    private boolean applyTextLength(List<Glyph> glyphs, Element e, Style style, int from, int to, float[] xs,
+            float[] ys) {
+        float want = SvgDraw.length(attr(e, "textLength"), style.fontSize(), viewportW, Float.NaN);
+        if (!(want >= 0) || want > 10_000_000f) {
+            return false;
+        }
+        int first = -1;
+        int last = -1;
+        int count = 0;
+        for (int i = from; i < to; i++) {
+            if (!glyphs.get(i).skipped) {
+                if (first < 0) {
+                    first = i;
+                }
+                last = i;
+                count++;
+            }
+        }
+        if (first < 0) {
+            return false;
+        }
+        Glyph a = glyphs.get(first);
+        Glyph b = glyphs.get(last);
+        float have = b.x + b.advance - a.x;
+        if (!(have > 0)) {
+            return false;
+        }
+        float delta = want - have;
+        boolean glyphsMode = "spacingandglyphs".equals(attr(e, "lengthAdjust").strip().toLowerCase(Locale.ROOT));
+        if (glyphsMode) {
+            float k = want / have;
+            if (!(k > 0) || k > 10_000f) {
+                return false;
+            }
+            for (int i = from; i < to; i++) {
+                Glyph gl = glyphs.get(i);
+                if (!gl.skipped) {
+                    gl.x = a.x + (gl.x - a.x) * k;
+                    gl.scaleX = k;
+                    gl.advance *= k;
+                }
+            }
+        } else if (count > 1) {
+            float extra = delta / (count - 1);
+            int k = -1;
+            for (int i = from; i < to; i++) {
+                Glyph gl = glyphs.get(i);
+                if (!gl.skipped) {
+                    k++;
+                    gl.x += extra * k;
+                }
+            }
+        }
+        for (int i = to; i < glyphs.size(); i++) {
+            if (!Float.isNaN(xs[i]) || !Float.isNaN(ys[i])) {
+                break;
+            }
+            Glyph gl = glyphs.get(i);
+            if (!gl.skipped) {
+                gl.x += delta;
+            }
+        }
+        return true;
+    }
+
+    private void collect(Element e, Style style, float opacity, boolean preserve, boolean hidden, int depth,
+            List<Glyph> glyphs, List<Span> spans) {
+        if (depth > MAX_DEPTH || glyphs.size() >= MAX_GLYPHS) {
+            return;
+        }
+        int slot = spans.size();
+        spans.add(null);
+        int start = glyphs.size();
+        boolean keep = preserve || "preserve".equalsIgnoreCase(attr(e, "xml:space"));
+        for (Node n : e.childNodes()) {
+            if (glyphs.size() >= MAX_GLYPHS) {
+                break;
+            }
+            if (n instanceof TextNode t) {
+                String s = t.getWholeText();
+                for (int i = 0; i < s.length() && glyphs.size() < MAX_GLYPHS;) {
+                    int cp = s.codePointAt(i);
+                    i += Character.charCount(cp);
+                    Glyph gl = new Glyph();
+                    gl.cp = cp;
+                    gl.text = new String(Character.toChars(cp));
+                    gl.style = style;
+                    gl.opacity = opacity;
+                    gl.preserve = keep;
+                    gl.hidden = hidden;
+                    glyphs.add(gl);
+                }
+            } else if (n instanceof Element c) {
+                String tag = local(c);
+                if (tag.equals("script") || tag.equals("style") || tag.equals("title") || tag.equals("desc")
+                        || tag.equals("metadata") || tag.equals("foreignobject")) {
+                    continue;
+                }
+                Map<String, String> props = props(c);
+                if ("none".equals(props.get("display"))) {
+                    continue;
+                }
+                boolean childHidden = hidden || "hidden".equals(props.get("visibility"))
+                        || "collapse".equals(props.get("visibility"));
+                float childOpacity = opacity * Math.max(0f, Math.min(1f, number(props.get("opacity"), 1f)));
+                collect(c, style(style, props), childOpacity, keep, childHidden, depth + 1, glyphs, spans);
+            }
+        }
+        spans.set(slot, new Span(e, style, start, glyphs.size()));
+    }
+
+    private static void whitespace(List<Glyph> glyphs) {
+        boolean lastSpace = true;
+        for (Glyph gl : glyphs) {
+            if (gl.cp == '\n' || gl.cp == '\r' || gl.cp == '\t') {
+                gl.cp = ' ';
+                gl.text = " ";
+            }
+            if (gl.preserve) {
+                lastSpace = gl.cp == ' ';
+                continue;
+            }
+            if (gl.cp == ' ') {
+                if (lastSpace) {
+                    gl.skipped = true;
+                }
+                lastSpace = true;
+            } else {
+                lastSpace = false;
+            }
+        }
+        for (int i = glyphs.size() - 1; i >= 0; i--) {
+            Glyph gl = glyphs.get(i);
+            if (gl.skipped) {
+                continue;
+            }
+            if (gl.cp != ' ' || gl.preserve) {
+                break;
+            }
+            gl.skipped = true;
+        }
+    }
+
+    private float[] lengths(String v, float fontSize, float percent, int limit) {
+        if (v == null || v.isBlank()) {
+            return new float[0];
+        }
+        int cap = Math.max(1, Math.min(limit, 100_000));
+        float[] out = new float[cap];
+        int count = 0;
+        int i = 0;
+        int n = v.length();
+        while (i < n && count < cap) {
+            while (i < n && (Character.isWhitespace(v.charAt(i)) || v.charAt(i) == ',')) {
+                i++;
+            }
+            if (i >= n) {
+                break;
+            }
+            int start = i;
+            if (v.charAt(i) == '+' || v.charAt(i) == '-') {
+                i++;
+            }
+            while (i < n && Character.isDigit(v.charAt(i)) && i - start <= 64) {
+                i++;
+            }
+            if (i < n && v.charAt(i) == '.') {
+                i++;
+                while (i < n && Character.isDigit(v.charAt(i)) && i - start <= 64) {
+                    i++;
+                }
+            }
+            if (i < n && (v.charAt(i) == 'e' || v.charAt(i) == 'E')) {
+                int j = i + 1;
+                if (j < n && (v.charAt(j) == '+' || v.charAt(j) == '-')) {
+                    j++;
+                }
+                if (j < n && Character.isDigit(v.charAt(j))) {
+                    i = j;
+                    while (i < n && Character.isDigit(v.charAt(i)) && i - start <= 64) {
+                        i++;
+                    }
+                }
+            }
+            while (i < n && (Character.isLetter(v.charAt(i)) || v.charAt(i) == '%') && i - start <= 64) {
+                i++;
+            }
+            if (i == start) {
+                i++;
+                continue;
+            }
+            float f = SvgDraw.length(v.substring(start, i), fontSize, percent, Float.NaN);
+            if (Float.isNaN(f)) {
+                break;
+            }
+            out[count++] = f;
+        }
+        return Arrays.copyOf(out, count);
+    }
+
+    private static float[] filled(int n) {
+        float[] a = new float[n];
+        Arrays.fill(a, Float.NaN);
+        return a;
+    }
+
+    private static int firstKept(List<Glyph> glyphs, int from, int to) {
+        for (int i = from; i < to; i++) {
+            if (!glyphs.get(i).skipped) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static void assign(float[] into, float[] values, List<Glyph> glyphs, int start, int end,
+            boolean repeatLast) {
+        if (values.length == 0) {
+            return;
+        }
+        int k = 0;
+        for (int i = start; i < end; i++) {
+            if (glyphs.get(i).skipped) {
+                continue;
+            }
+            if (k < values.length) {
+                into[i] = values[k];
+            } else if (repeatLast) {
+                into[i] = values[values.length - 1];
+            } else {
+                break;
+            }
+            k++;
+        }
+    }
+
+    private Font font(Style style) {
+        return fontsByStyle.computeIfAbsent(style, s -> {
+            String family = Look.family(s.fontFamily());
+            return new Font(family == null ? "SansSerif" : family, s.bold() ? Font.BOLD : Font.PLAIN, 1)
+                    .deriveFont(Math.max(1f, s.fontSize()));
+        });
+    }
+
+    private FontMetrics metrics(Graphics2D g, Font font) {
+        return metricsByFont.computeIfAbsent(font, g::getFontMetrics);
+    }
+
+    private float advance(Graphics2D g, Glyph gl) {
+        if (Character.isISOControl(gl.cp)) {
+            return 0;
+        }
+        return metrics(g, font(gl.style)).stringWidth(gl.text);
+    }
+
+    private static String anchorOf(Style style) {
+        return style.anchor() == null ? "start" : style.anchor().strip().toLowerCase(Locale.ROOT);
+    }
+
+    private static String local(Element e) {
+        String tag = e.normalName();
+        int colon = tag.indexOf(':');
+        if (colon >= 0) {
+            tag = tag.substring(colon + 1);
+        }
+        return tag.toLowerCase(Locale.ROOT);
+    }
+
+    private static String attr(Element e, String name) {
+        String v = e.attr(name);
+        String lower = name.toLowerCase(Locale.ROOT);
+        return v.isEmpty() && !lower.equals(name) ? e.attr(lower) : v;
+    }
+
+    private static boolean has(Element e, String name) {
+        return e.hasAttr(name) || e.hasAttr(name.toLowerCase(Locale.ROOT));
     }
 
     private static float anchorShare(String anchor) {
@@ -299,14 +848,6 @@ final class Svg {
             case "end" -> 1f;
             default -> 0f;
         };
-    }
-
-    private static float shift(String dy, float fontSize) {
-        String v = dy.strip().toLowerCase(Locale.ROOT);
-        if (v.endsWith("em")) {
-            return number(v.substring(0, v.length() - 2), 0) * fontSize;
-        }
-        return v.isEmpty() || v.indexOf(' ') >= 0 || v.indexOf(',') >= 0 ? 0 : number(v, 0);
     }
 
     private boolean label(Graphics2D g, String text, float x, float y, Style style, float width) {
@@ -324,11 +865,6 @@ final class Svg {
                 style.fontSize() * scale, style.fill().getRGB() & 0xFFFFFF, style.bold(), family, style.anchor(),
                 width * (float) t.getScaleX() * pointsPerPixel));
         return true;
-    }
-
-    private static float first(String v) {
-        float[] n = numbers(v);
-        return n.length == 0 ? 0 : n[0];
     }
 
     private boolean spent() {

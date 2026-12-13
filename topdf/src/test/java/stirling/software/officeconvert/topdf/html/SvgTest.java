@@ -28,6 +28,34 @@ class SvgTest {
         return Svg.paint(doc.selectFirst("svg"), ids, w, h, 0x000000);
     }
 
+    private static Svg.Painted paintLabelled(String html, float w, float h) {
+        Document doc = Jsoup.parse(html);
+        Map<String, Element> ids = new HashMap<>();
+        doc.select("[id]").forEach(e -> ids.putIfAbsent(e.id(), e));
+        return Svg.paint(doc.selectFirst("svg"), ids, w, h, 0x000000, new long[] {Svg.MAX_WORK}, true);
+    }
+
+    private static int[] inkBounds(Svg.Painted p) throws IOException {
+        assertNotNull(p);
+        BufferedImage img = ImageIO.read(new ByteArrayInputStream(p.png()));
+        int minX = Integer.MAX_VALUE;
+        int maxX = -1;
+        int minY = Integer.MAX_VALUE;
+        int maxY = -1;
+        for (int y = 0; y < img.getHeight(); y++) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                if (img.getRGB(x, y) >>> 24 != 0) {
+                    minX = Math.min(minX, x);
+                    maxX = Math.max(maxX, x);
+                    minY = Math.min(minY, y);
+                    maxY = Math.max(maxY, y);
+                }
+            }
+        }
+        assertTrue(maxX >= minX, "some ink");
+        return new int[] {minX, maxX, minY, maxY};
+    }
+
     private static int pixel(Svg.Painted p, float fx, float fy) throws IOException {
         BufferedImage img = ImageIO.read(new ByteArrayInputStream(p.png()));
         return img.getRGB(Math.round(fx * (img.getWidth() - 1)), Math.round(fy * (img.getHeight() - 1))) & 0xFFFFFF;
@@ -88,6 +116,91 @@ class SvgTest {
         assertNull(paint("<svg width=\"10\" height=\"10\"><defs><rect width=\"5\" height=\"5\"/></defs></svg>", 10, 10));
         assertNull(paint("<svg><image href=\"https://example.invalid/x.png\" width=\"10\" height=\"10\"/>"
                 + "<use href=\"https://example.invalid/s.svg#a\"/><foreignObject><p>x</p></foreignObject></svg>", 10, 10));
+    }
+
+    @Test
+    void dxAndDyMoveLabelledText() {
+        Svg.Painted p = paintLabelled("<svg viewBox=\"0 0 200 100\">"
+                + "<text x=\"10\" y=\"20\" dx=\"5\" dy=\"3\" font-size=\"10\">AB</text></svg>", 200, 100);
+        assertNotNull(p);
+        assertEquals(1, p.labels().size());
+        assertEquals("AB", p.labels().get(0).text());
+        assertEquals(15, p.labels().get(0).x(), 0.6, "dx shifts the anchor point");
+        assertEquals(23, p.labels().get(0).baseline(), 0.6, "dy shifts the baseline");
+    }
+
+    @Test
+    void absoluteXListSplitsChunksIntoLabels() {
+        Svg.Painted p = paintLabelled("<svg viewBox=\"0 0 200 100\">"
+                + "<text x=\"10 60\" y=\"20\" font-size=\"10\">AB</text></svg>", 200, 100);
+        assertNotNull(p);
+        assertEquals(2, p.labels().size(), "each absolute x starts a new chunk");
+        assertEquals("A", p.labels().get(0).text());
+        assertEquals(10, p.labels().get(0).x(), 0.6);
+        assertEquals("B", p.labels().get(1).text());
+        assertEquals(60, p.labels().get(1).x(), 0.6);
+    }
+
+    @Test
+    void tspanDxAndDyMoveLaterGlyphsInRaster() throws IOException {
+        String head = "<svg viewBox=\"0 0 200 100\"><text x=\"10\" y=\"50\" font-size=\"20\">A<tspan";
+        int[] plain = inkBounds(paint(head + ">B</tspan></text></svg>", 200, 100));
+        int[] shifted = inkBounds(paint(head + " dx=\"40\">B</tspan></text></svg>", 200, 100));
+        assertTrue(shifted[1] - plain[1] > 80, "tspan dx=40 (about 106px at this size) moves B right");
+        int[] dropped = inkBounds(paint(head + " dy=\"20\">B</tspan></text></svg>", 200, 100));
+        assertTrue(dropped[3] - plain[3] > 40, "tspan dy=20 (about 53px) moves B down");
+        Svg.Painted labelled = paintLabelled(head + " dx=\"40\">B</tspan></text></svg>", 200, 100);
+        assertNotNull(labelled);
+        assertTrue(labelled.labels().isEmpty(), "a chunk with a dx gap stays in the raster");
+    }
+
+    @Test
+    void textLengthSpacingWidensRaster() throws IOException {
+        String svg = "<svg viewBox=\"0 0 200 100\">"
+                + "<text x=\"10\" y=\"20\" font-size=\"10\" textLength=\"100\" lengthAdjust=\"spacing\">AB</text>"
+                + "</svg>";
+        Svg.Painted labelled = paintLabelled(svg, 200, 100);
+        assertNotNull(labelled);
+        assertTrue(labelled.labels().isEmpty(), "spaced glyphs stay in the raster, not a plain label");
+        int[] ink = inkBounds(paint(svg, 200, 100));
+        int[] natural = inkBounds(paint("<svg viewBox=\"0 0 200 100\">"
+                + "<text x=\"10\" y=\"20\" font-size=\"10\">AB</text></svg>", 200, 100));
+        assertTrue(ink[1] - ink[0] > (natural[1] - natural[0]) * 3,
+                "spacing stretches AB towards textLength=100 (natural width is about 13 units)");
+    }
+
+    @Test
+    void textLengthSpacingAndGlyphsScalesRasterGlyphs() throws IOException {
+        String head = "<svg viewBox=\"0 0 200 100\"><text x=\"10\" y=\"50\" font-size=\"20\" textLength=\"40\" ";
+        Svg.Painted labelled = paintLabelled(head + "lengthAdjust=\"spacingAndGlyphs\">W</text></svg>", 200, 100);
+        assertNotNull(labelled);
+        assertTrue(labelled.labels().isEmpty(), "scaled glyphs stay in the raster, not a plain label");
+        int[] spaced = inkBounds(paint(head + "lengthAdjust=\"spacing\">W</text></svg>", 200, 100));
+        int[] glyphs = inkBounds(paint(head + "lengthAdjust=\"spacingAndGlyphs\">W</text></svg>", 200, 100));
+        assertTrue(glyphs[1] - glyphs[0] > (spaced[1] - spaced[0]) * 1.8,
+                "spacingAndGlyphs widens the W itself, spacing cannot move a single glyph");
+    }
+
+    @Test
+    void tspanFillAppliesWhenTextFillIsNone() throws IOException {
+        Svg.Painted p = paint("<svg viewBox=\"0 0 200 100\">"
+                + "<text x=\"10\" y=\"50\" font-size=\"20\" fill=\"none\">"
+                + "<tspan fill=\"#ff0000\">B</tspan></text></svg>", 200, 100);
+        assertNotNull(p, "a tspan fill draws even when the text fill is none");
+        assertTrue(inkBounds(p)[1] > inkBounds(p)[0]);
+    }
+
+    @Test
+    void rotateTurnsRasterGlyphs() throws IOException {
+        String svg = "<svg viewBox=\"0 0 200 100\">"
+                + "<text x=\"20\" y=\"60\" font-size=\"20\" rotate=\"90\">WW</text></svg>";
+        Svg.Painted labelled = paintLabelled(svg, 200, 100);
+        assertNotNull(labelled);
+        assertTrue(labelled.labels().isEmpty(), "rotated glyphs stay in the raster");
+        int[] ink = inkBounds(paint(svg, 200, 100));
+        // the baseline sits at about 160px; upright ink would be above it, rotate=90 puts it below
+        assertTrue(ink[2] > 150, "no upright ink above the baseline");
+        assertTrue(ink[3] > ink[2] + 30, "the glyphs run downwards from the baseline");
     }
 
     @Test
