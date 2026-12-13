@@ -10,6 +10,8 @@ import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
+import stirling.software.officeconvert.extract.Jpeg;
+
 /** A picture from an untrusted document, kept as PNG or JPEG with its size read from its header; GIF and BMP are
  * redrawn as PNG. Pictures are only decoded when drawn, by the renderer's guarded decoder. */
 public record MediaBytes(byte[] bytes, String ext, int pixelWidth, int pixelHeight) {
@@ -27,10 +29,16 @@ public record MediaBytes(byte[] bytes, String ext, int pixelWidth, int pixelHeig
         String kind;
         if ((b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') {
             kind = "png";
-            size = new int[] {be32(b, 16), be32(b, 20)};
+            // Sized from the first chunk only when it really is the IHDR a
+            // PNG decoder reads first; bytes at the IHDR offsets inside an
+            // earlier decoy chunk must not stand in for it.
+            size = be32(b, 8) == 13 && b[12] == 'I' && b[13] == 'H' && b[14] == 'D' && b[15] == 'R'
+                    ? new int[] {be32(b, 16), be32(b, 20)} : null;
         } else if ((b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8) {
             kind = "jpeg";
-            size = jpegSize(b);
+            Jpeg.Frame frame = Jpeg.frame(b);
+            size = frame == null || frame.components() <= 0 ? null
+                    : new int[] {frame.width(), frame.height()};
         } else if (b[0] == 'G' && b[1] == 'I' && b[2] == 'F') {
             kind = "gif";
             size = gifFrame(b);
@@ -101,30 +109,6 @@ public record MediaBytes(byte[] bytes, String ext, int pixelWidth, int pixelHeig
         }
         int compression = le32(b, 30);
         return compression == 4 || compression == 5;
-    }
-
-    private static int[] jpegSize(byte[] b) {
-        int i = 2;
-        while (i + 9 < b.length) {
-            if ((b[i] & 0xFF) != 0xFF) {
-                return null;
-            }
-            int marker = b[i + 1] & 0xFF;
-            if (marker == 0xFF) {
-                i++;
-                continue;
-            }
-            int len = (b[i + 2] & 0xFF) << 8 | b[i + 3] & 0xFF;
-            boolean frame = marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
-            if (frame) {
-                return new int[] {(b[i + 7] & 0xFF) << 8 | b[i + 8] & 0xFF, (b[i + 5] & 0xFF) << 8 | b[i + 6] & 0xFF};
-            }
-            if (len < 2) {
-                return null;
-            }
-            i += 2 + len;
-        }
-        return null;
     }
 
     private static int be32(byte[] b, int at) {

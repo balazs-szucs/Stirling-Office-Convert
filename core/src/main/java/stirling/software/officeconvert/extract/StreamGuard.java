@@ -124,6 +124,9 @@ public final class StreamGuard {
 
     static boolean overflows(COSStream s) throws IOException {
         List<COSName> filters = filters(s.getFilters());
+        if (predictorBytes(s, filters) > MAX_DECODED) {
+            return true;
+        }
         if (potential(filters, s.getLength()) <= MAX_DECODED) {
             return false;
         }
@@ -138,6 +141,9 @@ public final class StreamGuard {
             if (ratio(filter) <= 0) {
                 throw new IOException("Content stream filter " + filter.getName() + " is not scanned");
             }
+        }
+        if (predictorBytes(s, filters) > MAX_DECODED) {
+            throw new IOException("Content stream predictor rows are too large to scan");
         }
         InputStream data = s.createRawInputStream();
         for (int i = 0; i < filters.size(); i++) {
@@ -166,6 +172,9 @@ public final class StreamGuard {
 
     private static boolean overflows(List<COSName> filters, InputStream raw, long length, COSDictionary params)
             throws IOException {
+        if (predictorBytes(params, filters) > MAX_DECODED) {
+            return true;
+        }
         if (potential(filters, length) <= MAX_DECODED) {
             return false;
         }
@@ -200,6 +209,58 @@ public final class StreamGuard {
             case "ASCIIHexDecode", "AHx", "ASCII85Decode", "A85" -> 1;
             default -> 0;
         };
+    }
+
+    /**
+     * Bytes a Flate/LZW predictor stage allocates for its current and previous
+     * rows before a single inflated byte is read, charged from DecodeParms
+     * exactly as the PDFBox predictor reads them (colours capped at 32).
+     * Long.MAX_VALUE when the parms are invalid (non-positive columns,
+     * colours or bits), so the stream is refused instead of decoded.
+     */
+    static long predictorBytes(COSDictionary params, List<COSName> filters) {
+        if (params == null || filters == null) {
+            return 0;
+        }
+        long most = 0;
+        for (int i = 0; i < filters.size(); i++) {
+            String name = filters.get(i).getName();
+            if (!name.equals(COSName.FLATE_DECODE.getName()) && !name.equals(COSName.FLATE_DECODE_ABBREVIATION.getName())
+                    && !name.equals(COSName.LZW_DECODE.getName()) && !name.equals(COSName.LZW_DECODE_ABBREVIATION.getName())) {
+                continue;
+            }
+            COSDictionary parms = parmsAt(params, i);
+            if (parms.getInt(COSName.PREDICTOR) <= 1) {
+                continue;
+            }
+            int colors = Math.min(parms.getInt(COSName.COLORS, 1), 32);
+            int bits = parms.getInt(COSName.BITS_PER_COMPONENT, 8);
+            int columns = parms.getInt(COSName.COLUMNS, 1);
+            if (colors <= 0 || bits <= 0 || columns <= 0) {
+                return Long.MAX_VALUE;
+            }
+            long bitsPerPixel = (long) colors * bits;
+            if (columns > (Long.MAX_VALUE - 7) / bitsPerPixel) {
+                return Long.MAX_VALUE;
+            }
+            long row = ((long) columns * bitsPerPixel + 7) / 8;
+            most = Math.max(most, row > Long.MAX_VALUE / 2 ? Long.MAX_VALUE : 2 * row);
+        }
+        return most;
+    }
+
+    /** DecodeParms for one filter stage, picked exactly as PDFBox picks them. */
+    static COSDictionary parmsAt(COSDictionary dict, int index) {
+        COSBase filter = dict.getDictionaryObject(COSName.F, COSName.FILTER);
+        COSBase parms = dict.getDictionaryObject(COSName.DP, COSName.DECODE_PARMS);
+        if (filter instanceof COSName && parms instanceof COSDictionary d) {
+            return d;
+        }
+        if (filter instanceof COSArray && parms instanceof COSArray array && index < array.size()
+                && array.getObject(index) instanceof COSDictionary d) {
+            return d;
+        }
+        return new COSDictionary();
     }
 
     private static List<COSName> filters(COSBase f) {

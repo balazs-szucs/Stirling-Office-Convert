@@ -101,7 +101,8 @@ final class TileDecoder {
         for (int c = 0; c < comps.length; c++) {
             comps[c] = new TileComponent(siz, c, rect, style(c, tile, main), quant(c, tile, main), roi(c, tile, main),
                     reduce, budget);
-            samples += (long) comps[c].width() * comps[c].height();
+            long term = Math.max(0L, (long) comps[c].width() * comps[c].height());
+            samples = term > Long.MAX_VALUE - samples ? Long.MAX_VALUE : samples + term;
         }
         if (samples > maxSamples) {
             throw new JpxException("JPEG 2000 tile is too large");

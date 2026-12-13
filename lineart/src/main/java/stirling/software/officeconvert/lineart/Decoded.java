@@ -34,6 +34,9 @@ final class Decoded {
 
     private static final Set<COSName> FAX = Set.of(COSName.CCITTFAX_DECODE, COSName.CCITTFAX_DECODE_ABBREVIATION);
 
+    private static final Set<COSName> PREDICTED = Set.of(COSName.FLATE_DECODE, COSName.FLATE_DECODE_ABBREVIATION,
+            COSName.LZW_DECODE, COSName.LZW_DECODE_ABBREVIATION);
+
     private static final Set<Integer> REGIONS = Set.of(4, 6, 7, 20, 22, 23, 36, 38, 39, 40, 42, 43);
 
     private static final int PIPE = 1 << 16;
@@ -101,11 +104,19 @@ final class Decoded {
             }
         }
         for (int i = 0; i < filters.size(); i++) {
+            long cap = i == filters.size() - 1 ? limit : stageLimit(need);
             if (FAX.contains(kept.get(i))) {
-                long cap = i == filters.size() - 1 ? limit : stageLimit(need);
                 if (faxBytes(stream, i) > cap) {
                     throw new TooLarge(cap);
                 }
+                // The decoder stream also allocates two int[columns+2]
+                // change arrays before it reads a row.
+                long scratch = stageLimit(need);
+                if (8L * (faxColumns(stream, i) + 2L) > scratch) {
+                    throw new TooLarge(scratch);
+                }
+            } else if (PREDICTED.contains(kept.get(i)) && predictorBytes(stream, i) > cap) {
+                throw new TooLarge(cap);
             }
         }
         AtomicReference<Throwable> failure = new AtomicReference<>();
@@ -162,16 +173,15 @@ final class Decoded {
 
     private static InputStream checkedJbig2(InputStream from, COSStream stream, int index, long need, long bitmap)
             throws IOException {
-        int height = stream.getInt(COSName.HEIGHT, COSName.H, 0);
         if (parameters(stream, index).getDictionaryObject(COSName.JBIG2_GLOBALS) instanceof COSStream globals) {
             List<COSName> names = Source.filters(globals);
             if (names == null) {
                 throw new IOException("The JBIG2 globals have a malformed filter list");
             }
-            checkJbig2(read(open(globals, names, stageLimit(need)), stageLimit(need)), bitmap, height);
+            checkJbig2(read(open(globals, names, stageLimit(need)), stageLimit(need)), bitmap);
         }
         byte[] data = read(from, stageLimit(need));
-        checkJbig2(data, bitmap, height);
+        checkJbig2(data, bitmap);
         return new ByteArrayInputStream(data);
     }
 
@@ -185,39 +195,58 @@ final class Decoded {
         }
     }
 
-    private static void checkJbig2(byte[] data, long bitmap, int height) throws TooLarge {
+    private static void checkJbig2(byte[] data, long bitmap) throws TooLarge {
         long at = 0;
+        long pageWidth = 0;
+        long pageBottom = 0;
         while (at + 11 <= data.length) {
             long number = u32(data, at);
             int flags = data[(int) at + 4] & 0xFF;
             int type = flags & 0x3F;
-            int count = (data[(int) at + 5] & 0xFF) >>> 5;
-            at += 5;
-            if (count == 7) {
-                if (at + 4 > data.length) {
+            int first = data[(int) at + 5] & 0xFF;
+            int shortCount = first >>> 5;
+            long count;
+            at += 6;
+            // The decoder library reads every count above four in the
+            // 29-bit long form; parse headers the same way it does.
+            if (shortCount > 4) {
+                if (at + 3 > data.length) {
                     return;
                 }
-                count = (int) (u32(data, at) & 0x1FFFFFFF);
-                at += 4 + (count + 8L) / 8;
+                count = (long) (first & 0x1F) << 24 | (data[(int) at] & 0xFFL) << 16
+                        | (data[(int) at + 1] & 0xFFL) << 8 | (data[(int) at + 2] & 0xFFL);
+                at += 3 + (count + 8) / 8;
             } else {
-                at += 1;
+                count = shortCount;
             }
-            at += (long) count * (number <= 256 ? 1 : number <= 65536 ? 2 : 4);
+            int signed = (int) number;
+            at += count * (signed > 65536 ? 4 : signed > 256 ? 2 : 1);
             at += (flags & 0x40) != 0 ? 4 : 1;
             if (at + 4 > data.length) {
                 return;
             }
             long length = u32(data, at);
             at += 4;
-            if ((type == 48 || REGIONS.contains(type)) && at + 8 <= data.length) {
-                long w = u32(data, at);
+            if (type == 48 && at + 8 <= data.length) {
+                pageWidth = u32(data, at);
                 long h = u32(data, at + 4);
-                if (type == 48 && h == 0xFFFFFFFFL) {
-                    h = Math.max(0, height);
-                }
-                if ((w + 7) / 8 * h > bitmap) {
+                pageBottom = h == 0xFFFFFFFFL ? 0 : h;
+            } else if (type == 50 && at + 4 <= data.length) {
+                pageBottom = Math.max(pageBottom, u32(data, at) + 1);
+            } else if (type == 16 && at + 7 <= data.length) {
+                long patternWidth = data[(int) at + 1] & 0xFF;
+                long patternHeight = data[(int) at + 2] & 0xFF;
+                long grayMax = u32(data, at + 3);
+                if (bytes((grayMax + 1) * patternWidth, patternHeight) > bitmap) {
                     throw new TooLarge(bitmap);
                 }
+            } else if (REGIONS.contains(type) && at + 8 <= data.length) {
+                if (bytes(u32(data, at), u32(data, at + 4)) > bitmap) {
+                    throw new TooLarge(bitmap);
+                }
+            }
+            if (bytes(pageWidth, pageBottom) > bitmap) {
+                throw new TooLarge(bitmap);
             }
             if (length == 0xFFFFFFFFL || type == 51) {
                 return;
@@ -226,10 +255,18 @@ final class Decoded {
         }
     }
 
+    private static long bytes(long width, long height) {
+        return width <= 0 || height <= 0 ? 0 : (width + 7) / 8 * height;
+    }
+
     private static long u32(byte[] data, long at) {
         int i = (int) at;
         return ((data[i] & 0xFFL) << 24) | ((data[i + 1] & 0xFFL) << 16) | ((data[i + 2] & 0xFFL) << 8)
                 | (data[i + 3] & 0xFFL);
+    }
+
+    private static int faxColumns(COSStream stream, int index) {
+        return parameters(stream, index).getInt(COSName.COLUMNS, 1728);
     }
 
     private static long faxBytes(COSStream stream, int index) {
@@ -238,7 +275,30 @@ final class Decoded {
         int rows = dict.getInt(COSName.ROWS, 0);
         int height = stream.getInt(COSName.HEIGHT, COSName.H, 0);
         rows = rows > 0 && height > 0 ? height : Math.max(rows, height);
-        return (cols + 7L) / 8 * Math.max(0, rows);
+        if (cols <= 0 || rows <= 0) {
+            return Long.MAX_VALUE;
+        }
+        return (cols + 7L) / 8 * rows;
+    }
+
+    /** Predictor row bytes (current plus previous row), as the decoder allocates them. */
+    private static long predictorBytes(COSStream stream, int index) {
+        COSDictionary parms = parameters(stream, index);
+        if (parms.getInt(COSName.PREDICTOR) <= 1) {
+            return 0;
+        }
+        int colors = Math.min(parms.getInt(COSName.COLORS, 1), 32);
+        int bits = parms.getInt(COSName.BITS_PER_COMPONENT, 8);
+        int columns = parms.getInt(COSName.COLUMNS, 1);
+        if (colors <= 0 || bits <= 0 || columns <= 0) {
+            return Long.MAX_VALUE;
+        }
+        long bitsPerPixel = (long) colors * bits;
+        if (columns > (Long.MAX_VALUE - 7) / bitsPerPixel) {
+            return Long.MAX_VALUE;
+        }
+        long row = ((long) columns * bitsPerPixel + 7) / 8;
+        return row > Long.MAX_VALUE / 2 ? Long.MAX_VALUE : 2 * row;
     }
 
     private static void join(List<Thread> writers) {

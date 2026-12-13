@@ -292,7 +292,84 @@ public final class ImageBudget {
     }
 
     private static boolean jpx(PDImage image) {
-        return "jpx".equals(image.getSuffix());
+        return "jpx".equals(kind(image));
+    }
+
+    private static List<COSName> filtersOf(COSDictionary dict) {
+        List<COSName> out = new ArrayList<>();
+        COSBase f = dict.getDictionaryObject(COSName.FILTER, COSName.F);
+        if (f instanceof COSName n) {
+            out.add(n);
+        } else if (f instanceof COSArray a) {
+            for (COSBase b : a) {
+                if (b.getCOSObject() instanceof COSName n) {
+                    out.add(n);
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The codestream kind, read from the actual filter list (including the
+     * DCT/CCF abbreviations) rather than only from {@code getSuffix()}, which
+     * returns null for an XObject carrying an abbreviated filter and would
+     * charge such an image nothing.
+     */
+    private static String kind(PDImage image) {
+        try {
+            if (image.getCOSObject() instanceof COSDictionary dict) {
+                List<COSName> filters = filtersOf(dict);
+                if (filters.isEmpty()) {
+                    return "png";
+                }
+                boolean jpg = false;
+                boolean jpx = false;
+                boolean tiff = false;
+                boolean png = false;
+                boolean jb2 = false;
+                for (COSName filter : filters) {
+                    String name = filter.getName();
+                    if (name.equals(COSName.DCT_DECODE.getName())
+                            || name.equals(COSName.DCT_DECODE_ABBREVIATION.getName())) {
+                        jpg = true;
+                    } else if (name.equals(COSName.JPX_DECODE.getName())) {
+                        jpx = true;
+                    } else if (name.equals(COSName.CCITTFAX_DECODE.getName())
+                            || name.equals(COSName.CCITTFAX_DECODE_ABBREVIATION.getName())) {
+                        tiff = true;
+                    } else if (name.equals(COSName.FLATE_DECODE.getName())
+                            || name.equals(COSName.FLATE_DECODE_ABBREVIATION.getName())
+                            || name.equals(COSName.LZW_DECODE.getName())
+                            || name.equals(COSName.LZW_DECODE_ABBREVIATION.getName())
+                            || name.equals(COSName.RUN_LENGTH_DECODE.getName())
+                            || name.equals(COSName.RUN_LENGTH_DECODE_ABBREVIATION.getName())) {
+                        png = true;
+                    } else if (name.equals(COSName.JBIG2_DECODE.getName())) {
+                        jb2 = true;
+                    }
+                }
+                if (jpg) {
+                    return "jpg";
+                }
+                if (jpx) {
+                    return "jpx";
+                }
+                if (tiff) {
+                    return "tiff";
+                }
+                if (png) {
+                    return "png";
+                }
+                if (jb2) {
+                    return "jb2";
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // fall through to the suffix below
+        }
+        String suffix = image.getSuffix();
+        return suffix == null ? "" : suffix;
     }
 
     private static boolean jpx(COSStream stream) {
@@ -522,7 +599,7 @@ public final class ImageBudget {
 
     static long codedBytes(PDImage image) {
         try {
-            return switch (image.getSuffix() == null ? "" : image.getSuffix()) {
+            long coded = switch (kind(image)) {
                 case "jpg" -> {
                     try (InputStream in = image.createInputStream(List.of(COSName.DCT_DECODE.getName(),
                             COSName.DCT_DECODE_ABBREVIATION.getName()))) {
@@ -542,6 +619,14 @@ public final class ImageBudget {
                 case "jb2" -> jbig2Bytes(image);
                 default -> 0;
             };
+            if (coded == Long.MAX_VALUE) {
+                return coded;
+            }
+            // A Flate/LZW predictor stage anywhere in the chain allocates its
+            // two rows before decoding, whatever the final codestream kind is.
+            long predictor = image.getCOSObject() instanceof COSDictionary dict
+                    ? StreamGuard.predictorBytes(dict, filtersOf(dict)) : 0;
+            return predictor == Long.MAX_VALUE ? Long.MAX_VALUE : add(coded, predictor);
         } catch (IOException | RuntimeException e) {
             return Long.MAX_VALUE;
         }
@@ -589,31 +674,36 @@ public final class ImageBudget {
         return pixels > Long.MAX_VALUE / components ? Long.MAX_VALUE : pixels * components;
     }
 
+    /**
+     * Charge for a CCITT stream, mirroring the decoder exactly: rows are the
+     * image height when both Rows and height are positive (otherwise the
+     * larger of the two), non-positive dimensions are refused, and besides
+     * the packed rows the decoder stream allocates two int[columns+2]
+     * change arrays before it reads a row.
+     */
     private static long faxBytes(PDImage image) {
-        COSDictionary parms = faxParms(image);
-        long columns = parms == null ? 1728 : parms.getInt(COSName.COLUMNS, 1728);
-        long rows = parms == null ? 0 : parms.getInt(COSName.ROWS, 0);
-        long height = image.getHeight();
-        rows = rows > 0 && height > 0 ? Math.min(rows, height) : Math.max(rows, height);
-        return (columns + 7) / 8 * Math.max(0, rows);
-    }
-
-    private static COSDictionary faxParms(PDImage image) {
         if (!(image.getCOSObject() instanceof COSDictionary dict)) {
-            return null;
+            return Long.MAX_VALUE;
         }
-        COSBase parms = dict.getDictionaryObject(COSName.DECODE_PARMS, COSName.DP);
-        if (parms instanceof COSDictionary d) {
-            return d;
-        }
-        if (parms instanceof COSArray a) {
-            COSBase filters = dict.getDictionaryObject(COSName.FILTER, COSName.F);
-            int at = filters instanceof COSArray f ? f.indexOf(COSName.CCITTFAX_DECODE) : 0;
-            if (at < 0 && filters instanceof COSArray f) {
-                at = f.indexOf(COSName.CCITTFAX_DECODE_ABBREVIATION);
+        List<COSName> filters = filtersOf(dict);
+        int at = -1;
+        for (int i = 0; i < filters.size(); i++) {
+            String name = filters.get(i).getName();
+            if (name.equals(COSName.CCITTFAX_DECODE.getName())
+                    || name.equals(COSName.CCITTFAX_DECODE_ABBREVIATION.getName())) {
+                at = i;
+                break;
             }
-            return at >= 0 && at < a.size() && a.getObject(at) instanceof COSDictionary d ? d : null;
         }
-        return null;
+        COSDictionary parms = at >= 0 ? StreamGuard.parmsAt(dict, at) : new COSDictionary();
+        long columns = parms.getInt(COSName.COLUMNS, 1728);
+        long rows = parms.getInt(COSName.ROWS, 0);
+        long height = image.getHeight();
+        rows = rows > 0 && height > 0 ? height : Math.max(rows, height);
+        if (columns <= 0 || rows <= 0) {
+            return Long.MAX_VALUE;
+        }
+        long packed = ((columns + 7) / 8) * rows;
+        return add(packed, 8 * (columns + 2));
     }
 }

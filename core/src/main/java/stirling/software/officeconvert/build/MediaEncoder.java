@@ -219,6 +219,13 @@ final class MediaEncoder {
                     || f.components() != cs.getNumberOfComponents()) {
                 return null;
             }
+            // Passthrough skips the decode, not the charge: a frame past the
+            // decoded-size cap is left out (then refused as too large to
+            // decode) instead of being embedded for the next decoder.
+            if (f.components() <= 0
+                    || (long) f.width() * f.height() > ImageBudget.MAX_DECODED_BYTES / f.components()) {
+                return null;
+            }
             return new Encoded(bytes, "jpeg", x.getWidth(), x.getHeight());
         }
     }

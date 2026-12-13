@@ -56,7 +56,8 @@ public final class JpxRaster {
             heights[c] = (int) Siz.ceilShift(Siz.ceilDiv(siz.height(), dy[c]), reduce) - y0[c];
             depths[c] = Math.min(16, siz.depth()[c]);
             signed[c] = siz.signed()[c];
-            total += (long) widths[c] * heights[c];
+            long term = Math.max(0L, (long) widths[c] * heights[c]);
+            total = term > Long.MAX_VALUE - total ? Long.MAX_VALUE : total + term;
         }
         ImageGrid grid = ImageGrid.of(siz, reduce);
         imageX0 = grid.x0();
@@ -66,7 +67,10 @@ public final class JpxRaster {
         if (width <= 0 || height <= 0) {
             throw new JpxException("JPEG 2000 image is empty");
         }
-        long samples = Math.max(total, (long) width * height * Math.max(1, bands));
+        long gridSamples = (long) width * height;
+        long bandsSamples = gridSamples > Long.MAX_VALUE / Math.max(1, bands) ? Long.MAX_VALUE
+                : gridSamples * Math.max(1, bands);
+        long samples = Math.max(total, bandsSamples);
         long limit = Math.min(maxSamples, MAX_SAMPLES);
         if (samples > limit) {
             throw new JpxException("JPEG 2000 image has " + samples + " samples, more than " + limit);
