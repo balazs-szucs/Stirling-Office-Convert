@@ -3,6 +3,7 @@ package stirling.software.officeconvert.topdf.xls;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.apache.poi.hssf.record.ExtendedFormatRecord;
 import org.apache.poi.hssf.record.FormatRecord;
 import org.apache.poi.hssf.usermodel.HSSFCellStyle;
 import org.apache.poi.hssf.usermodel.HSSFFont;
@@ -61,7 +62,9 @@ final class StylesPart {
             HSSFCellStyle s = wb.getCellStyleAt(i);
             XfExt.Colours c = ext == null ? null : ext.at(i);
             int fill = fills.computeIfAbsent(c == null ? fill(s) : fill(s, c), k -> fills.size());
-            int border = borders.computeIfAbsent(c == null ? border(s) : border(s, c), k -> borders.size());
+            String[] diag = diagonal(wb, i);
+            int border = borders.computeIfAbsent(c == null ? border(s, diag) : border(s, c, diag),
+                    k -> borders.size());
             int font = s.getFontIndex() < fonts ? s.getFontIndex() : 0;
             if (c != null && c.text() != null) {
                 String coloured = font(wb, font).replaceAll("<color [^>]*/>", "").replace("<sz ", "<color "
@@ -182,11 +185,11 @@ final class StylesPart {
         return "<fill><patternFill patternType=\"" + PATTERNS[code] + "\">" + fore + back + "</patternFill></fill>";
     }
 
-    private static String border(HSSFCellStyle s, XfExt.Colours c) {
-        return "<border>" + side("left", s.getBorderLeft(), s.getLeftBorderColor(), c.left())
+    private static String border(HSSFCellStyle s, XfExt.Colours c, String[] diag) {
+        return "<border" + diag[0] + ">" + side("left", s.getBorderLeft(), s.getLeftBorderColor(), c.left())
                 + side("right", s.getBorderRight(), s.getRightBorderColor(), c.right())
                 + side("top", s.getBorderTop(), s.getTopBorderColor(), c.top())
-                + side("bottom", s.getBorderBottom(), s.getBottomBorderColor(), c.bottom()) + "<diagonal/></border>";
+                + side("bottom", s.getBorderBottom(), s.getBottomBorderColor(), c.bottom()) + diag[1] + "</border>";
     }
 
     private static String side(String tag, BorderStyle style, short color, String ext) {
@@ -200,11 +203,29 @@ final class StylesPart {
         return "<" + tag + " style=\"" + BORDERS[code] + "\"><color " + ext + "/></" + tag + ">";
     }
 
-    private static String border(HSSFCellStyle s) {
-        return "<border>" + side("left", s.getBorderLeft(), s.getLeftBorderColor())
+    private static String border(HSSFCellStyle s, String[] diag) {
+        return "<border" + diag[0] + ">" + side("left", s.getBorderLeft(), s.getLeftBorderColor())
                 + side("right", s.getBorderRight(), s.getRightBorderColor())
                 + side("top", s.getBorderTop(), s.getTopBorderColor())
-                + side("bottom", s.getBorderBottom(), s.getBottomBorderColor()) + "<diagonal/></border>";
+                + side("bottom", s.getBorderBottom(), s.getBottomBorderColor()) + diag[1] + "</border>";
+    }
+
+    // XF grbitDiag: 1 = down, 2 = up; adtlDiag is the diagonal colour index, adtlDiagLineStyle the dgDiag code
+    private static String[] diagonal(HSSFWorkbook wb, int index) {
+        try {
+            ExtendedFormatRecord xf = wb.getInternalWorkbook().getExFormatAt(index);
+            int flags = xf.getDiag() & 3;
+            int style = xf.getAdtlDiagLineStyle();
+            if (flags == 0 || style <= 0 || style >= BORDERS.length) {
+                return new String[] {"", "<diagonal/>"};
+            }
+            String attrs = (flags & 1) != 0 ? " diagonalDown=\"1\"" : "";
+            attrs += (flags & 2) != 0 ? " diagonalUp=\"1\"" : "";
+            return new String[] {attrs, "<diagonal style=\"" + BORDERS[style] + "\">"
+                    + color("color", xf.getAdtlDiag(), false) + "</diagonal>"};
+        } catch (RuntimeException e) {
+            return new String[] {"", "<diagonal/>"};
+        }
     }
 
     private static String side(String tag, BorderStyle style, short color) {

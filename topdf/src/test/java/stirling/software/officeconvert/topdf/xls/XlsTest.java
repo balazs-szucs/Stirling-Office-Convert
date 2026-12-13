@@ -921,6 +921,42 @@ class XlsTest {
     }
 
     @Test
+    void diagonalBordersCarryOver() throws Exception {
+        byte[] data = xls(wb -> {
+            HSSFSheet s = wb.createSheet("Diag");
+            s.setColumnWidth(0, 40 * 256);
+            HSSFRow row = s.createRow(0);
+            row.setHeightInPoints(60);
+            HSSFCellStyle both = wb.createCellStyle();
+            var xfBoth = wb.getInternalWorkbook().getExFormatAt(both.getIndex());
+            xfBoth.setDiag((short) 3);
+            xfBoth.setAdtlDiag(HSSFColor.HSSFColorPredefined.RED.getIndex());
+            xfBoth.setAdtlDiagLineStyle((short) 5);
+            HSSFCellStyle down = wb.createCellStyle();
+            var xfDown = wb.getInternalWorkbook().getExFormatAt(down.getIndex());
+            xfDown.setDiag((short) 1);
+            xfDown.setAdtlDiag(HSSFColor.HSSFColorPredefined.BLUE.getIndex());
+            xfDown.setAdtlDiagLineStyle((short) 5);
+            HSSFCell crossed = row.createCell(0);
+            crossed.setCellValue("Crossed");
+            crossed.setCellStyle(both);
+            HSSFCell sloped = s.createRow(1).createCell(0);
+            sloped.setCellValue("Sloped");
+            sloped.setCellStyle(down);
+        });
+        String styles = parts(data).get("xl/styles.xml");
+        assertTrue(styles.contains("<border diagonalDown=\"1\" diagonalUp=\"1\"><left/><right/><top/><bottom/>"
+                + "<diagonal style=\"thick\"><color indexed=\"10\"/></diagonal></border>"), styles);
+        assertTrue(styles.contains("<border diagonalDown=\"1\"><left/><right/><top/><bottom/>"
+                + "<diagonal style=\"thick\"><color indexed=\"12\"/></diagonal></border>"), styles);
+        Path in = Fixtures.write(dir, "diag.xls", data);
+        Path out = dir.resolve("diag.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults());
+        assertTrue(hasColour(out, Color.RED), "both diagonals are drawn");
+        assertTrue(hasColour(out, Color.BLUE), "the downward diagonal is drawn");
+    }
+
+    @Test
     void anAutoShapeKeepsItsOutlineAndCentresItsText() throws Exception {
         byte[] data = xls(wb -> {
             HSSFSheet s = wb.createSheet("Shapes");
