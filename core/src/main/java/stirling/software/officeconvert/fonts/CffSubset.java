@@ -49,7 +49,13 @@ public final class CffSubset {
     }
 
     private byte[] run(Set<Integer> keep) {
+        if (in.length < 4) {
+            return null;
+        }
         int hdrSize = in[2] & 0xFF;
+        if (hdrSize < 4 || hdrSize > in.length) {
+            return null;
+        }
         Index names = index(hdrSize);
         Index tops = index(names.end());
         Index strings = index(tops.end());
@@ -73,7 +79,11 @@ public final class CffSubset {
         List<byte[]> privates = new ArrayList<>();
         List<List<Entry>> fontDicts = new ArrayList<>();
         if (has(top, FD_ARRAY)) {
-            Index fds = index(value(top, FD_ARRAY, 0));
+            int fdAt = value(top, FD_ARRAY, 0);
+            if (fdAt <= 0) {
+                return null;
+            }
+            Index fds = index(fdAt);
             for (byte[] fd : fds.items()) {
                 List<Entry> d = dict(fd);
                 fontDicts.add(d);
@@ -154,9 +164,17 @@ public final class CffSubset {
         }
         int size = e.numbers()[0];
         int off = e.numbers()[1];
-        List<Entry> priv = dict(Arrays.copyOfRange(in, off, off + size));
+        List<Entry> priv = dict(block(off, size));
         int subrs = value(priv, SUBRS, -1);
-        byte[] local = subrs > 0 ? Arrays.copyOfRange(in, off + subrs, index(off + subrs).end()) : null;
+        byte[] local = null;
+        if (subrs > 0) {
+            long localAt = (long) off + subrs;
+            if (localAt < 0 || localAt > in.length) {
+                throw new IllegalArgumentException("Subrs offset out of range");
+            }
+            Index index = index((int) localAt);
+            local = Arrays.copyOfRange(in, index.start(), index.end());
+        }
         List<Entry> rewritten = new ArrayList<>();
         for (Entry x : priv) {
             if (x.op() != SUBRS) {
@@ -177,6 +195,9 @@ public final class CffSubset {
         while (p[0] < block.length) {
             int b = block[p[0]] & 0xFF;
             if (b <= 21) {
+                if (b == 12 && p[0] + 1 >= block.length) {
+                    throw new IllegalArgumentException("truncated DICT operator");
+                }
                 int op = b == 12 ? 1200 + (block[p[0] + 1] & 0xFF) : b;
                 p[0] += b == 12 ? 2 : 1;
                 size = p[0];
@@ -237,6 +258,9 @@ public final class CffSubset {
         while (p[0] < d.length) {
             int b = d[p[0]] & 0xFF;
             if (b <= 21) {
+                if (b == 12 && p[0] + 1 >= d.length) {
+                    throw new IllegalArgumentException("truncated DICT operator");
+                }
                 int op = b == 12 ? 1200 + (d[p[0] + 1] & 0xFF) : b;
                 byte[] operands = Arrays.copyOfRange(d, start, p[0]);
                 p[0] += b == 12 ? 2 : 1;
@@ -273,27 +297,43 @@ public final class CffSubset {
     }
 
     private Index index(int at) {
+        if (at < 0 || at + 2 > in.length) {
+            throw new IllegalArgumentException("INDEX out of range");
+        }
         int count = (in[at] & 0xFF) << 8 | in[at + 1] & 0xFF;
         if (count == 0) {
             return new Index(at, at + 2, List.of());
+        }
+        if (at + 3 > in.length) {
+            throw new IllegalArgumentException("INDEX out of range");
         }
         int offSize = in[at + 2] & 0xFF;
         if (offSize < 1 || offSize > 4) {
             throw new IllegalArgumentException("bad offSize");
         }
+        long tableEnd = (long) at + 3 + (long) (count + 1) * offSize;
+        if (tableEnd > in.length) {
+            throw new IllegalArgumentException("INDEX offsets out of range");
+        }
         int base = at + 3 + (count + 1) * offSize - 1;
         List<byte[]> items = new ArrayList<>(count);
-        int prev = offset(at + 3, offSize);
+        long prev = offset(at + 3, offSize);
+        if (prev < 1 || (long) base + prev > in.length) {
+            throw new IllegalArgumentException("INDEX offsets out of range");
+        }
         for (int i = 1; i <= count; i++) {
-            int next = offset(at + 3 + i * offSize, offSize);
-            items.add(Arrays.copyOfRange(in, base + prev, base + next));
+            long next = offset(at + 3 + i * offSize, offSize);
+            if (next < prev || (long) base + next > in.length) {
+                throw new IllegalArgumentException("INDEX offsets out of range");
+            }
+            items.add(Arrays.copyOfRange(in, base + (int) prev, base + (int) next));
             prev = next;
         }
-        return new Index(at, base + prev, items);
+        return new Index(at, base + (int) prev, items);
     }
 
-    private int offset(int at, int size) {
-        int v = 0;
+    private long offset(int at, int size) {
+        long v = 0;
         for (int i = 0; i < size; i++) {
             v = v << 8 | in[at + i] & 0xFF;
         }
@@ -301,25 +341,44 @@ public final class CffSubset {
     }
 
     private byte[] block(int at, int size) {
+        if (at < 0 || size < 0 || (long) at + size > in.length) {
+            throw new IllegalArgumentException("block out of range");
+        }
         return Arrays.copyOfRange(in, at, at + size);
     }
 
     private int charsetSize(int at, int glyphs) {
+        if (at < 0 || at >= in.length) {
+            throw new IllegalArgumentException("charset out of range");
+        }
         int format = in[at] & 0xFF;
         if (format == 0) {
             return 1 + 2 * (glyphs - 1);
         }
+        if (format != 1 && format != 2) {
+            throw new IllegalArgumentException("bad charset format " + format);
+        }
+        int width = format == 1 ? 3 : 4;
         int p = at + 1;
         int covered = 1;
         while (covered < glyphs) {
+            if ((long) p + width > in.length) {
+                throw new IllegalArgumentException("charset out of range");
+            }
             int left = format == 1 ? in[p + 2] & 0xFF : (in[p + 2] & 0xFF) << 8 | in[p + 3] & 0xFF;
-            p += format == 1 ? 3 : 4;
+            p += width;
             covered += left + 1;
         }
         return p - at;
     }
 
     private int encodingSize(int at) {
+        if (at < 0 || at + 1 >= in.length) {
+            throw new IllegalArgumentException("encoding out of range");
+        }
+        if ((in[at] & 0x7F) > 1) {
+            throw new IllegalArgumentException("bad encoding format " + (in[at] & 0xFF));
+        }
         int format = in[at] & 0xFF;
         int size;
         if ((format & 0x7F) == 0) {
@@ -328,22 +387,40 @@ public final class CffSubset {
             size = 2 + 2 * (in[at + 1] & 0xFF);
         }
         if ((format & 0x80) != 0) {
+            if ((long) at + size >= in.length) {
+                throw new IllegalArgumentException("encoding out of range");
+            }
             size += 1 + 3 * (in[at + size] & 0xFF);
         }
         return size;
     }
 
     private int fdSelectSize(int at, int glyphs) {
+        if (at < 0 || at >= in.length) {
+            throw new IllegalArgumentException("FDSelect out of range");
+        }
         int format = in[at] & 0xFF;
         if (format == 0) {
             return 1 + glyphs;
+        }
+        if (format != 3) {
+            throw new IllegalArgumentException("bad FDSelect format " + format);
+        }
+        if (at + 2 >= in.length) {
+            throw new IllegalArgumentException("FDSelect out of range");
         }
         int ranges = (in[at + 1] & 0xFF) << 8 | in[at + 2] & 0xFF;
         return 1 + 2 + 3 * ranges + 2;
     }
 
     private List<Integer> components(Set<Integer> gids) {
+        if (in.length < 4) {
+            throw new IllegalArgumentException("truncated CFF header");
+        }
         int hdrSize = in[2] & 0xFF;
+        if (hdrSize < 4 || hdrSize > in.length) {
+            throw new IllegalArgumentException("bad CFF header size");
+        }
         Index names = index(hdrSize);
         Index tops = index(names.end());
         Index strings = index(tops.end());
@@ -353,10 +430,14 @@ public final class CffSubset {
         Entry priv = entry(top, PRIVATE);
         List<byte[]> local = List.of();
         if (priv != null && priv.numbers().length >= 2) {
-            List<Entry> p = dict(Arrays.copyOfRange(in, priv.numbers()[1], priv.numbers()[1] + priv.numbers()[0]));
+            List<Entry> p = dict(block(priv.numbers()[1], priv.numbers()[0]));
             int subrs = value(p, SUBRS, -1);
             if (subrs > 0) {
-                local = index(priv.numbers()[1] + subrs).items();
+                long localAt = (long) priv.numbers()[1] + subrs;
+                if (localAt < 0 || localAt > in.length) {
+                    throw new IllegalArgumentException("Subrs offset out of range");
+                }
+                local = index((int) localAt).items();
             }
         }
         List<Integer> out = new ArrayList<>();

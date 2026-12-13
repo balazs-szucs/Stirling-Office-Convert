@@ -80,10 +80,14 @@ public final class CffCodec {
     }
 
     public static int dictOperand(byte[] d, int[] p, int end) {
+        int limit = Math.min(end, d.length);
+        if (p[0] < 0 || p[0] >= limit) {
+            throw new IllegalArgumentException("truncated DICT operand");
+        }
         int b = d[p[0]] & 0xFF;
         if (b == 30) {
             p[0]++;
-            while (p[0] < end) {
+            while (p[0] < limit) {
                 int x = d[p[0]++] & 0xFF;
                 if ((x & 0x0F) == 0x0F || (x & 0xF0) == 0xF0) {
                     break;
@@ -92,11 +96,17 @@ public final class CffCodec {
             return 0;
         }
         if (b == 28) {
+            if (p[0] + 3 > limit) {
+                throw new IllegalArgumentException("truncated DICT operand");
+            }
             int v = (short) ((d[p[0] + 1] & 0xFF) << 8 | d[p[0] + 2] & 0xFF);
             p[0] += 3;
             return v;
         }
         if (b == 29) {
+            if (p[0] + 5 > limit) {
+                throw new IllegalArgumentException("truncated DICT operand");
+            }
             int v = (d[p[0] + 1] & 0xFF) << 24 | (d[p[0] + 2] & 0xFF) << 16 | (d[p[0] + 3] & 0xFF) << 8
                     | d[p[0] + 4] & 0xFF;
             p[0] += 5;
@@ -107,6 +117,9 @@ public final class CffCodec {
             return b - 139;
         }
         if (b >= 247 && b <= 254) {
+            if (p[0] + 2 > limit) {
+                throw new IllegalArgumentException("truncated DICT operand");
+            }
             int v = twoByteInt(b, d[p[0] + 1] & 0xFF);
             p[0] += 2;
             return v;

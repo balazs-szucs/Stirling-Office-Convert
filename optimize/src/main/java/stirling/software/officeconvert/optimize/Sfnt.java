@@ -113,6 +113,9 @@ final class Sfnt {
         ByteBuffer b = ByteBuffer.wrap(font);
         boolean longOffsets = b.getShort(head.offset + 50) != 0;
         int glyphs = b.getShort(maxp.offset + 4) & 0xFFFF;
+        if (glyphs < 1) {
+            return null;
+        }
         long[] offsets = new long[glyphs + 1];
         for (int g = 0; g <= glyphs; g++) {
             offsets[g] = longOffsets ? b.getInt(loca.offset + 4 * g) & 0xFFFFFFFFL

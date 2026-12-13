@@ -194,6 +194,12 @@ class SfntTest {
     }
 
     @Test
+    void aSubsetRefusesAMaxpThatClaimsNoGlyphs() {
+        // Maxp numGlyphs=0 must be a null refusal, not an index error in the closure walk
+        assertNull(Sfnt.subset(font(glyphTables(0, new byte[2], 0), 0), new BitSet(), true));
+    }
+
+    @Test
     void aRepairRefusesTablesThatOverlapIntoAHugeFont() {
         byte[] font = font(glyphTables(1, new byte[4], 500_000), 4_000);
 
