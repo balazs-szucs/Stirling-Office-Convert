@@ -40,8 +40,11 @@ final class XlsxStyles {
     }
 
     int index(CellStyle s, String text) {
+        return index(s, Scripts.cellFont(FONT, text, null), text != null && Scripts.rightToLeft(text));
+    }
+
+    int index(CellStyle s, String name, boolean rtl) {
         float size = Math.round(s.size() * 2f) / 2f;
-        String name = Scripts.cellFont(FONT, text, null);
         int font = fonts.computeIfAbsent(
                 new FontKey(name, size, s.bold(), s.italic(), s.underline(), s.strike(), s.rgb()), k -> fonts.size());
         int fill = s.fill() < 0 ? 0 : fills.computeIfAbsent(s.fill() & 0xFFFFFF, k -> fills.size() + 2);
@@ -51,13 +54,17 @@ final class XlsxStyles {
         Integer builtIn = BUILT_IN.get(code);
         int numFmt = builtIn != null ? builtIn : numFmts.computeIfAbsent(code, k -> 164 + numFmts.size());
         return xfs.computeIfAbsent(new XfKey(numFmt, font, fill, border, s.horizontal(), s.vertical(), s.wrap(),
-                text != null && Scripts.rightToLeft(text)), k -> xfs.size());
+                rtl), k -> xfs.size());
     }
 
     String runFont(CellStyle s, String text) {
+        return runFontNamed(s, Scripts.cellFont(FONT, text, null));
+    }
+
+    String runFontNamed(CellStyle s, String name) {
         StringBuilder sb = new StringBuilder(96);
         sb.append("<rFont val=\"");
-        SheetXml.escape(sb, Scripts.cellFont(FONT, text, null));
+        SheetXml.escape(sb, name);
         sb.append("\"/>");
         if (s.bold()) {
             sb.append("<b/>");

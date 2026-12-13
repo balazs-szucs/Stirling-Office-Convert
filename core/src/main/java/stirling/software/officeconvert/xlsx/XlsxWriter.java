@@ -8,13 +8,17 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import stirling.software.officeconvert.model.Scripts;
+import stirling.software.officeconvert.sheet.CellStyle;
 import stirling.software.officeconvert.sheet.CellValue;
 import stirling.software.officeconvert.sheet.ScriptMarks;
 import stirling.software.officeconvert.sheet.Row;
@@ -29,10 +33,40 @@ public final class XlsxWriter implements WorkbookSink {
 
     private static final float POINTS_PER_WIDTH_UNIT = 5.25f;
 
+    // Bounds the repeated-text cache below; past it cells take the uncached path.
+    private static final int TEXT_CACHE_LIMIT = 32_768;
+
     private record SheetInfo(String name, List<WorkbookSink.NamedRange> names, int frozenRows) {}
+
+    // Per-distinct-text facts that otherwise cost a full text scan per cell:
+    // the cell font and direction of the raw text, whether the truncated text
+    // carries script marks, and the stripped text's font for rich runs. The
+    // last style resolved for this text is memoised alongside, so a repeated
+    // (text, style) cell needs no scan and no style-table lookup. The shared
+    // string index is deliberately not cached: SharedStrings stops deduping
+    // past its own limit, and that behaviour must be preserved.
+    private static final class TextFacts {
+        final String text;
+        final String font;
+        final boolean rtl;
+        final boolean rich;
+        final String strippedFont;
+        CellStyle style;
+        int styleIndex;
+        String runFont;
+
+        TextFacts(String text, String font, boolean rtl, boolean rich, String strippedFont) {
+            this.text = text;
+            this.font = font;
+            this.rtl = rtl;
+            this.rich = rich;
+            this.strippedFont = strippedFont;
+        }
+    }
 
     private final ZipOutputStream zip;
     private final SharedStrings strings = new SharedStrings();
+    private final Map<String, TextFacts> textFacts = new HashMap<>();
     private final XlsxStyles styles = new XlsxStyles();
     private final List<SheetInfo> sheets = new ArrayList<>();
     private final StringBuilder sb = new StringBuilder(1 << 12);
@@ -87,7 +121,9 @@ public final class XlsxWriter implements WorkbookSink {
 
     private void cell(Row.Cell c, int r) throws IOException {
         CellValue v = c.value();
-        int style = styles.index(c.style(), v.isText() ? v.text() : null);
+        TextFacts facts = v.isText() && !v.isEmpty() ? facts(v.text()) : null;
+        int style = facts != null ? resolveStyle(c.style(), facts)
+                : styles.index(c.style(), v.isText() ? v.text() : null);
         sb.append("<c r=\"").append(CellRefs.cell(r, c.col())).append('"');
         if (style != 0) {
             sb.append(" s=\"").append(style).append('"');
@@ -95,13 +131,40 @@ public final class XlsxWriter implements WorkbookSink {
         if (v.isEmpty()) {
             sb.append("/>");
         } else if (v.isText()) {
-            String text = v.text().length() > MAX_TEXT ? v.text().substring(0, MAX_TEXT) : v.text();
-            int index = ScriptMarks.has(text) ? strings.addRich(text, styles.runFont(c.style(), ScriptMarks.strip(text)))
-                    : strings.add(text);
+            int index = facts.rich ? strings.addRich(facts.text, facts.runFont)
+                    : strings.add(facts.text);
             sb.append(" t=\"s\"><v>").append(index).append("</v></c>");
         } else {
             sb.append("><v>").append(SheetXml.number(v.number())).append("</v></c>");
         }
+    }
+
+    // Facts are computed through the same calls the uncached path makes, on
+    // first sight of a text, so style registration order and shared-string
+    // indices stay exactly as before; repeats reuse them.
+    private TextFacts facts(String raw) {
+        TextFacts facts = textFacts.get(raw);
+        if (facts != null) {
+            return facts;
+        }
+        String text = raw.length() > MAX_TEXT ? raw.substring(0, MAX_TEXT) : raw;
+        boolean rich = ScriptMarks.has(text);
+        facts = new TextFacts(text, Scripts.cellFont(XlsxStyles.FONT, raw, null), Scripts.rightToLeft(raw),
+                rich, rich ? Scripts.cellFont(XlsxStyles.FONT, ScriptMarks.strip(text), null) : null);
+        if (textFacts.size() < TEXT_CACHE_LIMIT) {
+            textFacts.put(raw, facts);
+        }
+        return facts;
+    }
+
+    private int resolveStyle(CellStyle style, TextFacts facts) {
+        if (facts.style == style || (facts.style != null && facts.style.equals(style))) {
+            return facts.styleIndex;
+        }
+        facts.styleIndex = styles.index(style, facts.font, facts.rtl);
+        facts.runFont = facts.rich ? styles.runFontNamed(style, facts.strippedFont) : null;
+        facts.style = style;
+        return facts.styleIndex;
     }
 
     @Override

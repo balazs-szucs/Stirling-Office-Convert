@@ -22,7 +22,11 @@ final class SharedStrings implements AutoCloseable {
 
     private static final Pattern ESCAPE_LIKE = Pattern.compile("_x[0-9A-Fa-f]{4}_");
 
-    private final Map<String, Integer> index = new HashMap<>();
+    private record RichKey(String text, String font) {}
+
+    // Plain entries key on the text itself, rich entries on a RichKey; one map
+    // keeps the dedupe limit accounting identical for both.
+    private final Map<Object, Integer> index = new HashMap<>();
     private final SpillBuffer buffer = new SpillBuffer(4L << 20);
     private final Writer out = new BufferedWriter(new OutputStreamWriter(buffer, StandardCharsets.UTF_8), 1 << 14);
     private final StringBuilder sb = new StringBuilder();
@@ -52,7 +56,7 @@ final class SharedStrings implements AutoCloseable {
 
     int addRich(String s, String font) throws IOException {
         references++;
-        String key = s + '\u0000' + font;
+        RichKey key = new RichKey(s, font);
         Integer known = index.get(key);
         if (known != null) {
             return known;
@@ -77,7 +81,10 @@ final class SharedStrings implements AutoCloseable {
     }
 
     static String encode(String s) {
-        String t = ESCAPE_LIKE.matcher(s).replaceAll(r -> Matcher.quoteReplacement("_x005F" + r.group()));
+        // The pattern starts with a literal "_x", so without one there is
+        // nothing to escape-encode and the regex pass can be skipped.
+        String t = s.indexOf("_x") < 0 ? s
+                : ESCAPE_LIKE.matcher(s).replaceAll(r -> Matcher.quoteReplacement("_x005F" + r.group()));
         StringBuilder b = null;
         for (int i = 0; i < t.length(); i++) {
             char c = t.charAt(i);
