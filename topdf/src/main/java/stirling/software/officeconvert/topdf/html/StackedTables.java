@@ -45,7 +45,7 @@ final class StackedTables {
                 String text = t.text();
                 seen += text.length();
                 for (String word : text.split("\\s+")) {
-                    most = Math.max(most, Glyphs.word(word, look.size, look.bold, look.font));
+                    most = Math.max(most, Glyphs.word(word, look.size, look.weight, look.font));
                 }
             } else {
                 for (int i = Math.min(n.childNodeSize(), STACK_TEXT) - 1; i >= 0; i--) {

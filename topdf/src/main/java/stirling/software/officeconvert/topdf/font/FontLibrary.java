@@ -318,23 +318,37 @@ public final class FontLibrary {
     }
 
     public FontFace find(String family, boolean bold, boolean italic) {
+        return find(family, bold ? 700 : 400, italic);
+    }
+
+    /** The face for {@code family} at a numeric CSS weight (100..900 and so on), substituting as {@link #find}. */
+    public FontFace find(String family, int weight, boolean italic) {
         Objects.requireNonNull(family, "family");
-        String key = key(family, bold, italic);
+        int target = Math.max(1, Math.min(1000, weight));
+        String key = target == 700 || target == 400 ? key(family, target == 700, italic)
+                : "f\u0000" + normalize(family) + '\u0000' + target + '\u0000' + (italic ? 1 : 0);
         Optional<FontFace> known = faces.get(key);
         if (known == null) {
             long misses = Failures.misses();
-            known = remember(faces, key, Optional.of(resolve(family, bold, italic)), misses);
+            known = remember(faces, key, Optional.of(resolve(family, target, italic)), misses);
         }
         return known.get();
     }
 
     public FontFace exact(String family, boolean bold, boolean italic) {
+        return exact(family, bold ? 700 : 400, italic);
+    }
+
+    /** The installed face of {@code family} closest to a numeric weight, or null; a variable face whose 'wght'
+     * axis covers the weight counts as meeting it. */
+    public FontFace exact(String family, int weight, boolean italic) {
         Objects.requireNonNull(family, "family");
-        String key = "e\u0000" + normalize(family) + '\u0000' + (bold ? 1 : 0) + (italic ? 1 : 0);
+        int target = Math.max(1, Math.min(1000, weight));
+        String key = "e\u0000" + normalize(family) + '\u0000' + target + '\u0000' + (italic ? 1 : 0);
         Optional<FontFace> known = faces.get(key);
         if (known == null) {
             long misses = Failures.misses();
-            known = remember(faces, key, Optional.ofNullable(lookup(family, bold, italic)), misses);
+            known = remember(faces, key, Optional.ofNullable(lookup(family, target, italic)), misses);
         }
         return known.orElse(null);
     }
@@ -597,21 +611,25 @@ public final class FontLibrary {
         return true;
     }
 
-    private FontFace resolve(String family, boolean bold, boolean italic) {
-        FontFace mapped = mapped(family, bold, italic);
+    private FontFace resolve(String family, int weight, boolean italic) {
+        boolean bold = weight >= 600;
+        FontFace mapped = mapped(family, weight, italic);
         if (mapped != null) {
             return mapped;
         }
-        FontFace face = exact(family, bold, italic);
+        FontFace face = exact(family, weight, italic);
         if (face != null) {
-            return Weights.emboldenedIfThin(face, family, bold);
+            // A variable face already carries the stroke for its weight (or none, near its default); the
+            // thinning strokes that bring a static Thin face to Regular are not for it
+            return face.variableWeight() || face.embolden() > 0 ? face : Weights.emboldenedIfThin(face, family, bold);
         }
         FontNames.Alias alias = FontNames.alias(family);
         String base = alias == null ? family : alias.family();
         boolean b = bold || alias != null && alias.bold() || Weights.of(family) >= 600;
+        int wanted = b ? Math.max(weight, 700) : weight;
         boolean i = italic || alias != null && alias.italic();
         if (alias != null) {
-            FontFace f = exact(base, b, i);
+            FontFace f = exact(base, wanted, i);
             if (f != null) {
                 return Weights.emboldened(new FontFace(f.program(), family, f.syntheticBold(), f.syntheticItalic(),
                         null, SymbolFonts.remap(base, f.program()), null, 1), family, bold);
@@ -630,7 +648,7 @@ public final class FontLibrary {
             if (!tried.add(normalize(candidate))) {
                 continue;
             }
-            FontFace f = exact(candidate, b, i);
+            FontFace f = exact(candidate, wanted, i);
             if (f == null) {
                 continue;
             }
@@ -670,9 +688,10 @@ public final class FontLibrary {
         return substitutions.get(normalize(family));
     }
 
-    private FontFace mapped(String family, boolean bold, boolean italic) {
+    private FontFace mapped(String family, int weight, boolean italic) {
+        boolean bold = weight >= 600;
         String target = substitutions.get(normalize(family));
-        FontFace f = target == null ? null : exact(target, bold, italic);
+        FontFace f = target == null ? null : exact(target, weight, italic);
         if (f == null) {
             return null;
         }
@@ -716,11 +735,11 @@ public final class FontLibrary {
         throw new IllegalStateException("The font bundled with PDFBox (" + Bundled.RESOURCE + ") cannot be read");
     }
 
-    private FontFace lookup(String family, boolean bold, boolean italic) {
+    private FontFace lookup(String family, int weight, boolean italic) {
         String n = normalize(family);
         for (List<FontEntry> group : groups(n)) {
-            for (FontEntry e : ranked(group, bold, italic)) {
-                FontFace f = face(e, family, bold, italic, null);
+            for (FontEntry e : ranked(group, weight, italic)) {
+                FontFace f = face(e, family, weight, italic, null);
                 if (f != null) {
                     return f;
                 }
@@ -732,7 +751,7 @@ public final class FontLibrary {
     private List<FontEntry> candidates(String family, boolean bold, boolean italic) {
         List<FontEntry> out = new ArrayList<>();
         for (List<FontEntry> group : groups(normalize(family))) {
-            out.addAll(ranked(group, bold, italic));
+            out.addAll(ranked(group, bold ? 700 : 400, italic));
         }
         return out;
     }
@@ -768,7 +787,7 @@ public final class FontLibrary {
         return family + " is not installed";
     }
 
-    private static List<FontEntry> ranked(List<FontEntry> group, boolean bold, boolean italic) {
+    private static List<FontEntry> ranked(List<FontEntry> group, int target, boolean italic) {
         List<FontEntry> ok = new ArrayList<>();
         for (FontEntry e : group) {
             if (e.usable()) {
@@ -777,17 +796,42 @@ public final class FontLibrary {
                 Failures.missed();
             }
         }
-        int target = bold ? 700 : 400;
-        ok.sort(Comparator.comparingInt(e -> (e.italic() != italic ? 10_000 : 0)
-                + (bold && e.weight() < 600 ? 1_000 : 0) + (!bold && e.weight() >= 600 ? 1_000 : 0)
-                + Math.abs(e.weight() - target)));
+        ok.sort(Comparator.comparingInt((FontEntry e) -> (e.italic() != italic ? 10_000 : 0) + distance(e, target))
+                .thenComparingInt(e -> e.variableWeight() ? 1 : 0));
         return ok;
     }
 
+    // How far a face's weight is from the wanted one: a variable face meets any weight on its axis, a static
+    // face only its own; on a tie the static face, drawn at exactly that weight, wins over the variable one,
+    // whose outlines are those of its default instance thickened by a stroke.
+    private static int distance(FontEntry e, int target) {
+        if (e.variableWeight()) {
+            if (target < e.weightMin()) {
+                return e.weightMin() - target;
+            }
+            return target > e.weightMax() ? target - e.weightMax() : 0;
+        }
+        return Math.abs(e.weight() - target);
+    }
+
     private static FontFace face(FontEntry e, String requested, boolean bold, boolean italic, String note) {
+        return face(e, requested, bold ? 700 : 400, italic, note);
+    }
+
+    private static FontFace face(FontEntry e, String requested, int weight, boolean italic, String note) {
         try {
             FontProgram p = e.program();
-            return new FontFace(p, requested, bold && !e.bold(), italic && !e.italic(), note);
+            boolean covers = e.coversWeight(weight);
+            boolean synth = weight >= 600 && !e.bold() && !covers;
+            FontFace f = new FontFace(p, requested, synth, italic && !e.italic(), note);
+            if (e.variableWeight()) {
+                int want = Math.max(e.weightMin(), Math.min(e.weightMax(), weight));
+                float stroke = Weights.variableStroke(want, e.weight());
+                if (stroke > 0) {
+                    f = f.withEmbolden(stroke);
+                }
+            }
+            return f;
         } catch (IOException ex) {
             if (!e.failedForGood()) {
                 Failures.missed();

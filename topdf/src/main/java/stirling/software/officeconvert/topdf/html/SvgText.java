@@ -383,7 +383,12 @@ final class SvgText {
                     return face;
                 }
             }
-            FontFace face = draw.fonts.exact(candidate, bold, italic);
+            // A variable face serves the numeric weight from its axis; a closer static weight was tried above
+            FontFace face = draw.fonts.exact(candidate, numeric, italic);
+            if (face != null) {
+                return face;
+            }
+            face = draw.fonts.exact(candidate, bold, italic);
             if (face != null) {
                 return face;
             }

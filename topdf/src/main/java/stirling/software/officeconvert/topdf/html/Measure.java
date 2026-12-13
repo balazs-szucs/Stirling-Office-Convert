@@ -38,7 +38,7 @@ final class Measure {
         for (int i = 0; i < text.length(); i++) {
             w += advance(text.charAt(i), s);
         }
-        return Math.max(w, Glyphs.measured(text, s.size(), s.font(), s.bold(), s.italic())
+        return Math.max(w, Glyphs.measured(text, s.size(), s.font(), s.weight(), s.italic())
                 + text.codePointCount(0, text.length()) * s.spacing());
     }
 
@@ -119,7 +119,7 @@ final class Measure {
                         x = 0;
                     }
                     tallest = Math.max(tallest, Math.max(t.style().lineHeight(), Glyphs.lineHeight(t.style().size(),
-                            t.style().font(), t.style().bold(), t.style().italic())));
+                            t.style().font(), t.style().weight(), t.style().italic())));
                     x += w;
                     any = true;
                 }

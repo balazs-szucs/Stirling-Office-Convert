@@ -32,6 +32,11 @@ final class FontEntry {
 
     private final int weight;
 
+    // The 'wght' axis range of a variable font (100..900 and so on); 0 when the face is static
+    private final int weightMin;
+
+    private final int weightMax;
+
     private final boolean bold;
 
     private final boolean italic;
@@ -59,6 +64,14 @@ final class FontEntry {
     FontEntry(Path file, byte[] data, int index, long offset, String postScriptName, String family, String subfamily,
             String fullName, List<String> legacyFamilies, List<String> typographicFamilies, int weight, boolean bold,
             boolean italic, boolean symbolCmap, boolean noSubsetting, boolean postScript, String unusable) {
+        this(file, data, index, offset, postScriptName, family, subfamily, fullName, legacyFamilies,
+                typographicFamilies, weight, 0, 0, bold, italic, symbolCmap, noSubsetting, postScript, unusable);
+    }
+
+    FontEntry(Path file, byte[] data, int index, long offset, String postScriptName, String family, String subfamily,
+            String fullName, List<String> legacyFamilies, List<String> typographicFamilies, int weight, int weightMin,
+            int weightMax, boolean bold, boolean italic, boolean symbolCmap, boolean noSubsetting, boolean postScript,
+            String unusable) {
         this.file = file;
         this.data = data;
         this.index = index;
@@ -70,6 +83,8 @@ final class FontEntry {
         this.legacyFamilies = legacyFamilies;
         this.typographicFamilies = typographicFamilies;
         this.weight = weight;
+        this.weightMin = weightMin;
+        this.weightMax = weightMax;
         this.bold = bold;
         this.italic = italic;
         this.symbolCmap = symbolCmap;
@@ -120,6 +135,24 @@ final class FontEntry {
 
     int weight() {
         return weight;
+    }
+
+    /** The lowest weight a variable face can serve, or 0 for a static face. */
+    int weightMin() {
+        return weightMin;
+    }
+
+    /** The highest weight a variable face can serve, or 0 for a static face. */
+    int weightMax() {
+        return weightMax;
+    }
+
+    boolean variableWeight() {
+        return weightMin > 0 && weightMax >= weightMin;
+    }
+
+    boolean coversWeight(int target) {
+        return variableWeight() && target >= weightMin && target <= weightMax;
     }
 
     boolean bold() {

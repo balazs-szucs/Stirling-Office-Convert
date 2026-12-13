@@ -300,6 +300,21 @@ public final class FontFace {
         return program.entry().weight();
     }
 
+    /** The lowest weight this face is asked for on its 'wght' axis, or 0 for a static face. */
+    public int weightMin() {
+        return program.entry().weightMin();
+    }
+
+    /** The highest weight this face is asked for on its 'wght' axis, or 0 for a static face. */
+    public int weightMax() {
+        return program.entry().weightMax();
+    }
+
+    /** True when this face is a variable font with a 'wght' axis. */
+    public boolean variableWeight() {
+        return program.entry().variableWeight();
+    }
+
     public boolean syntheticBold() {
         return syntheticBold;
     }

@@ -94,6 +94,23 @@ final class Weights {
         return (weight - 400) * (weight < 400 ? LIGHT_STROKE_PER_UNIT : STROKE_PER_UNIT);
     }
 
+    /**
+     * The extra stroke that brings a variable face drawn at its default instance ({@code actual}) to the
+     * {@code wanted} weight its axis was asked for, capped like {@link #stroke(int, FontFace)}. A weight below
+     * the default gets none: an outline stroke can only thicken, so a thinner instance needs real
+     * interpolation of the outlines, which the embedder does not do yet.
+     */
+    static float variableStroke(int wanted, int actual) {
+        int want = weight(wanted);
+        int have = weight(actual);
+        if (want <= have) {
+            return 0;
+        }
+        float extra = stem(want) - stem(have);
+        float most = have < 300 ? MAX_THIN_STROKE : MAX_STROKE;
+        return extra < 150 * STROKE_PER_UNIT ? 0 : Math.min(most, extra);
+    }
+
     static FontFace emboldened(FontFace f, String family, boolean bold) {
         return with(f, embolden(family, bold, f));
     }

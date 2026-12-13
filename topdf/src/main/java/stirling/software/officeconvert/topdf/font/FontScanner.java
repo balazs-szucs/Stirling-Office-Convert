@@ -281,6 +281,7 @@ final class FontScanner {
         if (bold && weight < 600) {
             weight = 700;
         }
+        int[] wght = wghtAxis(src, tables.get("fvar"));
         boolean cff = otto || tables.containsKey("CFF ") || tables.containsKey("CFF2");
         int cmapKind = cmapKind(src.slice(cmap[0], (int) Math.min(cmap[1], 4 + 8 * MAX_TABLES)));
         String unusable = null;
@@ -298,8 +299,42 @@ final class FontScanner {
             unusable = "it has no Unicode character map";
         }
         return new FontEntry(file, data, index, offset, names.postScript, names.family, names.subfamily,
-                names.fullName, List.copyOf(names.legacy), List.copyOf(names.typographic), weight, bold, italic,
-                cmapKind == 2, (fsType & 0x0100) != 0, cff, unusable);
+                names.fullName, List.copyOf(names.legacy), List.copyOf(names.typographic), weight, wght[0], wght[1],
+                bold, italic, cmapKind == 2, (fsType & 0x0100) != 0, cff, unusable);
+    }
+
+    // The 'wght' axis of an fvar table as {min, max} in weight units, {0, 0} when the face is not variable
+    private static int[] wghtAxis(Source src, long[] fvar) {
+        if (fvar == null || fvar[1] < 16) {
+            return new int[] {0, 0};
+        }
+        try {
+            Slice t = src.slice(fvar[0], (int) Math.min(fvar[1], 16L + 20L * 32));
+            int axes = t.u16(4);
+            int count = t.u16(8);
+            int size = t.u16(10);
+            if (axes < 16 || count == 0 || count > 32 || size < 20 || axes >= t.length()) {
+                return new int[] {0, 0};
+            }
+            for (int i = 0; i < count; i++) {
+                int at = axes + i * size;
+                if (at + 20 > t.length()) {
+                    break;
+                }
+                if (t.bytes[at] == 'w' && t.bytes[at + 1] == 'g' && t.bytes[at + 2] == 'h' && t.bytes[at + 3] == 't') {
+                    int min = fixed(t, at + 4);
+                    int max = fixed(t, at + 12);
+                    return min >= 1 && max >= min && max <= 1000 ? new int[] {min, max} : new int[] {0, 0};
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            return new int[] {0, 0};
+        }
+        return new int[] {0, 0};
+    }
+
+    private static int fixed(Slice t, int pos) {
+        return Math.round((int) t.u32(pos) / 65536f);
     }
 
     private static Map<String, long[]> tables(Source src, long offset) throws IOException {

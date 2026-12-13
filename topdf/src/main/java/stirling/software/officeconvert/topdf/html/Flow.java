@@ -1910,7 +1910,7 @@ final class Flow {
             RunStyle rs = t.style();
             float line = look.linePoints > 0 ? look.linePoints
                     : look.lineMultiple > 0 ? look.lineMultiple * look.size
-                    : fixed ? Glyphs.lineHeight(rs.size(), rs.font(), rs.bold(), rs.italic()) : 0;
+                    : fixed ? Glyphs.lineHeight(rs.size(), rs.font(), rs.weight(), rs.italic()) : 0;
             float own = fixed ? para.lineHeight : 0;
             if (line > own + 0.01f) {
                 in = new Inline.Text(t.text(), t.style().withLineHeight(line), t.link(), t.anchorPage());

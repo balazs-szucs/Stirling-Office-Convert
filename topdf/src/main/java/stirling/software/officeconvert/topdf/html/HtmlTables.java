@@ -351,18 +351,18 @@ final class HtmlTables {
                 CellWidths measured = new CellWidths();
                 measureChildren(s.element(), s.look(), room, measured, 0);
                 measured.lineEnd();
-                natural[c] = Math.max(natural[c], Math.min(room, Glyphs.estimate(text, size, s.look().font, s.look().bold)
+                natural[c] = Math.max(natural[c], Math.min(room, Glyphs.estimate(text, size, s.look().font, s.look().weight)
                         + across + 2));
                 natural[c] = Math.max(natural[c], Math.min(room, measured.widestLine + across + 2));
                 float longest = 0;
                 for (String word : WORDS.split(text)) {
-                    longest = Math.max(longest, Glyphs.word(word, size, s.look().bold, s.look().font));
+                    longest = Math.max(longest, Glyphs.word(word, size, s.look().weight, s.look().font));
                 }
                 longest = Math.max(longest, measured.widestWord + 1);
                 least[c] = Math.max(least[c], Math.min(room / 2, longest + across));
                 least[c] = Math.max(least[c], Math.min(room, leastInside(s.element(), s.look(), 1) + across));
                 boolean nowrap = s.look().whiteSpace.equals("nowrap") || s.look().whiteSpace.equals("pre");
-                unwrapped[c] = Math.max(unwrapped[c], (nowrap ? Glyphs.estimate(text, size, s.look().font, s.look().bold) : longest) + across);
+                unwrapped[c] = Math.max(unwrapped[c], (nowrap ? Glyphs.estimate(text, size, s.look().font, s.look().weight) : longest) + across);
                 float[] pictures = pictures(s, room);
                 if (pictures[0] > 0) {
                     natural[c] = Math.max(natural[c], Math.min(room, pictures[1] + across));
@@ -583,7 +583,7 @@ final class HtmlTables {
                 if (span == 1) {
                     float longest = 0;
                     for (String word : WORDS.split(td.text())) {
-                        longest = Math.max(longest, Glyphs.word(word, look.size, look.bold, look.font));
+                        longest = Math.max(longest, Glyphs.word(word, look.size, look.weight, look.font));
                     }
                     columns[col] = Math.max(columns[col], Math.max(longest, leastInside(td, look, level)));
                 }

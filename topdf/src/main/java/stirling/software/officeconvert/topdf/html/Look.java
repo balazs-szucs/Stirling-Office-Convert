@@ -30,6 +30,8 @@ final class Look {
     String font = generic("serif");
     float size = ROOT_SIZE;
     boolean bold;
+    // The numeric font-weight (100..900 and so on); bold is this at 600 or more, kept in step with it
+    int weight = 400;
     boolean italic;
     boolean underline;
     boolean strike;
@@ -67,6 +69,7 @@ final class Look {
         l.font = font;
         l.size = size;
         l.bold = bold;
+        l.weight = weight;
         l.italic = italic;
         l.underline = underline;
         l.strike = strike;
@@ -138,7 +141,8 @@ final class Look {
             l.size = l.keywordPx * 0.75f * (l.monoOnly ? 13f / 16f : 1f);
         }
         if ((v = d.get("font-weight")) != null) {
-            l.bold = weight(v, bold);
+            l.weight = weight(v, weight);
+            l.bold = l.weight >= 600;
         }
         if ((v = d.get("font-style")) != null) {
             l.italic = !v.toLowerCase(Locale.ROOT).startsWith("normal");
@@ -238,12 +242,16 @@ final class Look {
         }
     }
 
-    private static boolean weight(String v, boolean parent) {
+    // The inherited-weight table for bolder and lighter (CSS Fonts: 100-300 bolder to 400, 400-500 to 700,
+    // 600-900 to 900; lighter goes the other way)
+    private static int weight(String v, int parent) {
         String t = v.strip().toLowerCase(Locale.ROOT);
         return switch (t) {
-            case "bold", "bolder" -> true;
-            case "normal", "lighter" -> false;
-            default -> WEIGHT.matcher(t).matches() ? Integer.parseInt(t) >= 600 : parent;
+            case "normal" -> 400;
+            case "bold" -> 700;
+            case "bolder" -> parent < 400 ? 400 : parent < 600 ? 700 : 900;
+            case "lighter" -> parent <= 500 ? 100 : parent <= 700 ? 400 : 700;
+            default -> WEIGHT.matcher(t).matches() ? Math.max(1, Math.min(1000, Integer.parseInt(t))) : parent;
         };
     }
 
@@ -428,7 +436,7 @@ final class Look {
 
     RunStyle run() {
         return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false, spacing, 100,
-                smallCaps);
+                smallCaps).withWeight(weight);
     }
 
     String transform(String text) {

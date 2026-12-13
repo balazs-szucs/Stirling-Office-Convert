@@ -27,21 +27,26 @@ final class Glyphs {
     }
 
     static float factor(String family, boolean bold) {
+        return factor(family, bold ? 700 : 400);
+    }
+
+    static float factor(String family, int weight) {
         FontLibrary fonts = FONTS.get();
         if (fonts == null || family == null) {
             return 1f;
         }
-        return FACTORS.get().computeIfAbsent(family + (bold ? "|b" : "|r"), k -> {
-            FontFace face = fonts.find(family, bold, false);
+        return FACTORS.get().computeIfAbsent(family + "|" + weight, k -> {
+            FontFace face = fonts.find(family, weight, false);
             if (face == null || face.unitsPerEm() <= 0) {
                 return 1f;
             }
             float actual = 0;
             float guessed = 0;
+            float wider = Math.max(0.92f, Math.min(1.16f, 1f + (weight - 400) / 300f * 0.08f));
             for (int i = 0; i < SAMPLE.length(); i++) {
                 int cp = SAMPLE.charAt(i);
                 actual += face.advance(cp) / (float) face.unitsPerEm();
-                guessed += cp == ' ' ? 0.25f : advance(cp) * (bold ? 1.08f : 1f);
+                guessed += cp == ' ' ? 0.25f : advance(cp) * wider;
             }
             float f = guessed <= 0 ? 1f : actual / guessed;
             return Float.isFinite(f) ? Math.max(0.8f, Math.min(1.35f, f)) : 1f;
@@ -49,14 +54,22 @@ final class Glyphs {
     }
 
     static float estimate(String text, float size, String family, boolean bold) {
-        return Math.max(estimate(text, size) * Math.max(1f, factor(family, bold)),
-                measured(text, size, family, bold, false));
+        return estimate(text, size, family, bold ? 700 : 400);
+    }
+
+    static float estimate(String text, float size, String family, int weight) {
+        return Math.max(estimate(text, size) * Math.max(1f, factor(family, weight)),
+                measured(text, size, family, weight, false));
     }
 
     static float word(String word, float size, boolean bold, String family) {
-        float estimate = word(word, size, bold) * Math.max(1f, factor(family, bold));
+        return word(word, size, bold ? 700 : 400, family);
+    }
+
+    static float word(String word, float size, int weight, String family) {
+        float estimate = word(word, size, weight >= 600) * Math.max(1f, factor(family, weight));
         FontLibrary fonts = FONTS.get();
-        FontFace face = fonts == null ? null : fonts.find(family, bold, false);
+        FontFace face = fonts == null ? null : fonts.find(family, weight, false);
         if (face == null) {
             return estimate;
         }
@@ -77,8 +90,12 @@ final class Glyphs {
     }
 
     static float lineHeight(float size, String family, boolean bold, boolean italic) {
+        return lineHeight(size, family, bold ? 700 : 400, italic);
+    }
+
+    static float lineHeight(float size, String family, int weight, boolean italic) {
         FontLibrary fonts = FONTS.get();
-        FontFace face = fonts == null || family == null ? null : fonts.find(family, bold, italic);
+        FontFace face = fonts == null || family == null ? null : fonts.find(family, weight, italic);
         if (face == null) {
             return 0;
         }
@@ -102,8 +119,12 @@ final class Glyphs {
     }
 
     static float measured(String text, float size, String family, boolean bold, boolean italic) {
+        return measured(text, size, family, bold ? 700 : 400, italic);
+    }
+
+    static float measured(String text, float size, String family, int weight, boolean italic) {
         FontLibrary fonts = FONTS.get();
-        FontFace face = fonts == null || family == null ? null : fonts.find(family, bold, italic);
+        FontFace face = fonts == null || family == null ? null : fonts.find(family, weight, italic);
         return face == null ? 0 : face.width(text, size);
     }
 
