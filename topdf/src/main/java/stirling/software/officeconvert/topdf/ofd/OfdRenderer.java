@@ -284,7 +284,7 @@ public final class OfdRenderer {
                     t = "Body";
                 }
                 if (t.equalsIgnoreCase(type)) {
-                    painter.block(layer, res.drawParam(layer.getAttribute("DrawParam")), 0);
+                    painter.layer(layer, res.drawParam(layer.getAttribute("DrawParam")));
                 }
             }
         }

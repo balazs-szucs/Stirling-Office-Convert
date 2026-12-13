@@ -489,6 +489,106 @@ class OfdRendererTest {
         assertEquals(16 * MM, glyphs.get(2).getYDirAdj() - glyphs.get(0).getYDirAdj(), 0.5);
     }
 
+    @Test
+    void textWithoutBoundaryIsPlacedByItsTransform() throws IOException {
+        String body = "<ofd:TextObject ID=\"10\" Font=\"2\" Size=\"5\" CTM=\"1 0 0 1 20 30\">"
+                + "<ofd:TextCode X=\"0\" Y=\"5\">AB</ofd:TextCode></ofd:TextObject>";
+        Path pdf = convert(ofd(body).bytes());
+        List<TextPosition> glyphs = new ArrayList<>();
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            PDFTextStripper stripper = new PDFTextStripper() {
+                @Override
+                protected void processTextPosition(TextPosition text) {
+                    glyphs.add(text);
+                }
+            };
+            stripper.getText(doc);
+        }
+        assertEquals(2, glyphs.size());
+        assertEquals(20 * MM, glyphs.get(0).getXDirAdj(), 1);
+        assertEquals(35 * MM, glyphs.get(0).getYDirAdj(), 1);
+    }
+
+    @Test
+    void aPathWithoutBoundaryIsDrawnInPageCoordinates() throws IOException {
+        String body = "<ofd:PathObject ID=\"11\" Fill=\"true\" Stroke=\"false\">"
+                + "<ofd:FillColor Value=\"255 0 0\"/>"
+                + "<ofd:AbbreviatedData>M 20 20 L 60 20 L 60 60 L 20 60 C</ofd:AbbreviatedData></ofd:PathObject>";
+        BufferedImage image = render(convert(ofd(body).bytes()));
+        assertTrue(reddish(at(image, 40, 40)), "inside: " + at(image, 40, 40));
+        assertEquals(Color.WHITE, at(image, 80, 40));
+    }
+
+    @Test
+    void anImageWithoutBoundaryFillsTheUnitSquareOfItsTransform() throws IOException {
+        String media = "<ofd:MultiMedia ID=\"40\" Type=\"Image\"><ofd:MediaFile>red.png</ofd:MediaFile></ofd:MultiMedia>";
+        String body = "<ofd:ImageObject ID=\"13\" CTM=\"40 0 0 30 20 20\" ResourceID=\"40\"/>";
+        byte[] data = new ZipBytes().add("OFD.xml", root(""))
+                .add("Doc_0/Document.xml", document("", "<ofd:Page ID=\"1\" BaseLoc=\"Pages/Page_0/Content.xml\"/>", ""))
+                .add("Doc_0/PublicRes.xml", PUBLIC_RES).add("Doc_0/DocumentRes.xml", documentRes(media))
+                .add("Doc_0/Pages/Page_0/Content.xml", page(body)).add("Doc_0/Res/red.png", png(Color.RED)).bytes();
+        BufferedImage image = render(convert(data));
+        assertTrue(reddish(at(image, 40, 35)), "inside: " + at(image, 40, 35));
+        assertEquals(Color.WHITE, at(image, 15, 35));
+    }
+
+    @Test
+    void aLayerTransformMovesItsContent() throws IOException {
+        String pageXml = "<ofd:Page " + NS + "><ofd:Content><ofd:Layer ID=\"9\" CTM=\"1 0 0 1 50 50\">"
+                + "<ofd:PathObject ID=\"11\" Boundary=\"0 0 10 10\" Fill=\"true\" Stroke=\"false\">"
+                + "<ofd:FillColor Value=\"255 0 0\"/><ofd:AbbreviatedData>M 0 0 L 10 0 L 10 10 L 0 10 C"
+                + "</ofd:AbbreviatedData></ofd:PathObject></ofd:Layer></ofd:Content></ofd:Page>";
+        byte[] data = new ZipBytes().add("OFD.xml", root(""))
+                .add("Doc_0/Document.xml", document("", "<ofd:Page ID=\"1\" BaseLoc=\"Pages/Page_0/Content.xml\"/>", ""))
+                .add("Doc_0/PublicRes.xml", PUBLIC_RES).add("Doc_0/DocumentRes.xml", documentRes(""))
+                .add("Doc_0/Pages/Page_0/Content.xml", pageXml).bytes();
+        BufferedImage image = render(convert(data));
+        assertTrue(reddish(at(image, 55, 55)), "moved: " + at(image, 55, 55));
+        assertEquals(Color.WHITE, at(image, 5, 5));
+    }
+
+    @Test
+    void aPageBlockTransformMovesItsContent() throws IOException {
+        String body = "<ofd:PageBlock ID=\"20\" CTM=\"1 0 0 1 50 50\">"
+                + "<ofd:PathObject ID=\"11\" Boundary=\"0 0 10 10\" Fill=\"true\" Stroke=\"false\">"
+                + "<ofd:FillColor Value=\"255 0 0\"/><ofd:AbbreviatedData>M 0 0 L 10 0 L 10 10 L 0 10 C"
+                + "</ofd:AbbreviatedData></ofd:PathObject></ofd:PageBlock>"
+                + "<ofd:PathObject ID=\"12\" Boundary=\"150 90 10 10\" Fill=\"true\" Stroke=\"false\">"
+                + "<ofd:FillColor Value=\"0 0 255\"/><ofd:AbbreviatedData>M 0 0 L 10 0 L 10 10 L 0 10 C"
+                + "</ofd:AbbreviatedData></ofd:PathObject>";
+        BufferedImage image = render(convert(ofd(body).bytes()));
+        assertTrue(reddish(at(image, 55, 55)), "moved: " + at(image, 55, 55));
+        assertEquals(Color.WHITE, at(image, 5, 5));
+        Color sibling = at(image, 155, 95);
+        assertTrue(sibling.getBlue() > 180 && sibling.getRed() < 90, "sibling stays put: " + sibling);
+    }
+
+    @Test
+    void synthTrioKeepsCTMPlacementsWithoutBoundary() throws IOException {
+        byte[] input;
+        byte[] expected;
+        try (var in = getClass().getResourceAsStream("/synth/ofd-placement/input.ofd")) {
+            input = in.readAllBytes();
+        }
+        try (var in = getClass().getResourceAsStream("/synth/ofd-placement/output.pdf")) {
+            expected = in.readAllBytes();
+        }
+        BufferedImage image = render(convert(input));
+        assertTrue(reddish(at(image, 30, 25)), "boundary-less path: " + at(image, 30, 25));
+        Color block = at(image, 135, 100);
+        assertTrue(block.getGreen() > 150 && block.getRed() < 60, "page block: " + block);
+        assertTrue(reddish(at(image, 165, 100)), "boundary-less image: " + at(image, 165, 100));
+        Color layer = at(image, 135, 30);
+        assertTrue(layer.getBlue() > 180 && layer.getRed() < 90, "layer: " + layer);
+        try (PDDocument doc = Loader.loadPDF(convert(input).toFile())) {
+            assertTrue(new PDFTextStripper().getText(doc).contains("FD473"));
+        }
+        try (PDDocument doc = Loader.loadPDF(expected)) {
+            assertEquals(1, doc.getNumberOfPages());
+            assertTrue(new PDFTextStripper().getText(doc).contains("FD473"));
+        }
+    }
+
     private static String point(double x, double y, String rgb) {
         return "<ofd:Point X=\"" + x + "\" Y=\"" + y + "\"><ofd:Color Value=\"" + rgb + "\"/></ofd:Point>";
     }

@@ -55,6 +55,22 @@ final class OfdPainter {
         this.images = images;
     }
 
+    void layer(Element layer, Element drawParam) throws IOException {
+        canvas.save();
+        try {
+            AffineTransform lt = OfdNumbers.ctm(layer.getAttribute("CTM"));
+            if (layer.hasAttribute("CTM") && lt == null) {
+                return;
+            }
+            if (lt != null) {
+                canvas.transform(lt);
+            }
+            block(layer, drawParam, 0);
+        } finally {
+            canvas.restore();
+        }
+    }
+
     void block(Element container, Element drawParam, int depth) throws IOException {
         if (container == null || depth > MAX_DEPTH) {
             return;
@@ -82,16 +98,31 @@ final class OfdPainter {
         Element dp = res.drawParam(e.getAttribute("DrawParam"));
         Element param = dp != null ? dp : inherited;
         if (pageBlock) {
-            boolean clipped = clips(e);
-            block(e, param, depth + 1);
-            if (clipped) {
+            canvas.save();
+            try {
+                boolean clipped = clips(e);
+                try {
+                    AffineTransform bt = OfdNumbers.ctm(e.getAttribute("CTM"));
+                    if (e.hasAttribute("CTM") && bt == null) {
+                        return;
+                    }
+                    if (bt != null) {
+                        canvas.transform(bt);
+                    }
+                    block(e, param, depth + 1);
+                } finally {
+                    if (clipped) {
+                        canvas.restore();
+                    }
+                }
+            } finally {
                 canvas.restore();
             }
             return;
         }
         Rectangle2D.Double box = OfdNumbers.box(e.getAttribute("Boundary"));
         if (box == null) {
-            return;
+            box = new Rectangle2D.Double();
         }
         AffineTransform ctm = OfdNumbers.ctm(e.getAttribute("CTM"));
         if (e.hasAttribute("CTM") && ctm == null) {
@@ -363,6 +394,9 @@ final class OfdPainter {
     }
 
     private void image(Element e, AffineTransform ctm, double alpha, Rectangle2D.Double box) throws IOException {
+        if (ctm == null && !(box.width > 0 && box.height > 0)) {
+            return;
+        }
         DecodedPicture picture = e.hasAttribute("ImageMask")
                 ? images.masked(e.getAttribute("ResourceID"), e.getAttribute("ImageMask"))
                 : images.picture(e.getAttribute("ResourceID"));
