@@ -135,9 +135,7 @@ final class Conversion {
     private static void save(PDDocument doc, OutputStream out, PdfALevel level) throws IOException {
         doc.setVersion(level.pdfVersion());
         doc.getDocumentCatalog().getCOSObject().removeItem(COSName.VERSION);
-        COSArray id = doc.getDocument().getDocumentID();
-        if (id == null || id.size() != 2 || !(id.getObject(0) instanceof COSString)
-                || !(id.getObject(1) instanceof COSString)) {
+        if (!usableId(doc.getDocument().getDocumentID())) {
             byte[] h = digest(doc);
             COSArray a = new COSArray();
             a.add(new COSString(h));
@@ -145,6 +143,14 @@ final class Conversion {
             doc.getDocument().setDocumentID(a);
         }
         PdfWriter.write(doc, out, level);
+    }
+
+    private static boolean usableId(COSArray id) {
+        if (id == null || id.size() != 2) {
+            return false;
+        }
+        return id.getObject(0) instanceof COSString first && first.getBytes().length > 0
+                && id.getObject(1) instanceof COSString second && second.getBytes().length > 0;
     }
 
     private static byte[] digest(PDDocument doc) {
