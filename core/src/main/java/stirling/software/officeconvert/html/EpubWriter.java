@@ -221,8 +221,40 @@ public final class EpubWriter implements DocSink, Closeable {
     }
 
     private static boolean rightToLeftLanguage(String tag) {
-        String primary = tag.toLowerCase(Locale.ROOT).split("-")[0];
-        return RTL_LANGUAGES.contains(primary);
+        return RTL_LANGUAGES.contains(primaryLanguage(tag));
+    }
+
+    private static String primaryLanguage(String tag) {
+        return tag.toLowerCase(Locale.ROOT).split("-")[0];
+    }
+
+    /**
+     * The PDF catalog language names the book unless the counted text says
+     * otherwise: a missing or invalid language (already folded to
+     * {@code und}) takes the detected language, and a detected primary
+     * language that contradicts the declared one wins, as the
+     * right-to-left override above already did for script. A detected
+     * region never replaces a declared one ({@code de-AT} stays), and Han
+     * characters alone never override a declared {@code ja} or {@code ko},
+     * which kanji-only Japanese text would otherwise lose to.
+     */
+    private String detectedLanguage(String declared) {
+        if (styles == null || styles.scripts == null) {
+            return declared;
+        }
+        String detected = styles.scripts.detectedLanguage();
+        if (detected == null || detected.equals(declared)) {
+            return declared;
+        }
+        String found = primaryLanguage(detected);
+        String named = primaryLanguage(declared);
+        if ("und".equals(named)) {
+            return detected;
+        }
+        if (found.equals(named)) {
+            return declared;
+        }
+        return "zh".equals(found) && ("ja".equals(named) || "ko".equals(named)) ? declared : detected;
     }
 
     @Override
@@ -241,6 +273,7 @@ public final class EpubWriter implements DocSink, Closeable {
         if (rightToLeft() && !rightToLeftLanguage(language) && hebrew + arabic > 0) {
             language = hebrew > arabic ? "he" : "ar";
         }
+        language = detectedLanguage(language);
         String bookTitle = title != null && !title.isBlank() ? title.strip()
                 : toc.isEmpty() ? "Document" : unescaped(toc.get(0).title());
         if (chapters.isEmpty()) {

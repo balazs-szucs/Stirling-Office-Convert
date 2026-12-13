@@ -191,7 +191,7 @@ class PdfToAzw3Test {
         Map<Integer, String> exth = exth();
         assertEquals("Field Manual", exth.get(503));
         assertEquals("Ops Team", exth.get(100));
-        assertEquals("und", exth.get(524));
+        assertEquals("en-US", exth.get(524));
         assertEquals("FDST", new String(records.get((int) u32(r0, 192)), 0, 4, StandardCharsets.US_ASCII));
         assertEquals("FLIS", new String(records.get((int) u32(r0, 208)), 0, 4, StandardCharsets.US_ASCII));
         assertEquals("FCIS", new String(records.get((int) u32(r0, 200)), 0, 4, StandardCharsets.US_ASCII));

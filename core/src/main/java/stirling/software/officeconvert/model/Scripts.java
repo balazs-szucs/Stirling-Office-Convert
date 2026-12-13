@@ -400,12 +400,45 @@ public final class Scripts {
         }
 
         private String latinLanguage() {
+            return latin(false);
+        }
+
+        private String latinDetected() {
+            return latin(true);
+        }
+
+        private String latin(boolean evidence) {
             String tag = best(java.util.List.of("en-US", "de-DE", "fr-FR", "es-ES", "it-IT", "pt-BR", "nl-NL", "pl-PL",
                     "cs-CZ", "tr-TR", "vi-VN", "yo-NG"), 4);
             int marked = letterHits.getOrDefault(tag, 0);
             boolean byLetters = marked >= 3 && marked * 100 >= letters[Character.UnicodeScript.LATIN.ordinal()];
-            boolean byWords = shortHits.getOrDefault(tag, 0) * 5 >= shortWords * 2;
-            return byLetters || byWords ? tag : "en-US";
+            int hits = shortHits.getOrDefault(tag, 0);
+            boolean byWords = hits * 5 >= shortWords * 2 && (!evidence || hits > 0);
+            return byLetters || byWords ? tag : evidence ? null : "en-US";
+        }
+
+        /**
+         * The language of the dominant script in the counted text when the
+         * evidence for it passes the same gates as the per-run {@code w:lang}
+         * slots, or {@code null} when the text carries no usable evidence
+         * (a Latin-script language outside the word lists, say). Unlike
+         * {@link #latin()} this never falls back to {@code en-US} on silence,
+         * so a caller naming a whole book can tell a guess from a detection.
+         */
+        public String detectedLanguage() {
+            Character.UnicodeScript top = top(letters);
+            if (top == null) {
+                return null;
+            }
+            if (top == Character.UnicodeScript.LATIN) {
+                return latinDetected();
+            }
+            if (top == Character.UnicodeScript.HAN || top == Character.UnicodeScript.HIRAGANA
+                    || top == Character.UnicodeScript.KATAKANA || top == Character.UnicodeScript.HANGUL
+                    || top == Character.UnicodeScript.BOPOMOFO) {
+                return countedEastAsian();
+            }
+            return language(top);
         }
 
         private String cyrillic() {

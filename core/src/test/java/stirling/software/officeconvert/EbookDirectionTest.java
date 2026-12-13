@@ -7,10 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -73,7 +76,7 @@ class EbookDirectionTest {
 
     @Test
     void anUnknownLanguageIsUndetermined() throws IOException {
-        byte[] pdf = WorldPdfs.mapped(List.of(Text.line("Plain English text for the book.", false, 100)));
+        byte[] pdf = WorldPdfs.mapped(List.of(Text.line("Appendix 12345 north gate record.", false, 100)));
         try (PDDocument doc = Loader.loadPDF(pdf)) {
             doc.getDocumentCatalog().setLanguage("not a language!");
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -83,6 +86,122 @@ class EbookDirectionTest {
             assertTrue(opf.contains("<dc:language>und</dc:language>"), opf);
             assertTrue(opf.contains("<spine toc=\"ncx\">"), opf);
             assertFalse(parts.get("OEBPS/text/ch1.xhtml").contains("xml:lang"));
+        }
+    }
+
+    private static final List<String> GERMAN = List.of(
+            "Alle Menschen sind frei und gleich an Würde und Rechten geboren.",
+            "Sie sind mit Vernunft und Gewissen begabt und sollen einander",
+            "im Geist der Brüderlichkeit begegnen. Jeder hat Anspruch auf",
+            "die verkündeten Rechte und Freiheiten ohne Unterscheidung.");
+
+    private static final List<String> FRENCH = List.of(
+            "Tous les êtres humains naissent libres et égaux en dignité et en droits.",
+            "Ils sont doués de raison et de conscience et doivent agir",
+            "les uns envers les autres dans un esprit de fraternité.",
+            "Chaque individu peut se prévaloir de tous les droits");
+
+    private static final List<String> CHINESE = List.of(
+            "所有人人生而自由，在尊严和权利上一律平等。",
+            "他们赋有理性和良心，并应以兄弟关系的精神相对待。",
+            "任何人不得加以酷刑，或施以残忍的待遇。");
+
+    private static final List<String> ARABIC = List.of(
+            "يولد جميع الناس أحراراً متساوين في الكرامة والحقوق",
+            "وقد وُهبوا عقلاً وضميراً وعليهم أن يعاملوا بعضهم بعضاً",
+            "بروح الإخاء. لا يجوز إخضاع أي إنسان للتعذيب");
+
+    private static List<Text> lines(List<String> sample, boolean rtl) {
+        List<Text> lines = new java.util.ArrayList<>();
+        for (int i = 0; i < sample.size(); i++) {
+            lines.add(Text.line(sample.get(i), rtl, 100 + 30 * i).at(72, 9, 520));
+        }
+        return lines;
+    }
+
+    private static String languageOf(Map<String, String> parts) {
+        Matcher m = Pattern.compile("<dc:language>([^<]*)</dc:language>").matcher(parts.get("OEBPS/content.opf"));
+        assertTrue(m.find(), parts.get("OEBPS/content.opf"));
+        return m.group(1);
+    }
+
+    private static String epubLanguage(List<String> sample, boolean rtl, String language) throws IOException {
+        byte[] pdf = WorldPdfs.mapped(lines(sample, rtl));
+        try (PDDocument doc = Loader.loadPDF(pdf)) {
+            if (language != null) {
+                doc.getDocumentCatalog().setLanguage(language);
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            OfficeConvert.convert(doc, out, OfficeConvert.Format.EPUB, OfficeConvert.Settings.defaults());
+            return languageOf(parts(out.toByteArray()));
+        }
+    }
+
+    @Test
+    void aMissingLanguageIsDetectedFromTheText() throws IOException {
+        assertEquals("de-DE", epubLanguage(GERMAN, false, null));
+        assertEquals("fr-FR", epubLanguage(FRENCH, false, null));
+        assertEquals("zh-CN", epubLanguage(CHINESE, false, null));
+        assertEquals("ar", epubLanguage(ARABIC, true, null));
+    }
+
+    @Test
+    void aWrongLanguageGivesWayToTheDetectedOne() throws IOException {
+        assertEquals("de-DE", epubLanguage(GERMAN, false, "en-US"));
+        assertEquals("fr-FR", epubLanguage(FRENCH, false, "de-DE"));
+        assertEquals("zh-CN", epubLanguage(CHINESE, false, "en-US"));
+        assertEquals("ar", epubLanguage(ARABIC, true, "en-US"));
+    }
+
+    @Test
+    void aDeclaredRegionIsKeptWhenThePrimaryLanguageAgrees() throws IOException {
+        assertEquals("de-AT", epubLanguage(GERMAN, false, "de-AT"));
+        assertEquals("zh-TW", epubLanguage(CHINESE, false, "zh-TW"));
+    }
+
+    @Test
+    void hanCharactersAloneDoNotTakeTheLanguageFromJapanese() throws IOException {
+        assertEquals("ja", epubLanguage(CHINESE, false, "ja"));
+    }
+
+    @Test
+    void aLanguageOutsideTheWordListsIsNotGuessed() throws IOException {
+        List<String> swedish = List.of(
+                "Alla människor är födda fria och lika i värde och rättigheter.",
+                "De har utrustats med förnuft och samvete och bör handla",
+                "gentemot varandra i en anda av broderskap.");
+        assertEquals("sv-SE", epubLanguage(swedish, false, "sv-SE"));
+        assertEquals("und", epubLanguage(swedish, false, null));
+    }
+
+    @Test
+    void aMissingGermanLanguageIsDetectedForKindleBooks() throws IOException {
+        byte[] pdf = WorldPdfs.mapped(lines(GERMAN, false));
+        try (PDDocument doc = Loader.loadPDF(pdf)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            OfficeConvert.convert(doc, out, OfficeConvert.Format.AZW3, OfficeConvert.Settings.defaults());
+            assertEquals("de-DE", exth(out.toByteArray()).get(524));
+        }
+    }
+
+    @Test
+    void theSynthFixtureNamesTheDetectedLanguage() throws IOException {
+        byte[] input;
+        try (InputStream in = getClass().getResourceAsStream("/synth/langdetect/input.pdf")) {
+            assertTrue(in != null, "synth langdetect input.pdf");
+            input = in.readAllBytes();
+        }
+        String expected;
+        try (InputStream in = getClass().getResourceAsStream("/synth/langdetect/output.epub")) {
+            assertTrue(in != null, "synth langdetect output.epub");
+            expected = languageOf(parts(in.readAllBytes()));
+        }
+        assertEquals("zh-CN", expected);
+        try (PDDocument doc = Loader.loadPDF(input)) {
+            assertEquals("en-US", doc.getDocumentCatalog().getLanguage());
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            OfficeConvert.convert(doc, out, OfficeConvert.Format.EPUB, OfficeConvert.Settings.defaults());
+            assertEquals(expected, languageOf(parts(out.toByteArray())));
         }
     }
 
