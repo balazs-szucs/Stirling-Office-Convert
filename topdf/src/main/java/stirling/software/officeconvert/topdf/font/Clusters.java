@@ -43,10 +43,20 @@ public final class Clusters {
         return cp >= 0x1F1E6 && cp <= 0x1F1FF;
     }
 
-    /** Break opportunities inside runs of Thai, Lao, Khmer and Myanmar, which put no spaces between words. */
+    /**
+     * Break opportunities inside runs of Thai, Lao, Khmer and Myanmar, which put no spaces between words, and
+     * Tibetan syllables, which a tsheg (U+0F0B) or shad (U+0F0D) separates: browsers break after the separator,
+     * never inside a stack (subjoined consonants and vowel signs are marks, {@link #joined} keeps them together).
+     */
     public static boolean[] dictionaryBreaks(String text) {
         int n = text.length();
         boolean[] brk = new boolean[n + 1];
+        for (int i = 0; i + 1 < n; i++) {
+            char c = text.charAt(i);
+            if ((c == '\u0F0B' || c == '\u0F0D') && Character.isLetterOrDigit(text.codePointAt(i + 1))) {
+                brk[i + 1] = true;
+            }
+        }
         int i = 0;
         while (i < n) {
             if (!dictionary(text.charAt(i))) {

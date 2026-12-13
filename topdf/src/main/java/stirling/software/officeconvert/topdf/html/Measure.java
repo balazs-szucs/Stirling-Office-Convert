@@ -14,6 +14,13 @@ final class Measure {
     private Measure() {}
 
     static float advance(char c, RunStyle s) {
+        // A combining mark (a Tibetan subjoined consonant or vowel sign, an Indic vowel sign, a Hebrew point)
+        // adds no advance of its own: the shaped cluster is as wide as its base letter (, Chrome probe).
+        int type = Character.getType(c);
+        if (type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
+                || type == Character.ENCLOSING_MARK) {
+            return s.spacing();
+        }
         float em;
         if (c == ' ' || c == ' ') {
             em = 0.278f;

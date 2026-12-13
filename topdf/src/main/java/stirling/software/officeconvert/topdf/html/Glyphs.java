@@ -111,7 +111,8 @@ final class Glyphs {
         float ems = 0;
         for (int i = 0; i < text.length(); ) {
             int cp = text.codePointAt(i);
-            ems += wide(cp) ? 1f : 0.5f;
+            // Combining marks sit on their base letter and add no advance (, as in Measure.advance)
+            ems += mark(cp) ? 0 : wide(cp) ? 1f : 0.5f;
             i += Character.charCount(cp);
         }
         return ems * size;
@@ -135,6 +136,9 @@ final class Glyphs {
     }
 
     private static float advance(int cp) {
+        if (mark(cp)) {
+            return 0;
+        }
         if (cp >= '0' && cp <= '9') {
             return 0.56f;
         }
@@ -148,6 +152,12 @@ final class Glyphs {
             return 0.7f;
         }
         return Character.isLetter(cp) ? 0.5f : 0.56f;
+    }
+
+    private static boolean mark(int cp) {
+        int type = Character.getType(cp);
+        return type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
+                || type == Character.ENCLOSING_MARK;
     }
 
     static boolean wide(int cp) {

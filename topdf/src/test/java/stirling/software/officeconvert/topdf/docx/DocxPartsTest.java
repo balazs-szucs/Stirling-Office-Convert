@@ -50,6 +50,25 @@ class DocxPartsTest {
     }
 
     @Test
+    void breaksTibetanAfterTshegAndShadNeverInsideAStack() {
+        // KA+subjoined YA+vowel I, tsheg, KA, shad, BA+O+DA, tsheg, KA: syllables break after their separator
+        String text = "\u0F40\u0FB1\u0F72\u0F0B\u0F40\u0F0D\u0F56\u0F7C\u0F51\u0F0B\u0F40";
+        boolean[] b = Breaks.compute(text);
+        assertFalse(b[1], "no break before a subjoined consonant");
+        assertFalse(b[2], "no break before a vowel sign");
+        assertTrue(b[4], "break after the tsheg that ends the first stack");
+        assertTrue(b[6], "break after the shad");
+        assertFalse(b[7], "no break before a vowel sign");
+        assertFalse(b[8], "no break inside the next syllable, before its final consonant");
+        assertTrue(b[10], "break after the second tsheg");
+        // No break after a tsheg that closing punctuation or a space follows, nor at the text end
+        String punctuated = "\u0F40\u0F0B,\u0F40\u0F0B \u0F40";
+        boolean[] p = Breaks.compute(punctuated);
+        assertFalse(p[2], "a comma stays with what precedes the tsheg");
+        assertFalse(p[5], "a space after a tsheg is the break, not the tsheg itself");
+    }
+
+    @Test
     void parsesTwipsAndUniversalMeasures() {
         assertEquals(36f, Ooxml.twips("720"), 0.001f);
         assertEquals(72f, Ooxml.twips("1in"), 0.001f);

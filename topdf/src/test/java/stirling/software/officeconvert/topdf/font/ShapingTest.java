@@ -48,6 +48,7 @@ class ShapingTest {
         assertFalse(FontFace.needsShaping("Été 中文"));
         assertTrue(FontFace.needsShaping(ARABIC));
         assertTrue(FontFace.needsShaping(DEVANAGARI));
+        assertTrue(FontFace.needsShaping("\u0F40\u0FB1\u0F72"), "a Tibetan stack: subjoined YA with vowel I");
         assertTrue(FontFace.needsShaping("é"));
         assertTrue(FontFace.needsShaping("שלום"));
     }
@@ -86,6 +87,78 @@ class ShapingTest {
         GlyphRun conjunct = face.shape("क्ष", false);
         assertTrue(conjunct.size() < 3 || anyContextual(conjunct, nominal(face, "क्ष")),
                 conjunct.toString());
+    }
+
+    @Test
+    void shapesTibetanStacksAtOneSyllableWidth() throws Exception {
+        FontFace face = covering(0x0F40);
+        // A stack is one syllable wide however deep: subjoined consonants and vowel signs add no advance,
+        // which is what Chrome measures for the same strings in Noto Serif Tibetan and Kailasa (probe).
+        String[] stacks = {
+            "\u0F40\u0F71", "\u0F40\u0F72", "\u0F40\u0F74", "\u0F40\u0F7A", "\u0F40\u0F7C",
+            "\u0F40\u0F90", "\u0F40\u0FB1", "\u0F40\u0FB2", "\u0F40\u0FB1\u0F72", "\u0F40\u0FAD\u0F72",
+            "\u0F66\u0F90\u0F49", "\u0F56\u0F7C\u0F51", "\u0F60\u0F42\u0FB2\u0F7C",
+        };
+        for (String stack : stacks) {
+            GlyphRun run = face.shape(stack, false);
+            assertTrue(run.shaped(), stack + " in " + run);
+            float bases = 0;
+            for (int i = 0; i < stack.length(); ) {
+                int cp = stack.codePointAt(i);
+                if (Character.getType(cp) == Character.OTHER_LETTER) {
+                    bases += face.advance(cp);
+                }
+                i += Character.charCount(cp);
+            }
+            assertEquals(bases, run.advance(), bases * 0.1f,
+                    "stack advance is its base letters' advance: " + stack + " in " + run);
+            StringBuilder spoken = new StringBuilder();
+            int[] ends = run.groups();
+            for (int i = 0; i < run.size(); ) {
+                int end = ends[i] > 0 ? ends[i] : i + 1;
+                spoken.append(end > i + 1 ? run.groupText(i, end) : run.clusterText(i));
+                i = end;
+            }
+            assertEquals(stack, spoken.toString(),
+                    "the groups speak the whole syllable, nothing lost or doubled: " + stack + " in " + run);
+        }
+    }
+
+    @Test
+    void drawsTibetanStacksThatStillExtract() throws Exception {
+        FontFace face = covering(0x0F40);
+        String[] stacks = {"\u0F56\u0F7C\u0F51", "\u0F66\u0F90\u0F49", "\u0F40\u0FB1\u0F72"};
+        Path pdf = dir.resolve("tibetan.pdf");
+        try (PdfOutput out = new PdfOutput(FontLibrary.system())) {
+            try (PdfCanvas page = out.newPage(PageSize.A4)) {
+                float y = 100;
+                for (String stack : stacks) {
+                    page.drawGlyphs(face.shape(stack, false), 72, y, TextStyle.of(face, 20));
+                    y += 30;
+                }
+            }
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            out.save(bytes);
+            Files.write(pdf, bytes.toByteArray());
+        }
+        StringBuilder joined = new StringBuilder();
+        try (PDDocument doc = Loader.loadPDF(Files.readAllBytes(pdf))) {
+            PDFTextStripper stripper = new PDFTextStripper() {
+                @Override
+                protected void writeString(String text,
+                        java.util.List<org.apache.pdfbox.text.TextPosition> positions) {
+                    for (org.apache.pdfbox.text.TextPosition p : positions) {
+                        joined.append(p.getUnicode());
+                    }
+                }
+            };
+            stripper.setSortByPosition(true);
+            stripper.getText(doc);
+        }
+        String extracted = joined.toString().replace(" ", "").replace("\n", "");
+        for (String stack : stacks) {
+            assertTrue(extracted.contains(stack), "extracted " + extracted + " must contain " + stack);
+        }
     }
 
     @Test
