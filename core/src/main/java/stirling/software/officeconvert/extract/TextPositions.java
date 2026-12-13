@@ -37,7 +37,14 @@ final class TextPositions {
 
     static final GlyphList GLYPHS = glyphs();
 
+    /**
+     * Unicode resolved at the exact byte length a code was shown with, or {@code null} when
+     * unmapped.
+     */
+    record Pending(PDFont font, int code, String unicode) {}
+
     final UnmappedGlyphs unmapped;
+    private Pending pending;
     private final Map<COSDictionary, Float> fontHeights = new WeakHashMap<>();
     private final Map<COSDictionary, String[]> builtInEncodings = new WeakHashMap<>();
     private int pageRotation;
@@ -46,6 +53,27 @@ final class TextPositions {
 
     TextPositions(UnmappedGlyphs unmapped) {
         this.unmapped = unmapped;
+    }
+
+    Pending pend(PDFont font, int code, String unicode) {
+        Pending previous = pending;
+        pending = new Pending(font, code, unicode);
+        return previous;
+    }
+
+    void restore(Pending previous) {
+        pending = previous;
+    }
+
+    /** Whether this code's Unicode was resolved at its exact shown byte length. */
+    boolean exact(PDFont font, int code) {
+        return pendingFor(font, code) && pending.unicode() != null;
+    }
+
+    private boolean pendingFor(PDFont font, int code) {
+        Pending p = pending;
+        return p != null && p.code() == code
+                && (p.font() == font || p.font().getCOSObject() == font.getCOSObject());
     }
 
     void page(PDPage page) {
@@ -119,8 +147,8 @@ final class TextPositions {
             spaceWidthText = 1.0f;
         }
         float spaceWidthDisplay = spaceWidthText * trm.getScalingFactorX();
-        String unicode = builtInText(font, code);
-        if (unicode == null) {
+        String unicode = pendingFor(font, code) ? pending.unicode() : builtInText(font, code);
+        if (unicode == null && !pendingFor(font, code)) {
             unicode = font.toUnicode(code, GLYPHS);
         }
         if (unicode == null) {

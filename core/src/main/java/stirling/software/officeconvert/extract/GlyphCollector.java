@@ -75,6 +75,7 @@ import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.state.PDGraphicsState;
+import org.apache.pdfbox.pdmodel.graphics.state.PDTextState;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
@@ -428,6 +429,64 @@ final class GlyphCollector extends PDFStreamEngine {
         if (--actualDepth == 0) {
             outerActual = null;
             actualText(span);
+        }
+    }
+
+    /**
+     * Splits shown text by the longest ToUnicode codespace match when a font mixes code
+     * lengths, instead of the encoding CMap's shortest match. Fonts without a mixed-length
+     * ToUnicode CMap keep the stock PDFBox decoding exactly as before.
+     */
+    @Override
+    protected void showText(byte[] string) throws IOException {
+        PDFont font = getGraphicsState().getTextState().getFont();
+        ToUnicodeCodes codes = font == null ? null : ToUnicodeCodes.of(font);
+        if (codes == null || !codes.mixedLengths()) {
+            super.showText(string);
+            return;
+        }
+        PDGraphicsState state = getGraphicsState();
+        PDTextState textState = state.getTextState();
+        float fontSize = textState.getFontSize();
+        float horizontalScaling = textState.getHorizontalScaling() / 100f;
+        float charSpacing = textState.getCharacterSpacing();
+        Matrix parameters = new Matrix(
+                fontSize * horizontalScaling, 0, 0, fontSize, 0, textState.getRise());
+        Matrix textMatrix = state.getTextMatrix();
+        int offset = 0;
+        while (offset < string.length) {
+            int length = codes.longestMatch(string, offset);
+            if (length < 0) {
+                length = Math.min(codes.fallbackLength(), string.length - offset);
+            }
+            int code = 0;
+            for (int i = 0; i < length; i++) {
+                code = (code << 8) | (string[offset + i] & 0xFF);
+            }
+            float wordSpacing = length == 1 && code == 32 ? textState.getWordSpacing() : 0;
+            Matrix textRenderingMatrix =
+                    parameters.multiply(textMatrix).multiply(state.getCurrentTransformationMatrix());
+            if (font.isVertical()) {
+                textRenderingMatrix.translate(font.getPositionVector(code));
+            }
+            Vector w = font.getDisplacement(code);
+            TextPositions.Pending previous = positions.pend(font, code, codes.unicode(code, length));
+            try {
+                showGlyph(textRenderingMatrix, font, code, w);
+            } finally {
+                positions.restore(previous);
+            }
+            float tx;
+            float ty;
+            if (font.isVertical()) {
+                tx = 0;
+                ty = w.getY() * fontSize + charSpacing + wordSpacing;
+            } else {
+                tx = (w.getX() * fontSize + charSpacing + wordSpacing) * horizontalScaling;
+                ty = 0;
+            }
+            textMatrix.translate(tx, ty);
+            offset += length;
         }
     }
 
@@ -810,7 +869,11 @@ final class GlyphCollector extends PDFStreamEngine {
         if (notdef && outerActual == null) {
             return;
         }
-        String raw = notdef ? null : recovery.text(tp, tp.getUnicode());
+        int[] tpCodes = tp.getCharacterCodes();
+        boolean exact = tpCodes != null && tpCodes.length == 1 && positions.exact(tp.getFont(), tpCodes[0]);
+        // An exact-length ToUnicode hit must not be overruled by the drawn-glyph recovery,
+        // whose code-to-glyph lookup cannot tell <41> from <0041>.
+        String raw = notdef ? null : exact ? tp.getUnicode() : recovery.text(tp, tp.getUnicode());
         String tex = notdef ? null : TexControlCodes.placeholder(tp, raw);
         String unicode = notdef ? null : tex != null ? tex : clean(raw);
         if (unicode == null && outerActual != null) {
