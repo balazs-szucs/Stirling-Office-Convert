@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.topdf.docx;
 
 import java.awt.Color;
+import java.util.Arrays;
 import java.util.List;
 
 import stirling.software.officeconvert.topdf.font.ColorEmoji;
@@ -116,58 +117,77 @@ final class LinePainter {
         if (lastContent < 0) {
             return;
         }
+        // Expansion points follow Chrome's inter-ideograph justification: a gap expands when the
+        // character before it is an ideograph or a space. Hangul syllables and digits are neither,
+        // so Korean keeps word spacing and digits inside CJK text keep their natural advance.
+        // Distributed alignment instead expands every gap, between all characters alike.
+        int points = 0;
+        int ideographPoints = 0;
         int spaces = 0;
-        int chars = 0;
+        int[] slicePoints = new int[slices.size()];
+        int[] sliceIdeographs = new int[slices.size()];
+        int[] sliceSpaces = new int[slices.size()];
+        boolean[] sliceAllPoints = new boolean[slices.size()];
+        boolean[] sliceAfterPoint = new boolean[slices.size()];
+        Arrays.fill(sliceAllPoints, true);
+        int prevCp = -2;
+        int prevSlice = -1;
         for (int i = from; i <= lastContent; i++) {
             Line.Slice s = slices.get(i);
-            if (s.item.kind != Item.Kind.TEXT) {
-                chars++;
-                continue;
-            }
             int end = i == lastContent ? lastContentChar : s.to;
-            for (int k = s.from; k < end; k++) {
-                char c = s.item.text.charAt(k);
-                if (c == ' ') {
-                    spaces++;
-                } else if (!Character.isLowSurrogate(c)) {
-                    chars++;
-                }
-            }
-        }
-        if (spaces > 0 && !distribute) {
-            float extra = free / spaces;
-            if (extra > 200 || free < 0 && spaces == 0) {
-                return;
-            }
-            float acc = 0;
-            for (int i = from; i < slices.size(); i++) {
-                Line.Slice s = slices.get(i);
-                s.x += acc;
-                s.justified = true;
-                s.wordExtra = extra;
-                if (s.item.kind == Item.Kind.TEXT && i <= lastContent) {
-                    int end = i == lastContent ? lastContentChar : s.to;
-                    int n = 0;
-                    for (int k = s.from; k < end; k++) {
-                        if (s.item.text.charAt(k) == ' ') {
-                            n++;
+            if (s.item.kind == Item.Kind.TEXT) {
+                for (int k = s.from; k < end; ) {
+                    int cp = s.item.text.codePointAt(k);
+                    k += Character.charCount(cp);
+                    if (cp == ' ') {
+                        spaces++;
+                        sliceSpaces[i]++;
+                    }
+                    if (prevCp != -2 && (distribute || pointAfter(prevCp))) {
+                        points++;
+                        slicePoints[prevSlice]++;
+                        if (prevCp >= 0 && ideograph(prevCp)) {
+                            ideographPoints++;
+                            sliceIdeographs[prevSlice]++;
+                        }
+                        if (prevSlice != i) {
+                            sliceAfterPoint[prevSlice] = true;
+                        }
+                    } else if (prevCp != -2) {
+                        if (prevSlice == i) {
+                            sliceAllPoints[i] = false;
+                        }
+                        if (prevSlice != i) {
+                            sliceAfterPoint[prevSlice] = false;
                         }
                     }
-                    s.spaces = n;
-                    s.w += n * extra;
-                    acc += n * extra;
+                    prevCp = cp;
+                    prevSlice = i;
                 }
+            } else if (prevCp != -2) {
+                if (distribute || pointAfter(prevCp)) {
+                    points++;
+                    slicePoints[prevSlice]++;
+                    if (prevCp >= 0 && ideograph(prevCp)) {
+                        ideographPoints++;
+                        sliceIdeographs[prevSlice]++;
+                    }
+                    sliceAfterPoint[prevSlice] = true;
+                } else {
+                    sliceAfterPoint[prevSlice] = false;
+                }
+                prevCp = -1;
+                prevSlice = i;
+            } else {
+                prevCp = -1;
+                prevSlice = i;
             }
-            line.end += free;
+        }
+        if (points <= 0 || free < 0 && (distribute || spaces == 0) && -free > autoSpace(slices) + 0.01f) {
             return;
         }
-        int gaps = spaces + chars - 1;
-        if (gaps <= 0 || free < 0 && -free > autoSpace(slices) + 0.01f
-                || !distribute && !ideographic(slices, from, lastContent)) {
-            return;
-        }
-        float extra = free / gaps;
-        if (extra > 100) {
+        float extra = free / points;
+        if (extra > (distribute || ideographPoints > 0 ? 100f : 200f)) {
             return;
         }
         float acc = 0;
@@ -175,18 +195,31 @@ final class LinePainter {
             Line.Slice s = slices.get(i);
             s.x += acc;
             s.justified = true;
-            s.charExtra = extra;
             if (i > lastContent) {
+                if (distribute || ideographPoints > 0) {
+                    s.charExtra = extra;
+                } else {
+                    s.wordExtra = extra;
+                }
                 continue;
             }
-            int n = s.item.kind == Item.Kind.TEXT ? s.text().codePointCount(0, s.to - s.from) : 1;
-            if (i == lastContent) {
-                n -= 1;
+            if (distribute || sliceIdeographs[i] > 0 && sliceAllPoints[i]
+                    && (i == lastContent || sliceAfterPoint[i])) {
+                s.charExtra = extra;
+            } else if (sliceIdeographs[i] > 0) {
+                s.gapExtra = extra;
+            } else {
+                s.wordExtra = extra;
+                s.spaces = sliceSpaces[i];
             }
-            s.w += Math.max(0, n) * extra;
-            acc += Math.max(0, n) * extra;
+            s.w += slicePoints[i] * extra;
+            acc += slicePoints[i] * extra;
         }
         line.end += free;
+    }
+
+    private static boolean pointAfter(int cp) {
+        return cp == ' ' || cp >= 0 && ideograph(cp);
     }
 
     private static float autoSpace(List<Line.Slice> slices) {
@@ -222,7 +255,8 @@ final class LinePainter {
             Item it = s.item;
             if (it.kind == Item.Kind.TEXT && !it.shaped && s.to > s.from) {
                 if (runStart != null && runLook == it.look && Math.abs(runEnd - s.x) < 0.01f && s.charExtra == 0
-                        && runExtra == 0 && s.wordExtra == runStart.wordExtra) {
+                        && s.gapExtra == 0 && runStart.gapExtra == 0 && runExtra == 0
+                        && s.wordExtra == runStart.wordExtra) {
                     run.append(it.text, s.from, s.to);
                     runEnd = s.x + s.w;
                     runExtra = s.to == it.text.length() ? it.extra : 0;
@@ -347,6 +381,10 @@ final class LinePainter {
         if (start.charExtra != 0) {
             style = style.charSpacing(style.charSpacing() + start.charExtra);
         }
+        if (start.gapExtra != 0) {
+            gapSegments(ops, run.toString(), start, base - look.rise(), style);
+            return;
+        }
         if (start.wordExtra > WIDE_SPACE * style.size() && start.charExtra == 0) {
             wideSpaces(ops, run.toString(), start.x, base - look.rise(), style);
             return;
@@ -376,19 +414,38 @@ final class LinePainter {
         }
     }
 
-    private static boolean ideographic(List<Line.Slice> slices, int from, int to) {
-        for (int i = from; i <= to && i < slices.size(); i++) {
-            Line.Slice s = slices.get(i);
-            if (s.item.kind != Item.Kind.TEXT) {
-                continue;
-            }
-            for (int k = s.from; k < s.to; k++) {
-                if (Breaks.cjk(s.item.text.charAt(k))) {
-                    return true;
+    // Ideographs for justification: Han, kana, Bopomofo, CJK punctuation and fullwidth forms.
+    // Hangul syllables are not ideographs here (Korean is a spaced script, justified at word
+    // spaces), and halfwidth kana are left out with the other halfwidth forms.
+    private static boolean ideograph(int cp) {
+        return cp >= 0x3000 && cp <= 0x303F || cp >= 0x3040 && cp <= 0x30FF || cp >= 0x3105 && cp <= 0x312F
+                || cp >= 0x31A0 && cp <= 0x31BF || cp >= 0x31F0 && cp <= 0x31FF || cp >= 0x3400 && cp <= 0x4DBF
+                || cp >= 0x4E00 && cp <= 0x9FFF || cp >= 0xF900 && cp <= 0xFAFF || cp >= 0xFF00 && cp <= 0xFF60
+                || cp >= 0x20000 && cp <= 0x2FA1F;
+    }
+
+    // A slice that mixes ideograph gaps with ordinary gaps cannot take the uniform character
+    // spacing: draw it in pieces, each piece ending after an expansion point, so the ordinary
+    // gaps inside a piece keep their natural advance and only the points absorb the slack.
+    private static void gapSegments(List<Op> ops, String text, Line.Slice start, float y, TextStyle style) {
+        float x = start.x;
+        int i = 0;
+        while (i < text.length()) {
+            int j = i;
+            while (j < text.length()) {
+                int cp = text.codePointAt(j);
+                j += Character.charCount(cp);
+                if (j < text.length() && pointAfter(cp)) {
+                    break;
                 }
             }
+            ops.add(new Op.Text(x, y, text.substring(i, j), style));
+            x += style.width(text, i, j);
+            if (j < text.length()) {
+                x += start.gapExtra;
+            }
+            i = j;
         }
-        return false;
     }
 
     private static boolean drawable(CharSequence s) {

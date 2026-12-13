@@ -15,6 +15,7 @@ final class Line {
         boolean justified;
         float wordExtra;
         float charExtra;
+        float gapExtra;
         TabStop tab;
 
         Slice(Item item, int from, int to, float x, float w) {

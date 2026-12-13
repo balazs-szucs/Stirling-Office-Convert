@@ -6,7 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.Color;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -348,9 +352,39 @@ class DocxLineRulesTest {
     @Test
     void aJustifiedLineSqueezesTheSpaceBetweenIdeographsAndDigitsToFitOneMoreCharacter() throws IOException {
         String text = "\u4E00" + "1\u4E00".repeat(60);
-        int left = firstLineLength(text, "left");
-        int justified = firstLineLength(text, "both");
+        // Count glyphs on the first visual line: the plain stripper also counts the spaces it
+        // inserts at the wider natural ideograph-digit gaps of the left-aligned twin, which
+        // would swamp the one extra character the squeeze fits.
+        int left = firstLineGlyphs(text, "left");
+        int justified = firstLineGlyphs(text, "both");
         assertTrue(justified > left, left + " then " + justified);
+    }
+
+    private int firstLineGlyphs(String text, String jc) throws IOException {
+        String body = "<w:p><w:pPr><w:jc w:val=\"" + jc + "\"/></w:pPr><w:r><w:rPr><w:rFonts w:eastAsia=\"SimSun\"/>"
+                + "<w:lang w:eastAsia=\"zh-CN\"/></w:rPr><w:t>" + text + "</w:t></w:r></w:p>";
+        PDDocument doc = DocxDoc.render(dir, "glyphs-" + Integer.toHexString(jc.hashCode()),
+                new DocxDoc().styles(STYLES).body(body).bytes()).open();
+        try (doc) {
+            int[] count = {0};
+            float[] firstY = {Float.NaN};
+            PDFTextStripper s = new PDFTextStripper() {
+                @Override
+                protected void writeString(String text, List<TextPosition> positions) {
+                    for (TextPosition p : positions) {
+                        if (Float.isNaN(firstY[0])) {
+                            firstY[0] = p.getYDirAdj();
+                        }
+                        if (Math.abs(p.getYDirAdj() - firstY[0]) < 2) {
+                            count[0]++;
+                        }
+                    }
+                }
+            };
+            s.setSortByPosition(true);
+            s.getText(doc);
+            return count[0];
+        }
     }
 
     @Test
