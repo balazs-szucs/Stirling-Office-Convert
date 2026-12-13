@@ -3,10 +3,13 @@ package stirling.software.officeconvert.topdf.html;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import org.jsoup.nodes.Element;
 
@@ -55,6 +58,11 @@ final class Positioned {
     }
 
     static List<Item> absolutes(HtmlContext ctx, Element e, Look look, float width) {
+        ensureResolved(ctx, e, look, width);
+        if (ctx.positionedResolved() && !ctx.flagged(e)) {
+            List<Item> items = ctx.blockItems(e);
+            return items == null ? List.of() : items;
+        }
         return walk(ctx, e, look, width, d -> {
             String p = position(d);
             if (p.equals("absolute")) {
@@ -65,7 +73,80 @@ final class Positioned {
     }
 
     static List<Item> fixed(HtmlContext ctx, Element root, Look look, float width) {
+        ensureResolved(ctx, root, look, width);
+        if (ctx.positionedResolved() && !ctx.fixedFlagged()) {
+            return ctx.fixedItems();
+        }
         return walk(ctx, root, look, width, d -> position(d).equals("fixed") ? Visit.TAKE : Visit.DESCEND);
+    }
+
+    private static void ensureResolved(HtmlContext ctx, Element root, Look look, float width) {
+        if (!ctx.positionedResolved() && root.normalName().equals("body")) {
+            resolve(ctx, root, look, width);
+        }
+    }
+
+    private record Resolve(Element element, Look parent, Element block, boolean fixedActive, boolean percentIndent) {}
+
+    // The tree is static during layout, so each element's containing block is resolved once, in one pass over
+    // the body, instead of once per containing block and again for the fixed layer and the root. A box whose
+    // chain declares a width-relative text-indent keeps the per-block walk below at its own laid-out width;
+    // every other look is built exactly as the walks built it.
+    private static void resolve(HtmlContext ctx, Element body, Look look, float width) {
+        Map<Element, List<Item>> byBlock = new IdentityHashMap<>();
+        List<Item> fixed = new ArrayList<>();
+        Set<Element> flagged = Collections.newSetFromMap(new IdentityHashMap<>());
+        boolean fixedFlagged = false;
+        Deque<Resolve> stack = new ArrayDeque<>();
+        pushResolve(stack, body, look, body, true, false);
+        while (!stack.isEmpty()) {
+            Resolve s = stack.pop();
+            Element c = s.element();
+            ctx.positionedNode();
+            if (!ctx.visit() || Flow.SKIPPED.contains(c.normalName()) || c.hasAttr("hidden")) {
+                continue;
+            }
+            Map<String, String> d = ctx.declared(c, s.parent());
+            if (d.getOrDefault("display", "").strip().equalsIgnoreCase("none")) {
+                continue;
+            }
+            Look l = s.parent().child(d, width, false);
+            if (l.hidden || Hidden.visually(d, l.size)) {
+                continue;
+            }
+            boolean indent = s.percentIndent() || widthRelative(d.get("text-indent"));
+            String p = position(d);
+            boolean isFixed = p.equals("fixed");
+            if (isFixed && s.fixedActive()) {
+                fixed.add(new Item(c, d, l));
+                fixedFlagged |= indent;
+            } else if (p.equals("absolute") && placedVertically(d)) {
+                byBlock.computeIfAbsent(s.block(), k -> new ArrayList<>()).add(new Item(c, d, l));
+                if (indent) {
+                    flagged.add(s.block());
+                }
+            }
+            Element block = contains(d) ? c : s.block();
+            pushResolve(stack, c, l, block, s.fixedActive() && !isFixed, indent);
+        }
+        ctx.positioned(byBlock, fixed, flagged, fixedFlagged);
+    }
+
+    private static void pushResolve(Deque<Resolve> stack, Element parent, Look look, Element block,
+            boolean fixedActive, boolean percentIndent) {
+        List<Element> kids = parent.children();
+        for (int i = kids.size() - 1; i >= 0; i--) {
+            stack.push(new Resolve(kids.get(i), look, block, fixedActive, percentIndent));
+        }
+    }
+
+    private static boolean widthRelative(String v) {
+        if (v == null) {
+            return false;
+        }
+        String s = v.strip().toLowerCase(Locale.ROOT);
+        return s.contains("%") || s.contains("vw") || s.contains("vh") || s.contains("vmin") || s.contains("vmax")
+                || s.contains("calc(") || s.contains("min(") || s.contains("max(") || s.contains("clamp(");
     }
 
     private interface Rule {
@@ -81,6 +162,7 @@ final class Positioned {
         while (!stack.isEmpty()) {
             Step s = stack.pop();
             Element c = s.element();
+            ctx.positionedNode();
             if (!ctx.visit() || Flow.SKIPPED.contains(c.normalName()) || c.hasAttr("hidden")) {
                 continue;
             }

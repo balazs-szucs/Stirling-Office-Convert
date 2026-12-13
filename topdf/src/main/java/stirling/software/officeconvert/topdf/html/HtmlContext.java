@@ -52,6 +52,49 @@ final class HtmlContext {
     private int visits;
     private final java.util.Set<Element> placed = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
 
+    // Containing-block resolution for the whole tree, worked out once: the tree does not change during layout
+    private Map<Element, List<Positioned.Item>> positionedByBlock;
+    private List<Positioned.Item> fixedItems;
+    private java.util.Set<Element> flaggedBlocks;
+    private boolean fixedFlagged;
+    private int positionedNodes;
+
+    void positioned(Map<Element, List<Positioned.Item>> byBlock, List<Positioned.Item> fixed,
+            java.util.Set<Element> flagged, boolean fixedFlagged) {
+        positionedByBlock = byBlock;
+        fixedItems = fixed;
+        flaggedBlocks = flagged;
+        this.fixedFlagged = fixedFlagged;
+    }
+
+    boolean positionedResolved() {
+        return positionedByBlock != null;
+    }
+
+    List<Positioned.Item> blockItems(Element e) {
+        return positionedByBlock == null ? null : positionedByBlock.get(e);
+    }
+
+    List<Positioned.Item> fixedItems() {
+        return fixedItems;
+    }
+
+    boolean flagged(Element e) {
+        return flaggedBlocks != null && flaggedBlocks.contains(e);
+    }
+
+    boolean fixedFlagged() {
+        return fixedFlagged;
+    }
+
+    void positionedNode() {
+        positionedNodes++;
+    }
+
+    int positionedNodes() {
+        return positionedNodes;
+    }
+
     boolean visit() {
         return ++visits <= MAX_VISITS;
     }
