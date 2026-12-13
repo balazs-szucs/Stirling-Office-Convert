@@ -1,6 +1,7 @@
 package stirling.software.officeconvert;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Color;
@@ -16,6 +17,8 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.zip.ZipFile;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -192,6 +195,10 @@ class PdfToAzw3Test {
         assertEquals("Field Manual", exth.get(503));
         assertEquals("Ops Team", exth.get(100));
         assertEquals("und", exth.get(524));
+        assertEquals("EBOK", exth.get(501));
+        String uniqueId = exth.get(113);
+        assertNotNull(uniqueId, "EXTH 113 unique id");
+        assertEquals(uniqueId, UUID.fromString(uniqueId).toString());
         assertEquals("FDST", new String(records.get((int) u32(r0, 192)), 0, 4, StandardCharsets.US_ASCII));
         assertEquals("FLIS", new String(records.get((int) u32(r0, 208)), 0, 4, StandardCharsets.US_ASCII));
         assertEquals("FCIS", new String(records.get((int) u32(r0, 200)), 0, 4, StandardCharsets.US_ASCII));
@@ -201,6 +208,69 @@ class PdfToAzw3Test {
         byte[] eof = records.get(records.size() - 1);
         assertEquals(4, eof.length);
         assertEquals(0xE9, eof[0] & 0xFF);
+    }
+
+    private static Map<Integer, String> exthOf(byte[] azw3) {
+        int r0 = (int) u32(azw3, 78);
+        int at = r0 + 16 + (int) u32(azw3, r0 + 20);
+        assertEquals("EXTH", new String(azw3, at, 4, StandardCharsets.US_ASCII));
+        Map<Integer, String> out = new HashMap<>();
+        long count = u32(azw3, at + 8);
+        int p = at + 12;
+        for (int i = 0; i < count; i++) {
+            int type = (int) u32(azw3, p);
+            int size = (int) u32(azw3, p + 4);
+            out.put(type, new String(azw3, p + 8, size - 8, StandardCharsets.UTF_8));
+            p += size;
+        }
+        return out;
+    }
+
+    @Test
+    void kindleUniqueIdReusesTheEpubIdentifier() throws IOException {
+        Path epub = dir.resolve("manual.epub");
+        OfficeConvert.convert(dir.resolve("manual.pdf"), epub);
+        String uid;
+        try (ZipFile zip = new ZipFile(epub.toFile(), StandardCharsets.UTF_8)) {
+            var opf = zip.getEntry("OEBPS/content.opf");
+            try (var in = zip.getInputStream(opf)) {
+                uid = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        }
+        int from = uid.indexOf("<dc:identifier");
+        String identifier = uid.substring(uid.indexOf('>', from) + 1, uid.indexOf("</dc:identifier>"));
+        assertTrue(identifier.startsWith("urn:uuid:"), identifier);
+        assertEquals(identifier.substring("urn:uuid:".length()), exth().get(113));
+    }
+
+    @Test
+    void kindleUniqueIdIsStableAcrossConversions() throws IOException {
+        Path again = dir.resolve("manual-again.azw3");
+        OfficeConvert.convert(dir.resolve("manual.pdf"), again);
+        Map<Integer, String> fresh = exthOf(Files.readAllBytes(again));
+        assertEquals(exth().get(113), fresh.get(113));
+        assertEquals("EBOK", fresh.get(501));
+    }
+
+    @Test
+    void synthExth113FixtureCarriesTheSameUniqueId() throws IOException {
+        byte[] fixture;
+        try (var in = PdfToAzw3Test.class.getResourceAsStream("/synth/exth113/output.azw3")) {
+            assertNotNull(in, "synth exth113 trio output.azw3");
+            fixture = in.readAllBytes();
+        }
+        Map<Integer, String> recorded = exthOf(fixture);
+        assertEquals("EBOK", recorded.get(501));
+        assertEquals(recorded.get(113), UUID.fromString(recorded.get(113)).toString());
+        assertEquals("EXTH 113 Probe", recorded.get(503));
+        Path input = dir.resolve("exth113-input.pdf");
+        try (var in = PdfToAzw3Test.class.getResourceAsStream("/synth/exth113/input.pdf")) {
+            assertNotNull(in, "synth exth113 trio input.pdf");
+            Files.write(input, in.readAllBytes());
+        }
+        Path freshPath = dir.resolve("exth113-fresh.azw3");
+        OfficeConvert.convert(input, freshPath);
+        assertEquals(recorded.get(113), exthOf(Files.readAllBytes(freshPath)).get(113));
     }
 
     @Test

@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
@@ -50,6 +51,8 @@ final class Kf8Writer {
 
     private static final Pattern CREATOR = Pattern.compile("<dc:creator>(.*?)</dc:creator>", Pattern.DOTALL);
 
+    private static final Pattern IDENTIFIER = Pattern.compile("<dc:identifier[^>]*>(.*?)</dc:identifier>", Pattern.DOTALL);
+
     private static final Pattern START_TAG = Pattern.compile("<([A-Za-z][A-Za-z0-9:-]*)(\\s[^<>]*?)?(/?)>");
 
     private static final Pattern HREF = Pattern.compile("href=\"([^\"]*)\"");
@@ -82,6 +85,7 @@ final class Kf8Writer {
     private String language = "und";
     private boolean rightToLeft;
     private String author;
+    private String identifier;
     private int aid;
 
     private Kf8Writer() {}
@@ -108,6 +112,11 @@ final class Kf8Writer {
         Matcher c = CREATOR.matcher(opf);
         if (c.find()) {
             author = unescape(c.group(1)).strip();
+        }
+        Matcher id = IDENTIFIER.matcher(opf);
+        if (id.find()) {
+            String value = unescape(id.group(1)).strip();
+            identifier = value.regionMatches(true, 0, "urn:uuid:", 0, 9) ? value.substring(9).strip() : value;
         }
         Map<String, String> hrefs = new HashMap<>();
         Matcher items = ITEM.matcher(opf);
@@ -668,6 +677,8 @@ final class Kf8Writer {
         if (rightToLeft) {
             count += exth(body, 527, "rtl".getBytes(StandardCharsets.US_ASCII));
         }
+        // 113 pairs with 501: Calibre keys its Kindle thumbnail sidecars on this stable id.
+        count += exth(body, 113, uniqueId().getBytes(StandardCharsets.UTF_8));
         count += exth(body, 501, "EBOK".getBytes(StandardCharsets.US_ASCII));
         count += exth(body, 125, new byte[] {0, 0, (byte) (resourceEntries.size() >>> 8), (byte) resourceEntries.size()});
         count += exth(body, 131, new byte[4]);
@@ -680,6 +691,14 @@ final class Kf8Writer {
             out.write(0);
         }
         return out.toByteArray();
+    }
+
+    private String uniqueId() {
+        if (identifier != null && !identifier.isEmpty()) {
+            return identifier;
+        }
+        return UUID.nameUUIDFromBytes((title + "\n" + (author == null ? "" : author)).getBytes(StandardCharsets.UTF_8))
+                .toString();
     }
 
     private static int exth(ByteArrayOutputStream out, int type, byte[] value) {
