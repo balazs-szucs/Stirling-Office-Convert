@@ -211,6 +211,66 @@ class PdfToEpubTest {
     }
 
     @Test
+    void aBlankFirstPageFallsBackToTheFirstContentPageForTheCover() throws IOException {
+        Path pdf = dir.resolve("blank-first.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            doc.addPage(new PDPage(PDRectangle.LETTER)); // blank verso page
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.setNonStrokingColor(Color.RED);
+                cs.addRect(0, 0, PDRectangle.LETTER.getWidth(), PDRectangle.LETTER.getHeight());
+                cs.fill();
+                cs.setNonStrokingColor(Color.BLACK);
+                text(cs, BOLD, 24, 72, 700, "Title Page");
+            }
+            doc.getDocumentInformation().setTitle("Blank First Manual");
+            doc.getDocumentInformation().setAuthor("Ops Team");
+            doc.save(pdf.toFile());
+        }
+        Map<String, byte[]> epub = partsOf(convert(pdf, "blank-first"));
+        byte[] cover = epub.get("OEBPS/images/cover.png");
+        assertTrue(cover != null, epub.keySet().toString());
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(cover));
+        // The cover is the red second page, not the blank first page.
+        assertEquals(Color.RED.getRGB(), image.getRGB(2, 2));
+        assertEquals(Color.RED.getRGB(), image.getRGB(image.getWidth() - 3, image.getHeight() - 3));
+        String opf = new String(epub.get("OEBPS/content.opf"), StandardCharsets.UTF_8);
+        assertTrue(opf.contains("properties=\"cover-image\""), opf);
+    }
+
+    @Test
+    void anAllBlankBookHasNoCover() throws IOException {
+        Path pdf = dir.resolve("all-blank.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            doc.addPage(new PDPage(PDRectangle.LETTER));
+            doc.addPage(new PDPage(PDRectangle.LETTER));
+            doc.getDocumentInformation().setTitle("Blank Manual");
+            doc.save(pdf.toFile());
+        }
+        Map<String, byte[]> epub = partsOf(convert(pdf, "all-blank"));
+        assertTrue(epub.keySet().stream().noneMatch(n -> n.contains("cover")), epub.keySet().toString());
+        String opf = new String(epub.get("OEBPS/content.opf"), StandardCharsets.UTF_8);
+        assertFalse(opf.contains("cover-image"), opf);
+    }
+
+    private Path convert(Path pdf, String name) throws IOException {
+        Path epub = dir.resolve(name + ".epub");
+        OfficeConvert.convert(pdf, epub);
+        return epub;
+    }
+
+    private static Map<String, byte[]> partsOf(Path epub) throws IOException {
+        Map<String, byte[]> out = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                out.put(e.getName(), zip.readAllBytes());
+            }
+        }
+        return out;
+    }
+
+    @Test
     void landmarksStartAtTheFirstChapter() {
         assertTrue(part("OEBPS/nav.xhtml").contains("<a epub:type=\"bodymatter\" href=\"text/ch1.xhtml\">"));
     }

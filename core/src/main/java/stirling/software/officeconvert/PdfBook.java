@@ -47,8 +47,17 @@ final class PdfBook {
 
     static byte[] cover(PDDocument doc, PdfToDocx.Options options, boolean palette) throws IOException {
         try {
-            int page = PdfFiles.pageRange(doc.getNumberOfPages(), options.firstPage(), options.lastPage())[0];
-            return render(doc, page, palette);
+            int[] range = PdfFiles.pageRange(doc.getNumberOfPages(), options.firstPage(), options.lastPage());
+            // A blank opening page (a verso or a scanned blank) is no cover picture; the
+            // first page with anything on it is the book's first impression, so use that
+            // instead. An all-blank book keeps having no cover.
+            for (int page = range[0]; page <= range[1]; page++) {
+                byte[] cover = render(doc, page, palette);
+                if (cover != null) {
+                    return cover;
+                }
+            }
+            return null;
         } catch (InterruptedIOException e) {
             throw e;
         } catch (IOException e) {
