@@ -35,7 +35,11 @@ import stirling.software.officeconvert.extract.PdfFiles;
 
 final class Rewrite {
 
-    static final int OBJECTS_PER_STREAM = 256;
+    static final int OBJECTS_PER_STREAM = 1024;
+
+    static final int OBJECT_STREAM_MIN_TAIL = 128;
+
+    static final int MAX_OBJECT_STREAM_BYTES = 16 << 20;
 
     static final int MAX_INLINE_DEPTH = 8;
 
@@ -76,6 +80,8 @@ final class Rewrite {
     private boolean[] live;
 
     private boolean[] inline;
+
+    private boolean[] materialized;
 
     private int[] numbers;
 
@@ -620,6 +626,18 @@ final class Rewrite {
             inline[i] = live[i] && refs[i] == 1 && i != root && i != info && (kind == Index.DICT || kind == Index.ARRAY)
                     && index.has(i, Index.VALUE_LIKE) && !indirect.contains(i);
         }
+        // A scalar is normally substituted inline at every reference, which copies its body
+        // once per reference. Materialize it as a standalone (packed) object instead when
+        // copying it for every reference beyond the first costs more than the references
+        // to one stored copy plus its own entry: (refs-1)*body > refs*10 + 16
+        materialized = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            if (live[i] && index.kind(i) == Index.SCALAR && refs[i] > 1) {
+                byte[] body = index.bytes(i);
+                long len = body == null ? 0 : body.length;
+                materialized[i] = (refs[i] - 1L) * len > refs[i] * 10L + 16;
+            }
+        }
         boolean[] onPath = new boolean[n];
         boolean changed = true;
         while (changed) {
@@ -691,7 +709,7 @@ final class Rewrite {
         int t = rep[target];
         byte kind = index.kind(t);
         boolean regularBefore = endsAfterRegular(out);
-        if (kind == Index.SCALAR || inline[t] && depth < MAX_INLINE_DEPTH * 2) {
+        if (kind == Index.SCALAR && numbers[t] == 0 || inline[t] && depth < MAX_INLINE_DEPTH * 2) {
             byte[] body = index.bytes(t);
             if (regularBefore && body != null && body.length > 0 && Lexical.regular(body[0] & 0xFF)) {
                 out.write(' ');
@@ -702,7 +720,7 @@ final class Rewrite {
         if (regularBefore) {
             out.write(' ');
         }
-        if (container(kind) && numbers[t] > 0) {
+        if (numbers[t] > 0) {
             out.ascii(numbers[t] + " 0 R");
         } else {
             out.write(NULL);
@@ -729,7 +747,7 @@ final class Rewrite {
         List<Integer> packed = new ArrayList<>();
         List<Integer> plain = new ArrayList<>();
         for (int i = 0; i < n; i++) {
-            if (!live[i] || inline[i] || !container(index.kind(i))) {
+            if (!live[i] || inline[i] || !container(index.kind(i)) && !materialized[i]) {
                 continue;
             }
             if (index.kind(i) == Index.STREAM || !objectStreams) {
@@ -741,7 +759,8 @@ final class Rewrite {
         packed.sort(Comparator.comparing((Integer i) -> index.group(i) == null ? "" : index.group(i))
                 .thenComparingInt(i -> i));
         numbers = new int[n];
-        int containers = (packed.size() + OBJECTS_PER_STREAM - 1) / OBJECTS_PER_STREAM;
+        List<int[]> groups = objectStreamGroups(packed);
+        int containers = groups.size();
         int firstContainer = packed.size() + 1;
         int next = number(packed, plain, containers);
         int encryptNumber = encryption != null ? next++ : 0;
@@ -753,7 +772,7 @@ final class Rewrite {
         out.ascii(versionHeader(version));
         out.write(new byte[] {'%', (byte) 0xE2, (byte) 0xE3, (byte) 0xCF, (byte) 0xD3, '\n'});
         writePlain(out, plain, offsets);
-        writeObjectStreams(out, packed, containers, firstContainer, offsets, containerOf, indexIn);
+        writeObjectStreams(out, packed, groups, firstContainer, offsets, containerOf, indexIn);
         if (encryption != null) {
             writeEncryptDict(out, encryptNumber, offsets);
         }
@@ -766,6 +785,51 @@ final class Rewrite {
         }
         out.flush();
         return size - 1;
+    }
+
+    // Groups of at most OBJECTS_PER_STREAM packed objects, except that a final group smaller than
+    // OBJECT_STREAM_MIN_TAIL is merged into the previous one: a tiny trailing object stream
+    // costs a full stream wrapper and compresses worse than its objects would inside the
+    // preceding stream. Splitting at ordinary raw sizes instead would lose the matches between
+    // neighbouring object bodies that the shared Flate stream exists to exploit (matches expire
+    // past the 32 KiB window long before a whole group is spent), so raw size is capped only at
+    // MAX_OBJECT_STREAM_BYTES, where a group is split to bound the bytes held per packing job.
+    // Each group is {from, to, estimatedRawBytes} over the packed list
+    private List<int[]> objectStreamGroups(List<Integer> packed) {
+        List<int[]> groups = new ArrayList<>();
+        int from = 0;
+        long estimated = 0;
+        for (int k = 0; k < packed.size(); k++) {
+            long body = estimatedBytes(packed.get(k));
+            if (k > from && (k - from >= OBJECTS_PER_STREAM || estimated + body > MAX_OBJECT_STREAM_BYTES)) {
+                groups.add(new int[] {from, k, (int) Math.min(estimated, Integer.MAX_VALUE)});
+                from = k;
+                estimated = 0;
+            }
+            estimated += body;
+        }
+        if (from < packed.size()) {
+            groups.add(new int[] {from, packed.size(), (int) Math.min(estimated, Integer.MAX_VALUE)});
+        }
+        if (groups.size() > 1) {
+            int[] last = groups.get(groups.size() - 1);
+            int[] previous = groups.get(groups.size() - 2);
+            if (last[1] - last[0] < OBJECT_STREAM_MIN_TAIL
+                    && (long) previous[2] + last[2] <= MAX_OBJECT_STREAM_BYTES) {
+                previous[1] = last[1];
+                groups.remove(groups.size() - 1);
+            }
+        }
+        return groups;
+    }
+
+    private long estimatedBytes(int node) {
+        byte[] body = index.bytes(node);
+        long estimated = (body == null ? 4 : body.length) + 12;
+        for (int k = 0; k < index.holeCount(node); k++) {
+            estimated += 8;
+        }
+        return estimated;
     }
 
     private int number(List<Integer> packed, List<Integer> plain, int containers) {
@@ -827,21 +891,21 @@ final class Rewrite {
         }
     }
 
-    private void writeObjectStreams(CountingOutput out, List<Integer> packed, int containers, int firstContainer,
+    private void writeObjectStreams(CountingOutput out, List<Integer> packed, List<int[]> groups, int firstContainer,
             long[] offsets, int[] containerOf, int[] indexIn) throws IOException {
-        ExecutorService pool = containers > 1 && Runtime.getRuntime().availableProcessors() > 1
+        ExecutorService pool = groups.size() > 1 && Runtime.getRuntime().availableProcessors() > 1
                 ? Executors.newFixedThreadPool(Math.min(MAX_THREADS, Runtime.getRuntime().availableProcessors()),
                         Thread.ofPlatform().name("pdf-optimize-pack-", 0).daemon().factory()) : null;
         try {
             ArrayDeque<Future<byte[]>> queue = new ArrayDeque<>();
             ArrayDeque<int[]> meta = new ArrayDeque<>();
-            for (int c = 0; c <= containers; c++) {
-                if (c < containers) {
+            for (int c = 0; c <= groups.size(); c++) {
+                if (c < groups.size()) {
                     PdfFiles.stopIfInterrupted();
                     Bytes body = new Bytes(1 << 16);
                     StringBuilder idx = new StringBuilder();
-                    int from = c * OBJECTS_PER_STREAM;
-                    int to = Math.min(packed.size(), from + OBJECTS_PER_STREAM);
+                    int from = groups.get(c)[0];
+                    int to = groups.get(c)[1];
                     for (int k = from; k < to; k++) {
                         int node = packed.get(k);
                         if (k > from) {
@@ -870,7 +934,7 @@ final class Rewrite {
                             .completedFuture(job.call()));
                     meta.add(new int[] {number, to - from, idx.length()});
                 }
-                while (!queue.isEmpty() && (c == containers || queue.size() > 2 * MAX_THREADS)) {
+                while (!queue.isEmpty() && (c == groups.size() || queue.size() > 2 * MAX_THREADS)) {
                     byte[] data = get(queue.poll());
                     int[] m = meta.poll();
                     offsets[m[0]] = out.position();
