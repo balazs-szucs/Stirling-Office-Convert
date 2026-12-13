@@ -8,11 +8,16 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+
+import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 
 public final class BoundedZip implements Closeable {
 
@@ -22,10 +27,13 @@ public final class BoundedZip implements Closeable {
 
     private long budget;
 
+    private long denseBudget;
+
     private BoundedZip(ZipFile zip, OfficeZip.Limits limits) {
         this.zip = zip;
         this.limits = limits;
         this.budget = limits.maxTotalBytes();
+        this.denseBudget = limits.maxDenseBytes();
     }
 
     public static BoundedZip open(Path file) throws IOException {
@@ -39,10 +47,77 @@ public final class BoundedZip implements Closeable {
             BoundedZip bounded = new BoundedZip(zip, limits);
             bounded.checkEntries();
             bounded.checkOverlap(Files.size(file));
+            bounded.checkEntryNames();
+            bounded.checkDeclaredSizes();
+            refuseSymbolicLinks(file);
             return bounded;
         } catch (IOException | RuntimeException e) {
             zip.close();
             throw e;
+        }
+    }
+
+    // ZipFile.getEntry(name) returns the last copy of a repeated name while enumeration and the map readers in
+    // HtmlPackage, OdfDocument and OfdPackage take the first, so a repeated name reads as two different parts
+    // depending on the reader; refuse the ambiguity instead of picking a copy (OfficeZip refuses it too)
+    private void checkEntryNames() throws IOException {
+        Set<String> seen = new HashSet<>();
+        var entries = zip.entries();
+        while (entries.hasMoreElements()) {
+            ZipEntry e = entries.nextElement();
+            if (e.isDirectory()) {
+                continue;
+            }
+            String name = normalised(e.getName());
+            if (!name.isEmpty() && !seen.add(name)) {
+                throw new IOException("The document is damaged: the part /" + e.getName() + " appears twice");
+            }
+        }
+    }
+
+    // The declared sizes are checked before anything is inflated, as OfficeZip checks them: a part past the entry
+    // limit, or a package whose parts together inflate past the ratio, is refused without reading it
+    private void checkDeclaredSizes() throws OfficeZip.Oversized {
+        long total = 0;
+        long compressed = 0;
+        var entries = zip.entries();
+        while (entries.hasMoreElements()) {
+            ZipEntry e = entries.nextElement();
+            if (e.isDirectory()) {
+                continue;
+            }
+            long size = e.getSize();
+            if (size > limits.maxEntryBytes()) {
+                throw partTooLarge(e, limits.maxEntryBytes());
+            }
+            total += Math.max(0, size);
+            compressed += Math.max(0, e.getCompressedSize());
+        }
+        if (total > Math.max(limits.graceBytes(), limits.maxDenseBytes())
+                && (double) compressed / total < limits.minInflateRatio()) {
+            throw new OfficeZip.Oversized("The document looks like a zip bomb: it inflates "
+                    + (compressed == 0 ? "without limit" : total / compressed + " times"));
+        }
+    }
+
+    // The JDK ZipEntry carries no Unix mode, so the symbolic links are read from the directory with Commons
+    // Compress; a directory it cannot parse is left to the checks above, as no reader follows a link either way
+    static void refuseSymbolicLinks(Path file) throws IOException {
+        String link = null;
+        try (org.apache.commons.compress.archivers.zip.ZipFile cc = org.apache.commons.compress.archivers.zip.ZipFile
+                .builder().setSeekableByteChannel(Files.newByteChannel(file)).get()) {
+            Enumeration<? extends ZipArchiveEntry> entries = cc.getEntries();
+            while (link == null && entries.hasMoreElements()) {
+                ZipArchiveEntry e = entries.nextElement();
+                if (e.isUnixSymlink()) {
+                    link = e.getName();
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            link = null;
+        }
+        if (link != null) {
+            throw new IOException("The document is damaged: the part /" + link + " is a symbolic link");
         }
     }
 
@@ -106,7 +181,7 @@ public final class BoundedZip implements Closeable {
         for (String name : names) {
             sizes.put(normalised(name), 0L);
         }
-        Map<String, ZipEntry> first = new HashMap<>();
+        Set<String> measured = new HashSet<>();
         try (BoundedZip bounded = open(file)) {
             ZipFile z = bounded.zip;
             byte[] scratch = new byte[1 << 16];
@@ -115,23 +190,12 @@ public final class BoundedZip implements Closeable {
                 OfficeZip.checkNotInterrupted();
                 ZipEntry e = entries.nextElement();
                 String name = normalised(e.getName());
-                if (!e.isDirectory() && sizes.containsKey(name) && first.putIfAbsent(name, e) == null) {
+                if (!e.isDirectory() && sizes.containsKey(name) && measured.add(name)) {
                     sizes.put(name, inflated(z, e, scratch, max));
-                }
-            }
-            for (Map.Entry<String, ZipEntry> f : first.entrySet()) {
-                ZipEntry looked = z.getEntry(f.getValue().getName());
-                if (looked != null && !sameEntry(looked, f.getValue())) {
-                    sizes.merge(f.getKey(), inflated(z, looked, scratch, max), Math::max);
                 }
             }
         }
         return sizes.values().stream().mapToLong(Long::longValue).sum();
-    }
-
-    private static boolean sameEntry(ZipEntry a, ZipEntry b) {
-        return a.getCrc() == b.getCrc() && a.getCompressedSize() == b.getCompressedSize() && a.getSize() == b.getSize()
-                && a.getMethod() == b.getMethod();
     }
 
     private static long inflated(ZipFile z, ZipEntry e, byte[] scratch, long max) throws IOException {
@@ -163,6 +227,8 @@ public final class BoundedZip implements Closeable {
 
         private long count;
 
+        private boolean dense;
+
         Counted(InputStream in, ZipEntry entry, long cap) {
             super(in);
             this.entry = entry;
@@ -184,6 +250,18 @@ public final class BoundedZip implements Closeable {
                 budget -= n;
                 if (count > cap || count == cap && in.read() >= 0) {
                     throw partTooLarge(entry, cap);
+                }
+                // OfficeZip's rule, charged on the bytes actually read: past the grace size a part may not
+                // inflate over the ratio, bar dense parts up to the shared dense budget in all
+                if (!dense && count > limits.graceBytes()
+                        && Math.max(0, entry.getCompressedSize()) < count * limits.minInflateRatio()) {
+                    dense = true;
+                    denseBudget -= count - n;
+                }
+                if (dense && (denseBudget -= n) < 0) {
+                    throw new OfficeZip.Oversized("The document looks like a zip bomb: the part /"
+                            + entry.getName() + " inflates more than "
+                            + Math.round(1 / limits.minInflateRatio()) + " times");
                 }
                 if (budget < 0) {
                     throw new OfficeZip.Oversized("The document is too large: over " + (limits.maxTotalBytes() >> 20)

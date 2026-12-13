@@ -120,14 +120,13 @@ class BoundedZipTest {
     }
 
     @Test
-    void aRepeatedNameIsMeasuredAtEveryCopyAReaderCanOpen() throws IOException {
+    void aRepeatedNameIsRefusedInsteadOfReadingAmbiguousCopies() throws IOException {
         byte[] small = filled(10);
         byte[] large = filled(5000);
         Path file = Files.write(dir.resolve("two.odt"), twoCopies("content.xml", small, large));
-        try (BoundedZip z = BoundedZip.open(file)) {
-            long opened = z.read(z.entry("content.xml"), Long.MAX_VALUE).length;
-            assertTrue(BoundedZip.inflatedSize(file, List.of("content.xml"), 1L << 20) >= opened);
-        }
+        IOException e = assertThrows(IOException.class, () -> BoundedZip.open(file));
+        assertTrue(e.getMessage().contains("appears twice"), e.getMessage());
+        assertThrows(IOException.class, () -> BoundedZip.inflatedSize(file, List.of("content.xml"), 1L << 20));
     }
 
     @Test

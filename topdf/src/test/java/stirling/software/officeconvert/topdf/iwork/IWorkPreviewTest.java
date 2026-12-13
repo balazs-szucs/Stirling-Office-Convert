@@ -38,6 +38,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import stirling.software.officeconvert.extract.StreamGuard;
 import stirling.software.officeconvert.topdf.OfficeToPdf;
+import stirling.software.officeconvert.topdf.io.OfficeZip;
 import stirling.software.officeconvert.topdf.testing.Fixtures;
 import stirling.software.officeconvert.topdf.testing.ZipBytes;
 
@@ -248,11 +249,13 @@ class IWorkPreviewTest {
     }
 
     @Test
-    void aPreviewThatInflatesFarBeyondItsSizeIsNotRead() throws IOException {
+    void aPreviewThatInflatesFarBeyondItsSizeIsRefusedBeforeItIsRead() throws IOException {
         Path in = Files.write(dir.resolve("bomb.pages"), zip(Map.of("index.xml", "<sl:document/>".getBytes(),
                 "QuickLook/Preview.pdf", new byte[200 << 20])));
-        assertTrue(IWorkPreview.memoryBound(in) < 64L << 20, "" + IWorkPreview.memoryBound(in));
+        // the shared zip guard refuses the package at open, before any preview bound is estimated from it
+        IOException bound = assertThrows(OfficeZip.Oversized.class, () -> IWorkPreview.memoryBound(in));
+        assertTrue(bound.getMessage().contains("zip bomb"), bound.getMessage());
         IOException e = assertThrows(IOException.class, () -> OfficeToPdf.convert(in, dir.resolve("bomb.pdf")));
-        assertTrue(e.getMessage().contains("holds no preview"), e.getMessage());
+        assertTrue(e.getMessage().contains("zip bomb"), e.getMessage());
     }
 }

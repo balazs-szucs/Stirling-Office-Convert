@@ -158,6 +158,7 @@ public final class OfficeZip implements Closeable {
             compressed += csize;
             order.add("/" + e.getName().replace('\\', '/').replaceFirst("^/+", ""));
         }
+        BoundedZip.refuseSymbolicLinks(scratch == null ? path : scratch);
         if (compressed > Files.size(scratch == null ? path : scratch)) {
             throw new IOException("The document is damaged: its zip entries overlap");
         }
