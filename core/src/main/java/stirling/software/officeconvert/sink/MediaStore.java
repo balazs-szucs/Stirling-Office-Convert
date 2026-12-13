@@ -2,10 +2,14 @@ package stirling.software.officeconvert.sink;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 
 import stirling.software.officeconvert.Pictures;
 import stirling.software.officeconvert.model.Picture;
@@ -15,6 +19,11 @@ public final class MediaStore implements Closeable {
     private static final long MEMORY_LIMIT = 4L * 1024 * 1024;
 
     private final Map<Object, Picture.MediaRef> byKey = new HashMap<>();
+    private final Map<String, Picture.MediaRef> byContent = new HashMap<>();
+    // byte[] equality is identity, so this maps an array object to its digest;
+    // entries vanish with the array, so spilled bytes are never pinned in memory.
+    // Arrays are not mutated after add (in-memory storage already relies on that).
+    private final Map<byte[], String> digestByArray = new WeakHashMap<>();
     private final Map<String, Object> data = new HashMap<>();
     private final List<Picture.MediaRef> order = new ArrayList<>();
     private final Map<String, Picture.MediaRef> shaped = new HashMap<>();
@@ -39,9 +48,35 @@ public final class MediaStore implements Closeable {
         if (existing != null) {
             return existing;
         }
+        // Distinct keys can carry identical rasters (separate XObjects holding
+        // the same picture, inline images): store the bytes once and hand every
+        // key the first ref. The digest is computed once per distinct array
+        // object; a fresh array with the same content hashes once per add.
+        String contentId = ext + ":" + digest(bytes);
+        Picture.MediaRef same = byContent.get(contentId);
+        if (same != null) {
+            byKey.put(key, same);
+            return same;
+        }
         Picture.MediaRef ref = store(bytes, ext, pixelWidth, pixelHeight);
         byKey.put(key, ref);
+        byContent.put(contentId, ref);
         return ref;
+    }
+
+    private String digest(byte[] bytes) {
+        String known = digestByArray.get(bytes);
+        if (known != null) {
+            return known;
+        }
+        String digest;
+        try {
+            digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is part of every Java runtime", e);
+        }
+        digestByArray.put(bytes, digest);
+        return digest;
     }
 
     private Picture.MediaRef store(byte[] bytes, String ext, int pixelWidth, int pixelHeight) throws IOException {
