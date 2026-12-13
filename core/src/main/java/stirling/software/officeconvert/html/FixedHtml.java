@@ -16,6 +16,7 @@ import java.util.IdentityHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -34,6 +35,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.action.PDAction;
@@ -112,16 +114,18 @@ public final class FixedHtml {
             this.source = source;
         }
 
+        // "" marks a font already resolved to no web font, so one lookup suffices.
         String family(PDFont font, StringBuilder faces) {
             if (source == null || font == null) {
                 return null;
             }
             Object key = font.getCOSObject();
-            if (families.containsKey(key)) {
-                return families.get(key);
+            String cached = families.get(key);
+            if (cached != null) {
+                return cached.isEmpty() ? null : cached;
             }
             if (bytes >= MAX_FONTS_BYTES) {
-                families.put(key, null);
+                families.put(key, "");
                 return null;
             }
             String family = null;
@@ -137,13 +141,143 @@ public final class FixedHtml {
             } catch (IOException | RuntimeException e) {
                 family = null;
             }
-            families.put(key, family);
+            families.put(key, family == null ? "" : family);
             return family;
         }
     }
 
-    private record Span(String text, float x, float y, float size, float width, float angle, int rgb, String font,
-            boolean bold, boolean italic, PDFont pdFont) {}
+    private record FontStyle(String name, String family, boolean bold, boolean italic) {}
+
+    // Actual (uncached) resolutions; a cached repeat does not count.
+    static final AtomicLong FAMILY_COMPUTATIONS = new AtomicLong();
+    static final AtomicLong STYLE_COMPUTATIONS = new AtomicLong();
+    static final AtomicLong UNICODE_COMPUTATIONS = new AtomicLong();
+    static final AtomicLong NUM_COMPUTATIONS = new AtomicLong();
+
+    /**
+     * Per-conversion resolution caches. Every key covers all inputs of the value it caches: the
+     * font style by font dictionary (name and descriptor live there), the family by exact name
+     * string, a glyph mapping by font dictionary plus character code, a number by its float
+     * bits and a fill by masked rgb. A miss computes exactly what the uncached code computed.
+     */
+    private static final class Styles {
+        private static final int MAX_NUMBERS = 16_384;
+        private static final int MAX_FILLS = 16_384;
+        private static final int MAX_UNICODE = 65_536;
+
+        private final Map<Object, FontStyle> byFont = new HashMap<>();
+        private final Map<String, String> familyByName = new HashMap<>();
+        private final Map<Object, Map<Integer, Boolean>> mappedByFont = new HashMap<>();
+        private final Map<Integer, String> numbers = new HashMap<>();
+        private final Map<Integer, String> fills = new HashMap<>();
+        private int unicodeEntries;
+        private Object lastMappedKey;
+        private Map<Integer, Boolean> lastMappedByCode;
+        private FontStyle noFont;
+
+        FontStyle style(PDFont font) {
+            if (font == null) {
+                if (noFont == null) {
+                    noFont = new FontStyle("", familyFor(""), false, false);
+                }
+                return noFont;
+            }
+            Object key = font.getCOSObject();
+            FontStyle style = byFont.get(key);
+            if (style != null) {
+                return style;
+            }
+            STYLE_COMPUTATIONS.incrementAndGet();
+            String name = fontName(font);
+            String lower = name.toLowerCase(Locale.ROOT);
+            PDFontDescriptor fd = font.getFontDescriptor();
+            boolean bold = lower.contains("bold") || lower.contains("black") || lower.contains("heavy")
+                    || fd != null && fd.isForceBold();
+            boolean italic = lower.contains("italic") || lower.contains("oblique")
+                    || fd != null && fd.isItalic();
+            style = new FontStyle(name, familyFor(name), bold, italic);
+            byFont.put(key, style);
+            return style;
+        }
+
+        private String familyFor(String name) {
+            String family = familyByName.get(name);
+            if (family == null) {
+                FAMILY_COMPUTATIONS.incrementAndGet();
+                family = family(name).replace("\"", "");
+                familyByName.put(name, family);
+            }
+            return family;
+        }
+
+        boolean mapped(PDFont font, int code) throws IOException {
+            Object key = font.getCOSObject();
+            Map<Integer, Boolean> byCode;
+            if (key == lastMappedKey) {
+                byCode = lastMappedByCode;
+            } else {
+                byCode = mappedByFont.get(key);
+                lastMappedKey = key;
+                lastMappedByCode = byCode;
+            }
+            Boolean known = byCode == null ? null : byCode.get(code);
+            if (known != null) {
+                return known;
+            }
+            UNICODE_COMPUTATIONS.incrementAndGet();
+            boolean mapped = font.toUnicode(code) != null;
+            if (unicodeEntries < MAX_UNICODE) {
+                if (byCode == null) {
+                    byCode = new HashMap<>();
+                    mappedByFont.put(key, byCode);
+                    lastMappedByCode = byCode;
+                }
+                byCode.put(code, mapped);
+                unicodeEntries++;
+            }
+            return mapped;
+        }
+
+        boolean unmapped(PDFont font, int[] codes) throws IOException {
+            if (font == null || codes == null || codes.length == 0) {
+                return false;
+            }
+            for (int code : codes) {
+                if (mapped(font, code)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        String num(float v) {
+            Integer key = Float.floatToIntBits(v);
+            String s = numbers.get(key);
+            if (s != null) {
+                return s;
+            }
+            NUM_COMPUTATIONS.incrementAndGet();
+            s = numUncached(v);
+            if (numbers.size() < MAX_NUMBERS) {
+                numbers.put(key, s);
+            }
+            return s;
+        }
+
+        String fill(int maskedRgb) {
+            String s = fills.get(maskedRgb);
+            if (s == null) {
+                s = HtmlText.hex(maskedRgb);
+                if (fills.size() < MAX_FILLS) {
+                    fills.put(maskedRgb, s);
+                }
+            }
+            return s;
+        }
+    }
+
+    private record Span(String text, float x, float y, float size, float width, float angle, int rgb,
+            FontStyle style, PDFont pdFont) {}
 
     private static final String PASS = "drawing a fixed-layout page";
 
@@ -156,7 +290,9 @@ public final class FixedHtml {
         OutputStream out = new KeepOpen(target);
         Writer w = new OutputStreamWriter(out, StandardCharsets.UTF_8);
         w.write(head(doc, options));
-        GuardedRenderer renderer = options.text() == Text.LIVE ? new WithoutText(doc) : new GuardedRenderer(doc, PASS);
+        Styles styles = new Styles();
+        GuardedRenderer renderer = options.text() == Text.LIVE ? new WithoutText(doc, styles)
+                : new GuardedRenderer(doc, PASS);
         renderer.setSubsamplingAllowed(true);
         Fonts fonts = new Fonts(options.text() == Text.LIVE ? options.fonts() : null);
         Set<String> sizes = new HashSet<>();
@@ -164,7 +300,7 @@ public final class FixedHtml {
             if (Thread.currentThread().isInterrupted()) {
                 throw new IOException("The conversion was stopped");
             }
-            page(doc, renderer, i, options, w, out, fonts, sizes);
+            page(doc, renderer, i, options, w, out, fonts, sizes, styles);
         }
         w.write("</body>\n</html>\n");
         w.flush();
@@ -209,7 +345,7 @@ public final class FixedHtml {
     }
 
     private static void page(PDDocument doc, GuardedRenderer renderer, int index, Options options, Writer w,
-            OutputStream out, Fonts fonts, Set<String> sizes) throws IOException {
+            OutputStream out, Fonts fonts, Set<String> sizes, Styles styles) throws IOException {
         PDPage page = doc.getPage(index);
         PDRectangle box = page.getCropBox();
         int rotation = ((page.getRotation() % 360) + 360) % 360;
@@ -220,10 +356,10 @@ public final class FixedHtml {
         boolean live = options.text() == Text.LIVE;
         StringBuilder text = new StringBuilder(4096);
         StringBuilder faces = new StringBuilder();
-        text.append("<svg viewBox=\"0 0 ").append(num(width)).append(' ').append(num(height))
+        text.append("<svg viewBox=\"0 0 ").append(styles.num(width)).append(' ').append(styles.num(height))
                 .append("\" preserveAspectRatio=\"none\">\n");
-        for (Span s : spans(doc, index, rotation)) {
-            span(text, s, live, live && s.rgb() >= 0 ? fonts.family(s.pdFont(), faces) : null);
+        for (Span s : spans(doc, index, rotation, styles)) {
+            span(text, s, live, live && s.rgb() >= 0 ? fonts.family(s.pdFont(), faces) : null, styles);
         }
         text.append("</svg>\n");
         links(text, page, box, rotation, width, height);
@@ -358,7 +494,7 @@ public final class FixedHtml {
 
     private record Look(int rgb, boolean invisible) {}
 
-    private static List<Span> spans(PDDocument doc, int index, int rotation) throws IOException {
+    private static List<Span> spans(PDDocument doc, int index, int rotation, Styles styles) throws IOException {
         List<Span> spans = new ArrayList<>();
         Map<TextPosition, Look> looks = new IdentityHashMap<>();
         PDFTextStripper stripper = new PDFTextStripper() {
@@ -378,7 +514,7 @@ public final class FixedHtml {
                 try {
                     var state = getGraphicsState();
                     invisible = state.getTextState().getRenderingMode() == RenderingMode.NEITHER
-                            || unmapped(text.getFont(), text.getCharacterCodes());
+                            || styles.unmapped(text.getFont(), text.getCharacterCodes());
                     var color = state.getNonStrokingColor();
                     rgb = PdfColours.toRgb(color, 0);
                 } catch (IOException | RuntimeException ignored) {
@@ -421,16 +557,8 @@ public final class FixedHtml {
                 }
                 float width = end.getXDirAdj() + end.getWidthDirAdj() - first.getXDirAdj();
                 Look look = looks.getOrDefault(first, new Look(0, false));
-                String font = first.getFont() == null ? "" : fontName(first.getFont());
-                String lower = font.toLowerCase(Locale.ROOT);
-                boolean bold = lower.contains("bold") || lower.contains("black") || lower.contains("heavy")
-                        || first.getFont() != null && first.getFont().getFontDescriptor() != null
-                                && first.getFont().getFontDescriptor().isForceBold();
-                boolean italic = lower.contains("italic") || lower.contains("oblique")
-                        || first.getFont() != null && first.getFont().getFontDescriptor() != null
-                                && first.getFont().getFontDescriptor().isItalic();
                 spans.add(new Span(text, first.getX(), first.getY(), size, width, angle(first, rotation),
-                        look.invisible() ? -1 : look.rgb(), font, bold, italic, first.getFont()));
+                        look.invisible() ? -1 : look.rgb(), styles.style(first.getFont()), first.getFont()));
             }
         };
         stripper.setSortByPosition(true);
@@ -446,18 +574,6 @@ public final class FixedHtml {
             sb.append(position.getUnicode());
         }
         return sb.toString();
-    }
-
-    private static boolean unmapped(PDFont font, int[] codes) throws IOException {
-        if (font == null || codes == null || codes.length == 0) {
-            return false;
-        }
-        for (int code : codes) {
-            if (font.toUnicode(code) != null) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private static float angle(TextPosition text, int rotation) {
@@ -486,34 +602,34 @@ public final class FixedHtml {
         return base.isEmpty() ? generic : "'" + base + "'," + generic;
     }
 
-    private static void span(StringBuilder sb, Span s, boolean live, String embedded) {
+    private static void span(StringBuilder sb, Span s, boolean live, String embedded, Styles styles) {
         boolean hidden = !live || s.rgb() < 0;
         String text = s.text().replace("\u0000", "");
         if (text.isEmpty()) {
             return;
         }
-        sb.append("<text x=\"").append(num(s.x())).append("\" y=\"").append(num(s.y())).append("\" font-size=\"")
-                .append(num(s.size())).append('"');
+        sb.append("<text x=\"").append(styles.num(s.x())).append("\" y=\"").append(styles.num(s.y()))
+                .append("\" font-size=\"").append(styles.num(s.size())).append('"');
         if (s.width() > 0.5f) {
-            sb.append(" textLength=\"").append(num(s.width())).append("\" lengthAdjust=\"spacingAndGlyphs\"");
+            sb.append(" textLength=\"").append(styles.num(s.width())).append("\" lengthAdjust=\"spacingAndGlyphs\"");
         }
         if (s.angle() != 0) {
-            sb.append(" transform=\"rotate(").append(num(s.angle())).append(' ').append(num(s.x())).append(' ')
-                    .append(num(s.y())).append(")\"");
+            sb.append(" transform=\"rotate(").append(styles.num(s.angle())).append(' ').append(styles.num(s.x()))
+                    .append(' ').append(styles.num(s.y())).append(")\"");
         }
         sb.append(" style=\"");
         if (hidden) {
             sb.append("fill:transparent;font-family:'Courier New',monospace");
         } else {
             sb.append("font-family:").append(embedded != null ? "'" + embedded + "'," : "")
-                    .append(family(s.font()).replace("\"", ""));
+                    .append(s.style().family());
             if ((s.rgb() & 0xFFFFFF) != 0) {
-                sb.append(";fill:").append(HtmlText.hex(s.rgb() & 0xFFFFFF));
+                sb.append(";fill:").append(styles.fill(s.rgb() & 0xFFFFFF));
             }
-            if (s.bold() && embedded == null) {
+            if (s.style().bold() && embedded == null) {
                 sb.append(";font-weight:bold");
             }
-            if (s.italic() && embedded == null) {
+            if (s.style().italic() && embedded == null) {
                 sb.append(";font-style:italic");
             }
         }
@@ -522,7 +638,7 @@ public final class FixedHtml {
         sb.append("</text>\n");
     }
 
-    private static String num(float v) {
+    private static String numUncached(float v) {
         String t = String.format(Locale.ROOT, "%.2f", v);
         return t.contains(".") ? t.replaceAll("0+$", "").replaceAll("\\.$", "") : t;
     }
@@ -588,8 +704,11 @@ public final class FixedHtml {
 
     private static final class WithoutText extends GuardedRenderer {
 
-        WithoutText(PDDocument doc) throws IOException {
+        private final Styles styles;
+
+        WithoutText(PDDocument doc, Styles styles) throws IOException {
             super(doc, PASS);
+            this.styles = styles;
         }
 
         @Override
@@ -598,7 +717,8 @@ public final class FixedHtml {
                 @Override
                 protected void showFontGlyph(Matrix matrix, PDFont font, int code, Vector displacement)
                         throws IOException {
-                    if (inPattern() || getGraphicsState().getTextState().getRenderingMode().isClip() || font.toUnicode(code) == null) {
+                    if (inPattern() || getGraphicsState().getTextState().getRenderingMode().isClip()
+                            || !styles.mapped(font, code)) {
                         super.showFontGlyph(matrix, font, code, displacement);
                     }
                 }
@@ -606,7 +726,8 @@ public final class FixedHtml {
                 @Override
                 protected void showType3Glyph(Matrix matrix, PDType3Font font, int code, Vector displacement)
                         throws IOException {
-                    if (inPattern() || getGraphicsState().getTextState().getRenderingMode().isClip() || font.toUnicode(code) == null) {
+                    if (inPattern() || getGraphicsState().getTextState().getRenderingMode().isClip()
+                            || !styles.mapped(font, code)) {
                         super.showType3Glyph(matrix, font, code, displacement);
                     }
                 }
