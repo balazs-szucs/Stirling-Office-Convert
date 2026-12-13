@@ -1,0 +1,130 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 720] /CropBox [0 0 400 720] /Resources << /Font << /F1 5 0 R /F2 10 0 R >> /XObject << /Fm1 7 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 1306 >>
+stream
+BT /F1 12 Tf 100 690 Td (Hello) Tj ET
+BT /F1 12 Tf 100 660 Td [(H)-500(e)-500(l)-500(l)-500(o)] TJ ET
+BT /F1 12 Tf 100 630 Td [(A)250(V)250(A)] TJ ET
+BT /F1 12 Tf 6 Tc 100 600 Td (Hello) Tj 0 Tc ET
+BT /F1 12 Tf 200 Tz 100 570 Td (Hello) Tj 100 Tz ET
+BT /F1 12 Tf 200 Tz 100 540 Td [(H)-500(e)-500(l)-500(l)-500(o)] TJ 100 Tz ET
+BT /F1 12 Tf 20 Tw 100 510 Td (A B C) Tj 0 Tw ET
+BT /F1 12 Tf 100 480 Td [(H)-200(e)] TJ 5 Ts (llo) Tj 0 Ts ET
+BT /F1 12 Tf 100 450 Td (He) Tj 12 0 Td (llo) Tj ET
+BT /F1 12 Tf 100 420 Td (XYX) Tj ET
+BT /F1 12 Tf 100 390 Td [(X)-500(Y)-500(X)] TJ ET
+BT /F1 12 Tf 6 Tc 100 360 Td (XY) Tj 0 Tc ET
+BT /F1 12 Tf 0 1 -1 0 60 330 Tm [(H)-500(e)-500(l)-500(l)-500(o)] TJ ET
+BT /F1 12 Tf -1 0 0 1 320 300 Tm [(H)-500(e)-500(l)-500(l)-500(o)] TJ ET
+BT /F1 12 Tf 1 0 0.5 1 100 270 Tm [(H)-500(e)-500(l)-500(l)-500(o)] TJ ET
+BT /F1 12 Tf 2 0 0 1 100 240 Tm [(H)-500(e)-500(l)-500(l)-500(o)] TJ ET
+BT /F1 1 Tf 12 0 0 12 100 210 Tm [(H)-500(e)-500(l)-500(l)-500(o)] TJ ET
+BT /F1 1 Tf 12 0 0 12 100 180 Tm (XYX) Tj ET
+q 1 0 0 1 0 0 cm /Fm1 Do Q
+BT /F1 12 Tf 14 TL 100 140 Td (Hello) Tj (World) ' ET
+BT /F1 12 Tf 100 110 Td 20 5 (A B) " 0 Tw 0 Tc ET
+BT /F1 12 Tf 100 80 Td [-500 (H) -500 () -500 (ello)] TJ ET
+BT /F2 12 Tf 100 50 Td [(C)-500(A)-500(B)] TJ ET
+BT /F1 12 Tf 100 20 Td (End) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode 6 0 R >>
+endobj
+6 0 obj
+<< /Length 356 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Adobe-Identity-UCS def
+/CMapType 2 def
+1 begincodespacerange
+<00> <FF>
+endcodespacerange
+2 beginbfchar
+<58> <006600660069>
+<59> <00660069>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end end
+endstream
+endobj
+7 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 400 720] /Matrix [1 0 0 1 0 0] /Resources << /Font << /F1 5 0 R >> >> /Length 80 >>
+stream
+q 2 0 0 2 0 0 cm BT /F1 6 Tf 75 85 Td [(H)-500(e)-500(l)-500(l)-500(o)] TJ ET Q
+endstream
+endobj
+8 0 obj
+<< /Length 38 >>
+stream
+600 0 0 0 600 700 d1 0 0 600 700 re f
+endstream
+endobj
+9 0 obj
+<< /Length 40 >>
+stream
+600 0 0 0 600 700 d1 100 0 400 500 re f
+endstream
+endobj
+10 0 obj
+<< /Type /Font /Subtype /Type3 /Name /F2 /FontBBox [0 0 600 700] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /A 8 0 R /B 9 0 R /C 11 0 R >> /Encoding << /Type /Encoding /Differences [65 /A /B /C] >> /FirstChar 65 /LastChar 67 /Widths [600 600 600] /Resources << >> /ToUnicode 12 0 R >>
+endobj
+11 0 obj
+<< /Length 38 >>
+stream
+600 0 0 0 600 700 d1 0 0 600 300 re f
+endstream
+endobj
+12 0 obj
+<< /Length 340 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Adobe-Identity-UCS def
+/CMapType 2 def
+1 begincodespacerange
+<00> <FF>
+endcodespacerange
+1 beginbfchar
+<43> <006600660069>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end end
+endstream
+endobj
+xref
+0 13
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000301 00000 n 
+0000001658 00000 n 
+0000001772 00000 n 
+0000002178 00000 n 
+0000002418 00000 n 
+0000002505 00000 n 
+0000002594 00000 n 
+0000002900 00000 n 
+0000002988 00000 n 
+trailer
+<< /Size 13 /Root 1 0 R >>
+startxref
+3379
+%%EOF

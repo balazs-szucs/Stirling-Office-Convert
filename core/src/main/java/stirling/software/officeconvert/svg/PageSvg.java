@@ -1329,7 +1329,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             return true;
         }
 
-        void add(String chars, double x, double y, boolean show, double advance) {
+        void add(String chars, double x, double y, boolean show, double advanceX, double advanceY) {
             int n = chars.codePointCount(0, chars.length());
             int k = 0;
             for (int i = 0; i < chars.length(); ) {
@@ -1347,14 +1347,18 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                     }
                     inHidden = !inHidden;
                 }
-                double cx = x + advance * k / n;
+                // A glyph that carries several code points (a ligature, say) has no
+                // per-character origins in the PDF, so spread them along the glyph's
+                // own advance, in both local axes: vertical writing advances in Y.
+                double cx = x + advanceX * k / n;
+                double cy = y + advanceY * k / n;
                 if (!xs.isEmpty()) {
                     xs.append(' ');
                     ys.append(' ');
                 }
                 Num.append(xs, cx, 2);
-                Num.append(ys, y, 2);
-                if (Math.abs(y) > 0.005) {
+                Num.append(ys, cy, 2);
+                if (Math.abs(cy) > 0.005) {
                     anyY = true;
                 }
                 escape(text, cp);
@@ -1608,9 +1612,13 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         }
         Point2D local = run.inverse.transform(new Point2D.Double(m.getTranslateX() - run.ox,
                 m.getTranslateY() - run.oy), null);
-        double advance = displacement.getX() * size;
+        // The glyph's advance as a vector in run-local units, so multi-code-point
+        // glyphs spread along the writing direction (Y for vertical writing,
+        // where displacement.getX() is zero) rather than only along local X.
+        Point2D advance = run.inverse.deltaTransform(
+                glyphToSvg.deltaTransform(new Point2D.Double(displacement.getX(), displacement.getY()), null), null);
         if (asText) {
-            run.add(unicode, local.getX(), local.getY(), true, advance);
+            run.add(unicode, local.getX(), local.getY(), true, advance.getX(), advance.getY());
             face.used.add(cp);
             facesUsed.add(face);
             textGlyphs++;
@@ -1634,7 +1642,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             invisibleGlyphs++;
         }
         if (unicode != null && !unicode.isEmpty()) {
-            run.add(unicode, local.getX(), local.getY(), false, advance);
+            run.add(unicode, local.getX(), local.getY(), false, advance.getX(), advance.getY());
             if (run.face.web()) {
                 facesUsed.add(face);
             }
@@ -1695,7 +1703,12 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             if (depth < MAX_DEPTH) {
                 depth++;
                 try {
-                    super.showType3Glyph(trm, font, code, displacement);
+                    // PDFBox folds the FontMatrix into the matrix it is given, in
+                    // place; hand it a clone so the trm below stays the plain
+                    // text rendering matrix (applying the FontMatrix again would
+                    // shrink the size a thousandfold and collapse the spread of
+                    // a multi-code-point glyph onto a single point).
+                    super.showType3Glyph(trm.clone(), font, code, displacement);
                 } finally {
                     depth--;
                 }
@@ -1733,7 +1746,11 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         }
         Point2D local = run.inverse.transform(new Point2D.Double(m.getTranslateX() - run.ox,
                 m.getTranslateY() - run.oy), null);
-        run.add(unicode, local.getX(), local.getY(), false, displacement.getX() * size);
+        AffineTransform glyphToSvg = new AffineTransform(out.toSvg);
+        glyphToSvg.concatenate(trm.createAffineTransform());
+        Point2D advance = run.inverse.deltaTransform(
+                glyphToSvg.deltaTransform(new Point2D.Double(displacement.getX(), displacement.getY()), null), null);
+        run.add(unicode, local.getX(), local.getY(), false, advance.getX(), advance.getY());
     }
 
     private void annotations(PDPage page) throws IOException {
