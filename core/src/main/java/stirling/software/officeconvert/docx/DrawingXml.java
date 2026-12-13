@@ -51,8 +51,9 @@ final class DrawingXml {
                 default -> sb.append("<wp:wrapNone/>");
             }
         }
-        sb.append("<wp:docPr id=\"").append(id).append("\" name=\"Picture ").append(id).append("\" descr=\"")
-                .append(String.join("&#10;", pic.description.lines().map(Xml::esc).toList())).append("\"/>")
+        sb.append("<wp:docPr id=\"").append(id).append("\" name=\"Picture ").append(id).append("\" descr=\"");
+        escapedLines(sb, pic.description);
+        sb.append("\"/>")
                 .append("<wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect=\"1\"/></wp:cNvGraphicFramePr>")
                 .append("<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">")
                 .append("<pic:pic><pic:nvPicPr><pic:cNvPr id=\"").append(id).append("\" name=\"")
@@ -77,6 +78,31 @@ final class DrawingXml {
                 .append("</a:graphicData></a:graphic>")
                 .append(floating ? "</wp:anchor>" : "</wp:inline>")
                 .append("</w:drawing></w:r>");
+    }
+
+    private static void escapedLines(StringBuilder sb, String text) {
+        int start = 0;
+        boolean first = true;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\n' || c == '\r') {
+                if (!first) {
+                    sb.append("&#10;");
+                }
+                Xml.text(sb, text.substring(start, i));
+                first = false;
+                if (c == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                start = i + 1;
+            }
+        }
+        if (start < text.length()) {
+            if (!first) {
+                sb.append("&#10;");
+            }
+            Xml.text(sb, text.substring(start));
+        }
     }
 
     void textBox(StringBuilder sb, Inline.TextBox t) {

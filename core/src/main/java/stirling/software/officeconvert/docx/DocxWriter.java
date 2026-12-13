@@ -55,6 +55,7 @@ public final class DocxWriter implements DocSink, Closeable {
     private HeaderFooterSet running;
     private final ColumnCarriers columnCarriers = new ColumnCarriers(this::writeBlock);
     private final StringBuilder footnotes = new StringBuilder();
+    private final StringBuilder blockXml = new StringBuilder(512);
 
     @Override
     public void footnote(int id, List<Paragraph> paragraphs) {
@@ -143,13 +144,13 @@ public final class DocxWriter implements DocSink, Closeable {
     }
 
     private void writeBlock(Block block) throws IOException {
-        StringBuilder sb = new StringBuilder(512);
+        blockXml.setLength(0);
         if (block instanceof Paragraph p) {
-            body.paragraph(sb, p, true);
+            body.paragraph(blockXml, p, true);
         } else if (block instanceof Table t) {
-            body.table(sb, t);
+            body.table(blockXml, t);
         }
-        out.write(sb.toString());
+        out.write(blockXml.toString());
     }
 
     @Override

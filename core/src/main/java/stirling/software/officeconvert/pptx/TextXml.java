@@ -145,7 +145,9 @@ final class TextXml {
         }
         RunStyle s = b.style();
         if (s.rgb() >= 0) {
-            sb.append("<a:buClr><a:srgbClr val=\"").append(Ooxml.hex(s.rgb())).append("\"/></a:buClr>");
+            sb.append("<a:buClr><a:srgbClr val=\"");
+            Ooxml.hex(sb, s.rgb());
+            sb.append("\"/></a:buClr>");
         }
         sb.append("<a:buSzPts val=\"").append(Math.clamp(Ooxml.centipoints(s.size()), 100, 400000)).append("\"/>");
         Marker m = b.marker();
@@ -313,7 +315,9 @@ final class TextXml {
         sb.append(" dirty=\"0\">");
         Ooxml.solidFill(sb, Math.max(0, s.rgb()), invisible ? 0f : 1f);
         if (s.highlight() >= 0 && !invisible) {
-            sb.append("<a:highlight><a:srgbClr val=\"").append(Ooxml.hex(s.highlight())).append("\"/></a:highlight>");
+            sb.append("<a:highlight><a:srgbClr val=\"");
+            Ooxml.hex(sb, s.highlight());
+            sb.append("\"/></a:highlight>");
         }
         if (s.font() != null) {
             String f = Ooxml.esc(s.font());

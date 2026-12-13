@@ -43,25 +43,75 @@ final class HtmlText {
     }
 
     static String pt(float v) {
+        StringBuilder sb = new StringBuilder();
+        pt(sb, v);
+        return sb.toString();
+    }
+
+    static void pt(StringBuilder sb, float v) {
+        number(sb, v);
+        sb.append("pt");
+    }
+
+    static void number(StringBuilder sb, float v) {
         float r = Math.round(v * 10) / 10f;
-        return (r == Math.rint(r) ? Long.toString((long) r) : Float.toString(r)) + "pt";
+        if (r == Math.rint(r)) {
+            sb.append((long) r);
+        } else {
+            sb.append(Float.toString(r));
+        }
     }
 
     static String ratio(float v) {
+        StringBuilder sb = new StringBuilder();
+        ratio(sb, v);
+        return sb.toString();
+    }
+
+    static void ratio(StringBuilder sb, float v) {
         float r = Math.round(v * 100) / 100f;
-        return r == Math.rint(r) ? Long.toString((long) r) : Float.toString(r);
+        if (r == Math.rint(r)) {
+            sb.append((long) r);
+        } else {
+            sb.append(Float.toString(r));
+        }
     }
 
     static String em(float size, float base) {
         return ratio(base > 0 ? size / base : 1f) + "em";
     }
 
+    static void em(StringBuilder sb, float size, float base) {
+        ratio(sb, base > 0 ? size / base : 1f);
+        sb.append("em");
+    }
+
     static String hex(int rgb) {
         return "#" + ColourHex.lower(rgb);
     }
 
+    static void hex(StringBuilder sb, int rgb) {
+        sb.append('#');
+        ColourHex.appendLower(sb, rgb);
+    }
+
     static String name(String font) {
-        return font == null ? "" : font.replaceAll("[\"'\\\\;{}<>]", "");
+        if (font == null) {
+            return "";
+        }
+        StringBuilder sb = null;
+        for (int i = 0; i < font.length(); i++) {
+            char c = font.charAt(i);
+            if (c == '"' || c == '\'' || c == '\\' || c == ';' || c == '{' || c == '}' || c == '<' || c == '>') {
+                if (sb == null) {
+                    sb = new StringBuilder(font.length());
+                    sb.append(font, 0, i);
+                }
+            } else if (sb != null) {
+                sb.append(c);
+            }
+        }
+        return sb == null ? font : sb.toString();
     }
 
     static String family(String font) {
@@ -105,11 +155,22 @@ final class HtmlText {
     /** What differs from {@code base}, for a span; bold, italic, lines and offsets are tags instead. */
     static String diff(RunStyle s, RunStyle base, boolean relative) {
         StringBuilder sb = new StringBuilder();
+        appendDiff(sb, s, base, relative);
+        return sb.toString();
+    }
+
+    static void appendDiff(StringBuilder sb, RunStyle s, RunStyle base, boolean relative) {
         if (s.font() != null && !s.font().equals(base.font())) {
             sb.append("font-family:").append(family(s.font())).append(';');
         }
         if (Math.abs(s.size() - base.size()) > 0.05f && s.vertAlign() == 0) {
-            sb.append("font-size:").append(relative ? em(s.size(), base.size()) : pt(s.size())).append(';');
+            sb.append("font-size:");
+            if (relative) {
+                em(sb, s.size(), base.size());
+            } else {
+                pt(sb, s.size());
+            }
+            sb.append(';');
         }
         if (!s.bold() && base.bold()) {
             sb.append("font-weight:normal;");
@@ -118,17 +179,22 @@ final class HtmlText {
             sb.append("font-style:normal;");
         }
         if ((s.rgb() & 0xFFFFFF) != (base.rgb() & 0xFFFFFF)) {
-            sb.append("color:").append(hex(s.rgb())).append(';');
+            sb.append("color:");
+            hex(sb, s.rgb());
+            sb.append(';');
         }
         if (s.highlight() >= 0) {
-            sb.append("background-color:").append(hex(s.highlight())).append(';');
+            sb.append("background-color:");
+            hex(sb, s.highlight());
+            sb.append(';');
         }
         if (s.smallCaps()) {
             sb.append("font-variant:small-caps;");
         }
         if (Math.abs(s.spacing()) >= 0.05f) {
-            sb.append("letter-spacing:").append(pt(s.spacing())).append(';');
+            sb.append("letter-spacing:");
+            pt(sb, s.spacing());
+            sb.append(';');
         }
-        return sb.toString();
     }
 }

@@ -22,6 +22,12 @@ class OutputHelpersTest {
             int rgb = i < COLOURS.length ? COLOURS[i] : random.nextInt();
             assertEquals(String.format("%06X", rgb & 0xFFFFFF), ColourHex.upper(rgb));
             assertEquals(String.format(Locale.ROOT, "#%06x", rgb & 0xFFFFFF), "#" + ColourHex.lower(rgb));
+            StringBuilder upper = new StringBuilder();
+            ColourHex.appendUpper(upper, rgb);
+            assertEquals(ColourHex.upper(rgb), upper.toString());
+            StringBuilder lower = new StringBuilder();
+            ColourHex.appendLower(lower, rgb);
+            assertEquals(ColourHex.lower(rgb), lower.toString());
         }
     }
 
@@ -39,6 +45,7 @@ class OutputHelpersTest {
             StringBuilder kept = new StringBuilder();
             XmlText.escapeKeepingTabs(kept, s);
             assertEquals(reference(s, true), kept.toString());
+            assertEquals(reference(s, true), XmlText.escapeKeepingTabs(s));
         }
     }
 

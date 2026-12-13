@@ -22,9 +22,11 @@ final class Xml {
     }
 
     static String esc(String s) {
-        StringBuilder sb = new StringBuilder(s.length() + 8);
-        text(sb, s);
-        return sb.toString();
+        return XmlText.escapeKeepingTabs(s);
+    }
+
+    static void hex(StringBuilder sb, int rgb) {
+        ColourHex.appendUpper(sb, rgb);
     }
 
     static int twips(float pt) {

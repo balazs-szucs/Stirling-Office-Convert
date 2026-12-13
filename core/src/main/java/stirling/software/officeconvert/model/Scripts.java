@@ -588,7 +588,10 @@ public final class Scripts {
             return new Languages(null, null, null);
         }
         if (western(text)) {
-            boolean letters = text.chars().anyMatch(Character::isLetter);
+            boolean letters = false;
+            for (int i = 0; i < text.length() && !letters; i++) {
+                letters = Character.isLetter(text.charAt(i));
+            }
             return new Languages(letters && profile != null && profile.latinScript() == Character.UnicodeScript.LATIN
                     ? profile.latin() : null, null, null);
         }

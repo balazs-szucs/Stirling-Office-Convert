@@ -2,6 +2,8 @@ package stirling.software.officeconvert.pptx;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
@@ -32,6 +34,8 @@ public final class PptxWriter implements SlideSink {
     private int expected;
     private int slides;
     private int mediaCount;
+    private final StringBuilder slideXml = new StringBuilder(4096);
+    private Writer entryWriter;
 
     public PptxWriter(OutputStream target) {
         this.zip = ZipParts.open(target);
@@ -74,8 +78,9 @@ public final class PptxWriter implements SlideSink {
     public void slide(Slide slide) throws IOException {
         slides++;
         SlideXml xml = new SlideXml(slide, this::slideOf, fonts, scripts);
-        String body = xml.xml(slide);
-        entry("ppt/slides/slide" + slides + ".xml", body);
+        slideXml.setLength(0);
+        xml.xml(slideXml, slide);
+        entry("ppt/slides/slide" + slides + ".xml", slideXml);
         entry("ppt/slides/_rels/slide" + slides + ".xml.rels", xml.rels().xml());
         for (SlideShape s : slide.shapes()) {
             if (s instanceof TextShape t && t.title()) {
@@ -132,6 +137,16 @@ public final class PptxWriter implements SlideSink {
 
     private void entry(String name, String content) throws IOException {
         entry(name, content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void entry(String name, CharSequence content) throws IOException {
+        if (entryWriter == null) {
+            entryWriter = new OutputStreamWriter(zip, StandardCharsets.UTF_8);
+        }
+        zip.putNextEntry(new ZipEntry(name));
+        entryWriter.append(content);
+        entryWriter.flush();
+        zip.closeEntry();
     }
 
     private void entry(String name, byte[] content) throws IOException {

@@ -22,9 +22,11 @@ final class Ooxml {
     }
 
     static String esc(String s) {
-        StringBuilder sb = new StringBuilder(s.length() + 8);
-        text(sb, s);
-        return sb.toString();
+        return XmlText.escapeKeepingTabs(s);
+    }
+
+    static void hex(StringBuilder sb, int rgb) {
+        ColourHex.appendUpper(sb, rgb);
     }
 
     static long emu(float pt) {
@@ -52,7 +54,9 @@ final class Ooxml {
     }
 
     static void solidFill(StringBuilder sb, int rgb) {
-        sb.append("<a:solidFill><a:srgbClr val=\"").append(hex(rgb)).append("\"/></a:solidFill>");
+        sb.append("<a:solidFill><a:srgbClr val=\"");
+        hex(sb, rgb);
+        sb.append("\"/></a:solidFill>");
     }
 
     static void solidFill(StringBuilder sb, int rgb, float alpha) {
@@ -60,7 +64,9 @@ final class Ooxml {
             solidFill(sb, rgb);
             return;
         }
-        sb.append("<a:solidFill><a:srgbClr val=\"").append(hex(rgb)).append("\"><a:alpha val=\"")
+        sb.append("<a:solidFill><a:srgbClr val=\"");
+        hex(sb, rgb);
+        sb.append("\"><a:alpha val=\"")
                 .append(Math.clamp(Math.round(alpha * 100000), 0, 100000)).append("\"/></a:srgbClr></a:solidFill>");
     }
 
@@ -96,7 +102,9 @@ final class Ooxml {
     }
 
     private static void solidColour(StringBuilder sb, int rgb, float alpha) {
-        sb.append("<a:srgbClr val=\"").append(hex(rgb)).append('"');
+        sb.append("<a:srgbClr val=\"");
+        hex(sb, rgb);
+        sb.append('"');
         if (alpha >= 0.995f) {
             sb.append("/>");
             return;

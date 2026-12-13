@@ -155,10 +155,14 @@ final class BodyXml {
             sb.append("<w:jc w:val=\"").append(jc).append("\"/>");
         }
         if (p.markStyle != null) {
-            StringBuilder rpr = new StringBuilder();
-            runs.runProps(rpr, p.markStyle, base);
-            if (!rpr.isEmpty()) {
-                sb.append("<w:rPr>").append(rpr).append("</w:rPr>");
+            int start = sb.length();
+            sb.append("<w:rPr>");
+            int props = sb.length();
+            runs.runProps(sb, p.markStyle, base);
+            if (sb.length() == props) {
+                sb.setLength(start);
+            } else {
+                sb.append("</w:rPr>");
             }
         }
         if (body && p.endsSection != null) {

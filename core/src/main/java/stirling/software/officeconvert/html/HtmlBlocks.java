@@ -65,7 +65,19 @@ final class HtmlBlocks {
     }
 
     static String styleClass(String id) {
-        return "s-" + id.replaceAll("[^A-Za-z0-9_-]", "");
+        StringBuilder sb = new StringBuilder(id.length() + 2);
+        appendStyleClass(sb, id);
+        return sb.toString();
+    }
+
+    static void appendStyleClass(StringBuilder sb, String id) {
+        sb.append("s-");
+        for (int i = 0; i < id.length(); i++) {
+            char c = id.charAt(i);
+            if (c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+                sb.append(c);
+            }
+        }
     }
 
     void paragraph(StringBuilder sb, Paragraph p, int section) throws IOException {
@@ -86,7 +98,14 @@ final class HtmlBlocks {
                 (below(in, p) ? after : before).add(in);
             }
         }
-        boolean atPageTop = before.stream().noneMatch(HtmlBlocks::takesRoom);
+        boolean pageTop = true;
+        for (Inline in : before) {
+            if (takesRoom(in)) {
+                pageTop = false;
+                break;
+            }
+        }
+        final boolean atPageTop = pageTop;
         List<Inline.Shape> shapes = section < 0 ? List.of()
                 : shapes(p).stream().filter(sh -> atPageTop || !fromPageTop(p, sh)).toList();
         int drawingSection = section;
@@ -100,18 +119,32 @@ final class HtmlBlocks {
             sb.append('"');
         }
         if (!"Normal".equals(p.style)) {
-            sb.append(" class=\"").append(styleClass(p.style)).append('"');
+            sb.append(" class=\"");
+            appendStyleClass(sb, p.style);
+            sb.append('"');
         }
         if (p.bidi) {
             sb.append(" dir=\"rtl\"");
         }
         boolean gaps = justified(p);
         Paragraph.TabStop rightTab = rightTab(p);
-        String css = paragraphCss(p, base(p).size()) + (columnBreak(p) ? "break-after:column;" : "")
-                + (shapes.isEmpty() ? "" : "position:relative;")
-                + (rightTab != null ? "display:flex;align-items:baseline;" : "");
-        if (!css.isEmpty()) {
-            sb.append(" style=\"").append(css).append('"');
+        int styleStart = sb.length();
+        sb.append(" style=\"");
+        int cssStart = sb.length();
+        paragraphCss(sb, p, base(p).size());
+        if (columnBreak(p)) {
+            sb.append("break-after:column;");
+        }
+        if (!shapes.isEmpty()) {
+            sb.append("position:relative;");
+        }
+        if (rightTab != null) {
+            sb.append("display:flex;align-items:baseline;");
+        }
+        if (sb.length() == cssStart) {
+            sb.setLength(styleStart);
+        } else {
+            sb.append('"');
         }
         sb.append('>');
         if (!shapes.isEmpty()) {
@@ -175,14 +208,13 @@ final class HtmlBlocks {
     }
 
     private static String tag(String style) {
-        if (style.matches("Heading[1-6]")) {
+        if (style.length() == 8 && style.startsWith("Heading") && style.charAt(7) >= '1' && style.charAt(7) <= '6') {
             return "h" + style.charAt(7);
         }
         return "Title".equals(style) ? "h1" : "p";
     }
 
-    private String paragraphCss(Paragraph p, float textSize) {
-        StringBuilder sb = new StringBuilder();
+    private void paragraphCss(StringBuilder sb, Paragraph p, float textSize) {
         if (p.align != Paragraph.Align.LEFT) {
             sb.append("text-align:").append(p.align.name().toLowerCase(java.util.Locale.ROOT)).append(';');
         }
@@ -193,23 +225,30 @@ final class HtmlBlocks {
         length(sb, "margin-bottom", p.spaceAfter);
         if (relative) {
             if (p.lineRule == Paragraph.LineRule.EXACT && p.lineHeight > 0 && textSize > 0) {
-                sb.append("line-height:").append(HtmlText.ratio(Math.clamp(p.lineHeight / textSize, 1f, 2f))).append(';');
+                sb.append("line-height:");
+                HtmlText.ratio(sb, Math.clamp(p.lineHeight / textSize, 1f, 2f));
+                sb.append(';');
             }
         } else if (p.lineRule != Paragraph.LineRule.AUTO && p.lineHeight > 0) {
-            sb.append(p.lineRule == Paragraph.LineRule.EXACT ? "line-height:" : "min-height:")
-                    .append(HtmlText.pt(p.lineHeight)).append(';');
+            sb.append(p.lineRule == Paragraph.LineRule.EXACT ? "line-height:" : "min-height:");
+            HtmlText.pt(sb, p.lineHeight);
+            sb.append(';');
         }
         if (p.shading >= 0) {
-            sb.append("background-color:").append(HtmlText.hex(p.shading)).append(';');
+            sb.append("background-color:");
+            HtmlText.hex(sb, p.shading);
+            sb.append(';');
         }
         if (p.borderBottom > 0) {
-            sb.append("border-bottom:").append(HtmlText.pt(p.borderBottom)).append(" solid ")
-                    .append(HtmlText.hex(p.borderBottomRgb)).append(';');
+            sb.append("border-bottom:");
+            HtmlText.pt(sb, p.borderBottom);
+            sb.append(" solid ");
+            HtmlText.hex(sb, p.borderBottomRgb);
+            sb.append(';');
         }
         if (p.pageBreakBefore) {
             sb.append("break-before:page;");
         }
-        return sb.toString();
     }
 
     private float indentRight(Paragraph p) {
@@ -222,7 +261,9 @@ final class HtmlBlocks {
 
     private static void length(StringBuilder sb, String name, float v) {
         if (Math.abs(v) >= 0.05f) {
-            sb.append(name).append(':').append(HtmlText.pt(v)).append(';');
+            sb.append(name).append(':');
+            HtmlText.pt(sb, v);
+            sb.append(';');
         }
     }
 
@@ -233,14 +274,18 @@ final class HtmlBlocks {
             Inline in = list.get(i);
             switch (in) {
                 case Inline.Text t -> {
-                    StringBuilder text = new StringBuilder(SymbolCodes.plain(t.text(), t.style() == null ? null : t.style().font()));
+                    String first = SymbolCodes.plain(t.text(), t.style() == null ? null : t.style().font());
+                    StringBuilder text = null;
                     while (i + 1 < list.size() && list.get(i + 1) instanceof Inline.Text n
                             && Objects.equals(n.style(), t.style()) && Objects.equals(n.link(), t.link())
                             && n.anchorPage() == t.anchorPage()) {
+                        if (text == null) {
+                            text = new StringBuilder(first);
+                        }
                         text.append(SymbolCodes.plain(n.text(), n.style() == null ? null : n.style().font()));
                         i++;
                     }
-                    run(sb, text.toString(), t.style(), base, Links.target(t));
+                    run(sb, text == null ? first : text.toString(), t.style(), base, Links.target(t));
                 }
                 case Inline.Tab tab -> {
                     lastTab = gaps ? -1 : sb.length();
@@ -253,10 +298,17 @@ final class HtmlBlocks {
                         image(sb, im.picture(), true);
                     }
                 }
-                case Inline.FootnoteRef ref -> sb.append("<sup><a class=\"footnote-ref\" href=\"#fn-").append(ref.id())
-                        .append("\" id=\"fnref-").append(ref.id()).append("\">").append(escaped(ref.marker()))
-                        .append("</a></sup>");
-                case Inline.FootnoteMark mark -> sb.append("<sup>").append(escaped(mark.marker())).append("</sup> ");
+                case Inline.FootnoteRef ref -> {
+                    sb.append("<sup><a class=\"footnote-ref\" href=\"#fn-").append(ref.id())
+                            .append("\" id=\"fnref-").append(ref.id()).append("\">");
+                    HtmlText.escape(sb, ref.marker() == null ? "" : ref.marker());
+                    sb.append("</a></sup>");
+                }
+                case Inline.FootnoteMark mark -> {
+                    sb.append("<sup>");
+                    HtmlText.escape(sb, mark.marker() == null ? "" : mark.marker());
+                    sb.append("</sup> ");
+                }
                 default -> { }
             }
         }
@@ -328,33 +380,64 @@ final class HtmlBlocks {
         }
         float w = right - left;
         float h = bottom - top;
-        sb.append("<svg class=\"drawing\" aria-hidden=\"true\" viewBox=\"0 0 ").append(num(w)).append(' ').append(num(h))
-                .append("\" style=\"left:").append(MARK).append('X').append(section).append(':').append(left).append(':')
+        sb.append("<svg class=\"drawing\" aria-hidden=\"true\" viewBox=\"0 0 ");
+        appendNum(sb, w);
+        sb.append(' ');
+        appendNum(sb, h);
+        sb.append("\" style=\"left:").append(MARK).append('X').append(section).append(':').append(left).append(':')
                 .append(p.indentLeft).append(MARK).append(";top:");
         if (paged) {
             sb.append(MARK).append('Y').append(section).append(':').append(top - Math.max(0, p.spaceBefore)).append(MARK);
         } else {
-            sb.append(HtmlText.pt(top));
+            HtmlText.pt(sb, top);
         }
-        sb.append(";width:")
-                .append(HtmlText.pt(w)).append(";height:").append(HtmlText.pt(h)).append("\">");
+        sb.append(";width:");
+        HtmlText.pt(sb, w);
+        sb.append(";height:");
+        HtmlText.pt(sb, h);
+        sb.append("\">");
         for (Inline.Shape s : shapes) {
             float x = s.x() - left;
             float y = (paged ? s.y() : top(p, s)) - top;
             if (s.ellipse()) {
-                sb.append("<ellipse cx=\"").append(num(x + s.width() / 2)).append("\" cy=\"").append(num(y + s.height() / 2))
-                        .append("\" rx=\"").append(num(s.width() / 2)).append("\" ry=\"").append(num(s.height() / 2)).append('"');
+                sb.append("<ellipse cx=\"");
+                appendNum(sb, x + s.width() / 2);
+                sb.append("\" cy=\"");
+                appendNum(sb, y + s.height() / 2);
+                sb.append("\" rx=\"");
+                appendNum(sb, s.width() / 2);
+                sb.append("\" ry=\"");
+                appendNum(sb, s.height() / 2);
+                sb.append('"');
             } else {
-                sb.append("<rect x=\"").append(num(x)).append("\" y=\"").append(num(y)).append("\" width=\"")
-                        .append(num(s.width())).append("\" height=\"").append(num(s.height())).append('"');
+                sb.append("<rect x=\"");
+                appendNum(sb, x);
+                sb.append("\" y=\"");
+                appendNum(sb, y);
+                sb.append("\" width=\"");
+                appendNum(sb, s.width());
+                sb.append("\" height=\"");
+                appendNum(sb, s.height());
+                sb.append('"');
                 if (s.rounded()) {
-                    sb.append(" rx=\"").append(num(Math.min(6, Math.min(s.width(), s.height()) / 2))).append('"');
+                    sb.append(" rx=\"");
+                    appendNum(sb, Math.min(6, Math.min(s.width(), s.height()) / 2));
+                    sb.append('"');
                 }
             }
-            sb.append(" fill=\"").append(s.rgb() >= 0 ? HtmlText.hex(s.rgb()) : "none").append('"');
+            sb.append(" fill=\"");
+            if (s.rgb() >= 0) {
+                HtmlText.hex(sb, s.rgb());
+            } else {
+                sb.append("none");
+            }
+            sb.append('"');
             if (s.lineRgb() >= 0 && s.lineWidth() > 0) {
-                sb.append(" stroke=\"").append(HtmlText.hex(s.lineRgb())).append("\" stroke-width=\"").append(num(s.lineWidth()))
-                        .append('"');
+                sb.append(" stroke=\"");
+                HtmlText.hex(sb, s.lineRgb());
+                sb.append("\" stroke-width=\"");
+                appendNum(sb, s.lineWidth());
+                sb.append('"');
             }
             sb.append("/>");
         }
@@ -365,55 +448,91 @@ final class HtmlBlocks {
         return s.fromParagraph() ? s.y() - Math.max(0, p.spaceBefore) : s.y() - p.sourceTop;
     }
 
-    private static String num(float v) {
-        String pt = HtmlText.pt(v);
-        return pt.substring(0, pt.length() - 2);
-    }
-
-    private static String escaped(String s) {
-        StringBuilder sb = new StringBuilder();
-        HtmlText.escape(sb, s == null ? "" : s);
-        return sb.toString();
+    private static void appendNum(StringBuilder sb, float v) {
+        HtmlText.number(sb, v);
     }
 
     private void run(StringBuilder sb, String text, RunStyle s, RunStyle base, String href) {
         if (text.isEmpty()) {
             return;
         }
-        List<String> close = new ArrayList<>();
-        if (href != null) {
+        boolean link = href != null;
+        boolean styled = false;
+        boolean bold = false;
+        boolean italic = false;
+        boolean underline = false;
+        boolean strike = false;
+        boolean sup = false;
+        boolean sub = false;
+        if (link) {
             sb.append("<a href=\"");
             HtmlText.escape(sb, href);
             sb.append("\">");
-            close.add("</a>");
         }
         if (s != null) {
-            String css = HtmlText.diff(s, base, relative);
-            if (!css.isEmpty()) {
-                sb.append("<span style=\"").append(css).append("\">");
-                close.add("</span>");
+            int spanStart = sb.length();
+            sb.append("<span style=\"");
+            int cssStart = sb.length();
+            HtmlText.appendDiff(sb, s, base, relative);
+            if (sb.length() == cssStart) {
+                sb.setLength(spanStart);
+            } else {
+                sb.append("\">");
+                styled = true;
             }
-            open(sb, close, s.bold() && !base.bold(), "b");
-            open(sb, close, s.italic() && !base.italic(), "i");
-            open(sb, close, s.underline() && href == null, "u");
-            open(sb, close, s.strike(), "s");
-            open(sb, close, s.vertAlign() > 0, "sup");
-            open(sb, close, s.vertAlign() < 0, "sub");
+            bold = s.bold() && !base.bold();
+            if (bold) {
+                sb.append("<b>");
+            }
+            italic = s.italic() && !base.italic();
+            if (italic) {
+                sb.append("<i>");
+            }
+            underline = s.underline() && href == null;
+            if (underline) {
+                sb.append("<u>");
+            }
+            strike = s.strike();
+            if (strike) {
+                sb.append("<s>");
+            }
+            sup = s.vertAlign() > 0;
+            if (sup) {
+                sb.append("<sup>");
+            }
+            sub = s.vertAlign() < 0;
+            if (sub) {
+                sb.append("<sub>");
+            }
         }
         if (fonts != null) {
             RunStyle look = s != null ? s : base;
             fonts.use(look.font() != null ? look.font() : base.font(), look.bold(), look.italic(), text);
         }
         HtmlText.escape(sb, text);
-        for (int i = close.size() - 1; i >= 0; i--) {
-            sb.append(close.get(i));
+        if (sub) {
+            sb.append("</sub>");
         }
-    }
-
-    private static void open(StringBuilder sb, List<String> close, boolean on, String tag) {
-        if (on) {
-            sb.append('<').append(tag).append('>');
-            close.add("</" + tag + ">");
+        if (sup) {
+            sb.append("</sup>");
+        }
+        if (strike) {
+            sb.append("</s>");
+        }
+        if (underline) {
+            sb.append("</u>");
+        }
+        if (italic) {
+            sb.append("</i>");
+        }
+        if (bold) {
+            sb.append("</b>");
+        }
+        if (styled) {
+            sb.append("</span>");
+        }
+        if (link) {
+            sb.append("</a>");
         }
     }
 
@@ -450,19 +569,28 @@ final class HtmlBlocks {
                 sb.append("</p>\n");
             } else if (in instanceof Inline.TextBox box && hasText(box.paragraphs())) {
                 sb.append("<div class=\"box\"");
-                StringBuilder css = new StringBuilder();
+                int styleStart = sb.length();
+                sb.append(" style=\"");
+                int cssStart = sb.length();
                 if (box.fillRgb() >= 0) {
-                    css.append("background-color:").append(HtmlText.hex(box.fillRgb())).append(';');
+                    sb.append("background-color:");
+                    HtmlText.hex(sb, box.fillRgb());
+                    sb.append(';');
                 }
                 if (box.lineRgb() >= 0 && box.lineWidth() > 0) {
-                    css.append("border:").append(HtmlText.pt(box.lineWidth())).append(" solid ")
-                            .append(HtmlText.hex(box.lineRgb())).append(';');
+                    sb.append("border:");
+                    HtmlText.pt(sb, box.lineWidth());
+                    sb.append(" solid ");
+                    HtmlText.hex(sb, box.lineRgb());
+                    sb.append(';');
                 }
                 if (box.rounded()) {
-                    css.append("border-radius:6pt;");
+                    sb.append("border-radius:6pt;");
                 }
-                if (!css.isEmpty()) {
-                    sb.append(" style=\"").append(css).append('"');
+                if (sb.length() == cssStart) {
+                    sb.setLength(styleStart);
+                } else {
+                    sb.append('"');
                 }
                 sb.append(">\n");
                 for (Paragraph bp : box.paragraphs()) {
@@ -478,10 +606,24 @@ final class HtmlBlocks {
         if (text.isEmpty()) {
             return;
         }
-        int lines = (int) text.lines().count();
+        int lines = 1;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\n' || c == '\r') {
+                lines++;
+                if (c == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n') {
+                    i++;
+                }
+            }
+        }
         float size = Math.max(4, Math.min(14, pic.height / Math.max(1, lines) / 1.15f));
-        sb.append("<span class=\"picture-text\" aria-hidden=\"true\" style=\"width:").append(HtmlText.pt(pic.width))
-                .append(";height:").append(HtmlText.pt(pic.height)).append(";font-size:").append(HtmlText.pt(size)).append("\">");
+        sb.append("<span class=\"picture-text\" aria-hidden=\"true\" style=\"width:");
+        HtmlText.pt(sb, pic.width);
+        sb.append(";height:");
+        HtmlText.pt(sb, pic.height);
+        sb.append(";font-size:");
+        HtmlText.pt(sb, size);
+        sb.append("\">");
         HtmlText.escape(sb, text);
         sb.append("</span>");
     }
@@ -508,9 +650,13 @@ final class HtmlBlocks {
         }
         sb.append("<img src=\"").append(uri).append("\" alt=\"");
         HtmlText.escape(sb, pic.description == null ? "" : pic.description);
-        sb.append("\" style=\"width:").append(HtmlText.pt(pic.width)).append(";height:").append(HtmlText.pt(pic.height));
+        sb.append("\" style=\"width:");
+        HtmlText.pt(sb, pic.width);
+        sb.append(";height:");
+        HtmlText.pt(sb, pic.height);
         if (inline && Math.abs(pic.baselineShift) >= 0.5f) {
-            sb.append(";vertical-align:").append(HtmlText.pt(-pic.baselineShift));
+            sb.append(";vertical-align:");
+            HtmlText.pt(sb, -pic.baselineShift);
         }
         sb.append("\">");
     }
@@ -524,21 +670,27 @@ final class HtmlBlocks {
         if (t.rightToLeft) {
             sb.append(" dir=\"rtl\"");
         }
-        sb.append(" style=\"width:").append(HtmlText.pt(width)).append(';');
+        sb.append(" style=\"width:");
+        HtmlText.pt(sb, width);
+        sb.append(';');
         length(sb, "margin-left", t.indent);
         if (t.pageBreakBefore) {
             sb.append("break-before:page;");
         }
         sb.append("\"><colgroup>");
         for (float w : t.columnWidths) {
-            sb.append("<col style=\"width:").append(HtmlText.pt(w)).append("\">");
+            sb.append("<col style=\"width:");
+            HtmlText.pt(sb, w);
+            sb.append("\">");
         }
         sb.append("</colgroup>\n");
         for (int r = 0; r < t.rows.size(); r++) {
             Table.Row row = t.rows.get(r);
             sb.append("<tr");
             if (row.height > 0) {
-                sb.append(" style=\"height:").append(HtmlText.pt(row.height)).append('"');
+                sb.append(" style=\"height:");
+                HtmlText.pt(sb, row.height);
+                sb.append('"');
             }
             sb.append('>');
             int col = 0;
@@ -569,13 +721,18 @@ final class HtmlBlocks {
         border(sb, "left", cell.left);
         border(sb, "right", cell.right);
         if (cell.shading >= 0) {
-            sb.append("background-color:").append(HtmlText.hex(cell.shading)).append(';');
+            sb.append("background-color:");
+            HtmlText.hex(sb, cell.shading);
+            sb.append(';');
         }
         if (cell.vAlign != Table.VAlign.TOP) {
             sb.append("vertical-align:").append(cell.vAlign == Table.VAlign.CENTER ? "middle" : "bottom").append(';');
         }
-        sb.append("padding:0 ").append(HtmlText.pt(t.cellMarginRight)).append(" 0 ").append(HtmlText.pt(t.cellMarginLeft))
-                .append("\">");
+        sb.append("padding:0 ");
+        HtmlText.pt(sb, t.cellMarginRight);
+        sb.append(" 0 ");
+        HtmlText.pt(sb, t.cellMarginLeft);
+        sb.append("\">");
         float was = cellRoom;
         cellRoom = room(t, col, cell);
         try {
@@ -605,8 +762,11 @@ final class HtmlBlocks {
 
     private static void border(StringBuilder sb, String side, Table.Border b) {
         if (b != null && b.visible()) {
-            sb.append("border-").append(side).append(':').append(HtmlText.pt(b.width())).append(" solid ")
-                    .append(HtmlText.hex(b.rgb())).append(';');
+            sb.append("border-").append(side).append(':');
+            HtmlText.pt(sb, b.width());
+            sb.append(" solid ");
+            HtmlText.hex(sb, b.rgb());
+            sb.append(';');
         }
     }
 }

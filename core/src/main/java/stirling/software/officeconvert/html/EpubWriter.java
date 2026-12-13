@@ -81,6 +81,7 @@ public final class EpubWriter implements DocSink, Closeable {
     private final MediaStore media;
     private final HtmlBlocks blocks;
     private final SpillBuffer body = new SpillBuffer();
+    private final StringBuilder blockXml = new StringBuilder(512);
     private final Map<Integer, List<Paragraph>> notes = new TreeMap<>();
     private final Map<String, Media> pictures = new HashMap<>();
     private final Map<String, String> byRef = new HashMap<>();
@@ -154,7 +155,8 @@ public final class EpubWriter implements DocSink, Closeable {
     @Override
     public void block(Block block) throws IOException {
         start();
-        StringBuilder sb = new StringBuilder(512);
+        blockXml.setLength(0);
+        StringBuilder sb = blockXml;
         if (block instanceof Paragraph p) {
             blocks.paragraph(sb, p);
             if (!p.inlines.isEmpty()) {
@@ -170,8 +172,14 @@ public final class EpubWriter implements DocSink, Closeable {
             blocks.table(sb, (Table) block);
         }
         String html = xhtml(sb.toString());
-        Matcher h = HEADING.matcher(html);
-        int level = h.find() ? Integer.parseInt(h.group(1)) : 0;
+        Matcher h = null;
+        int level = 0;
+        if (looksLikeHeading(html)) {
+            h = HEADING.matcher(html);
+            if (h.find()) {
+                level = Integer.parseInt(h.group(1));
+            }
+        }
         if (chapters.isEmpty()) {
             chapters.add(new Chapter(chapterFile(1), null));
         } else if (options.chapters() && level == 1 && chapterChars > 0 || chapterChars > CHAPTER_CHARS) {
@@ -197,14 +205,55 @@ public final class EpubWriter implements DocSink, Closeable {
                 }
             }
         }
-        Matcher ids = ID.matcher(html);
-        while (ids.find()) {
-            idFile.putIfAbsent(ids.group(1), file);
+        if (html.indexOf("id=\"") >= 0) {
+            Matcher ids = ID.matcher(html);
+            while (ids.find()) {
+                idFile.putIfAbsent(ids.group(1), file);
+            }
         }
-        html = LOCAL_LINK.matcher(html).replaceAll(m -> Matcher.quoteReplacement(
-                "href=\"\0A" + m.group(1) + "\0\""));
+        html = localLinks(html);
         body.append(html);
         chapterChars += html.length();
+    }
+
+    private static boolean looksLikeHeading(String html) {
+        int i = 0;
+        while (i < html.length()) {
+            char c = html.charAt(i);
+            if (c != ' ' && c != '\t' && c != '\n' && c != '\u000B' && c != '\f' && c != '\r') {
+                break;
+            }
+            i++;
+        }
+        return i + 2 < html.length() && html.charAt(i) == '<' && html.charAt(i + 1) == 'h'
+                && html.charAt(i + 2) >= '1' && html.charAt(i + 2) <= '6';
+    }
+
+    private static String localLinks(String html) {
+        if (html.indexOf("href=\"#") < 0) {
+            return html;
+        }
+        Matcher m = LOCAL_LINK.matcher(html);
+        return m.find()
+                ? m.replaceAll(x -> Matcher.quoteReplacement("href=\"\0A" + x.group(1) + "\0\""))
+                : html;
+    }
+
+    private static String withoutNotXml(String html) {
+        for (int i = 0; i < html.length(); i++) {
+            char c = html.charAt(i);
+            if (c >= 0x01 && c <= 0x08 || c == 0x0B || c == 0x0C || c >= 0x0E && c <= 0x1F
+                    || c == 0xFFFE || c == 0xFFFF) {
+                return NOT_XML.matcher(html).replaceAll("");
+            }
+        }
+        return html;
+    }
+
+    private static boolean hasVoidTag(String html) {
+        return html.indexOf("<br") >= 0 || html.indexOf("<img") >= 0 || html.indexOf("<hr") >= 0
+                || html.indexOf("<col") >= 0 || html.indexOf("<wbr") >= 0 || html.indexOf("<input") >= 0
+                || html.indexOf("<source") >= 0;
     }
 
     private void script(int c) {
@@ -329,8 +378,7 @@ public final class EpubWriter implements DocSink, Closeable {
             for (Paragraph p : n.getValue()) {
                 blocks.paragraph(inner, p);
             }
-            sb.append(LOCAL_LINK.matcher(xhtml(inner.toString())).replaceAll(m -> Matcher.quoteReplacement(
-                    "href=\"\0A" + m.group(1) + "\0\""))).append("</aside>\n");
+            sb.append(localLinks(xhtml(inner.toString()))).append("</aside>\n");
         }
         sb.append("</section>\n</body>\n</html>\n");
         String text = sb.toString();
@@ -361,16 +409,33 @@ public final class EpubWriter implements DocSink, Closeable {
     }
 
     private String xhtml(String html) throws IOException {
-        String s = NOT_XML.matcher(html).replaceAll("");
-        Matcher m = DATA_PICTURE.matcher(s);
-        StringBuilder out = new StringBuilder(s.length());
-        while (m.find()) {
-            String file = picture(m.group(1), m.group(2));
-            m.appendReplacement(out, Matcher.quoteReplacement(file == null ? "src=\"\"" : "src=\"../" + file + "\""));
+        String s = withoutNotXml(html);
+        String joined;
+        if (s.indexOf("src=\"data:") < 0) {
+            joined = s;
+        } else {
+            Matcher m = DATA_PICTURE.matcher(s);
+            if (!m.find()) {
+                joined = s;
+            } else {
+                StringBuilder out = new StringBuilder(s.length());
+                do {
+                    String file = picture(m.group(1), m.group(2));
+                    m.appendReplacement(out,
+                            Matcher.quoteReplacement(file == null ? "src=\"\"" : "src=\"../" + file + "\""));
+                } while (m.find());
+                m.appendTail(out);
+                joined = out.toString();
+            }
         }
-        m.appendTail(out);
-        return VOID.matcher(out).replaceAll(v -> Matcher.quoteReplacement(
-                "<" + v.group(1) + (v.group(2) == null ? "" : v.group(2)) + "/>"));
+        if (!hasVoidTag(joined)) {
+            return joined;
+        }
+        Matcher v = VOID.matcher(joined);
+        return v.find()
+                ? v.replaceAll(x -> Matcher.quoteReplacement(
+                        "<" + x.group(1) + (x.group(2) == null ? "" : x.group(2)) + "/>"))
+                : joined;
     }
 
     private String pictureFile(Picture.MediaRef ref) throws IOException {
@@ -470,8 +535,9 @@ public final class EpubWriter implements DocSink, Closeable {
                 .append(".page-break{page-break-after:always}\n");
         for (StyleSheet.Style s : styles.all()) {
             if (!"Normal".equals(s.id())) {
-                sb.append('.').append(HtmlBlocks.styleClass(s.id())).append('{').append(HtmlText.css(s.run(), base))
-                        .append("}\n");
+                sb.append('.');
+                HtmlBlocks.appendStyleClass(sb, s.id());
+                sb.append('{').append(HtmlText.css(s.run(), base)).append("}\n");
             }
         }
         return sb.toString();

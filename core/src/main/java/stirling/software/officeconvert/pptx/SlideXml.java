@@ -27,7 +27,13 @@ final class SlideXml {
     private int nextId = 2;
 
     SlideXml(Slide slide, TextXml.Links links, Map<String, Integer> fonts, Scripts.Profile scripts) {
-        boolean titled = slide.shapes().stream().anyMatch(s -> s instanceof TextShape t && t.title());
+        boolean titled = false;
+        for (SlideShape s : slide.shapes()) {
+            if (s instanceof TextShape t && t.title()) {
+                titled = true;
+                break;
+            }
+        }
         this.rels = new SlideRels(titled ? TITLE_LAYOUT : BLANK_LAYOUT);
         this.text = new TextXml(rels, links, fonts, scripts);
         this.tables = new TableXml(text);
@@ -37,8 +43,7 @@ final class SlideXml {
         return rels;
     }
 
-    String xml(Slide slide) {
-        StringBuilder sb = new StringBuilder(8192);
+    void xml(StringBuilder sb, Slide slide) {
         sb.append(Ooxml.HEADER).append("<p:sld").append(Ooxml.NAMESPACES).append("><p:cSld>");
         if (slide.background() >= 0) {
             sb.append("<p:bg><p:bgPr>");
@@ -59,7 +64,6 @@ final class SlideXml {
             }
         }
         sb.append("</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>");
-        return sb.toString();
     }
 
     private static void xfrm(StringBuilder sb, Frame f, boolean flipH) {
@@ -106,7 +110,9 @@ final class SlideXml {
         Picture pic = p.picture();
         int id = nextId++;
         sb.append("<p:pic><p:nvPicPr><p:cNvPr id=\"").append(id).append("\" name=\"Picture ").append(id - 1)
-                .append("\" descr=\"").append(String.join("&#10;", pic.description.lines().map(Ooxml::esc).toList())).append("\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/>")
+                .append("\" descr=\"");
+        escapedLines(sb, pic.description);
+        sb.append("\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/>")
                 .append("</p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"")
                 .append(rels.image(pic.media.name())).append("\"/>");
         if (pic.cropLeft > 0 || pic.cropTop > 0 || pic.cropRight > 0 || pic.cropBottom > 0) {
@@ -117,6 +123,31 @@ final class SlideXml {
         sb.append("<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>");
         xfrm(sb, p.frame(), pic.flipH);
         sb.append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>");
+    }
+
+    private static void escapedLines(StringBuilder sb, String text) {
+        int start = 0;
+        boolean first = true;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\n' || c == '\r') {
+                if (!first) {
+                    sb.append("&#10;");
+                }
+                Ooxml.text(sb, text.substring(start, i));
+                first = false;
+                if (c == '\r' && i + 1 < text.length() && text.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                start = i + 1;
+            }
+        }
+        if (start < text.length()) {
+            if (!first) {
+                sb.append("&#10;");
+            }
+            Ooxml.text(sb, text.substring(start));
+        }
     }
 
     private static void geometry(StringBuilder sb, Frame f, float radius) {

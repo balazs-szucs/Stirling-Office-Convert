@@ -114,14 +114,18 @@ final class RunXml {
         if (style == null) {
             return;
         }
-        StringBuilder r = new StringBuilder();
-        runProps(r, style, base, text);
+        int start = sb.length();
+        sb.append("<w:rPr>");
+        int props = sb.length();
+        runProps(sb, style, base, text);
         if (rtl) {
-            r.append("<w:rtl/>");
+            sb.append("<w:rtl/>");
         }
-        language(r, text);
-        if (!r.isEmpty()) {
-            sb.append("<w:rPr>").append(r).append("</w:rPr>");
+        language(sb, text);
+        if (sb.length() == props) {
+            sb.setLength(start);
+        } else {
+            sb.append("</w:rPr>");
         }
     }
 
@@ -181,7 +185,9 @@ final class RunXml {
             sb.append("<w:strike/>");
         }
         if ((s.rgb() & 0xFFFFFF) != (base.rgb() & 0xFFFFFF)) {
-            sb.append("<w:color w:val=\"").append(Xml.hex(s.rgb())).append("\"/>");
+            sb.append("<w:color w:val=\"");
+            Xml.hex(sb, s.rgb());
+            sb.append("\"/>");
         }
         if (Math.abs(s.spacing() - base.spacing()) >= 0.05f) {
             sb.append("<w:spacing w:val=\"").append(Xml.twips(s.spacing())).append("\"/>");
@@ -197,10 +203,14 @@ final class RunXml {
             sb.append("<w:u w:val=\"single\"/>");
         }
         if (s.border() >= 0) {
-            sb.append("<w:bdr w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"").append(Xml.hex(s.border())).append("\"/>");
+            sb.append("<w:bdr w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"");
+            Xml.hex(sb, s.border());
+            sb.append("\"/>");
         }
         if (s.highlight() >= 0) {
-            sb.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"").append(Xml.hex(s.highlight())).append("\"/>");
+            sb.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"");
+            Xml.hex(sb, s.highlight());
+            sb.append("\"/>");
         }
         if (s.vertAlign() != 0) {
             sb.append("<w:vertAlign w:val=\"").append(s.vertAlign() > 0 ? "superscript" : "subscript").append("\"/>");

@@ -23,4 +23,18 @@ public final class ColourHex {
         }
         return new String(out);
     }
+
+    public static void appendUpper(StringBuilder sb, int rgb) {
+        appendDigits(sb, rgb, UPPER);
+    }
+
+    public static void appendLower(StringBuilder sb, int rgb) {
+        appendDigits(sb, rgb, LOWER);
+    }
+
+    private static void appendDigits(StringBuilder sb, int rgb, char[] alphabet) {
+        for (int shift = 20; shift >= 0; shift -= 4) {
+            sb.append(alphabet[rgb >>> shift & 0xF]);
+        }
+    }
 }
