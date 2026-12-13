@@ -45,7 +45,11 @@ final class ChartReader {
             return null;
         }
         Relationship r = pkg.relationship(part, ref.attr("r:id"));
-        String key = r == null || r.part() == null ? null : r.part();
+        if (r == null) {
+            pkg.job.warn("A chart could not be read: its relationship could not be found");
+            return null;
+        }
+        String key = r.part() == null ? null : r.part();
         List<Chart> known = key == null ? null : pkg.charts.get(key);
         if (known != null) {
             return known.isEmpty() ? null : known.get(0);

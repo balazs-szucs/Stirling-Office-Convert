@@ -128,6 +128,11 @@ final class ContentReader {
                     block(k, out, layer);
                 }
             }
+            case "w:altChunk" -> {
+                if (pkg != null) {
+                    pkg.leftOut("An embedded document (altChunk) was not shown");
+                }
+            }
             default -> {
             }
         }
