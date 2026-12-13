@@ -261,6 +261,23 @@ time, or a fixed time in epoch seconds from the system property `stirling.office
 byte-reproducible output. The `SOURCE_DATE_EPOCH` environment variable is deliberately not read, so a server that
 inherits it from its build image does not date every document with the build time.
 
+### Checking PDF signatures
+
+`stirling.software.officeconvert.signatures.PdfSignatureCheck.check(Path)` (or `check(byte[])` for bytes already in
+hand) reports, for every signature dictionary in a PDF, whether its `/ByteRange` is well formed and covers exactly
+the `/Contents` string, whether the digest over the byte-range segments matches the CMS digest
+(`adbe.pkcs7.detached`, `adbe.pkcs7.sha1` and `ETSI.CAdES.detached` are understood), whether the CMS signature
+verifies with the embedded signer certificate's key, and that certificate's subject. It needs no extra dependency
+(BouncyCastle is not required) and reads the file exactly as stored, so a document that only opens after repair
+cannot be checked.
+
+That is internal consistency only. No certificate chain is built, revocation is not consulted, the signer
+certificate's validity period is not evaluated and `/DocMDP` permission transforms are not interpreted, so a
+passing report is never a trust verdict; every limit that applies is listed in the report's `notes`. The
+converters still leave signed documents unchanged (see the line-art and optimizer warnings below); this check is
+for callers who need to know how a signed document stands.
+
+
 ### Pictures
 
 `Pictures.COMPACT`, the default, keeps pictures at 220 ppi or more at their printed size (Word's own default)
@@ -1080,6 +1097,10 @@ further; the JDK default is 240 MB.
 
 ### Unreleased
 
+- `PdfSignatureCheck` reports how far a signed PDF's signatures check out from the file bytes alone: byte-range
+  shape and coverage of `/Contents`, digest match against the CMS blob, CMS signature verification with the
+  embedded signer key, and the signer certificate's subject. It builds no trust chain and consults no revocation
+  source, and says so in every report. See "Checking PDF signatures" under Library use.
 - A sheet per table (`Sheets.TABLE`) and every CSV now leave out grids that read as page furniture: running headers
   and footers, letterheads and title blocks, chart and map labels, prose set in columns. This is on by default
   (`PdfToXlsx.TableFilter.BALANCED`), so the same PDF gives fewer tables than before, and the odd small real table is
