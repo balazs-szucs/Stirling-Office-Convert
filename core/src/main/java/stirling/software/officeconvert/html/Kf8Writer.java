@@ -50,6 +50,8 @@ final class Kf8Writer {
 
     private static final Pattern CREATOR = Pattern.compile("<dc:creator>(.*?)</dc:creator>", Pattern.DOTALL);
 
+    private static final Pattern IDENTIFIER = Pattern.compile("<dc:identifier id=\"uid\">(.*?)</dc:identifier>", Pattern.DOTALL);
+
     private static final Pattern START_TAG = Pattern.compile("<([A-Za-z][A-Za-z0-9:-]*)(\\s[^<>]*?)?(/?)>");
 
     private static final Pattern HREF = Pattern.compile("href=\"([^\"]*)\"");
@@ -82,6 +84,7 @@ final class Kf8Writer {
     private String language = "und";
     private boolean rightToLeft;
     private String author;
+    private String bookId;
     private int aid;
 
     private Kf8Writer() {}
@@ -108,6 +111,14 @@ final class Kf8Writer {
         Matcher c = CREATOR.matcher(opf);
         if (c.find()) {
             author = unescape(c.group(1)).strip();
+        }
+        Matcher id = IDENTIFIER.matcher(opf);
+        if (id.find()) {
+            String uid = unescape(id.group(1)).strip();
+            bookId = uid.regionMatches(true, 0, "urn:uuid:", 0, 9) ? uid.substring(9) : uid;
+            if (bookId.isEmpty()) {
+                bookId = null;
+            }
         }
         Map<String, String> hrefs = new HashMap<>();
         Matcher items = ITEM.matcher(opf);
@@ -657,6 +668,12 @@ final class Kf8Writer {
             count += exth(body, 100, author.getBytes(StandardCharsets.UTF_8));
         }
         count += exth(body, 503, title.getBytes(StandardCharsets.UTF_8));
+        // The ASIN slot (113) carries the book identifier as a bare UUID, the way
+        // calibre writes its book UUID there. Without it the AZW3 loses the
+        // identifier its EPUB twin declares as dc:identifier id="uid".
+        if (bookId != null && !bookId.isEmpty()) {
+            count += exth(body, 113, bookId.getBytes(StandardCharsets.UTF_8));
+        }
         if (startOffset >= 0) {
             count += exth(body, 116, u32(startOffset));
         }

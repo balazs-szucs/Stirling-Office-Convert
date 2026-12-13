@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -16,6 +17,10 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -106,6 +111,27 @@ class PdfToAzw3Test {
     private static Map<Integer, String> exth() {
         Map<Integer, String> out = new HashMap<>();
         exthBytes().forEach((type, value) -> out.put(type, new String(value, StandardCharsets.UTF_8)));
+        return out;
+    }
+
+    private static Map<Integer, byte[]> exthBytes(byte[] azw3) {
+        int n = u16(azw3, 76);
+        int from = (int) u32(azw3, 78);
+        int to = n > 1 ? (int) u32(azw3, 78 + 8) : azw3.length;
+        byte[] r0 = Arrays.copyOfRange(azw3, from, to);
+        int at = 16 + (int) u32(r0, 20);
+        assertEquals("EXTH", new String(r0, at, 4, StandardCharsets.US_ASCII));
+        Map<Integer, byte[]> out = new HashMap<>();
+        long count = u32(r0, at + 8);
+        int p = at + 12;
+        for (int i = 0; i < count; i++) {
+            int type = (int) u32(r0, p);
+            int size = (int) u32(r0, p + 4);
+            byte[] value = new byte[size - 8];
+            System.arraycopy(r0, p + 8, value, 0, value.length);
+            out.put(type, value);
+            p += size;
+        }
         return out;
     }
 
@@ -313,5 +339,40 @@ class PdfToAzw3Test {
         byte[] r0 = records.get(0);
         byte[] first = records.get((int) u32(r0, 108));
         assertTrue((first[0] & 0xFF) == 0x89 && first[1] == 'P' || (first[0] & 0xFF) == 0xFF, "a picture");
+    }
+
+    @Test
+    void asinSlotCarriesTheEpubBookIdentifier() throws IOException {
+        // EXTH 113 is the ASIN slot: calibre writes its book UUID there bare, and
+        // readers (calibre included) surface it back as the MOBI-ASIN identifier.
+        // The AZW3 must not lose the identifier its EPUB twin declares.
+        String asin = exth().get(113);
+        assertTrue(asin != null && asin.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
+                String.valueOf(asin));
+        Path epub = dir.resolve("manual-identifier.epub");
+        OfficeConvert.convert(dir.resolve("manual.pdf"), epub);
+        String uid = null;
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                if (e.getName().endsWith("content.opf")) {
+                    String opf = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                    Matcher m = Pattern.compile("<dc:identifier id=\"uid\">([^<]+)</dc:identifier>").matcher(opf);
+                    assertTrue(m.find(), opf);
+                    uid = m.group(1);
+                }
+            }
+        }
+        assertEquals("urn:uuid:" + asin, uid);
+    }
+
+    @Test
+    void asinSlotIsStableAcrossConversions() throws IOException {
+        // The identifier is derived from the book, so re-converting the same
+        // PDF must keep the same EXTH 113 (calibre's CLI mints a fresh one).
+        Path again = dir.resolve("manual-again.azw3");
+        OfficeConvert.convert(dir.resolve("manual.pdf"), again);
+        String first = exth().get(113);
+        String second = new String(exthBytes(Files.readAllBytes(again)).get(113), StandardCharsets.UTF_8);
+        assertEquals(first, second);
     }
 }
