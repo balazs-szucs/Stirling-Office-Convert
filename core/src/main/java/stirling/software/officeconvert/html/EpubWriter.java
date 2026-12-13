@@ -580,10 +580,20 @@ public final class EpubWriter implements DocSink, Closeable {
                 .append("<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"uid\">\n")
                 .append("<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n")
                 .append("<dc:identifier id=\"uid\">").append(uid).append("</dc:identifier>\n")
-                .append("<dc:title>").append(escaped(bookTitle)).append("</dc:title>\n")
-                .append("<dc:language>").append(language).append("</dc:language>\n");
+                .append("<dc:title id=\"title\">").append(escaped(bookTitle)).append("</dc:title>\n");
+        String titleSort = titleSort(bookTitle);
+        if (titleSort != null) {
+            sb.append("<meta refines=\"#title\" property=\"file-as\">").append(escaped(titleSort)).append("</meta>\n");
+        }
+        sb.append("<dc:language>").append(language).append("</dc:language>\n");
         if (author != null && !author.isBlank()) {
-            sb.append("<dc:creator>").append(escaped(author.strip())).append("</dc:creator>\n");
+            String name = author.strip();
+            sb.append("<dc:creator id=\"creator\">").append(escaped(name)).append("</dc:creator>\n");
+            String authorSort = authorSort(name);
+            if (authorSort != null && !authorSort.equals(name)) {
+                sb.append("<meta refines=\"#creator\" property=\"file-as\">").append(escaped(authorSort))
+                        .append("</meta>\n");
+            }
         }
         sb.append("<meta property=\"dcterms:modified\">")
                 .append(Timestamps.now().toString()).append("</meta>\n")
@@ -622,6 +632,53 @@ public final class EpubWriter implements DocSink, Closeable {
         }
         sb.append("</spine>\n</package>\n");
         return sb.toString();
+    }
+
+    // Sorting forms, derived the way calibre derives its library sort fields: a leading
+    // article moves to the end ("The X" sorts as "X, The") and a natural-order name is
+    // inverted ("John Smith" sorts as "Smith, John"). Null means the display text already
+    // sorts correctly, so no file-as refinement is emitted.
+    private static String titleSort(String title) {
+        if (title == null) {
+            return null;
+        }
+        String t = title.strip();
+        int space = indexOfWhitespace(t);
+        if (space < 0) {
+            return null;
+        }
+        String article = t.substring(0, space);
+        String rest = t.substring(space).strip();
+        if (rest.isEmpty()) {
+            return null;
+        }
+        String lower = article.toLowerCase(Locale.ROOT);
+        if (!lower.equals("the") && !lower.equals("a") && !lower.equals("an")) {
+            return null;
+        }
+        return rest + ", " + article;
+    }
+
+    private static String authorSort(String author) {
+        String name = author.strip().replaceAll("\\s+", " ");
+        if (name.contains(",") || name.contains(";") || name.contains("&")) {
+            return null;
+        }
+        String[] parts = name.split(" ");
+        if (parts.length < 2) {
+            return null;
+        }
+        String given = String.join(" ", java.util.Arrays.copyOf(parts, parts.length - 1));
+        return parts[parts.length - 1] + ", " + given;
+    }
+
+    private static int indexOfWhitespace(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (Character.isWhitespace(s.charAt(i))) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private static String unescaped(String s) {

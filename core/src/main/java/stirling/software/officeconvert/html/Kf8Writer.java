@@ -44,11 +44,11 @@ final class Kf8Writer {
 
     private static final Pattern BODY_MATTER = Pattern.compile("epub:type=\"bodymatter\" href=\"([^\"]*)\"");
 
-    private static final Pattern TITLE = Pattern.compile("<dc:title>(.*?)</dc:title>", Pattern.DOTALL);
+    private static final Pattern TITLE = Pattern.compile("<dc:title(?:\\s[^>]*)?>(.*?)</dc:title>", Pattern.DOTALL);
 
     private static final Pattern LANGUAGE = Pattern.compile("<dc:language>([A-Za-z0-9-]{1,64})</dc:language>");
 
-    private static final Pattern CREATOR = Pattern.compile("<dc:creator>(.*?)</dc:creator>", Pattern.DOTALL);
+    private static final Pattern CREATOR = Pattern.compile("<dc:creator(?:\\s[^>]*)?>(.*?)</dc:creator>", Pattern.DOTALL);
 
     private static final Pattern START_TAG = Pattern.compile("<([A-Za-z][A-Za-z0-9:-]*)(\\s[^<>]*?)?(/?)>");
 

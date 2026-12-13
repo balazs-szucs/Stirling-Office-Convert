@@ -129,8 +129,10 @@ class PdfToEpubTest {
     @Test
     void chaptersFollowTheHeadingsInReadingOrder() {
         String opf = part("OEBPS/content.opf");
-        assertTrue(opf.contains("<dc:title>Field Manual</dc:title>"), opf);
-        assertTrue(opf.contains("<dc:creator>Ops Team</dc:creator>"), opf);
+        assertTrue(opf.contains("<dc:title id=\"title\">Field Manual</dc:title>"), opf);
+        assertFalse(opf.contains("refines=\"#title\" property=\"file-as\""), opf);
+        assertTrue(opf.contains("<dc:creator id=\"creator\">Ops Team</dc:creator>"), opf);
+        assertTrue(opf.contains("<meta refines=\"#creator\" property=\"file-as\">Team, Ops</meta>"), opf);
         List<String> spine = new ArrayList<>();
         Matcher m = Pattern.compile("<itemref idref=\"([^\"]+)\"").matcher(opf);
         while (m.find()) {
@@ -208,6 +210,87 @@ class PdfToEpubTest {
         assertTrue(opf.contains("href=\"images/cover.png\" media-type=\"image/png\" properties=\"cover-image\""), opf);
         assertTrue(opf.contains("<meta name=\"cover\" content=\"cover\"/>"), opf);
         assertFalse(opf.contains("<itemref idref=\"cover\""), opf);
+    }
+
+    private String opfOf(String title, String author) throws IOException {
+        Path pdf = dir.resolve("sorting-" + title.hashCode() + ".pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, BOLD, 18, 72, 700, title);
+                text(cs, REGULAR, 12, 72, 660, "Body text under the heading.");
+            }
+            doc.getDocumentInformation().setTitle(title);
+            doc.getDocumentInformation().setAuthor(author);
+            doc.save(pdf.toFile());
+        }
+        Path epub = pdf.resolveSibling(pdf.getFileName().toString().replace(".pdf", ".epub"));
+        OfficeConvert.convert(pdf, epub);
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                if (e.getName().equals("OEBPS/content.opf")) {
+                    return new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+        }
+        throw new AssertionError("no OPF");
+    }
+
+    @Test
+    void sortingFormsInvertNamesAndTransposeLeadingArticles() throws IOException {
+        String natural = opfOf("The Yellow Bird", "John Smith");
+        assertTrue(natural.contains("<dc:title id=\"title\">The Yellow Bird</dc:title>"), natural);
+        assertTrue(natural.contains("<meta refines=\"#title\" property=\"file-as\">Yellow Bird, The</meta>"), natural);
+        assertTrue(natural.contains("<dc:creator id=\"creator\">John Smith</dc:creator>"), natural);
+        assertTrue(natural.contains("<meta refines=\"#creator\" property=\"file-as\">Smith, John</meta>"), natural);
+
+        String inverted = opfOf("The X", "Smith, John");
+        assertTrue(inverted.contains("<meta refines=\"#title\" property=\"file-as\">X, The</meta>"), inverted);
+        assertTrue(inverted.contains("<dc:creator id=\"creator\">Smith, John</dc:creator>"), inverted);
+        assertFalse(inverted.contains("refines=\"#creator\" property=\"file-as\""), inverted);
+
+        String initials = opfOf("An Inquiry", "J. R. R. Tolkien");
+        assertTrue(initials.contains("<meta refines=\"#title\" property=\"file-as\">Inquiry, An</meta>"), initials);
+        assertTrue(initials.contains(
+                "<meta refines=\"#creator\" property=\"file-as\">Tolkien, J. R. R.</meta>"), initials);
+    }
+
+    @Test
+    void kindleBooksKeepTheDisplayTitleAndAuthor() throws IOException {
+        Path pdf = dir.resolve("sorting-kindle.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage(PDRectangle.LETTER);
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                text(cs, BOLD, 18, 72, 700, "The Yellow Bird");
+                text(cs, REGULAR, 12, 72, 660, "Body text under the heading.");
+            }
+            doc.getDocumentInformation().setTitle("The Yellow Bird");
+            doc.getDocumentInformation().setAuthor("John Smith");
+            doc.save(pdf.toFile());
+        }
+        Path azw3 = dir.resolve("sorting-kindle.azw3");
+        OfficeConvert.convert(pdf, azw3);
+        byte[] book = Files.readAllBytes(azw3);
+        int r0 = (int) u32(book, 78);
+        int at = r0 + 16 + (int) u32(book, r0 + 20);
+        assertEquals("EXTH", new String(book, at, 4, StandardCharsets.US_ASCII));
+        Map<Integer, String> exth = new LinkedHashMap<>();
+        long count = u32(book, at + 8);
+        int p = at + 12;
+        for (int i = 0; i < count; i++) {
+            int type = (int) u32(book, p);
+            int size = (int) u32(book, p + 4);
+            exth.put(type, new String(book, p + 8, size - 8, StandardCharsets.UTF_8));
+            p += size;
+        }
+        assertEquals("John Smith", exth.get(100));
+        assertEquals("The Yellow Bird", exth.get(503));
+    }
+
+    private static long u32(byte[] b, int i) {
+        return (long) (b[i] & 0xFF) << 24 | (b[i + 1] & 0xFF) << 16 | (b[i + 2] & 0xFF) << 8 | (b[i + 3] & 0xFF);
     }
 
     @Test
