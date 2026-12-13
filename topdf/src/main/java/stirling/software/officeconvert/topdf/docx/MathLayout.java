@@ -194,7 +194,8 @@ final class MathLayout {
             case "m:limLow", "m:limUpp" -> out.add(limit(k, st));
             case "m:groupChr" -> out.add(groupChar(k, st));
             case "m:phant" -> out.add(phantom(k, st));
-            case "w:ins", "w:moveTo", "w:smartTag", "w:customXml" -> {
+            case "w:ins", "w:moveTo", "w:smartTag", "w:customXml", "w:customXmlIns", "w:customXmlMoveToRange",
+                    "w:moveToRange" -> {
                 for (XEl c : k.kids) {
                     element(c, st, out);
                 }

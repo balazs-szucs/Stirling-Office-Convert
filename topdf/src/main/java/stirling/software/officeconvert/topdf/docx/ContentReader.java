@@ -40,7 +40,49 @@ final class ContentReader {
 
     private int displayMath = -1;
 
+    // Block-level ranges whose content moved away or was deleted: shown nowhere in the final view
+    private final List<String> hiddenBlocks = new ArrayList<>();
+
     static final int MAX_DEPTH = 40;
+
+    // The hidden kinds of the range markup pairs: a start marker hides everything up to its end marker
+    private static String rangeStartKind(String name) {
+        return switch (name) {
+            case "w:moveFromRangeStart" -> "moveFrom";
+            case "w:customXmlMoveFromRangeStart" -> "customXmlMoveFrom";
+            case "w:customXmlDelRangeStart" -> "customXmlDel";
+            default -> null;
+        };
+    }
+
+    private static String rangeEndKind(String name) {
+        return switch (name) {
+            case "w:moveFromRangeEnd" -> "moveFrom";
+            case "w:customXmlMoveFromRangeEnd" -> "customXmlMoveFrom";
+            case "w:customXmlDelRangeEnd" -> "customXmlDel";
+            default -> null;
+        };
+    }
+
+    private static String rangeKey(String kind, XEl e) {
+        return kind + "\u0000" + e.attr("id", e.attr("w:id", ""));
+    }
+
+    private static void closeRange(List<String> open, String kind, XEl e) {
+        String key = rangeKey(kind, e);
+        for (int i = open.size() - 1; i >= 0; i--) {
+            if (open.get(i).equals(key)) {
+                open.remove(i);
+                return;
+            }
+        }
+        for (int i = open.size() - 1; i >= 0; i--) {
+            if (open.get(i).startsWith(kind + "\u0000")) {
+                open.remove(i);
+                return;
+            }
+        }
+    }
 
     ContentReader(DocxPackage pkg, String part) {
         this.pkg = pkg;
@@ -64,11 +106,13 @@ final class ContentReader {
             }
             return out;
         }
+        int hiddenMark = hiddenBlocks.size();
         try {
-            for (XEl k : container.kids) {
-                block(k, out, layer);
-            }
+            blockChildren(container.kids, out, layer, false);
         } finally {
+            while (hiddenBlocks.size() > hiddenMark) {
+                hiddenBlocks.remove(hiddenBlocks.size() - 1);
+            }
             depth--;
         }
         return joinMarks(out);
@@ -107,6 +151,19 @@ final class ContentReader {
     }
 
     void block(XEl e, List<Block> out, Layer layer) {
+        String startKind = rangeStartKind(e.name);
+        if (startKind != null) {
+            hiddenBlocks.add(rangeKey(startKind, e));
+            return;
+        }
+        String endKind = rangeEndKind(e.name);
+        if (endKind != null) {
+            closeRange(hiddenBlocks, endKind, e);
+            return;
+        }
+        if (!hiddenBlocks.isEmpty()) {
+            return;
+        }
         switch (e.name) {
             case "w:p" -> out.add(paragraph(e, layer));
             case "w:tbl" -> {
@@ -118,19 +175,65 @@ final class ContentReader {
             case "w:sdt" -> {
                 XEl content = e.child("w:sdtContent");
                 if (content != null) {
-                    for (XEl k : content.kids) {
-                        block(k, out, layer);
-                    }
+                    blockChildren(content.kids, out, layer);
                 }
             }
-            case "w:customXml", "w:ins", "w:moveTo", "w:smartTag" -> {
-                for (XEl k : e.kids) {
-                    block(k, out, layer);
-                }
+            case "w:customXml", "w:ins", "w:moveTo", "w:smartTag", "w:customXmlIns", "w:customXmlMoveToRange",
+                    "w:moveToRange" -> blockChildren(e.kids, out, layer);
+            case "w:del", "w:moveFrom", "w:moveFromRange", "w:customXmlDel", "w:customXmlMoveFromRange" -> {
             }
             default -> {
             }
         }
+    }
+
+    // Runs sitting where blocks belong, as in a block tag's content, form a paragraph of their own;
+    // a container already counted this level in blocks(), a tag wrapping blocks counts it here
+    private void blockChildren(List<XEl> kids, List<Block> out, Layer layer) {
+        blockChildren(kids, out, layer, true);
+    }
+
+    private void blockChildren(List<XEl> kids, List<Block> out, Layer layer, boolean counted) {
+        if (counted && ++depth > MAX_DEPTH) {
+            depth--;
+            if (!kids.isEmpty() && pkg != null) {
+                pkg.leftOut("Content nested more than " + MAX_DEPTH + " levels deep was left out");
+            }
+            return;
+        }
+        try {
+            List<XEl> pending = new ArrayList<>();
+            for (XEl k : kids) {
+                if (runKid(k.name)) {
+                    pending.add(k);
+                } else {
+                    flushRuns(pending, out, layer);
+                    block(k, out, layer);
+                }
+            }
+            flushRuns(pending, out, layer);
+        } finally {
+            if (counted) {
+                depth--;
+            }
+        }
+    }
+
+    private void flushRuns(List<XEl> pending, List<Block> out, Layer layer) {
+        if (!pending.isEmpty()) {
+            if (hiddenBlocks.isEmpty()) {
+                out.add(paragraph(new XEl("w:p", new String[0], List.copyOf(pending), null), layer));
+            }
+            pending.clear();
+        }
+    }
+
+    private static boolean runKid(String name) {
+        return switch (name) {
+            case "w:r", "w:hyperlink", "w:fldSimple", "w:bookmarkStart", "w:bookmarkEnd", "m:oMath",
+                    "m:oMathPara" -> true;
+            default -> false;
+        };
     }
 
     Para paragraph(XEl p, Layer layer) {
@@ -241,13 +344,31 @@ final class ContentReader {
     }
 
     void inline(List<XEl> kids, List<Inline> out, RunProps paraRun, Inline.Link link) {
+        List<String> hidden = new ArrayList<>();
         for (XEl k : kids) {
+            String startKind = rangeStartKind(k.name);
+            if (startKind != null) {
+                hidden.add(rangeKey(startKind, k));
+                continue;
+            }
+            String endKind = rangeEndKind(k.name);
+            if (endKind != null) {
+                closeRange(hidden, endKind, k);
+                continue;
+            }
+            if (!hidden.isEmpty()) {
+                continue;
+            }
             switch (k.name) {
                 case "w:r" -> run(k, out, paraRun, link);
                 case "w:hyperlink" -> inline(k.kids, out, paraRun, hyperlink(k));
                 case "w:fldSimple" -> simpleField(k, out, paraRun, link);
-                case "w:ins", "w:moveTo", "w:customXml", "w:smartTag", "w:dir", "w:bdo" ->
+                case "w:p" -> inline(k.kids, out, paraRun, link);
+                case "w:ins", "w:moveTo", "w:customXml", "w:smartTag", "w:dir", "w:bdo", "w:customXmlIns",
+                        "w:customXmlMoveToRange", "w:moveToRange" ->
                         inline(k.kids, out, paraRun, link);
+                case "w:del", "w:moveFrom", "w:moveFromRange", "w:customXmlDel", "w:customXmlMoveFromRange" -> {
+                }
                 case "w:sdt" -> {
                     XEl content = k.child("w:sdtContent");
                     if (content != null) {
@@ -1050,7 +1171,21 @@ final class ContentReader {
     }
 
     private static void collectRows(XEl e, List<XEl> out) {
+        List<String> hidden = new ArrayList<>();
         for (XEl k : e.kids) {
+            String startKind = rangeStartKind(k.name);
+            if (startKind != null) {
+                hidden.add(rangeKey(startKind, k));
+                continue;
+            }
+            String endKind = rangeEndKind(k.name);
+            if (endKind != null) {
+                closeRange(hidden, endKind, k);
+                continue;
+            }
+            if (!hidden.isEmpty()) {
+                continue;
+            }
             switch (k.name) {
                 case "w:tr" -> {
                     XEl trPr = k.child("w:trPr");
@@ -1064,7 +1199,8 @@ final class ContentReader {
                         collectRows(c, out);
                     }
                 }
-                case "w:customXml", "w:ins", "w:moveTo" -> collectRows(k, out);
+                case "w:customXml", "w:ins", "w:moveTo", "w:smartTag", "w:customXmlIns", "w:customXmlMoveToRange",
+                        "w:moveToRange" -> collectRows(k, out);
                 default -> {
                 }
             }
@@ -1072,7 +1208,21 @@ final class ContentReader {
     }
 
     private static void collectCells(XEl e, List<XEl> out) {
+        List<String> hidden = new ArrayList<>();
         for (XEl k : e.kids) {
+            String startKind = rangeStartKind(k.name);
+            if (startKind != null) {
+                hidden.add(rangeKey(startKind, k));
+                continue;
+            }
+            String endKind = rangeEndKind(k.name);
+            if (endKind != null) {
+                closeRange(hidden, endKind, k);
+                continue;
+            }
+            if (!hidden.isEmpty()) {
+                continue;
+            }
             switch (k.name) {
                 case "w:tc" -> {
                     XEl tcPr = k.child("w:tcPr");
@@ -1086,7 +1236,8 @@ final class ContentReader {
                         collectCells(c, out);
                     }
                 }
-                case "w:customXml", "w:ins", "w:moveTo" -> collectCells(k, out);
+                case "w:customXml", "w:ins", "w:moveTo", "w:smartTag", "w:customXmlIns", "w:customXmlMoveToRange",
+                        "w:moveToRange" -> collectCells(k, out);
                 default -> {
                 }
             }
