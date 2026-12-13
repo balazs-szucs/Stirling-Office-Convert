@@ -26,8 +26,10 @@ final class OdtStyles {
         }
     }
 
+    private record Key(String family, String parent, String inner) {}
+
     private final String prefix;
-    private final Map<String, Def> byKey = new HashMap<>();
+    private final Map<Key, Def> byKey = new HashMap<>();
     private final Map<String, Def> byName = new HashMap<>();
     private final List<Def> defs = new ArrayList<>();
     private final Map<String, Integer> counts = new HashMap<>();
@@ -38,7 +40,7 @@ final class OdtStyles {
     }
 
     String get(String family, String parent, String inner) {
-        String key = family + '|' + parent + '|' + inner;
+        Key key = new Key(family, parent, inner);
         Def d = byKey.get(key);
         if (d == null) {
             d = define(family, parent, inner);

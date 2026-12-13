@@ -1,7 +1,9 @@
 package stirling.software.officeconvert.odt;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import stirling.software.officeconvert.model.Inline;
@@ -31,6 +33,29 @@ final class OdtBody {
     private final OdtLists lists;
     private final OdtTables tables;
     private FontUse fontUse = (font, bold, italic, text, optional) -> { };
+
+    // Interned style names keyed by the exact inputs that serialise them, so a
+    // repeated signature resolves without rebuilding its props string. A miss
+    // still goes through OdtStyles at the same point in the stream, so style
+    // names and first-seen order are unchanged. "Own" (first-in-section)
+    // paragraphs bypass paraStyles: settle() mutates those definitions.
+    private final Map<SpanKey, String> spanStyles = new HashMap<>();
+    private final Map<ParaKey, String> paraStyles = new HashMap<>();
+
+    // Past this many distinct signatures, stop memoising (still resolve via
+    // OdtStyles per span, as before) so pathological all-distinct documents
+    // do not retain a key per paragraph/span for the whole conversion.
+    private static final int MAX_CACHED_STYLES = 16384;
+
+    private record SpanKey(RunStyle style, RunStyle base) {}
+
+    private record ParaKey(String styleId, Place place, RunStyle base, boolean styleKeepNext,
+            Paragraph.Align align, boolean bidi, boolean hasList, float indentLeft, float indentRight,
+            float indentFirst, float spaceBefore, float spaceAfter, float lineHeight,
+            Paragraph.LineRule lineRule, boolean pageBreakBefore, boolean keepNext,
+            boolean noHangingPunctuation, int shading, float borderBottom, int borderBottomRgb,
+            boolean hasBreak, boolean hasColumnBreak, RunStyle markStyle,
+            List<Paragraph.TabStop> tabs) {}
 
     private static final String DIGITS = "0123456789";
 
@@ -85,9 +110,22 @@ final class OdtBody {
                 lists.close(sb);
             }
         }
-        String inner = paragraphProps(p, style, place) + markProps(p, base);
         String parent = place == Place.NOTE && "Normal".equals(p.style) ? "Footnote" : styleName(p.style);
-        String name = own ? styles.own("paragraph", parent, inner) : styles.get("paragraph", parent, inner);
+        String name;
+        if (own) {
+            String inner = paragraphProps(p, style, place) + markProps(p, base);
+            name = styles.own("paragraph", parent, inner);
+        } else {
+            ParaKey key = paraKey(p, style, base, place);
+            name = paraStyles.get(key);
+            if (name == null) {
+                String inner = paragraphProps(p, style, place) + markProps(p, base);
+                name = styles.get("paragraph", parent, inner);
+                if (paraStyles.size() < MAX_CACHED_STYLES) {
+                    paraStyles.put(key, name);
+                }
+            }
+        }
         int outline = place == Place.FLOW ? style.outlineLevel() : -1;
         if (outline >= 0) {
             sb.append("<text:h text:style-name=\"").append(name).append("\" text:outline-level=\"")
@@ -101,6 +139,38 @@ final class OdtBody {
         inlines(sb, inlines, base);
         sb.append(outline >= 0 ? "</text:h>" : "</text:p>");
         return own ? name : null;
+    }
+
+    // Every field paragraphProps/markProps read, plus the inline-shape flags
+    // they scan for. Extra fields only split entries (a miss re-serialises and
+    // OdtStyles returns the same name); a missing field would be a wrong hit.
+    private static ParaKey paraKey(Paragraph p, StyleSheet.Style style, RunStyle base, Place place) {
+        boolean hasBreak = false;
+        boolean hasColumnBreak = false;
+        boolean hasText = false;
+        for (Inline in : p.inlines) {
+            if (in instanceof Inline.Break) {
+                hasBreak = true;
+            } else if (in instanceof Inline.ColumnBreak) {
+                hasColumnBreak = true;
+            }
+            if (in instanceof Inline.Text || in instanceof Inline.Tab || in instanceof Inline.PageNumber
+                    || in instanceof Inline.FootnoteRef) {
+                hasText = true;
+            }
+        }
+        List<Paragraph.TabStop> tabs = p.tabs.isEmpty() ? List.of()
+                : List.copyOf(p.tabs.subList(0, Math.min(p.tabs.size(), MAX_TABS)));
+        // Normalised to the values paragraphProps/markProps actually emit, so
+        // paragraphs differing only in inert fields still share one entry.
+        RunStyle mark = p.markStyle != null && !hasText ? p.markStyle : null;
+        float lineHeight = p.lineRule == Paragraph.LineRule.AUTO ? 0f : Math.max(1f, p.lineHeight);
+        return new ParaKey(p.style, place, base, style.keepNext(), p.align, p.bidi, p.list != null,
+                p.indentLeft, p.indentRight, p.indentFirst, clamp(p.spaceBefore), clamp(p.spaceAfter), lineHeight,
+                p.lineRule, p.pageBreakBefore, p.keepNext, p.noHangingPunctuation,
+                p.shading >= 0 ? p.shading : -1, p.borderBottom > 0 ? p.borderBottom : 0f,
+                p.borderBottom > 0 ? p.borderBottomRgb : 0,
+                p.align == Paragraph.Align.JUSTIFY && hasBreak, hasColumnBreak, mark, tabs);
     }
 
     private static Paragraph rest(Paragraph p, int cut) {
@@ -300,15 +370,49 @@ final class OdtBody {
             fontUse.use(used.font() != null || base == null ? used.font() : base.font(), used.bold(), used.italic(), text,
                     false);
         }
-        String props = style == null ? "" : OdtProps.text(style, base, styles.fonts, text, sheet.scripts);
-        if (props.isEmpty()) {
+        String name = spanStyle(style, base, text);
+        if (name.isEmpty()) {
             content.write();
             return;
         }
-        sb.append("<text:span text:style-name=\"").append(styles.get("text", null, "<style:text-properties" + props + "/>"))
-                .append("\">");
+        sb.append("<text:span text:style-name=\"").append(name).append("\">");
         content.write();
         sb.append("</text:span>");
+    }
+
+    // For western (or absent) text OdtProps.text is independent of the exact
+    // text: Scripts.fonts returns the family triple and beyond() filters the
+    // western language back to null, so its result depends only on
+    // (style, base). Those spans intern once per pair; non-western text keeps
+    // the per-span computation, whose languages/fonts depend on the census.
+    private String spanStyle(RunStyle style, RunStyle base, String text) {
+        if (style == null) {
+            return "";
+        }
+        if (text != null && !western(text)) {
+            String props = OdtProps.text(style, base, styles.fonts, text, sheet.scripts);
+            return props.isEmpty() ? "" : styles.get("text", null, "<style:text-properties" + props + "/>");
+        }
+        SpanKey key = new SpanKey(style, base);
+        String name = spanStyles.get(key);
+        if (name != null) {
+            return name;
+        }
+        String props = OdtProps.text(style, base, styles.fonts, text, sheet.scripts);
+        name = props.isEmpty() ? "" : styles.get("text", null, "<style:text-properties" + props + "/>");
+        if (spanStyles.size() < MAX_CACHED_STYLES) {
+            spanStyles.put(key, name);
+        }
+        return name;
+    }
+
+    private static boolean western(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) >= 0x0370) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private RunStyle pageNumberStyle(RunStyle style, RunStyle base) {
