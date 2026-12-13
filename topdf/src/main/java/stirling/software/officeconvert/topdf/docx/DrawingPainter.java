@@ -213,7 +213,7 @@ final class DrawingPainter {
         try {
             for (Strip.Anchor a : r.anchors()) {
                 Drawing d = a.drawing();
-                java.awt.geom.Rectangle2D.Float box = FloatLayout.position(d, frame, a.paraX(), a.paraTop());
+                java.awt.geom.Rectangle2D.Float box = FloatLayout.position(d, frame, a.paraX(), a.paraTop(), a.hint());
                 List<Op> inner = new ArrayList<>();
                 paint(d, x + box.x, y + box.y, inner, ctx);
                 if (d.behind) {

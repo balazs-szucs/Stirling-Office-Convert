@@ -41,7 +41,7 @@ abstract class Region {
 
     abstract void newFrame(boolean page, boolean hard);
 
-    abstract List<Object> anchor(Drawing d, Para p, float paraX, float paraTop);
+    abstract List<Object> anchor(Drawing d, Para p, float paraX, float paraTop, Strip.Hint hint);
 
     abstract void unanchor(List<Object> handles);
 

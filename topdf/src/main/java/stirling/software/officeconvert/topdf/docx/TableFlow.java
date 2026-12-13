@@ -1178,7 +1178,7 @@ final class TableFlow {
             for (Strip.Anchor a : cb.anchors) {
                 Strip.Anchor moved = a.shift(cb.x + cb.marL, dy);
                 s.anchor(a.inCell() ? moved : new Strip.Anchor(a.drawing(), moved.paraX(), moved.paraTop(),
-                        cb.x + cb.marL, inner, new Rectangle2D.Float(cb.x, 0, cb.w, h)));
+                        cb.x + cb.marL, inner, new Rectangle2D.Float(cb.x, 0, cb.w, h), moved.hint()));
             }
             if (!content.isEmpty()) {
                 s.ops.add(new Op.Group(cb.x + cb.marL, dy, null, null, content));

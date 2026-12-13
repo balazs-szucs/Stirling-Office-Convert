@@ -127,6 +127,14 @@ final class LineBreaker {
         first = isFirst;
     }
 
+    int hyphenRun() {
+        return hyphenRun;
+    }
+
+    void hyphenRun(int run) {
+        hyphenRun = run;
+    }
+
     Line next(float left, float right) {
         OfficeZip.checkpoint();
         Line line = nextLine(left, right);

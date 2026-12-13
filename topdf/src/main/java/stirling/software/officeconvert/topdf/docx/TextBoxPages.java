@@ -175,7 +175,7 @@ final class TextBoxPages {
         FloatLayout.Frame frame = new FloatLayout.Frame(width, height, 0, 0, 0, 0, 0, width);
         for (Strip.Anchor anchor : laid.anchors()) {
             Drawing child = anchor.drawing();
-            Rectangle2D.Float box = FloatLayout.position(child, frame, anchor.paraX(), anchor.paraTop());
+            Rectangle2D.Float box = FloatLayout.position(child, frame, anchor.paraX(), anchor.paraTop(), anchor.hint());
             if (!collect(child, x + text.left() + box.x, y + text.top() + box.y, lines, ctx, depth + 1)) {
                 return false;
             }

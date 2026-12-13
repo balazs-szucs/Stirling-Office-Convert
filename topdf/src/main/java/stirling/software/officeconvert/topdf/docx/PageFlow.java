@@ -406,7 +406,8 @@ final class PageFlow extends Region {
             }
             boolean cell = inCell(a);
             PageBox.FloatBox f = floatBox(p, d, x + a.paraX(), y + a.paraTop(), cell ? x + a.cellX() : x,
-                    cell ? a.cellW() : p.sect.textWidth(), cell ? cellBox(a, x, y) : null);
+                    cell ? a.cellW() : p.sect.textWidth(), cell ? cellBox(a, x, y) : null, false,
+                    a.hint().shift(x, y));
             // A header picture as tall as half the body is a background, not something text flows around
             if (f == null || f.box().height > (p.bodyBottom - p.bodyTop) / 2) {
                 continue;
@@ -629,7 +630,8 @@ final class PageFlow extends Region {
         for (Strip.Anchor a : r.anchors()) {
             boolean cell = inCell(a);
             PageBox.FloatBox f = floatBox(p, a.drawing(), x + a.paraX(), y + a.paraTop(), cell ? x + a.cellX() : x,
-                    cell ? a.cellW() : p.sect.textWidth(), cell ? cellBox(a, x, y) : null);
+                    cell ? a.cellW() : p.sect.textWidth(), cell ? cellBox(a, x, y) : null, false,
+                    a.hint().shift(x, y));
             if (f != null) {
                 p.headerFloats.add(f);
             }
@@ -937,7 +939,8 @@ final class PageFlow extends Region {
         for (Strip.Anchor a : s.anchors) {
             boolean cell = inCell(a);
             PageBox.FloatBox f = floatBox(page, a.drawing(), x + a.paraX(), atY + a.paraTop(),
-                    cell ? x + a.cellX() : left(), cell ? a.cellW() : width(), cell ? cellBox(a, x, atY) : null, true);
+                    cell ? x + a.cellX() : left(), cell ? a.cellW() : width(), cell ? cellBox(a, x, atY) : null, true,
+                    a.hint().shift(x, atY));
             if (f != null) {
                 addFloat(f);
             }
@@ -996,8 +999,9 @@ final class PageFlow extends Region {
     }
 
     @Override
-    List<Object> anchor(Drawing d, Para p, float paraX, float paraTop) {
-        PageBox.FloatBox f = floatBox(page, d, left() + paraX, paraTop, left(), width(), null, true);
+    List<Object> anchor(Drawing d, Para p, float paraX, float paraTop, Strip.Hint hint) {
+        PageBox.FloatBox f = floatBox(page, d, left() + paraX, paraTop, left(), width(), null, true,
+                hint == null ? Strip.Hint.NONE : hint.shift(left(), 0));
         if (f == null) {
             return List.of();
         }
@@ -1109,10 +1113,17 @@ final class PageFlow extends Region {
 
     private PageBox.FloatBox floatBox(PageBox p, Drawing d, float paraX, float paraTop, float cx, float cw,
             Rectangle2D.Float cell, boolean body) {
+        return floatBox(p, d, paraX, paraTop, cx, cw, cell, body, Strip.Hint.NONE);
+    }
+
+    // The hint's character x is on the page, like paraX; position wants it from the column or cell edge, cx
+    private PageBox.FloatBox floatBox(PageBox p, Drawing d, float paraX, float paraTop, float cx, float cw,
+            Rectangle2D.Float cell, boolean body, Strip.Hint hint) {
         SectionProps s = p.sect;
         FloatLayout.Frame frame = new FloatLayout.Frame(s.pageW, s.pageH, s.bodyLeft() + p.shift, s.right - p.shift,
-                s.top, s.bottom, cx, cw, cell);
-        Rectangle2D.Float box = FloatLayout.position(d, frame, paraX - cx, paraTop);
+                s.top, s.bottom, cx, cw, cell, p.number % 2 != 0);
+        Strip.Hint at = hint == null ? Strip.Hint.NONE : hint.shift(-cx, 0);
+        Rectangle2D.Float box = FloatLayout.position(d, frame, paraX - cx, paraTop, at);
         float bottom = p.bodyBottom - p.noteHeight;
         if (body && cell == null && follows(d) && d.wraps() && box.y + box.height > bottom
                 && paraTop + box.height <= bottom) {

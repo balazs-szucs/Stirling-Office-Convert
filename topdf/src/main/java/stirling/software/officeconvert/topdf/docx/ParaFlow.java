@@ -2,7 +2,9 @@ package stirling.software.officeconvert.topdf.docx;
 
 import java.awt.Color;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import stirling.software.officeconvert.topdf.pdf.Fill;
@@ -197,8 +199,9 @@ final class ParaFlow {
             float gap = (firstFrame || reopened) && !suppress ? before : 0;
             reopened = false;
             float top = r.y + gap;
+            float topExtra = firstFrame && startedHere && box != null ? box.topExtra() : 0;
             if (firstFrame && startedHere) {
-                anchors = registerAnchors(pi, r, r.y, pp);
+                anchors = registerAnchors(pi, r, r.y, pp, lb, gap, topExtra, grid);
                 if (anchors != null && r.paginated() && !r.atTop() && !r.anchorsFit(anchors)) {
                     r.unanchor(anchors);
                     anchors = null;
@@ -206,7 +209,6 @@ final class ParaFlow {
                     continue;
                 }
             }
-            float topExtra = firstFrame && startedHere && box != null ? box.topExtra() : 0;
             List<Line> lines = new ArrayList<>();
             List<Float> tops = new ArrayList<>();
             int saveItem = lb.position();
@@ -479,17 +481,130 @@ final class ParaFlow {
         return r.gridPitch();
     }
 
-    private List<Object> registerAnchors(ParaItems pi, Region r, float top, ParaProps pp) {
+    private List<Object> registerAnchors(ParaItems pi, Region r, float top, ParaProps pp, LineBreaker lb, float gap,
+            float topExtra, float grid) {
         List<Object> handles = null;
+        List<Item> anchors = null;
         for (Item it : pi.items) {
             if (it.kind == Item.Kind.ANCHOR && it.drawing != null) {
-                if (handles == null) {
-                    handles = new ArrayList<>();
+                if (anchors == null) {
+                    anchors = new ArrayList<>();
                 }
-                handles.addAll(r.anchor(it.drawing, pi.para, pp.left(), top));
+                anchors.add(it);
             }
         }
+        if (anchors == null) {
+            return null;
+        }
+        Map<Item, Strip.Hint> hints = anchorHints(pi, r, pp, lb, gap, topExtra, grid, top, anchors);
+        for (Item it : anchors) {
+            if (handles == null) {
+                handles = new ArrayList<>();
+            }
+            Strip.Hint hint = hints.getOrDefault(it, Strip.Hint.NONE);
+            handles.addAll(r.anchor(it.drawing, pi.para, pp.left(), top, hint));
+        }
         return handles;
+    }
+
+    // An object placed from its anchor character, its line, or the middle or bottom of its paragraph needs the
+    // line it falls on, which the paragraph's own breaking only reveals: break the paragraph once without this
+    // object's exclusion to learn it, then put the breaker back where it was for the real breaking
+    private Map<Item, Strip.Hint> anchorHints(ParaItems pi, Region r, ParaProps pp, LineBreaker lb, float gap,
+            float topExtra, float grid, float baseTop, List<Item> anchors) {
+        Map<Item, Strip.Hint> out = new IdentityHashMap<>();
+        boolean needHeight = false;
+        boolean needed = false;
+        for (Item it : anchors) {
+            Drawing d = it.drawing;
+            boolean paraAlign = d.vAlign != null && ("center".equals(d.vAlign) || "bottom".equals(d.vAlign))
+                    && (d.vRel == null || d.vRel.isEmpty() || d.vRel.equals("paragraph"));
+            needHeight |= paraAlign;
+            needed |= "character".equals(d.hRel) || "line".equals(d.vRel) || paraAlign;
+        }
+        if (!needed || Boolean.TRUE.equals(pp.bidi)) {
+            return out;
+        }
+        Map<Item, float[]> found = new IdentityHashMap<>();
+        for (Item it : anchors) {
+            found.put(it, new float[] {Float.NaN, Float.NaN, Float.NaN});
+        }
+        int saveItem = lb.position();
+        int saveOffset = lb.offset();
+        boolean saveFirst = lb.first();
+        int saveHyphen = lb.hyphenRun();
+        try {
+            float yy = baseTop + gap + topExtra;
+            float estimate = pi.markLook.ascent() + pi.markLook.descent();
+            int spill = Math.max(2, pp.widowLines());
+            List<Float> tops = new ArrayList<>();
+            for (int guard = 0; guard < 100_000; guard++) {
+                float pre = tops.isEmpty() ? gap + topExtra : 0;
+                Line line = layoutLine(lb, pi, pp, r, grid, yy, pre, estimate);
+                if (r.paginated() && breakOnly(line) && !lb.restEmpty()) {
+                    line.height = 0;
+                    line.slack = 0;
+                }
+                yy = line.top;
+                tops.add(yy);
+                yy += line.height;
+                estimate = line.height;
+                if ("clear".equals(line.breakType) && r.paginated()) {
+                    yy = r.clearFloats(yy, 1, r.left(), r.left() + r.width());
+                }
+                for (Item z : line.zero) {
+                    float[] h = found.get(z);
+                    if (h == null || Float.isFinite(h[1])) {
+                        continue;
+                    }
+                    h[1] = line.top;
+                    h[0] = charX(line, z);
+                }
+                if ("end".equals(line.breakType)) {
+                    float height = yy - baseTop;
+                    for (float[] h : found.values()) {
+                        h[2] = height;
+                    }
+                    break;
+                }
+                if (r.paginated() && ("page".equals(line.breakType) || "column".equals(line.breakType))) {
+                    break;
+                }
+                if (r.paginated() && yy > r.limit() && tops.size() > spill
+                        && tops.get(tops.size() - spill) > r.limit()) {
+                    break;
+                }
+                if (!needHeight && found.values().stream().allMatch(h -> Float.isFinite(h[1]))) {
+                    break;
+                }
+            }
+        } finally {
+            lb.reset(saveItem, saveOffset, saveFirst);
+            lb.hyphenRun(saveHyphen);
+        }
+        for (Map.Entry<Item, float[]> e : found.entrySet()) {
+            float[] h = e.getValue();
+            if (Float.isFinite(h[0]) || Float.isFinite(h[1]) || Float.isFinite(h[2])) {
+                out.put(e.getKey(), new Strip.Hint(h[0], h[1], h[2]));
+            }
+        }
+        return out;
+    }
+
+    // The x of the anchor character in its line: the end of the last slice set before it, or the line's start
+    private static float charX(Line line, Item anchor) {
+        float x = line.left;
+        boolean before = false;
+        for (Line.Slice s : line.slices) {
+            if (s.item.start + s.to <= anchor.start) {
+                x = s.x + s.w;
+                before = true;
+            }
+        }
+        if (!before && !line.slices.isEmpty()) {
+            x = line.slices.get(0).x;
+        }
+        return x;
     }
 
     Strip strip(Line line, int index, int count, boolean complete, Box box, boolean paraStart, ParaItems pi,

@@ -7,16 +7,33 @@ import java.util.function.Function;
 
 final class Strip {
 
+    // Where the anchor character, its line and its paragraph lie, in the same basis as paraX and paraTop;
+    // a missing value is NaN
+    record Hint(float charX, float lineTop, float paraHeight) {
+
+        static final Hint NONE = new Hint(Float.NaN, Float.NaN, Float.NaN);
+
+        Hint shift(float dx, float dy) {
+            return new Hint(charX + dx, lineTop + dy, paraHeight);
+        }
+    }
+
     // cellX and cellW are the text area of the cell the object sits in; cell is the cell's own outline, or null
-    record Anchor(Drawing drawing, float paraX, float paraTop, float cellX, float cellW, Rectangle2D.Float cell) {
+    record Anchor(Drawing drawing, float paraX, float paraTop, float cellX, float cellW, Rectangle2D.Float cell,
+            Hint hint) {
 
         Anchor(Drawing drawing, float paraX, float paraTop) {
-            this(drawing, paraX, paraTop, 0, -1, null);
+            this(drawing, paraX, paraTop, 0, -1, null, Hint.NONE);
+        }
+
+        Anchor(Drawing drawing, float paraX, float paraTop, Hint hint) {
+            this(drawing, paraX, paraTop, 0, -1, null, hint == null ? Hint.NONE : hint);
         }
 
         Anchor shift(float dx, float dy) {
             return new Anchor(drawing, paraX + dx, paraTop + dy, cellX + dx, cellW,
-                    cell == null ? null : new Rectangle2D.Float(cell.x + dx, cell.y + dy, cell.width, cell.height));
+                    cell == null ? null : new Rectangle2D.Float(cell.x + dx, cell.y + dy, cell.width, cell.height),
+                    hint == null ? Hint.NONE : hint.shift(dx, dy));
         }
 
         boolean inCell() {

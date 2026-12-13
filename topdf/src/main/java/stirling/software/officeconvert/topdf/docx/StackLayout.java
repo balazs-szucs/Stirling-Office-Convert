@@ -220,11 +220,11 @@ final class StackLayout extends Region {
     }
 
     @Override
-    List<Object> anchor(Drawing d, Para p, float paraX, float paraTop) {
-        Strip.Anchor a = new Strip.Anchor(d, paraX, paraTop);
+    List<Object> anchor(Drawing d, Para p, float paraX, float paraTop, Strip.Hint hint) {
+        Strip.Anchor a = new Strip.Anchor(d, paraX, paraTop, hint);
         pending.add(a);
         boolean wraps = d.wraps() && !d.wrap.equals("topAndBottom") && !Exclusions.emptyPolygon(d);
-        PageBox.Exclusion e = page == null || !wraps ? null : exclusion(d, paraX, paraTop);
+        PageBox.Exclusion e = page == null || !wraps ? null : exclusion(d, paraX, paraTop, hint);
         if (e == null) {
             return List.of(a);
         }
@@ -233,7 +233,7 @@ final class StackLayout extends Region {
     }
 
     // Header and footer text wraps beside the objects anchored in it; Word keeps it level with top and bottom ones
-    private PageBox.Exclusion exclusion(Drawing d, float paraX, float paraTop) {
+    private PageBox.Exclusion exclusion(Drawing d, float paraX, float paraTop, Strip.Hint hint) {
         boolean follows = d.vRel == null || d.vRel.equals("paragraph") || d.vRel.equals("line");
         if (!follows && Float.isNaN(pageTop) || d.height > (page.pageH - page.top - page.bottom) / 2) {
             return null;
@@ -242,7 +242,8 @@ final class StackLayout extends Region {
         float left = pageLeft();
         FloatLayout.Frame frame = new FloatLayout.Frame(page.pageW, page.pageH, left, page.right - shift, page.top,
                 page.bottom, left, width);
-        Rectangle2D.Float b = Exclusions.wrapBox(d, FloatLayout.position(d, frame, paraX, top + paraTop));
+        Strip.Hint at = hint == null ? Strip.Hint.NONE : hint.shift(0, top);
+        Rectangle2D.Float b = Exclusions.wrapBox(d, FloatLayout.position(d, frame, paraX, top + paraTop, at));
         b.x -= left;
         b.y -= top;
         return new PageBox.Exclusion(b, d.wrapSide, false, null);
