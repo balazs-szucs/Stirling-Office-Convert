@@ -558,10 +558,22 @@ final class ContentReader {
 
     private static String collectText(XEl e) {
         StringBuilder sb = new StringBuilder();
-        for (XEl t : e.descendants("w:t")) {
-            sb.append(t.text());
-        }
+        collectText(e, sb);
         return sb.toString();
+    }
+
+    private static void collectText(XEl e, StringBuilder sb) {
+        if (e.is("w:t")) {
+            sb.append(e.text());
+            return;
+        }
+        if (e.is("w:tab")) {
+            sb.append('\t');
+            return;
+        }
+        for (XEl k : e.kids) {
+            collectText(k, sb);
+        }
     }
 
     static Inline.Link fieldLink(String instr) {
@@ -760,6 +772,8 @@ final class ContentReader {
         if (suppressed(rp)) {
             if (k.is("w:t") && !inInstruction()) {
                 cache(k.text(), rp);
+            } else if (k.is("w:tab") && !inInstruction()) {
+                cache("\t", rp);
             }
             return;
         }
@@ -825,12 +839,21 @@ final class ContentReader {
     }
 
     private void text(String s, RunProps rp, List<Inline> out, Inline.Link link) {
-        if (s.isEmpty()) {
-            return;
-        }
-        String clean = clean(s);
-        if (!clean.isEmpty()) {
-            out.add(new Inline.Text(clean, rp, link));
+        int from = 0;
+        for (int i = 0; i <= s.length(); i++) {
+            if (i < s.length() && s.charAt(i) != '\t') {
+                continue;
+            }
+            if (i > from) {
+                String clean = clean(s.substring(from, i));
+                if (!clean.isEmpty()) {
+                    out.add(new Inline.Text(clean, rp, link));
+                }
+            }
+            if (i < s.length()) {
+                out.add(new Inline.Tab(rp, link));
+            }
+            from = i + 1;
         }
     }
 
@@ -839,8 +862,10 @@ final class ContentReader {
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
             char r = c;
-            if (c == '\n' || c == '\r' || c == '\t') {
+            if (c == '\n' || c == '\r') {
                 r = ' ';
+            } else if (c == '\t') {
+                r = '\t';
             } else if (c < 0x20 || (c >= 0xFFF0 && c <= 0xFFFF)) {
                 r = 0;
             }

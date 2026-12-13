@@ -69,6 +69,8 @@ final class LineBreaker {
         this.columnWidth = columnWidth;
         if (pp.tabs != null) {
             for (TabStop t : pp.tabs) {
+                // Bar stops are drawn on every line (see ParaFlow) but never position a tab:
+                // Word skips them when a tab character looks for its next stop.
                 if (t.kind() != TabStop.Kind.BAR && t.kind() != TabStop.Kind.CLEAR) {
                     stops.add(t);
                 }

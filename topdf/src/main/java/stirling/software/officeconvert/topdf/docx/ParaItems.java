@@ -328,6 +328,29 @@ final class ParaItems {
     }
 
     private void addText(String raw, RunProps rp, Inline.Link link, boolean label) {
+        if (raw.indexOf('\t') >= 0) {
+            int from = 0;
+            for (int i = 0; i <= raw.length(); i++) {
+                if (i < raw.length() && raw.charAt(i) != '\t') {
+                    continue;
+                }
+                addTextRun(raw.substring(from, i), rp, link, label);
+                if (i < raw.length()) {
+                    Item tab = new Item(Item.Kind.TAB);
+                    tab.text = "\t";
+                    tab.look = look(rp, primaryFace(rp, " "), link, rp.fontSize());
+                    tab.link = link;
+                    tab.label = label;
+                    add(tab);
+                }
+                from = i + 1;
+            }
+            return;
+        }
+        addTextRun(raw, rp, link, label);
+    }
+
+    private void addTextRun(String raw, RunProps rp, Inline.Link link, boolean label) {
         if (raw.isEmpty()) {
             return;
         }
