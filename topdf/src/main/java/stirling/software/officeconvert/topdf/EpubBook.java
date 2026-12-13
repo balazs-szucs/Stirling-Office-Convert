@@ -129,6 +129,13 @@ final class EpubBook {
 
     static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover)
             throws IOException {
+        return assemble(files, chapters, title, author, cover, false);
+    }
+
+    // KF8 skeletons are page-break segments (one per break in MOBI/AZW3 writers), so every
+    // skeleton starts a page; brief merging, used for EPUB front matter, would lose those breaks.
+    static Book assemble(HtmlAssets files, List<String> chapters, String title, String author, String cover,
+            boolean ownPage) throws IOException {
         if (chapters.size() > MAX_CHAPTERS) {
             throw new IOException("The eBook has more than " + MAX_CHAPTERS + " chapters");
         }
@@ -190,7 +197,7 @@ final class EpubBook {
                 }
             }
             covered |= coverPage;
-            String style = (i == 0 || !afterCover && brief(b) ? "" : "page-break-before:always;")
+            String style = (i == 0 || !ownPage && !afterCover && brief(b) ? "" : "page-break-before:always;")
                     + (coverPage ? "page:" + HtmlDocument.BOOK_COVER + ";" : covered ? "page:auto;" : "") + b.attr("style");
             afterCover = coverPage;
             body.append("<section id=\"epub-c").append(i).append("\"");

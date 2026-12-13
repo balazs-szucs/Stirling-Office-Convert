@@ -509,16 +509,21 @@ class EbookToPdfTest {
     }
 
     private static byte[] kf8(boolean joint, boolean overlapping, String padding, String heading) throws IOException {
-        String skel0 = "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
-                + "<link rel=\"stylesheet\" type=\"text/css\" href=\"kindle:flow:0001?mime=text/css\"/></head>"
-                + "<body aid=\"0\"></body></html>";
         String frag0 = "<h1 " + heading + ">Chapter One</h1><p aid=\"2\">Opening line of KF8 text.</p>"
                 + "<p class=\"secret\">Hidden by the flow style sheet</p>"
                 + "<p><img src=\"kindle:embed:0002?mime=image/png\"/></p>" + padding;
-        String skel1 = "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head></head>"
-                + "<body aid=\"3\"></body></html>";
         String frag1 = "<h1 aid=\"4\">Chapter Two</h1><p aid=\"5\"><a href=\"kindle:pos:fid:0000:off:0000000003\">"
                 + "Back to chapter one</a></p>";
+        return kf8Parts(joint, overlapping, frag0, frag1);
+    }
+
+    private static byte[] kf8Parts(boolean joint, boolean overlapping, String frag0, String frag1)
+            throws IOException {
+        String skel0 = "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
+                + "<link rel=\"stylesheet\" type=\"text/css\" href=\"kindle:flow:0001?mime=text/css\"/></head>"
+                + "<body aid=\"0\"></body></html>";
+        String skel1 = "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head></head>"
+                + "<body aid=\"3\"></body></html>";
         String flow0 = skel0 + frag0 + skel1 + frag1;
         String css = ".secret { display: none }";
         byte[] text = utf8(flow0 + css);
@@ -583,6 +588,21 @@ class EbookToPdfTest {
         assertEquals(List.of(1, 0), c.images());
         String html = MobiBook.read(in).book().html();
         assertTrue(html.contains("href=\"#epub-c0-one\""), html);
+    }
+
+    @Test
+    void azw3BriefSkeletonsEachStartANewPage() throws IOException {
+        // Calibre writes one KF8 skeleton per page-break segment, so a skeleton boundary is a
+        // page break even when the skeleton is too brief to carry a heading, picture or table.
+        byte[] book = kf8Parts(false, false, "<p aid=\"2\">Brief opening skeleton text.</p>",
+                "<p aid=\"5\">Brief second skeleton text.</p>");
+        Path in = write("brief-skeletons.azw3", book);
+        Converted c = convert(in);
+        assertTrue(c.text().contains("Brief opening skeleton text."), c.text());
+        assertTrue(c.text().contains("Brief second skeleton text."), c.text());
+        assertEquals(2, c.pages(), c.text());
+        String html = MobiBook.read(in).book().html();
+        assertTrue(html.contains("id=\"epub-c1\" style=\"page-break-before:always;\""), html);
     }
 
     @Test

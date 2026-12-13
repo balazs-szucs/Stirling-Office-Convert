@@ -700,7 +700,8 @@ and needs `allowPackages`. DRM-protected books cannot be read.
 
 Kindle and Mobipocket books (`.mobi .azw .prc`, `.pdb` PalmDOC text, and KF8 `.azw3`) are read without DRM only:
 uncompressed, PalmDOC and HUFF/CDIC text; a KF8 book (or the KF8 half of a combined `.mobi`) is rebuilt from its
-skeleton and fragment tables with its style sheet flows, `kindle:embed` pictures and `kindle:pos` links; an older
+skeleton and fragment tables with its style sheet flows, `kindle:embed` pictures and `kindle:pos` links, each
+skeleton starting a new page; an older
 Mobipocket book keeps its `filepos` links, page breaks and pictures. The title, author and cover come from the EXTH
 metadata. FictionBook 2 (`.fb2`, or a `.fbz`/`.fb2.zip` holding one; any other `.zip` holding one only with
 `--allow-packages`) is read with sections as chapters, its titles,

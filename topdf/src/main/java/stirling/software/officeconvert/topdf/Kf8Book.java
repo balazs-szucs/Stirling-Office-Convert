@@ -106,7 +106,7 @@ final class Kf8Book {
         String title = k.title() != null ? k.title() : first.title();
         String author = k.text(MobiHeader.EXTH_AUTHOR) != null ? k.text(MobiHeader.EXTH_AUTHOR)
                 : first.text(MobiHeader.EXTH_AUTHOR);
-        return new Ebook(EpubBook.assemble(assets, chapters, title, author, cover), assets);
+        return new Ebook(EpubBook.assemble(assets, chapters, title, author, cover, true), assets);
     }
 
     static final int MAX_FONT_BYTES = 32 << 20;
