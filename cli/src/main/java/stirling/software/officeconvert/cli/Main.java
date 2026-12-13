@@ -1,7 +1,9 @@
 package stirling.software.officeconvert.cli;
 
+import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryPoolMXBean;
 import java.lang.management.MemoryType;
@@ -24,7 +26,10 @@ import stirling.software.officeconvert.PdfToPptx;
 import stirling.software.officeconvert.PdfToXlsx;
 import stirling.software.officeconvert.RuntimeModules;
 import stirling.software.officeconvert.UnsupportedFormatException;
+import stirling.software.officeconvert.extract.PdfFiles;
+import stirling.software.officeconvert.html.EpubWriter;
 import stirling.software.officeconvert.lineart.LineArt;
+import stirling.software.officeconvert.memory.Admission;
 import stirling.software.officeconvert.optimize.PdfOptimizer;
 import stirling.software.officeconvert.pdfa.PdfToPdfA;
 import stirling.software.officeconvert.topdf.HtmlAssets;
@@ -32,12 +37,17 @@ import stirling.software.officeconvert.topdf.OfficeToPdf;
 import stirling.software.officeconvert.topdf.UnsupportedFormats;
 import stirling.software.officeconvert.topdf.WebAssets;
 import stirling.software.officeconvert.topdf.crypt.Passwords;
+import stirling.software.officeconvert.topdf.html.HtmlDocument;
 import stirling.software.officeconvert.topdf.io.PoiXml;
+import stirling.software.officeconvert.topdf.text.Converted;
 import stirling.software.officeconvert.topdf.text.TextFormats;
 
 public final class Main {
 
     private static final String PDF = OutputFormat.PDF;
+
+    // The same ceiling the HTML-to-PDF route applies to a page file
+    private static final long MAX_HTML_BYTES = 64L << 20;
 
     private Main() {}
 
@@ -98,12 +108,24 @@ public final class Main {
         }
     }
 
+    // An EPUB is asked for by --format epub, or by naming one output file .epub when no format is given;
+    // a folder or several files take their format from --format alone
+    private static boolean epubAsked(Args a) {
+        if (a.formatGiven()) {
+            return "epub".equals(a.format());
+        }
+        return a.inputs().size() == 1 && !Files.isDirectory(a.inputs().get(0)) && a.output() != null
+                && !Files.isDirectory(a.output()) && "epub".equals(extension(a.output()));
+    }
+
     private static Batch validate(Args a) throws Usage {
         if (a.web().linkedFromFiles() && !a.web().network()) {
             throw new Usage("--fetch-linked fetches only with --allow-network");
         }
         boolean anyOffice = false;
+        boolean anyHtmlEpub = false;
         boolean anyPdf = false;
+        boolean epubAsked = epubAsked(a);
         for (Path in : a.inputs()) {
             if (Files.isDirectory(in)) {
                 anyOffice |= a.asksForPdf();
@@ -115,7 +137,9 @@ public final class Main {
             if (unsupported != null) {
                 throw new Usage(in.getFileName() + ": " + unsupported);
             }
-            anyOffice |= officeInput;
+            boolean htmlEpub = epubAsked && officeInput && isHtmlFile(in);
+            anyOffice |= officeInput && !htmlEpub;
+            anyHtmlEpub |= htmlEpub;
             anyPdf |= !officeInput;
         }
         if (a.lineArtTuned() && !a.rewrites().contains(Mode.LINE_ART)) {
@@ -126,10 +150,10 @@ public final class Main {
                 && mode != Mode.OPTIMIZE) {
             throw new Usage("--effort, --keep-private-data, --image-dpi and --grayscale go with --optimize");
         }
-        if (mode.rewritesPdf() && (anyOffice || a.asksForOfficeFormat() || a.pagesGiven())) {
+        if (mode.rewritesPdf() && (anyOffice || anyHtmlEpub || a.asksForOfficeFormat() || a.pagesGiven())) {
             throw new Usage(mode.flag() + " " + mode.purpose() + "; give it PDF input without --pages or --format");
         }
-        if (anyOffice && a.pagesGiven()) {
+        if ((anyOffice || anyHtmlEpub) && a.pagesGiven()) {
             throw new Usage("--pages is for PDF input; Office documents convert whole (--max-pages n limits them)");
         }
         if (anyOffice && a.asksForOfficeFormat()) {
@@ -182,6 +206,14 @@ public final class Main {
             return;
         }
         String ext = OutputFormat.known(extension(a.output()));
+        if (isHtmlFile(a.inputs().get(0))) {
+            if ("epub".equals(ext) && (!a.formatGiven() || "epub".equals(a.format()))) {
+                return;
+            }
+            if (a.formatGiven() && "epub".equals(a.format())) {
+                throw new Usage("an HTML page converts to EPUB with --format epub; name the output .epub");
+            }
+        }
         boolean officeInput = officeOrPage(a.inputs().get(0));
         if (officeInput != PDF.equals(ext)) {
             throw new Usage(officeInput ? "an Office document converts to PDF; name the output .pdf"
@@ -228,6 +260,7 @@ public final class Main {
         boolean officeFolder = !mode.rewritesPdf() && !a.asksForOfficeFormat();
         boolean pdfFolder = mode.rewritesPdf() || !a.asksForPdf();
         boolean textFolder = a.formatGiven();
+        boolean htmlEpubFolder = !mode.rewritesPdf() && a.formatGiven() && "epub".equals(a.format());
         boolean packages = a.office().allowPackages();
         int failures = 0;
         for (Path in : a.inputs()) {
@@ -241,7 +274,8 @@ public final class Main {
                         && (textFolder || !plainSource(p))
                         || pdfFolder && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".pdf")
                         && !(mode.rewritesPdf()
-                                && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith("." + mode.suffix()))))
+                                && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith("." + mode.suffix()))
+                        || htmlEpubFolder && isHtmlFile(p)))
                         .sorted().forEach(files::add);
             } catch (IOException e) {
                 System.err.println("office-convert: cannot list " + in + ": " + e.getMessage());
@@ -277,6 +311,9 @@ public final class Main {
             case CONVERT -> (in, target) -> {
                 if (officeOrPage(in)) {
                     OfficeToPdf.Options page = page(in) ? office.htmlAssets(assets(in, a.localFiles(), a.web())) : office;
+                    if (isHtmlFile(in) && "epub".equals(extension(target))) {
+                        return new Outcome(htmlToEpub(in, target, page, batch.settings()), List.of());
+                    }
                     return new Outcome(officeToPdf(in, target, page).warnings(), List.of());
                 }
                 OfficeConvert.run(office.timeout(), () -> {
@@ -443,6 +480,29 @@ public final class Main {
         }
     }
 
+    // An HTML page laid out straight into the EPUB sink: no PDF in between, and the page route's own warnings,
+    // assets and fonts. The book is written beside its target and moved into place only when it is whole.
+    private static List<String> htmlToEpub(Path in, Path target, OfficeToPdf.Options office,
+            OutputFormat.Settings settings) throws IOException {
+        PoiXml.raiseProcessLimits();
+        return OfficeConvert.run(office.timeout(), () -> {
+            long bytes = Files.size(in);
+            if (bytes > MAX_HTML_BYTES) {
+                throw new IOException("The HTML file is larger than " + (MAX_HTML_BYTES >> 20) + " MB");
+            }
+            try (Admission.Ticket _ = Admission.jvm().enter(HtmlDocument.estimate(bytes))) {
+                Converted converted = PdfFiles.writeThenMove(target, ".office-convert-", part -> {
+                    try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16);
+                            EpubWriter writer = new EpubWriter(os, settings.document().pictures(),
+                                    new EpubWriter.Book(null, null, settings.ebook()))) {
+                        return HtmlDocument.write(in, writer, office.fontLibrary(), office.htmlAssets());
+                    }
+                });
+                return converted.warnings();
+            }
+        });
+    }
+
     private static OfficeToPdf.Result officeToPdf(Path in, Path target, OfficeToPdf.Options office) throws IOException {
         PoiXml.raiseProcessLimits();
         return OfficeToPdf.convert(in, target, office);
@@ -478,6 +538,12 @@ public final class Main {
 
     private static boolean isOffice(Path file) {
         return file.getFileName() != null && OfficeToPdf.Format.recognises(file);
+    }
+
+    // Only a plain HTML page has a direct EPUB route; .xhtml, Markdown and every other Office input still go to PDF
+    static boolean isHtmlFile(Path file) {
+        String name = file.getFileName() == null ? "" : file.getFileName().toString().toLowerCase(Locale.ROOT);
+        return name.endsWith(".html") || name.endsWith(".htm");
     }
 
     private static boolean page(Path file) {
@@ -532,6 +598,11 @@ public final class Main {
                         + " [--fonts dir]... [--font-map Family=Installed]... [--font-width Family=scale]..."
                         + " [--no-system-fonts] [--allow-packages] [--allow-local-files] [--toc] [--page-numbers] [--zoom n] [--attach-files [--attachment-limit MB[,MB]]] [--overwrite] [-q]"
                         + System.lineSeparator()
+                        + "       office-convert <in.html|in.htm>... [-o out.epub|dir] [--format epub] [--allow-local-files]"
+                        + " [--allow-network --fetch-linked] [--no-chapters] [--device tablet|kindle] [--pictures compact|lossless] [--timeout s] [--overwrite] [-q];"
+                        + " one page named by -o out.epub, or several pages or a folder with --format epub; an .html/.htm page"
+                        + " converts straight to an EPUB book, with no PDF in between"
+                        + System.lineSeparator()
                         + "       office-convert <http(s)://url> -o out.pdf --allow-network [--follow-redirects] [--allow-cookies]"
                         + " [--allow-private-addresses] [--timeout s] [--overwrite] [-q]; an HTML file with"
                         + " --allow-network --fetch-linked draws http(s) pictures, style sheets and fonts it links"
@@ -560,8 +631,8 @@ public final class Main {
                         + " .key .pub .vsd .vss .vst .vsw), XPS and OpenXPS documents (.xps .oxps), OFD documents (.ofd), UOF 1.0 files (.uof .uot .uos .uop),"
                         + " WPS Office files (.wps .wpt .et .ett .dps .dpt), Photoshop images (.psd .psb), SVG drawings"
                         + " (.svg .svgz), plain text (.txt .text .log .asc) and comma or"
-                        + " tab separated tables (.csv .tsv .tab), HTML (.html .htm .xhtml), Markdown (.md .markdown), e-mail (.eml .msg), web archives (.mht .mhtml) and the JSON this tool writes (.json) convert to PDF; --password opens a protected one. A folder converts its PDFs, Office files and eBooks,"
-                        + " and its .zip files with --allow-packages; --format pdf takes all but its PDFs, and its text, HTML, Markdown and JSON files too. Nothing a document"
+                        + " tab separated tables (.csv .tsv .tab), HTML (.html .htm .xhtml), Markdown (.md .markdown), e-mail (.eml .msg), web archives (.mht .mhtml) and the JSON this tool writes (.json) convert to PDF, except that an HTML page (.html .htm) asked for as .epub -- by the named output or by --format epub -- converts straight to an EPUB book instead; --password opens a protected one. A folder converts its PDFs, Office files and eBooks,"
+                        + " and its .zip files with --allow-packages; --format pdf takes all but its PDFs, and its text, HTML, Markdown and JSON files too; --format epub takes its PDFs and its .html/.htm pages, each to its .epub in the output folder. Nothing a document"
                         + " links to is fetched and no macro, field or formula is run. A .zip of an HTML page converts only"
                         + " with --allow-packages; --allow-local-files lets an HTML or Markdown page draw the pictures and style sheets"
                         + " in its own folder (never outside it). eBooks use only what they hold; an EPUB inside another .zip, or"

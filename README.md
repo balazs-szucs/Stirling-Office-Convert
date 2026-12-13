@@ -12,6 +12,7 @@ The converter needs no native libraries or external processes. It also converts 
 | PDF to spreadsheets | XLSX, ODS, CSV (tables only) |
 | PDF to graphics | SVG (a file per page, text as text) |
 | Office to PDF | DOCX, PPTX, XLSX, legacy DOC/XLS/PPT, XLSB, RTF, OpenDocument, Office XML, Visio, OFD, UOF, WPS Office, XPS/OXPS, PSD/PSB, text and table formats, HTML, Markdown, MHTML, e-mail (EML, MSG), EPUB, MOBI/AZW3, FB2, JSON, SVG/SVGZ |
+| HTML to EPUB (CLI) | HTML pages (`.html`, `.htm`) asked for as `.epub` or with `--format epub`, straight to an EPUB book with no PDF in between; every other Office input still converts to PDF only |
 | PDF to PDF/A | 1a, 1b, 2a, 2b, 2u, 3a, 3b, 3u, 4 |
 
 PDF-to-Office documents contain real paragraphs, headings, lists, tables, footnotes, headers and footers.
@@ -67,8 +68,10 @@ java -jar cli/build/libs/stirling-office-convert-cli.jar folder/ -o outdir/ --fo
 java -jar cli/build/libs/stirling-office-convert-cli.jar in.pdf --pdfa 2b -o archive.pdf
 ```
 
-The output extension picks the PDF-to-Office format. Office inputs produce PDFs. A folder can contain both
-PDFs and Office files; `--format pdf` selects Office inputs and includes text and CSV files.
+The output extension picks the PDF-to-Office format. Office inputs produce PDFs, except an HTML page
+(`.html`, `.htm`) named as `.epub` or asked for with `--format epub`, which produces an EPUB book directly.
+A folder can contain both PDFs and Office files; `--format pdf` selects Office inputs and includes text and CSV
+files, and `--format epub` selects its PDFs together with its `.html`/`.htm` pages.
 Inputs are never overwritten. Existing outputs are skipped unless `--overwrite` is given, and colliding
 input names retain their extensions in the output name. A failure, skipped input or empty folder exits with status 1.
 

@@ -17,7 +17,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -385,6 +387,122 @@ class MainTest {
         Result r = run(html.toString(), "-q");
         assertEquals(0, r.code(), r.err());
         assertTrue(Files.size(dir.resolve("one.pdf")) > 0);
+    }
+
+    @Test
+    void synthHtmlConvertsStraightToEpub() throws Exception {
+        Path in = dir.resolve("input.html");
+        try (InputStream src = MainTest.class.getResourceAsStream("/synth/html-epub-cli/input.html")) {
+            assertTrue(src != null, "synth input.html missing from the test resources");
+            Files.copy(src, in);
+        }
+        Path epub = dir.resolve("input.epub");
+        Result r = run(in.toString(), "-o", epub.toString(), "-q");
+        assertEquals(0, r.code(), r.err());
+        assertFalse(Files.exists(dir.resolve("input.pdf")), "no PDF may be written on the way to EPUB: " + r.out());
+        assertEpubBook(epub);
+        Path golden = dir.resolve("golden.epub");
+        try (InputStream src = MainTest.class.getResourceAsStream("/synth/html-epub-cli/output.epub")) {
+            assertTrue(src != null, "synth output.epub missing from the test resources");
+            Files.copy(src, golden);
+        }
+        assertEpubBook(golden);
+        try (InputStream src = MainTest.class.getResourceAsStream("/synth/html-epub-cli/README.txt")) {
+            assertTrue(src != null && src.readAllBytes().length > 0, "synth README.txt missing");
+        }
+    }
+
+    private static void assertEpubBook(Path epub) throws Exception {
+        Map<String, String> entries = epubText(epub);
+        assertEquals("application/epub+zip", entries.get("mimetype"), epub.toString());
+        String opf = entries.get("OEBPS/content.opf");
+        assertTrue(opf != null && opf.contains("<dc:title>Synth HTML Book</dc:title>"), opf);
+        assertTrue(opf.contains("<dc:creator>Synth Author</dc:creator>"), opf);
+        String nav = entries.get("OEBPS/nav.xhtml");
+        assertTrue(nav != null && nav.contains("First Chapter") && nav.contains("Second Chapter"), nav);
+        String first = entries.get("OEBPS/text/ch1.xhtml");
+        assertTrue(first != null && first.contains("First Chapter") && first.contains("Opening words"), first);
+        String second = entries.get("OEBPS/text/ch2.xhtml");
+        assertTrue(second != null && second.contains("Second Chapter") && second.contains("Closing words"), second);
+        assertTrue(entries.keySet().stream().anyMatch(n -> n.startsWith("OEBPS/images/")), entries.keySet().toString());
+        assertTrue(opf.contains("images/p1."), opf);
+    }
+
+    @Test
+    void htmlAndHtmConvertToEpubByFormatAndInAFolder() throws Exception {
+        Path htm = Files.writeString(dir.resolve("one.htm"),
+                "<html><head><title>One Page</title></head><body><h1>Only Chapter</h1><p>Body words.</p></body></html>");
+        Result single = run(htm.toString(), "--format", "epub", "-q");
+        assertEquals(0, single.code(), single.err());
+        assertTrue(epubText(dir.resolve("one.epub")).get("OEBPS/content.opf").contains("<dc:title>One Page</dc:title>"));
+
+        Path in = Files.createDirectories(dir.resolve("pages"));
+        Files.writeString(in.resolve("page.html"),
+                "<html><head><title>Folder Page</title></head><body><h1>Folder Chapter</h1><p>Folder words.</p></body></html>");
+        Files.writeString(in.resolve("old.htm"), "<html><body><h1>Old Page</h1><p>Old words.</p></body></html>");
+        helloPdf(in.resolve("doc.pdf"));
+        minimalDocx(in.resolve("letter.docx"));
+        Files.writeString(in.resolve("notes.txt"), "plain text");
+        Path out = dir.resolve("pages-out");
+        Result folder = run(in.toString(), "--format", "epub", "-o", out.toString(), "-q");
+        assertEquals(0, folder.code(), folder.err());
+        assertTrue(Files.isRegularFile(out.resolve("page.epub")), folder.err());
+        assertTrue(Files.isRegularFile(out.resolve("old.epub")), folder.err());
+        assertTrue(Files.isRegularFile(out.resolve("doc.epub")), folder.err());
+        assertTrue(epubText(out.resolve("page.epub")).get("OEBPS/content.opf")
+                .contains("<dc:title>Folder Page</dc:title>"));
+        assertTrue(epubText(out.resolve("doc.epub")).values().stream().anyMatch(s -> s.contains("Hello PDF")));
+        assertFalse(Files.exists(out.resolve("letter.epub")) || Files.exists(out.resolve("notes.epub")));
+    }
+
+    @Test
+    void htmlEpubKeepsWarningsAndLocalPictureHandling() throws Exception {
+        Path site = Files.createDirectories(dir.resolve("site"));
+        Files.write(site.resolve("dot.png"), png());
+        Path page = Files.writeString(site.resolve("page.html"),
+                "<html><body><p>Local page</p><img src='dot.png' alt='dot'></body></html>");
+        Path epub = site.resolve("page.epub");
+        Result plain = run(page.toString(), "-o", epub.toString());
+        assertEquals(0, plain.code(), plain.err());
+        assertTrue(plain.err().contains("Pictures linked from the web or from disk were left out"), plain.err());
+        assertTrue(epubText(epub).keySet().stream().noneMatch(n -> n.startsWith("OEBPS/images/")));
+        Result local = run(page.toString(), "-o", epub.toString(), "--allow-local-files", "--overwrite");
+        assertEquals(0, local.code(), local.err());
+        assertTrue(epubText(epub).keySet().stream().anyMatch(n -> n.startsWith("OEBPS/images/")),
+                local.out() + local.err() + epubText(epub).keySet());
+    }
+
+    @Test
+    void htmlEpubRefusalsStayForOtherOfficeInputs() throws Exception {
+        Path docx = Files.writeString(dir.resolve("a.docx"), "x");
+        Path html = Files.writeString(dir.resolve("a.html"), "<p>hi</p>");
+        Path md = Files.writeString(dir.resolve("a.md"), "# hi");
+        assertUsage(run(docx.toString(), "-o", dir.resolve("a.epub").toString()), ".pdf");
+        assertUsage(run(docx.toString(), "--format", "epub"), "PDF only");
+        assertUsage(run(html.toString(), "--format", "docx"), "PDF only");
+        assertUsage(run(html.toString(), "--format", "azw3"), "PDF only");
+        assertUsage(run(html.toString(), "-o", dir.resolve("a.docx").toString()), ".pdf");
+        assertUsage(run(md.toString(), "--format", "epub"), "PDF only");
+        assertUsage(run(html.toString(), docx.toString(), "--format", "epub", "-o", dir.resolve("mixed").toString()),
+                "PDF only");
+        assertUsage(run(html.toString(), "-o", dir.resolve("a.epub").toString(), "--format", "pdf"), ".pdf");
+        assertUsage(run(html.toString(), "--format", "epub", "-o", dir.resolve("a.pdf").toString()), ".epub");
+        assertUsage(run(html.toString(), "--pages", "1", "-o", dir.resolve("a.epub").toString()), "--pages");
+        assertFalse(Files.exists(dir.resolve("a.epub")));
+    }
+
+    private static Map<String, String> epubText(Path epub) throws Exception {
+        Map<String, String> entries = new HashMap<>();
+        try (ZipFile zip = new ZipFile(epub.toFile())) {
+            for (var e = zip.entries(); e.hasMoreElements();) {
+                var entry = e.nextElement();
+                String text = entry.getName().endsWith(".xhtml") || entry.getName().endsWith(".opf")
+                        || entry.getName().equals("mimetype")
+                        ? new String(zip.getInputStream(entry).readAllBytes(), StandardCharsets.UTF_8) : "";
+                entries.put(entry.getName(), text);
+            }
+        }
+        return entries;
     }
 
     @Test

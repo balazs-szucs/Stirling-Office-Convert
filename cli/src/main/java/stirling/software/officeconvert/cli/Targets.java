@@ -51,12 +51,16 @@ final class Targets {
     }
 
     private static String extension(Path in, String format) {
+        if ("epub".equals(format) && Main.isHtmlFile(in)) {
+            return "epub";
+        }
         return in.getFileName() != null && Main.officeOrPage(in) ? "pdf" : format;
     }
 
     private static Path target(Path in, Path output, boolean many, String format) {
         String base = in.getFileName().toString();
-        String name = ("pdf".equals(format) ? base.replaceFirst("\\.[^.]+$", "") : base.replaceFirst("(?i)\\.pdf$", ""))
+        boolean stripExtension = "pdf".equals(format) || "epub".equals(format) && Main.isHtmlFile(in);
+        String name = (stripExtension ? base.replaceFirst("\\.[^.]+$", "") : base.replaceFirst("(?i)\\.pdf$", ""))
                 + "." + format;
         if (output == null) {
             return in.resolveSibling(name);
