@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="220" viewBox="0 0 400 220">
+  <style>
+    .big { fill: #ff0000; font-size: 24pt; }
+    text.elem { fill: #0000ff; font-size: 12pt; }
+    rect { fill: #00ff00; }
+    .prec { fill: #ff00ff; }
+    #special { stroke: #000000; stroke-width: 4; }
+  </style>
+  <rect x="200" y="0" width="50" height="50" fill="#000000"/>
+  <rect class="prec" x="260" y="0" width="50" height="50" fill="#000000"/>
+  <rect id="special" class="prec" style="fill:#00ffff" x="320" y="0" width="50" height="50"/>
+  <text class="big" x="10" y="110">BIG</text>
+  <text class="elem" x="10" y="160">ELEM</text>
+  <text x="10" y="200" fill="#000000" font-size="12">plain</text>
+</svg>

@@ -18,7 +18,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -52,6 +52,8 @@ final class Svg {
     static final int MAX_LABELS = 400;
 
     private final Map<String, Element> ids;
+    private final SvgCss css;
+    private final Map<Element, Map<String, String>> specified = new IdentityHashMap<>();
     private int elements;
     private int drawn;
     private long[] budget;
@@ -62,8 +64,44 @@ final class Svg {
     private List<Label> labels;
     private float pointsPerPixel;
 
-    private Svg(Map<String, Element> ids) {
+    private Svg(Map<String, Element> ids, SvgCss css) {
         this.ids = ids;
+        this.css = css;
+    }
+
+    private record Sheets(SvgCss css, long chars) {}
+
+    /** The rules of every {@code <style>} element inside an svg of this document, as in a standalone drawing:
+     * only style elements within an svg count, never a page stylesheet that happens to share the document. */
+    private static Sheets sheets(Element svg) {
+        Element scope = svg.ownerDocument() != null ? svg.ownerDocument() : svg;
+        List<String> sheets = new ArrayList<>();
+        long chars = 0;
+        int n = 0;
+        for (Element e : scope.getAllElements()) {
+            if (!SvgDoc.local(e).equals("style") || n >= 256) {
+                continue;
+            }
+            boolean inside = false;
+            for (Element p : e.parents()) {
+                if (SvgDoc.local(p).equals("svg")) {
+                    inside = true;
+                    break;
+                }
+            }
+            if (!inside) {
+                continue;
+            }
+            String type = SvgDoc.attr(e, "type");
+            if (!type.isEmpty() && !type.equalsIgnoreCase("text/css")) {
+                continue;
+            }
+            String text = e.wholeText();
+            sheets.add(text);
+            chars += text.length();
+            n++;
+        }
+        return new Sheets(new SvgCss(scope, sheets), chars);
     }
 
     /** Paints {@code svg} at {@code width} x {@code height} points; {@code ids} resolves same-document references. */
@@ -95,8 +133,10 @@ final class Svg {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
             g.setTransform(viewBox(svg, w, h));
-            Svg painter = new Svg(ids);
+            Sheets found = sheets(svg);
+            Svg painter = new Svg(ids, found.css());
             painter.budget = budget;
+            painter.charge(found.chars());
             painter.labels = labels;
             painter.pointsPerPixel = width / w;
             painter.canvas = (double) w * h;
@@ -104,7 +144,11 @@ final class Svg {
             float[] size = size(svg);
             painter.viewportW = vb.length == 4 ? vb[2] : size[0];
             painter.viewportH = vb.length == 4 ? vb[3] : size[1];
-            painter.children(g, svg, Style.initial(textColor), 0, 0);
+            Map<String, String> rootProps = painter.props(svg);
+            if ("none".equalsIgnoreCase(rootProps.getOrDefault("display", "").strip())) {
+                return null;
+            }
+            painter.children(g, svg, painter.style(Style.initial(textColor), rootProps), 0, 0);
             if (painter.drawn == 0) {
                 return null;
             }
@@ -207,7 +251,7 @@ final class Svg {
             return;
         }
         Map<String, String> props = props(e);
-        if ("none".equals(props.get("display")) || "hidden".equals(props.get("visibility"))) {
+        if ("none".equalsIgnoreCase(props.get("display")) || "hidden".equalsIgnoreCase(props.get("visibility"))) {
             return;
         }
         Style style = style(parent, props);
@@ -405,19 +449,14 @@ final class Svg {
         return path;
     }
 
-    // Presentation attributes, then the style attribute over them
-    private static Map<String, String> props(Element e) {
-        Map<String, String> out = new HashMap<>();
-        for (String name : new String[] {"fill", "stroke", "stroke-width", "opacity", "fill-opacity", "stroke-opacity",
-                "fill-rule", "display", "visibility", "transform", "color", "font-size", "font-family", "font-weight",
-                "text-anchor"}) {
-            if (e.hasAttr(name)) {
-                out.put(name, e.attr(name).strip());
-            }
-        }
-        if (e.hasAttr("style")) {
-            out.putAll(Css.declarations(e.attr("style")));
-            out.replaceAll((k, v) -> v.strip());
+    // Presentation attributes, then the drawing's own style rules over them, then the style attribute:
+    // the same cascade a standalone drawing gets from SvgCss, so a rule beats a presentation attribute
+    // and an inline style beats a rule
+    private Map<String, String> props(Element e) {
+        Map<String, String> out = specified.get(e);
+        if (out == null) {
+            out = css.specified(e);
+            specified.put(e, out);
         }
         return out;
     }
@@ -432,17 +471,21 @@ final class Svg {
         Color stroke = paint(props.get("stroke"), p.stroke(), color, number(props.get("stroke-opacity"), 1f));
         float width = props.containsKey("stroke-width") ? number(props.get("stroke-width").replace("px", ""), 1)
                 : p.strokeWidth();
-        boolean evenOdd = props.containsKey("fill-rule") ? "evenodd".equals(props.get("fill-rule")) : p.evenOdd();
+        boolean evenOdd = props.containsKey("fill-rule")
+                ? "evenodd".equalsIgnoreCase(props.get("fill-rule").strip())
+                : p.evenOdd();
         Float size = props.containsKey("font-size") ? Css.length(props.get("font-size"), p.fontSize(), p.fontSize())
                 : null;
-        String weight = props.getOrDefault("font-weight", p.bold() ? "bold" : "normal");
+        String weight = props.getOrDefault("font-weight", p.bold() ? "bold" : "normal").strip()
+                .toLowerCase(Locale.ROOT);
         return new Style(fill, stroke, width, p.opacity(), evenOdd, color, size == null ? p.fontSize() : size / 0.75f,
                 props.getOrDefault("font-family", p.fontFamily()),
-                weight.equals("bold") || weight.matches("[6-9]00"), props.getOrDefault("text-anchor", p.anchor()));
+                weight.equals("bold") || weight.matches("[6-9]00"),
+                props.getOrDefault("text-anchor", p.anchor()).strip().toLowerCase(Locale.ROOT));
     }
 
     private static Color paint(String v, Color inherited, int currentColor, float opacity) {
-        if (v == null || v.equals("inherit")) {
+        if (v == null || v.strip().equalsIgnoreCase("inherit")) {
             return withOpacity(inherited, opacity);
         }
         String s = v.toLowerCase(Locale.ROOT);

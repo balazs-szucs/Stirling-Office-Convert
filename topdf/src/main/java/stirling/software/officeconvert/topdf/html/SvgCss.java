@@ -61,6 +61,11 @@ final class SvgCss {
             Elements found;
             try {
                 found = Selector.select(r.selector(), root);
+                // selecting from the root does not offer the root itself, but a rule can name it:
+                // svg { ... } or a class on the svg element applies to the whole drawing
+                if (root.is(r.selector()) && !found.contains(root)) {
+                    found.add(root);
+                }
             } catch (RuntimeException e) {
                 continue;
             }
