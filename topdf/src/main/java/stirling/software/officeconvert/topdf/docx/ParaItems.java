@@ -369,7 +369,7 @@ final class ParaItems {
                 nominal = Math.max(0.5f, Math.round(nominal * 1.6f) / 2f);
             }
             FontFace face = slot == Fonts.Slot.COMPLEX && web() ? webComplex(rp, piece) : face(rp, slot);
-            piece = SymbolChars.remap(piece, face, label, c -> covers(faceFor(face, c), c));
+            piece = SymbolChars.remap(piece, face, label, c -> covers(faceFor(face, c, rp), c));
             addCovered(piece, face, rp, nominal, full, link, slot == Fonts.Slot.COMPLEX, gridSpacing(rp, slot, nominal));
             i = j;
         }
@@ -411,11 +411,11 @@ final class ParaItems {
             if (emoji > i && !box && !ctx.emojiAllowed(colour, piece.substring(i, emoji))) {
                 emoji = i;
             }
-            FontFace f = emoji > i ? face : faceFor(face, cp);
+            FontFace f = emoji > i ? face : faceFor(face, cp, rp);
             int j = emoji > i ? emoji : i + Character.charCount(cp);
             while (j < n && emoji <= i) {
                 int c2 = piece.codePointAt(j);
-                if (!faceFor(face, c2).equals(f) && !(covers(f, c2) && neutral(c2) && !ownSpaces)
+                if (!faceFor(face, c2, rp).equals(f) && !(covers(f, c2) && neutral(c2) && !ownSpaces)
                         || ColorEmoji.unitEnd(colour, piece, j, face) > j) {
                     break;
                 }
@@ -451,8 +451,24 @@ final class ParaItems {
         return run > i ? run : end > i && ColorEmoji.sequence(s, i, end) ? end : i;
     }
 
-    private FontFace faceFor(FontFace face, int cp) {
-        return covers(face, cp) ? face : ctx.fonts.fallback(cp, face);
+    // A character the piece's own face lacks takes a font the run names for its script (the complex
+    // script or East Asian slot, then the others) before any installed fallback face
+    private FontFace faceFor(FontFace face, int cp, RunProps rp) {
+        if (covers(face, cp)) {
+            return face;
+        }
+        FontFace slotted = face(rp, slot(cp, rp));
+        if (covers(slotted, cp)) {
+            return slotted;
+        }
+        for (Fonts.Slot s : new Fonts.Slot[] {Fonts.Slot.COMPLEX, Fonts.Slot.EAST_ASIA, Fonts.Slot.HANSI,
+                Fonts.Slot.ASCII}) {
+            FontFace f = face(rp, s);
+            if (!f.equals(slotted) && covers(f, cp)) {
+                return f;
+            }
+        }
+        return ctx.fonts.fallback(cp, face);
     }
 
     private static boolean covers(FontFace f, int cp) {

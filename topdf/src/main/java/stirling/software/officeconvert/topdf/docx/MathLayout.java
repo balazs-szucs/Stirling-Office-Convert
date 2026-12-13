@@ -235,7 +235,26 @@ final class MathLayout {
         if (normal) {
             family = fonts.family(rp, Fonts.Slot.ASCII);
         }
+        Fonts.Slot script = scriptSlot(text.toString(), rp);
+        if (script == Fonts.Slot.COMPLEX || script == Fonts.Slot.EAST_ASIA) {
+            family = fonts.family(rp, script);
+            bold = script == Fonts.Slot.COMPLEX
+                    ? Boolean.TRUE.equals(rp.boldCs != null ? rp.boldCs : rp.bold) : bold;
+        }
         atoms(text.toString(), s, family, bold, plainStyle, normal, out);
+    }
+
+    // The slot of a run's first strong character, for runs whose text is not Latin or math letters
+    private static Fonts.Slot scriptSlot(String text, RunProps rp) {
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (!Character.isWhitespace(cp) && !Character.isISOControl(cp)
+                    && Character.getType(cp) != Character.FORMAT) {
+                return Fonts.slot(cp, rp);
+            }
+            i += Character.charCount(cp);
+        }
+        return Fonts.Slot.ASCII;
     }
 
     private void textRun(XEl r, Style st, List<MathBox> out) {
@@ -248,8 +267,14 @@ final class MathLayout {
         }
         if (!text.isEmpty()) {
             Style s = style(rp, st);
-            out.add(text(text.toString(), s, fonts.family(rp, Fonts.Slot.ASCII), rp.isBold(), rp.isItalic(),
-                    MathBox.Kind.ORD));
+            Fonts.Slot script = scriptSlot(text.toString(), rp);
+            Fonts.Slot slot = script == Fonts.Slot.COMPLEX || script == Fonts.Slot.EAST_ASIA ? script
+                    : Fonts.Slot.ASCII;
+            boolean bold = slot == Fonts.Slot.COMPLEX
+                    ? Boolean.TRUE.equals(rp.boldCs != null ? rp.boldCs : rp.bold) : rp.isBold();
+            boolean italic = slot == Fonts.Slot.COMPLEX
+                    ? Boolean.TRUE.equals(rp.italicCs != null ? rp.italicCs : rp.italic) : rp.isItalic();
+            out.add(text(text.toString(), s, fonts.family(rp, slot), bold, italic, MathBox.Kind.ORD));
         }
     }
 

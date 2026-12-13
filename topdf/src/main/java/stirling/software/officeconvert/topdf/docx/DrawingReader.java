@@ -405,7 +405,20 @@ final class DrawingReader {
             fh = Ooxml.flag(xfrm.attr("flipH"), false);
             fv = Ooxml.flag(xfrm.attr("flipV"), false);
         }
-        return new Drawing.WordArt(flat, f.family(rp, Fonts.Slot.ASCII), rp.isBold(), rp.isItalic(), c, rot, fh, fv);
+        Fonts.Slot slot = Fonts.Slot.ASCII;
+        for (int i = 0; i < flat.length(); ) {
+            int cp = flat.codePointAt(i);
+            if (!Character.isWhitespace(cp) && !Character.isISOControl(cp)
+                    && Character.getType(cp) != Character.FORMAT) {
+                slot = Fonts.slot(cp, rp);
+                break;
+            }
+            i += Character.charCount(cp);
+        }
+        boolean cs = slot == Fonts.Slot.COMPLEX;
+        boolean bold = cs ? Boolean.TRUE.equals(rp.boldCs != null ? rp.boldCs : rp.bold) : rp.isBold();
+        boolean italic = cs ? Boolean.TRUE.equals(rp.italicCs != null ? rp.italicCs : rp.italic) : rp.isItalic();
+        return new Drawing.WordArt(flat, f.family(rp, slot), bold, italic, c, rot, fh, fv);
     }
 
     private static XEl first(List<XEl> list) {

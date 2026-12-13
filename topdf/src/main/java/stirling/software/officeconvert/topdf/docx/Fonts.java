@@ -176,26 +176,35 @@ final class Fonts {
     }
 
     String family(RunProps rp, Slot slot) {
-        String name = switch (slot) {
+        String name = primary(rp, slot);
+        if (name == null) {
+            // A slot the run does not set falls back to the run's other slots before the default font:
+            // East Asian text in a run with only an ascii font, and complex script text in a run with
+            // only an hAnsi font, still take a font the run itself names
+            Slot[] fallbacks = switch (slot) {
+                case ASCII -> new Slot[] {Slot.HANSI};
+                case HANSI -> new Slot[] {Slot.ASCII};
+                case EAST_ASIA -> new Slot[] {Slot.HANSI, Slot.ASCII, Slot.COMPLEX};
+                case COMPLEX -> new Slot[] {Slot.ASCII, Slot.HANSI, Slot.EAST_ASIA};
+            };
+            for (Slot fallback : fallbacks) {
+                name = primary(rp, fallback);
+                if (name != null) {
+                    break;
+                }
+            }
+        }
+        return name == null || name.isBlank() ? "Times New Roman" : name;
+    }
+
+    private String primary(RunProps rp, Slot slot) {
+        return switch (slot) {
             case ASCII -> pick(rp.asciiTheme, rp.ascii);
             case HANSI -> pick(rp.hAnsiTheme, rp.hAnsi);
             case EAST_ASIA -> pick(rp.eastAsiaTheme, rp.eastAsia, rp.eastAsiaLang != null ? rp.eastAsiaLang
                     : defaultLang);
             case COMPLEX -> pick(rp.csTheme, rp.cs, rp.bidiLang != null ? rp.bidiLang : bidiLang);
         };
-        if (name == null && slot == Slot.HANSI) {
-            name = pick(rp.asciiTheme, rp.ascii);
-        }
-        if (name == null && slot == Slot.ASCII) {
-            name = pick(rp.hAnsiTheme, rp.hAnsi);
-        }
-        if (name == null && slot == Slot.EAST_ASIA) {
-            name = pick(rp.hAnsiTheme, rp.hAnsi);
-        }
-        if (name == null) {
-            name = slot == Slot.COMPLEX ? pick(rp.asciiTheme, rp.ascii) : null;
-        }
-        return name == null || name.isBlank() ? "Times New Roman" : name;
     }
 
     private String pick(String themeName, String name) {
@@ -233,17 +242,24 @@ final class Fonts {
         return Slot.HANSI;
     }
 
+    // The blocks whose text Word sets in the complex script font: Hebrew and Arabic blocks, the Indic
+    // blocks, Thai and Lao, Tibetan, Myanmar, Khmer and Mongolian, Ethiopic, the Tai and Balinese
+    // blocks, the Syloti to Rejang and Javanese to Ethiopic blocks (Hangul Jamo Extended-A between
+    // Rejang and Javanese is East Asian, not complex), Kharoshthi and the Brahmi-descended blocks
     static boolean complexScript(int cp) {
-        return cp >= 0x0590 && cp <= 0x08FF || cp >= 0x0900 && cp <= 0x0DFF || cp >= 0x0E00 && cp <= 0x0EFF
-                || cp >= 0x0F00 && cp <= 0x0FFF || cp >= 0x1000 && cp <= 0x109F || cp >= 0x1780 && cp <= 0x17FF
-                || cp >= 0xFB1D && cp <= 0xFDFF || cp >= 0xFE70 && cp <= 0xFEFF;
+        return cp >= 0x0590 && cp <= 0x08FF || cp >= 0x0900 && cp <= 0x0DFF || cp >= 0x0E00 && cp <= 0x0FFF
+                || cp >= 0x1000 && cp <= 0x109F || cp >= 0x1200 && cp <= 0x139F || cp >= 0x1780 && cp <= 0x18AF
+                || cp >= 0x1A00 && cp <= 0x1CFF || cp >= 0xA800 && cp <= 0xA95F || cp >= 0xA980 && cp <= 0xAB2F
+                || cp >= 0xFB1D && cp <= 0xFDFF || cp >= 0xFE70 && cp <= 0xFEFF || cp >= 0x10A00 && cp <= 0x10A5F
+                || cp >= 0x11000 && cp <= 0x11DFF;
     }
 
     static boolean eastAsian(int cp) {
         return cp >= 0x1100 && cp <= 0x11FF || cp >= 0x2E80 && cp <= 0x2FDF || cp >= 0x2FF0 && cp <= 0x9FFF
-                || cp >= 0xA000 && cp <= 0xA4CF || cp >= 0xAC00 && cp <= 0xD7AF || cp >= 0xF900 && cp <= 0xFAFF
-                || cp >= 0xFE30 && cp <= 0xFE4F || cp >= 0xFF00 && cp <= 0xFFEF || cp >= 0x20000 && cp <= 0x2FFFF
-                || cp >= 0x3000 && cp <= 0x303F;
+                || cp >= 0xA000 && cp <= 0xA4CF || cp >= 0xA960 && cp <= 0xA97F || cp >= 0xAC00 && cp <= 0xD7FB
+                || cp >= 0xF900 && cp <= 0xFAFF || cp >= 0xFE30 && cp <= 0xFE4F || cp >= 0xFF00 && cp <= 0xFFEF
+                || cp >= 0x17000 && cp <= 0x187FF || cp >= 0x18B00 && cp <= 0x18DFF
+                || cp >= 0x1B100 && cp <= 0x1B2FF || cp >= 0x20000 && cp <= 0x323AF;
     }
 
     private static boolean ambiguous(int cp) {

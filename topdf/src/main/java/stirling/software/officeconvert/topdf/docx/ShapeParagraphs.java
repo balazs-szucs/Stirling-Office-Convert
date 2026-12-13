@@ -287,6 +287,17 @@ final class ShapeParagraphs {
                 rp.eastAsia = f;
             }
         }
+        XEl cs = rPr.child("a:cs");
+        if (cs != null && cs.attr("typeface") != null) {
+            String f = themeFace(cs.attr("typeface"));
+            if (f.startsWith("minor") || f.startsWith("major")) {
+                rp.csTheme = f;
+                rp.cs = null;
+            } else {
+                rp.csTheme = null;
+                rp.cs = f;
+            }
+        }
     }
 
     private static String themeFace(String typeface) {
