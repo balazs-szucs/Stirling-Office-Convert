@@ -1,0 +1,75 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /FV 5 0 R /FH 8 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 605 >>
+stream
+BT /FV 20 Tf 1 0 0 1 520 700 Tm [<4EBA> <4EBA> <751F> <81EA>] TJ ET
+BT /FV 20 Tf 1 0 0 1 440 700 Tm [<4EBA> -250 <4EBA> -250 <751F> -250 <81EA>] TJ ET
+BT /FV 20 Tf 1 0 0 1 360 700 Tm [<4EBA> 250 <4EBA> 250 <751F> 250 <81EA>] TJ ET
+BT /FV 20 Tf 1 0 0 1 280 700 Tm [<4EBA> 1000 <4EBA> 1000 <751F> 1000 <81EA>] TJ ET
+BT /FV 20 Tf 1 0 0 1 200 700 Tm [<4EBA> <4EBA> 1000 <751F> <81EA>] TJ ET
+BT /FV 20 Tf 1 0 0 1 120 700 Tm [<4EBA> <0020> <751F> <81EA>] TJ ET
+BT /FV 20 Tf 1 0 0 1 40 700 Tm [<4EBA> <4EBA> <751F> <81EA>] TJ ET
+BT /FH 20 Tf 1 0 0 1 100 100 Tm [<4EBA> -250 <4EBA> -250 <751F> -250 <81EA>] TJ ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type0 /BaseFont /FakeV /Encoding /Identity-V /DescendantFonts [6 0 R] /ToUnicode 7 0 R >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /CIDFontType2 /BaseFont /FakeV /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /CIDToGIDMap /Identity /DW 1000 /W [29983 [500]] /DW2 [880 -1000 0] /FontDescriptor 9 0 R >>
+endobj
+7 0 obj
+<< /Length 380 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Adobe-Identity-UCS def
+/CMapType 2 def
+1 begincodespacerange
+<0000> <FFFF>
+endcodespacerange
+4 beginbfchar
+<4EBA> <4EBA>
+<751F> <751F>
+<81EA> <81EA>
+<0020> <0020>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+endstream
+endobj
+8 0 obj
+<< /Type /Font /Subtype /Type0 /BaseFont /FakeH /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 7 0 R >>
+endobj
+9 0 obj
+<< /Type /FontDescriptor /FontName /FakeV /Flags 4 /FontBBox [0 -200 1000 880] /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 >>
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000000906 00000 n 
+0000001036 00000 n 
+0000001273 00000 n 
+0000001703 00000 n 
+0000001833 00000 n 
+trailer << /Size 10 /Root 1 0 R >>
+startxref
+1981
+%%EOF

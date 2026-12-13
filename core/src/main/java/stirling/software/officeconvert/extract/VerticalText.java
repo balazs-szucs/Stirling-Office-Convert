@@ -16,11 +16,11 @@ final class VerticalText {
         List<List<Glyph>> columns = new ArrayList<>();
         List<Glyph> run = new ArrayList<>();
         for (Glyph g : glyphs) {
-            if (!run.isEmpty() && !follows(run.getLast(), g)) {
+            if (!run.isEmpty() && !follows(run.getLast(), g) && !(g.isSpace() && inColumn(run.getLast(), g))) {
                 columns.add(run);
                 run = new ArrayList<>();
             }
-            if (ideograph(g)) {
+            if (ideograph(g) || !run.isEmpty() && g.isSpace()) {
                 run.add(g);
             }
         }
@@ -28,7 +28,8 @@ final class VerticalText {
         List<Glyph> lifted = new ArrayList<>();
         List<Glyph> previous = null;
         for (List<Glyph> column : columns) {
-            boolean kept = column.size() >= MIN_COLUMN || !column.isEmpty() && previous != null && nextColumn(previous, column);
+            boolean kept = ideographs(column) >= MIN_COLUMN
+                    || !column.isEmpty() && previous != null && nextColumn(previous, column);
             if (kept) {
                 lifted.addAll(column);
                 previous = column;
@@ -48,11 +49,40 @@ final class VerticalText {
     }
 
     private static boolean follows(Glyph prev, Glyph g) {
-        if (!ideograph(g) || g.vertAlign != 0 || Math.abs(g.size - prev.size) > 0.1f * prev.size) {
+        return ideograph(g) && inColumn(prev, g);
+    }
+
+    // Same column geometry for the next glyph: same size, aligned at the same
+    // across-column position, and pitched down by between half and two and a
+    // half ems. The pitch window has to absorb TJ adjustments on wmode-1
+    // text, where the advance is the vertical displacement minus the TJ
+    // number (about -1em before adjustment): producers kern and track
+    // vertical columns by hundreds of thousandths of an em, so a tight
+    // column pitches at 0.75em and a loose one at 2em, and a single TJ gap
+    // inside a column can be just as wide. A literal space glyph in the
+    // column takes the same vertical pitch, so it can stand in the run.
+    // Across-column alignment accepts either edge (stacked glyphs painted
+    // with an identity text matrix) or centre (wmode-1 glyphs, whose
+    // position vector centres each glyph on the column, so mixed widths
+    // shift the left edge by up to a quarter em while centres stay put).
+    private static boolean inColumn(Glyph prev, Glyph g) {
+        if (g.vertAlign != 0 || Math.abs(g.size - prev.size) > 0.1f * prev.size) {
             return false;
         }
         float step = g.baseline - prev.baseline;
-        return Math.abs(g.x - prev.x) < 0.1f * g.size && step > 0.8f * g.size && step < 1.6f * g.size;
+        boolean aligned = Math.abs(g.x - prev.x) < 0.1f * g.size
+                || Math.abs(g.centreX() - prev.centreX()) < 0.1f * g.size;
+        return aligned && step > 0.5f * g.size && step < 2.5f * g.size;
+    }
+
+    private static int ideographs(List<Glyph> column) {
+        int count = 0;
+        for (Glyph g : column) {
+            if (ideograph(g)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private static boolean nextColumn(List<Glyph> previous, List<Glyph> column) {
