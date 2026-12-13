@@ -411,6 +411,62 @@ class EpubToPdfTest {
     }
 
     @Test
+    void aChapterFlexRowFollowsItsItemsOrder() throws IOException {
+        Map<String, byte[]> e = book();
+        e.put("OEBPS/text/two.xhtml", utf8(chapter(
+                "<style>.f { display: flex; gap: 12px } .a { order: 2 } .b { order: 3 } .c { order: 1 }</style>",
+                "<h1>Chapter Two</h1><div class=\"f\"><span class=\"a\">Alphaaa</span>"
+                        + "<span class=\"b\">Betaaaa</span><span class=\"c\">Gammaaa</span></div>")));
+        Path in = epub("flex-order.epub", e);
+        Path out = dir.resolve("flex-order.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            Map<String, Float> lefts = wordLefts(doc);
+            float alpha = lefts.get("Alphaaa");
+            float beta = lefts.get("Betaaaa");
+            float gamma = lefts.get("Gammaaa");
+            // Order-modified order lays Gammaaa (1) first, then Alphaaa (2), then Betaaaa (3)
+            assertTrue(gamma < alpha && alpha < beta, lefts.toString());
+        }
+    }
+
+    private static Map<String, Float> wordLefts(PDDocument doc) throws IOException {
+        Map<String, Float> lefts = new LinkedHashMap<>();
+        PDFTextStripper s = new PDFTextStripper() {
+            @Override
+            protected void writeString(String text, java.util.List<org.apache.pdfbox.text.TextPosition> positions)
+                    throws IOException {
+                StringBuilder word = new StringBuilder();
+                float left = 0;
+                float end = -1;
+                for (org.apache.pdfbox.text.TextPosition p : positions) {
+                    boolean apart = end >= 0 && Math.abs(end - p.getXDirAdj()) > 2;
+                    if (p.getUnicode().isBlank() || apart) {
+                        if (!word.isEmpty()) {
+                            lefts.putIfAbsent(word.toString(), left);
+                        }
+                        word.setLength(0);
+                        end = -1;
+                    }
+                    if (!p.getUnicode().isBlank()) {
+                        if (word.isEmpty()) {
+                            left = p.getXDirAdj();
+                        }
+                        word.append(p.getUnicode());
+                        end = p.getXDirAdj() + p.getWidthDirAdj();
+                    }
+                }
+                if (!word.isEmpty()) {
+                    lefts.putIfAbsent(word.toString(), left);
+                }
+                super.writeString(text, positions);
+            }
+        };
+        s.getText(doc);
+        return lefts;
+    }
+
+    @Test
     void inlinedSheetUrlsStayRelativeToTheSheet() {
         assertEquals("a{background:url(\"/OEBPS/images/a.png\")} b{src:url(data:x)} c{x:url(\"/OEBPS/f.otf\")}",
                 EpubBook.packageUrls("a{background:url('../images/a.png')} b{src:url(data:x)} c{x:url(../f.otf)}",

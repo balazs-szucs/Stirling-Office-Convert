@@ -2,8 +2,10 @@ package stirling.software.officeconvert.topdf.html;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -60,6 +62,9 @@ final class Layout {
         if (items.size() < 2) {
             return null;
         }
+        if (flex) {
+            sortByOrder(items, look, ctx);
+        }
         float gap = gap(d, look);
         if (flex && allShort(items) && (inCell || !framed(items, look, ctx) || !placed(items, look, ctx))) {
             return new Plan(items, true, items.size(), null, gap);
@@ -97,6 +102,22 @@ final class Layout {
             }
         }
         return null;
+    }
+
+    // Flex items lay out in order-modified document order (CSS Flexbox §5.4): stable, so equal orders keep the DOM order
+    private static void sortByOrder(List<Element> items, Look look, HtmlContext ctx) {
+        Map<Element, Integer> orders = new IdentityHashMap<>();
+        for (Element item : items) {
+            String v = ctx.declared(item, look).getOrDefault("order", "0").strip();
+            int order = 0;
+            try {
+                order = Integer.parseInt(v);
+            } catch (NumberFormatException ex) {
+                order = 0;
+            }
+            orders.put(item, order);
+        }
+        items.sort(Comparator.comparingInt(orders::get));
     }
 
     private static boolean spanAll(List<Element> items, int columns, Look look, HtmlContext ctx) {

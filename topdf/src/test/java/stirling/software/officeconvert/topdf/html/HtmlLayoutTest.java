@@ -252,6 +252,37 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void flexItemsFollowTheirOrderOnOneLine() throws IOException {
+        Laid l = lay("""
+                <html><head><style>body{margin:0}.f{display:flex;gap:12px}.a{order:2}.b{order:3}.c{order:1}.d{order:2}
+                </style></head><body>
+                <div class=f><span class=a>Alphaaa</span><span class=b>Betaaaa</span><span class=c>Gammaaa</span><span class=d>Deltaaa</span></div>
+                </body></html>""");
+        Word alpha = l.word("Alphaaa");
+        Word beta = l.word("Betaaaa");
+        Word gamma = l.word("Gammaaa");
+        Word delta = l.word("Deltaaa");
+        // Order-modified order, ties stable: Gammaaa (1), Alphaaa then Deltaaa (2), Betaaaa (3)
+        assertTrue(gamma.left() < alpha.left() && alpha.left() < delta.left() && delta.left() < beta.left(),
+                l.words().toString());
+        assertEquals(alpha.top(), gamma.top(), 1f);
+        assertEquals(alpha.top(), beta.top(), 1f);
+    }
+
+    @Test
+    void flexCardsFollowTheirOrderInTheirColumns() throws IOException {
+        String words = "Plenty of card text to make the card tall enough to stand as a column. ".repeat(4);
+        Laid l = lay("<html><head><style>body{margin:0}.f{display:flex;gap:16px}.card{flex:1}.first{order:-1}"
+                + "</style></head><body><div class=f><div class=card><p>Domfirst</p><p>" + words
+                + "</p></div><div class=\"card first\"><p>Domsecond</p><p>" + words
+                + "</p></div></div></body></html>");
+        Word first = l.word("Domfirst");
+        Word second = l.word("Domsecond");
+        assertTrue(second.left() < first.left(), l.words().toString());
+        assertEquals(first.top(), second.top(), 2f);
+    }
+
+    @Test
     void flexItemsOfSeveralLinesStayInTheirColumns() throws IOException {
         Laid l = lay("""
                 <html><head><style>.sigs{display:flex;justify-content:space-between}</style></head><body>
