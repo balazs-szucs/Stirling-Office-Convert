@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import stirling.software.officeconvert.Pictures;
@@ -46,8 +47,7 @@ public final class MediaStore implements Closeable {
 
     private Picture.MediaRef store(byte[] bytes, String ext, int pixelWidth, int pixelHeight) throws IOException {
         String name = "image" + (order.size() + 1) + "." + ext;
-        Picture.MediaRef ref =
-                new Picture.MediaRef(name, "jpeg".equals(ext) ? "image/jpeg" : "image/png", pixelWidth, pixelHeight);
+        Picture.MediaRef ref = new Picture.MediaRef(name, contentType(ext), pixelWidth, pixelHeight);
         if (memoryBytes + bytes.length > MEMORY_LIMIT) {
             data.put(name, spill.append(bytes));
         } else {
@@ -56,6 +56,18 @@ public final class MediaStore implements Closeable {
         }
         order.add(ref);
         return ref;
+    }
+
+    private static String contentType(String ext) {
+        if (ext == null) {
+            return "image/png";
+        }
+        return switch (ext.toLowerCase(Locale.ROOT)) {
+            case "jpeg", "jpg" -> "image/jpeg";
+            case "gif" -> "image/gif";
+            case "svg" -> "image/svg+xml";
+            default -> "image/png";
+        };
     }
 
     public byte[] bytes(Picture.MediaRef ref) throws IOException {

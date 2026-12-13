@@ -104,7 +104,8 @@ public final class MarkdownWriter implements DocSink, Closeable {
         if (known != null) {
             return known;
         }
-        String ext = ref.contentType().equals("image/jpeg") ? "jpg" : ref.contentType().substring(6);
+        String ext = ref.contentType().equals("image/jpeg") ? "jpg"
+                : ref.contentType().equals("image/svg+xml") ? "svg" : ref.contentType().substring(6);
         String path = "images/picture" + (files.size() + 1) + "." + ext;
         ZipParts.picture(zip(), path, media.bytes(ref));
         files.put(ref.name(), path);
