@@ -131,6 +131,11 @@ final class PackageParts {
     }
 
     static String contentTypes(boolean numbering, boolean footnotes, Map<String, String> partRels, boolean fonts) {
+        return contentTypes(numbering, footnotes, partRels, fonts, false);
+    }
+
+    static String contentTypes(boolean numbering, boolean footnotes, Map<String, String> partRels, boolean fonts,
+            boolean customProperties) {
         StringBuilder sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                 + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
                 + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
@@ -143,7 +148,10 @@ final class PackageParts {
                 + "<Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>"
                 + "<Override PartName=\"/word/fontTable.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml\"/>"
                 + "<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>"
-                + "<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>");
+                + "<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>"
+                + (customProperties
+                        ? "<Override PartName=\"/docProps/custom.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.custom-properties+xml\"/>"
+                        : ""));
         if (numbering) {
             sb.append("<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>");
         }
@@ -170,6 +178,20 @@ final class PackageParts {
             out[i] ^= key[i % 16];
         }
         return out;
+    }
+
+    /** The custom-properties part: string-valued properties only, ids assigned in order. */
+    static String custom(Map<String, String> properties) {
+        StringBuilder sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+                + "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/metadata/custom-properties\""
+                + " xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\">");
+        int pid = 2;
+        for (Map.Entry<String, String> e : properties.entrySet()) {
+            sb.append("<property fmtid=\"{D5CDD505-2E9C-101B-9397-08002B2CF9AE}\" pid=\"").append(pid++)
+                    .append("\" name=\"").append(Xml.esc(e.getKey())).append("\"><vt:lpwstr>")
+                    .append(Xml.esc(e.getValue())).append("</vt:lpwstr></property>");
+        }
+        return sb.append("</Properties>").toString();
     }
 
     static String core(String title, String author) {

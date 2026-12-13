@@ -26,6 +26,7 @@ import stirling.software.officeconvert.extract.PageData;
 import stirling.software.officeconvert.extract.PageReader;
 import stirling.software.officeconvert.extract.PageSamples;
 import stirling.software.officeconvert.extract.PdfFiles;
+import stirling.software.officeconvert.extract.PieceInfo;
 import stirling.software.officeconvert.extract.PdfFootprint;
 import stirling.software.officeconvert.extract.StreamGuard;
 import stirling.software.officeconvert.extract.Warnings;
@@ -209,6 +210,24 @@ public final class PdfToDocx {
         stats.finish(count);
 
         try (W writer = format.open(out)) {
+            PieceInfo.Summary pieceInfo = PieceInfo.of(doc, first, last);
+            if (!pieceInfo.apps().isEmpty()) {
+                boolean carried = !pieceInfo.properties().isEmpty()
+                        && writer.documentProperties(pieceInfo.properties());
+                if (!carried && !pieceInfo.properties().isEmpty()) {
+                    Warnings.leftOut(LOG, "PieceInfo application data ("
+                            + String.join(", ", pieceInfo.apps()) + ") was left out of the output");
+                }
+                if (!pieceInfo.appsWithPrivate().isEmpty()) {
+                    Warnings.leftOut(LOG, "Private PieceInfo data from "
+                            + String.join(", ", pieceInfo.appsWithPrivate())
+                            + " was left out of the output");
+                }
+                if (pieceInfo.truncated()) {
+                    Warnings.leftOut(LOG, "Some PieceInfo entries were left out or shortened"
+                            + " to fit the output's custom properties");
+                }
+            }
             boolean hyphenated = autoHyphenated(doc) || stats.autoHyphenated();
             DocumentBuilder builder =
                     new DocumentBuilder(doc, stats, writer, options.figureDpi(), hyphenated, options.pictures());

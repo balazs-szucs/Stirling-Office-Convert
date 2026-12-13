@@ -1,0 +1,9 @@
+PieceInfo.CustomApp.LastModified=D:20260102030405Z
+PieceInfo.CustomApp.Pages=1
+PieceInfo.CustomApp.Region=EU
+PieceInfo.Editor.Desk=Proofing
+PieceInfo.Editor.LastModified=D:20260103000000Z
+PieceInfo.Illustrator.LastModified=D:20251213120000Z, D:20251214090000Z
+PieceInfo.Illustrator.Pages=1, 2
+PieceInfo.InDesign.LastModified=D:20260101000000Z
+PieceInfo.InDesign.Pages=2

@@ -2,6 +2,7 @@ package stirling.software.officeconvert.build;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 import stirling.software.officeconvert.model.Block;
 import stirling.software.officeconvert.model.Numbering;
@@ -50,4 +51,16 @@ public interface DocSink {
             String title,
             String author)
             throws IOException;
+
+    /**
+     * Document-level custom properties mined from the PDF (its {@code /PieceInfo}
+     * application data), offered to the sink before {@link #finish} runs.
+     *
+     * @return whether this format carries custom properties, formats without a
+     *         home for them return {@code false} so the caller can say the data
+     *         was left out instead of dropping it in silence
+     */
+    default boolean documentProperties(Map<String, String> properties) {
+        return false;
+    }
 }

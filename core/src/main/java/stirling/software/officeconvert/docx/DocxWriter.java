@@ -53,6 +53,7 @@ public final class DocxWriter implements DocSink, Closeable {
     private long mediaBytes;
     private final SpillFile spill = new SpillFile("office-convert-media");
     private HeaderFooterSet running;
+    private Map<String, String> customProperties = Map.of();
     private final ColumnCarriers columnCarriers = new ColumnCarriers(this::writeBlock);
     private final StringBuilder footnotes = new StringBuilder();
 
@@ -153,6 +154,12 @@ public final class DocxWriter implements DocSink, Closeable {
     }
 
     @Override
+    public boolean documentProperties(Map<String, String> properties) {
+        customProperties = new LinkedHashMap<>(properties);
+        return true;
+    }
+
+    @Override
     public void finish(Section last, HeaderFooterSet runningSet, Numbering numbering, StyleSheet styleSheet,
             String title, String author) throws IOException {
         columnCarriers.flush();
@@ -195,14 +202,22 @@ public final class DocxWriter implements DocSink, Closeable {
             ZipParts.picture(zip, "word/media/" + m[0], m[1] instanceof byte[] b ? b : spill.read((SpillFile.Block) m[1]));
         }
         entry("word/_rels/document.xml.rels", PackageParts.documentRels(hasNumbering, hasFootnotes(), partRels, ctx));
-        entry("[Content_Types].xml", PackageParts.contentTypes(hasNumbering, hasFootnotes(), partRels, !embeds.isEmpty()));
+        boolean hasCustom = !customProperties.isEmpty();
+        entry("[Content_Types].xml", PackageParts.contentTypes(hasNumbering, hasFootnotes(), partRels, !embeds.isEmpty(),
+                hasCustom));
         entry("_rels/.rels",
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                         + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
                         + "<Relationship Id=\"rId1\" Type=\"" + PackageParts.REL + "officeDocument\" Target=\"word/document.xml\"/>"
                         + "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/>"
                         + "<Relationship Id=\"rId3\" Type=\"" + PackageParts.REL + "extended-properties\" Target=\"docProps/app.xml\"/>"
+                        + (hasCustom
+                                ? "<Relationship Id=\"rId4\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/custom-properties\" Target=\"docProps/custom.xml\"/>"
+                                : "")
                         + "</Relationships>");
+        if (hasCustom) {
+            entry("docProps/custom.xml", PackageParts.custom(customProperties));
+        }
         entry("docProps/core.xml", PackageParts.core(title, author));
         entry("docProps/app.xml",
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
