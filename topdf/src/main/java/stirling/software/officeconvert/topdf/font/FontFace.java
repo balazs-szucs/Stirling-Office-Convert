@@ -400,11 +400,14 @@ public final class FontFace {
         return advance(codePoint) * size / unitsPerEm();
     }
 
+    // The kern pair in font units: the kern table where the font has one, else the GPOS 'kern' feature.
+    // Many Office fonts (Calibri among them) carry their pairs only as GPOS, so the fall-back matters here,
+    // not only for the metric clones whose GPOS table is read eagerly.
     public int kerning(int left, int right) {
         if (symbols != null) {
             return 0;
         }
-        int k = program.kerning(program.glyph(mapped(left)), program.glyph(mapped(right)));
+        int k = program.pairKerning(program.glyph(mapped(left)), program.glyph(mapped(right)));
         return stretch == 1 ? k : Math.round(k * stretch);
     }
 
@@ -426,12 +429,21 @@ public final class FontFace {
         return v > 0 ? v / (float) unitsPerEm() : 0.4f;
     }
 
+    /** The rendered width of {@code text}: advances plus the kern pairs between successive letters. */
     public float width(CharSequence text, float size) {
         long units = 0;
+        int previous = -1;
         for (int i = 0; i < text.length(); ) {
             int cp = Character.codePointAt(text, i);
-            units += advance(cp);
             i += Character.charCount(cp);
+            if (cp == SOFT_HYPHEN || Character.isISOControl(cp) && !symbolCode(cp)) {
+                continue;
+            }
+            units += advance(cp);
+            if (previous >= 0) {
+                units += kerning(previous, cp);
+            }
+            previous = cp;
         }
         return units * size / unitsPerEm();
     }

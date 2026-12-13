@@ -95,7 +95,9 @@ final class FontProgram {
 
     private static final long GPOS_BYTES = 8L << 20;
 
-    // Office kerns with kern tables only; these metric clones carry their original's kern table as GPOS pairs
+    // Metric clones carry their original's kern table as GPOS pairs and have no kern table of their own, so
+    // their GPOS pairs are read here; every other font without a kern table reaches the same pairs lazily
+    // through pairKerning, which most Office fonts (Calibri included) need just as much
     private static final Set<String> GPOS_CLONES = Set.of("Carlito", "Caladea");
 
     private FontProgram(FontEntry entry, TrueTypeFont ttf) throws IOException {

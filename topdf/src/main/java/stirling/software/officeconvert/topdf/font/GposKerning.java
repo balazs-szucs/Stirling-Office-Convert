@@ -3,7 +3,7 @@ package stirling.software.officeconvert.topdf.font;
 import java.util.ArrayList;
 import java.util.List;
 
-// Pair kerning from the GPOS 'kern' feature, for metric clones that have no kern table (Carlito, for one)
+// Pair kerning from the GPOS 'kern' feature, for fonts that have no kern table (Carlito, Calibri, most modern faces)
 final class GposKerning {
 
     private static final int MAX_LOOKUPS = 64;

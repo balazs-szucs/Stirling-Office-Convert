@@ -58,8 +58,38 @@ final class Shaper {
             clusters[m] = Math.max(0, Math.min(chars.length - 1, chars2[i]));
             m++;
         }
+        float total = kern(text, face, glyphs, x, clusters, m, rightToLeft, pos[2 * n]);
         return new GlyphRun(face, text, rightToLeft, true, Arrays.copyOf(glyphs, m), Arrays.copyOf(x, m),
-                Arrays.copyOf(y, m), Arrays.copyOf(clusters, m), pos[2 * n]);
+                Arrays.copyOf(y, m), Arrays.copyOf(clusters, m), total);
+    }
+
+    // layoutGlyphVector lays glyphs out at their advances, without the font's kern pairs (measured on
+    // Liberation Sans and Arial: "AV" keeps both advances whole). Tighten each pair of neighbouring
+    // nominal glyphs by the pair's kern: the left letter's advance shrinks, so every glyph drawn after
+    // it in visual order moves by the kern. Ligatures and contextual forms (whose glyph is not the
+    // letter's own) and clusters holding more than the letter are left alone.
+    private static float kern(String text, FontFace face, int[] glyphs, float[] x, int[] clusters, int m,
+            boolean rightToLeft, float total) {
+        for (int i = 0; i + 1 < m; i++) {
+            int left = rightToLeft ? i + 1 : i;
+            int right = rightToLeft ? i : i + 1;
+            int cpL = text.codePointAt(clusters[left]);
+            int cpR = text.codePointAt(clusters[right]);
+            if (clusters[right] - clusters[left] != Character.charCount(cpL)
+                    || glyphs[left] <= 0 || glyphs[left] != face.glyph(cpL)
+                    || glyphs[right] <= 0 || glyphs[right] != face.glyph(cpR)) {
+                continue;
+            }
+            int k = face.pairKerning(cpL, cpR);
+            if (k == 0) {
+                continue;
+            }
+            for (int j = left + 1; j < m; j++) {
+                x[j] += k;
+            }
+            total += k;
+        }
+        return total;
     }
 
     static GlyphRun simple(FontFace face, String text, boolean rightToLeft) {
@@ -67,16 +97,22 @@ final class Shaper {
         int[] glyphs = new int[count];
         int[] clusters = new int[count];
         int[] advances = new int[count];
+        int[] codePoints = new int[count];
         int m = 0;
         for (int i = 0; i < text.length(); ) {
             int cp = text.codePointAt(i);
             if (!FontFace.ignorable(cp) && cp != FontFace.SOFT_HYPHEN) {
                 glyphs[m] = face.glyph(cp);
                 advances[m] = face.advance(cp);
+                codePoints[m] = cp;
                 clusters[m] = i;
                 m++;
             }
             i += Character.charCount(cp);
+        }
+        // A kern pair tightens the advance of its left letter, whichever way the run is drawn
+        for (int k = 0; k + 1 < m; k++) {
+            advances[k] += face.pairKerning(codePoints[k], codePoints[k + 1]);
         }
         int[] g = new int[m];
         int[] c = new int[m];

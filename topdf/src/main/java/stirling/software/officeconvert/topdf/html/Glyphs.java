@@ -62,6 +62,7 @@ final class Glyphs {
         }
         float widest = 0;
         float run = 0;
+        int previous = -1;
         for (int i = 0; i < word.length();) {
             int cp = word.codePointAt(i);
             i += Character.charCount(cp);
@@ -69,8 +70,13 @@ final class Glyphs {
             if (wide(cp)) {
                 widest = Math.max(widest, Math.max(run, width));
                 run = 0;
+                previous = -1;
             } else {
+                if (previous >= 0) {
+                    run += face.pairKerning(previous, cp) * size / face.unitsPerEm();
+                }
                 run += width;
+                previous = cp;
             }
         }
         return Math.max(estimate, Math.max(widest, run) + 1f);
