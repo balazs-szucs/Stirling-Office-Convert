@@ -50,6 +50,15 @@ final class Linked implements HtmlAssets {
                 return r;
             }
         }
+        if (reference != null && !web(base) && !web(base())) {
+            String r = reference.strip();
+            if (r.regionMatches(true, 0, "file:", 0, 5) || r.startsWith("/")) {
+                String rooted = assets.rooted(r);
+                if (rooted != null) {
+                    return rooted;
+                }
+            }
+        }
         return HtmlRefs.resolve(base, reference);
     }
 

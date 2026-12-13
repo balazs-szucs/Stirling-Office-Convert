@@ -4,13 +4,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import org.junit.jupiter.api.Test;
 
@@ -383,6 +387,43 @@ class HtmlWriterTest {
             t.rows.add(row);
         }
         return t;
+    }
+
+    @Test
+    void anEpubHeadingBehindAFloatingPictureStillOpensAChapter() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (EpubWriter w = new EpubWriter(out, Pictures.COMPACT)) {
+            StyleSheet styles = new StyleSheet(TEXT);
+            styles.use("Heading1", TEXT);
+            styles.use("Title", TEXT);
+            w.begin(styles, null);
+            Paragraph title = para("Book Title");
+            title.style = "Title";
+            title.bookmark = "_Pg1";
+            w.block(title);
+            w.block(para("Opening body."));
+            Picture floating = new Picture(w.media(png(), "png", 1, 1, "fig"), 20, 10);
+            floating.wrap = Picture.Wrap.TOP_BOTTOM;
+            Paragraph contents = para("Contents");
+            contents.style = "Heading1";
+            contents.inlines.addFirst(new Inline.Image(floating));
+            w.block(contents);
+            w.block(para("After contents."));
+            w.finish(page(1), null, new Numbering(), styles, "Book Title", null);
+        }
+        List<String> names = new ArrayList<>();
+        String nav = "";
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(out.toByteArray()))) {
+            ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                names.add(entry.getName());
+                if (entry.getName().endsWith("nav.xhtml")) {
+                    nav = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+        }
+        assertTrue(nav.contains(">Contents</a>"), nav);
+        assertEquals(2, names.stream().filter(n -> n.matches("OEBPS/text/ch\\d+\\.xhtml")).count(), names.toString());
     }
 
     static byte[] png() throws IOException {

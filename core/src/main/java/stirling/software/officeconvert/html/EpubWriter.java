@@ -61,7 +61,7 @@ public final class EpubWriter implements DocSink, Closeable {
 
     private static final Pattern VOID = Pattern.compile("<(br|img|hr|col|wbr|input|source)(\\s[^<>]*?)?\\s*/?>");
 
-    private static final Pattern HEADING = Pattern.compile("^\\s*<h([1-6])((?:\\s[^>]*)?)>");
+    private static final Pattern HEADING = Pattern.compile("<h([1-6])((?:\\s[^>]*)?)>");
 
     private static final Pattern ID = Pattern.compile("\\sid=\"([^\"]+)\"");
 
@@ -171,7 +171,9 @@ public final class EpubWriter implements DocSink, Closeable {
         }
         String html = xhtml(sb.toString());
         Matcher h = HEADING.matcher(html);
-        int level = h.find() ? Integer.parseInt(h.group(1)) : 0;
+        // a floating picture or box can be written before the heading tag; only its tag soup may precede it
+        int level = h.find() && MARKUP.matcher(html.substring(0, h.start())).replaceAll("").isBlank()
+                ? Integer.parseInt(h.group(1)) : 0;
         if (chapters.isEmpty()) {
             chapters.add(new Chapter(chapterFile(1), null));
         } else if (options.chapters() && level == 1 && chapterChars > 0 || chapterChars > CHAPTER_CHARS) {

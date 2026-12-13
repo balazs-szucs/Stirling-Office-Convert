@@ -223,6 +223,11 @@ public final class WebAssets implements HtmlAssets {
     }
 
     @Override
+    public String rooted(String reference) {
+        return page == null ? local.rooted(reference) : null;
+    }
+
+    @Override
     public byte[] read(String reference) throws IOException {
         if (reference == null || !(reference.regionMatches(true, 0, "http://", 0, 7)
                 || reference.regionMatches(true, 0, "https://", 0, 8))) {

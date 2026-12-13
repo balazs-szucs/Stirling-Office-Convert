@@ -221,6 +221,41 @@ class HtmlAssetsTest {
     }
 
     @Test
+    void loosePageDrawsPicturesAndSheetsNamedInsideItsFolder() throws IOException {
+        for (String name : List.of("pic-a.png", "pic-b.png", "site.css")) {
+            try (InputStream in = getClass().getResourceAsStream("/synth/html-absolute-image/" + name)) {
+                assertNotNull(in, name);
+                Files.write(dir.resolve(name), in.readAllBytes());
+            }
+        }
+        String html;
+        try (InputStream in = getClass().getResourceAsStream("/synth/html-absolute-image/index.html")) {
+            assertNotNull(in);
+            html = new String(in.readAllBytes(), StandardCharsets.UTF_8).replace("__FD352_DIR__", dir.toString());
+        }
+        Path page = Files.write(dir.resolve("index.html"), utf8(html));
+        Pdf pdf = convert(page, options().htmlAssets(HtmlAssets.folder(dir, "index.html")));
+        assertTrue(pdf.text().contains("Absolute pictures"), pdf.text());
+        assertFalse(pdf.text().contains("Hidden by the linked sheet"), pdf.text());
+        assertEquals(2, pdf.images(), pdf.result().warnings().toString());
+    }
+
+    @Test
+    void loosePageCannotReachOutsideItsFolderByAbsolutePath() throws IOException {
+        Path root = Files.createDirectories(dir.resolve("page"));
+        Path outside = dir.resolve("outside.png");
+        Files.write(outside, png(10, 10, Color.RED));
+        String html = "<html><body><h1>Stay</h1>"
+                + "<img src='file://" + outside + "'><img src='" + outside + "'>"
+                + "<img src='file://example.invalid" + outside + "'></body></html>";
+        Path page = Files.write(root.resolve("page.html"), utf8(html));
+        Pdf pdf = convert(page, options().htmlAssets(HtmlAssets.folder(root, "page.html")));
+        assertTrue(pdf.text().contains("Stay"), pdf.text());
+        assertEquals(0, pdf.images());
+        assertTrue(pdf.result().warnings().contains(HtmlImages.NOT_IN_PACKAGE), pdf.result().warnings().toString());
+    }
+
+    @Test
     void withoutAssetsLinkedPicturesAreLeftOut() throws IOException {
         Files.write(dir.resolve("near.png"), png(30, 30, Color.BLACK));
         Path page = Files.write(dir.resolve("plain.html"), utf8("<p>Plain</p><img src='near.png'>"));
