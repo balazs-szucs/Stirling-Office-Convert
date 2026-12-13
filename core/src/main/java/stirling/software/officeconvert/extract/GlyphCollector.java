@@ -1195,7 +1195,7 @@ final class GlyphCollector extends PDFStreamEngine {
         boolean needsWork = false;
         for (int i = 0; i < unicode.length(); i++) {
             char c = unicode.charAt(i);
-            if (c < 0x20 || c >= 0x80 && c <= 0x9F || (c >= 0xFB00 && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF)
+            if (c < 0x20 || c >= 0x80 && c <= 0x9F || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFB00 && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF)
                     || c == 0xFFFE || c == 0xFFFF || c == 0xFFFD || bidiControl(c)) {
                 needsWork = true;
                 break;
@@ -1207,7 +1207,8 @@ final class GlyphCollector extends PDFStreamEngine {
         StringBuilder sb = new StringBuilder(unicode.length() + 2);
         for (int i = 0; i < unicode.length(); i++) {
             char c = unicode.charAt(i);
-            if (c >= 0xFB00 && c <= 0xFDFF || c >= 0xFE70 && c <= 0xFEFE) {
+            // CJK compatibility ideographs are duplicate encodings of unified ideographs: fold them like ligatures so DOCX/EPUB text searches by the unified character. Enclosed and full/halfwidth forms stay as drawn.
+            if (c >= 0xF900 && c <= 0xFAFF || c >= 0xFB00 && c <= 0xFDFF || c >= 0xFE70 && c <= 0xFEFE) {
                 String base = Normalizer.normalize(String.valueOf(c), Normalizer.Form.NFKC);
                 boolean carrier = base.length() > 1 && (base.charAt(0) == ' ' || base.charAt(0) == '\u0640')
                         && combiningMarks(base.substring(1));
