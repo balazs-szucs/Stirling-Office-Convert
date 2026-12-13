@@ -149,4 +149,83 @@ class LineBuilderTest {
         Glyph two = glyphs.stream().filter(g -> g.text.equals("2")).findFirst().orElseThrow();
         assertEquals(1, two.vertAlign);
     }
+
+    // Chinese is an unspaced script. A positioning gap between two Han glyphs (justification,
+    // tracking, or a producer that draws each run at an absolute x) must not become a word space;
+    // dictionary segmentation of tight Chinese is likewise not attempted - the string stays glued,
+    // exactly as MuPDF stext emits it.
+
+    @Test
+    void chineseGlyphGapsDoNotSplitAShortRow() {
+        List<Glyph> glyphs = new ArrayList<>();
+        placeTracked(glyphs, "中文文本示例", 72, 100, 2f);
+
+        List<Line> lines = LineBuilder.build(glyphs);
+
+        assertEquals(1, lines.size());
+        assertEquals(List.of("中文文本示例"), lines.get(0).words.stream().map(w -> w.text).toList());
+    }
+
+    @Test
+    void chineseChunkGapsDoNotSplitWords() {
+        List<Glyph> glyphs = new ArrayList<>();
+        place(glyphs, "人生", 72, 100, 10);
+        place(glyphs, "而自由", 72 + 2 * ADVANCE + 3, 100, 10);
+        place(glyphs, "在尊严", 72 + 2 * ADVANCE + 3 + 3 * ADVANCE + 3, 100, 10);
+
+        Line line = LineBuilder.join(LineBuilder.build(glyphs));
+
+        assertEquals(List.of("人生而自由在尊严"), line.words.stream().map(w -> w.text).toList());
+        assertEquals("人生而自由在尊严", line.text());
+    }
+
+    @Test
+    void gapsAroundChinesePunctuationDoNotSplit() {
+        List<Glyph> glyphs = new ArrayList<>();
+        place(glyphs, "平等", 72, 100, 10);
+        place(glyphs, "。他们", 72 + 2 * ADVANCE + 3, 100, 10);
+        place(glyphs, "赋有理性和良心", 72 + 2 * ADVANCE + 3 + 3 * ADVANCE + 3, 100, 10);
+
+        Line line = LineBuilder.join(LineBuilder.build(glyphs));
+
+        assertEquals(List.of("平等。他们赋有理性和良心"), line.words.stream().map(w -> w.text).toList());
+    }
+
+    @Test
+    void tightChineseStaysOneWord() {
+        List<Glyph> glyphs = new ArrayList<>();
+        place(glyphs, "人人生而自由在尊严和权利上一律平等", 72, 100, 10);
+
+        Line line = LineBuilder.join(LineBuilder.build(glyphs));
+
+        assertEquals(List.of("人人生而自由在尊严和权利上一律平等"),
+                line.words.stream().map(w -> w.text).toList());
+    }
+
+    @Test
+    void explicitSpacesBetweenChineseGlyphsStillSplit() {
+        // Faithful to the source: a producer that really emits space glyphs between Han glyphs
+        // (MuPDF honours these too) keeps its per-glyph words.
+        List<Glyph> glyphs = new ArrayList<>();
+        place(glyphs, "中 文 文 本", 72, 100, 10);
+
+        Line line = LineBuilder.join(LineBuilder.build(glyphs));
+
+        assertEquals(List.of("中", "文", "文", "本"), line.words.stream().map(w -> w.text).toList());
+    }
+
+    @Test
+    void aWideGutterBetweenChineseRunsStillSegmentsTheLine() {
+        // Past the segment gutter a gap is structural (column/table boundary), not a word space:
+        // the runs must stay separate lines so column detection can see them.
+        List<Glyph> glyphs = new ArrayList<>();
+        place(glyphs, "中文", 72, 100, 10);
+        place(glyphs, "示例", 72 + 2 * ADVANCE + 20, 100, 10);
+
+        List<Line> lines = LineBuilder.build(glyphs);
+
+        assertEquals(2, lines.size());
+        assertEquals("中文", lines.get(0).text());
+        assertEquals("示例", lines.get(1).text());
+    }
 }
