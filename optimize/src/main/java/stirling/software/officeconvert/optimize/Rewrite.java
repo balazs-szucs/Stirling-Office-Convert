@@ -132,6 +132,9 @@ final class Rewrite {
             if (index.kind(root) != Index.DICT) {
                 throw new IOException("The PDF has no document catalog");
             }
+            if (encryption == null) {
+                r.marginCrop(doc);
+            }
             if ((options.images() != null || options.grayscale()) && encryption == null) {
                 r.lossy(doc, order, warnings);
             } else if (options.images() != null || options.grayscale()) {
@@ -264,6 +267,17 @@ final class Rewrite {
             }
         }
         return recovered;
+    }
+
+    private void marginCrop(PDDocument doc) throws IOException {
+        MarginCrop.Applied applied = MarginCrop.apply(doc, brotliBudget, options.effort());
+        for (COSBase object : applied.changed()) {
+            int id = object.getKey() == null ? -1 : index.find(object.getKey());
+            if (id >= 0) {
+                source.inject(object.getKey(), object);
+                recorder.record(id, object, null);
+            }
+        }
     }
 
     private void lossy(PDDocument doc, List<COSObjectKey> order, List<String> warnings) throws IOException {
