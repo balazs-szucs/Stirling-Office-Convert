@@ -586,20 +586,30 @@ public final class PageAnalyzer {
     private Notes footnotes(List<Line> flow, List<Rule> rules, PageFrame frame, PageData page) {
         List<PageLayout.Note> notes = new ArrayList<>();
         Footnotes.Found fn = Footnotes.detect(flow, rules, frame.textLeft(), frame.textRight(), page.height(), stats.bodySize);
+        List<Footnotes.Note> found = fn == null ? null : fn.notes();
+        boolean endnotes = false;
         if (fn == null) {
+            Endnotes.Found en = Endnotes.detect(flow, frame.textLeft(), frame.textRight(), stats.bodySize);
+            if (en != null) {
+                found = en.notes();
+                endnotes = true;
+            }
+        }
+        if (found == null) {
             return new Notes(notes, List.of());
         }
         List<ParaDraft> continuation = List.of();
-        if (!fn.continuation().isEmpty()) {
+        if (fn != null && !fn.continuation().isEmpty()) {
             continuation = paragraphs.build(LineGroups.joinRows(new ArrayList<>(fn.continuation())), frame.textLeft(), frame.textRight());
         }
-        for (Footnotes.Note n : fn.notes()) {
+        for (Footnotes.Note n : found) {
             int id = ++noteCounter;
             for (Glyph g : n.reference()) {
                 g.footnote = id;
             }
             notes.add(new PageLayout.Note(id, n.marker(),
-                    paragraphs.build(LineGroups.joinRows(new ArrayList<>(n.lines())), frame.textLeft(), frame.textRight())));
+                    paragraphs.build(LineGroups.joinRows(new ArrayList<>(n.lines())), frame.textLeft(), frame.textRight()),
+                    endnotes));
         }
         return new Notes(notes, continuation);
     }

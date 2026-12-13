@@ -33,7 +33,7 @@ final class RunBuilder {
     private final boolean dropHyphens;
     private IconPictures icons;
 
-    record NoteMeta(String marker, boolean custom) {}
+    record NoteMeta(String marker, boolean custom, boolean endnote) {}
 
     private final Map<Integer, NoteMeta> notes = new HashMap<>();
 
@@ -53,7 +53,11 @@ final class RunBuilder {
     }
 
     void registerNote(int id, String marker, boolean custom) {
-        notes.put(id, new NoteMeta(marker, custom));
+        registerNote(id, marker, custom, false);
+    }
+
+    void registerNote(int id, String marker, boolean custom, boolean endnote) {
+        notes.put(id, new NoteMeta(marker, custom, endnote));
     }
 
     private final class Sink {
@@ -640,7 +644,9 @@ final class RunBuilder {
                         NoteMeta meta = notes.get(g.footnote);
                         if (meta != null && !emittedNotes.contains(g.footnote)) {
                             emittedNotes.add(g.footnote);
-                            sink.add(new Inline.FootnoteRef(g.footnote, meta.marker(), meta.custom(), styleOf(g, hostSize)));
+                            sink.add(meta.endnote()
+                                    ? new Inline.EndnoteRef(g.footnote, meta.marker(), meta.custom(), styleOf(g, hostSize))
+                                    : new Inline.FootnoteRef(g.footnote, meta.marker(), meta.custom(), styleOf(g, hostSize)));
                         }
                         if (meta != null) {
                             continue;

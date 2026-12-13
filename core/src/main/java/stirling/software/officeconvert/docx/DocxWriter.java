@@ -55,6 +55,7 @@ public final class DocxWriter implements DocSink, Closeable {
     private HeaderFooterSet running;
     private final ColumnCarriers columnCarriers = new ColumnCarriers(this::writeBlock);
     private final StringBuilder footnotes = new StringBuilder();
+    private final StringBuilder endnotes = new StringBuilder();
 
     @Override
     public void footnote(int id, List<Paragraph> paragraphs) {
@@ -65,8 +66,21 @@ public final class DocxWriter implements DocSink, Closeable {
         footnotes.append("</w:footnote>");
     }
 
+    @Override
+    public void endnote(int id, List<Paragraph> paragraphs) {
+        endnotes.append("<w:endnote w:id=\"").append(id).append("\">");
+        for (Paragraph p : paragraphs) {
+            body.paragraph(endnotes, p, false);
+        }
+        endnotes.append("</w:endnote>");
+    }
+
     private boolean hasFootnotes() {
         return !footnotes.isEmpty();
+    }
+
+    private boolean hasEndnotes() {
+        return !endnotes.isEmpty();
     }
 
     public DocxWriter(OutputStream target) throws IOException {
@@ -186,16 +200,23 @@ public final class DocxWriter implements DocSink, Closeable {
                     + "<w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>";
             subPart("word/footnotes.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:footnotes " + NS + ">" + sep + footnotes + "</w:footnotes>");
         }
+        if (hasEndnotes()) {
+            String sep = "<w:endnote w:type=\"separator\" w:id=\"-1\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:separator/></w:r></w:p></w:endnote>"
+                    + "<w:endnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:endnote>";
+            subPart("word/endnotes.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:endnotes " + NS + ">" + sep + endnotes + "</w:endnotes>");
+        }
         entry("word/styles.xml", StylesPart.xml(styleSheet, ctx.exactSizes));
         Map<String, String> embeds = embedFonts();
-        entry("word/settings.xml", PackageParts.settings(hf, hasFootnotes(), styleSheet.hyphenation, !embeds.isEmpty(),
-                ctx.exactSizes));
+        entry("word/settings.xml", PackageParts.settings(hf, hasFootnotes(), hasEndnotes(), styleSheet.hyphenation,
+                !embeds.isEmpty(), ctx.exactSizes));
         entry("word/fontTable.xml", PackageParts.fontTable(ctx.fonts, embeds));
         for (Object[] m : mediaFiles) {
             ZipParts.picture(zip, "word/media/" + m[0], m[1] instanceof byte[] b ? b : spill.read((SpillFile.Block) m[1]));
         }
-        entry("word/_rels/document.xml.rels", PackageParts.documentRels(hasNumbering, hasFootnotes(), partRels, ctx));
-        entry("[Content_Types].xml", PackageParts.contentTypes(hasNumbering, hasFootnotes(), partRels, !embeds.isEmpty()));
+        entry("word/_rels/document.xml.rels",
+                PackageParts.documentRels(hasNumbering, hasFootnotes(), hasEndnotes(), partRels, ctx));
+        entry("[Content_Types].xml", PackageParts.contentTypes(hasNumbering, hasFootnotes(), hasEndnotes(), partRels,
+                !embeds.isEmpty()));
         entry("_rels/.rels",
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                         + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"

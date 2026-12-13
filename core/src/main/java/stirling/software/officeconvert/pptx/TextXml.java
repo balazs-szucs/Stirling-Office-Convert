@@ -234,7 +234,9 @@ final class TextXml {
                     sb.append("</a:br>");
                 }
                 case Inline.FootnoteRef f -> run(sb, f.marker(), f.style().withVertAlign(1), null, -1);
+                case Inline.EndnoteRef f -> run(sb, f.marker(), f.style().withVertAlign(1), null, -1);
                 case Inline.FootnoteMark f -> run(sb, f.marker(), f.style().withVertAlign(1), null, -1);
+                case Inline.EndnoteMark f -> run(sb, f.marker(), f.style().withVertAlign(1), null, -1);
                 case Inline.PageNumber n -> run(sb, "#", n.style(), null, -1);
                 default -> {
                 }

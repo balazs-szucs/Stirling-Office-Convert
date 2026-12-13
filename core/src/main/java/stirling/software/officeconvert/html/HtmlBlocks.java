@@ -256,6 +256,10 @@ final class HtmlBlocks {
                 case Inline.FootnoteRef ref -> sb.append("<sup><a class=\"footnote-ref\" href=\"#fn-").append(ref.id())
                         .append("\" id=\"fnref-").append(ref.id()).append("\">").append(escaped(ref.marker()))
                         .append("</a></sup>");
+                case Inline.EndnoteRef ref -> sb.append("<sup><a class=\"footnote-ref\" href=\"#fn-").append(ref.id())
+                        .append("\" id=\"fnref-").append(ref.id()).append("\">").append(escaped(ref.marker()))
+                        .append("</a></sup>");
+                case Inline.EndnoteMark mark -> sb.append("<sup>").append(escaped(mark.marker())).append("</sup> ");
                 case Inline.FootnoteMark mark -> sb.append("<sup>").append(escaped(mark.marker())).append("</sup> ");
                 default -> { }
             }

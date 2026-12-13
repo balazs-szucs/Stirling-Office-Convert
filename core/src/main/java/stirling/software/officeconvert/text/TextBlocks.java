@@ -172,6 +172,11 @@ final class TextBlocks {
                     refs.add(ref.id());
                     sb.append('[').append(ref.marker()).append(']');
                 }
+                case Inline.EndnoteRef ref -> {
+                    markers.put(ref.id(), ref.marker());
+                    refs.add(ref.id());
+                    sb.append('[').append(ref.marker()).append(']');
+                }
                 default -> { }
             }
         }

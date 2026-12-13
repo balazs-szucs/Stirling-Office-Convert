@@ -27,6 +27,10 @@ public interface DocSink {
 
     void footnote(int id, List<Paragraph> paragraphs);
 
+    default void endnote(int id, List<Paragraph> paragraphs) {
+        footnote(id, paragraphs);
+    }
+
     record HeaderFooterSet(
             List<Paragraph> header,
             List<Paragraph> footer,

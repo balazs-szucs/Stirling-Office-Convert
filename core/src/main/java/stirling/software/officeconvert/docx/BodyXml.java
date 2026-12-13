@@ -325,6 +325,34 @@ final class BodyXml {
                     }
                     sb.append("</w:r>");
                 }
+                case Inline.EndnoteRef ref -> {
+                    ctx.useFont(ref.style(), base, ref.marker());
+                    ctx.wantFont(ref.style(), base, RunXml.DIGITS);
+                    sb.append("<w:r>");
+                    runs.rPr(sb, ref.style() == null ? null : ref.style().withVertAlign(1), base);
+                    if (ref.custom()) {
+                        sb.append("<w:endnoteReference w:customMarkFollows=\"1\" w:id=\"").append(ref.id()).append("\"/><w:t>");
+                        Xml.text(sb, ref.marker());
+                        sb.append("</w:t>");
+                    } else {
+                        sb.append("<w:endnoteReference w:id=\"").append(ref.id()).append("\"/>");
+                    }
+                    sb.append("</w:r>");
+                }
+                case Inline.EndnoteMark mark -> {
+                    ctx.useFont(mark.style(), base, mark.marker());
+                    ctx.wantFont(mark.style(), base, RunXml.DIGITS);
+                    sb.append("<w:r>");
+                    runs.rPr(sb, mark.style(), base);
+                    if (mark.custom()) {
+                        sb.append("<w:t>");
+                        Xml.text(sb, mark.marker());
+                        sb.append("</w:t>");
+                    } else {
+                        sb.append("<w:endnoteRef/>");
+                    }
+                    sb.append("</w:r>");
+                }
                 case Inline.FootnoteMark mark -> {
                     ctx.useFont(mark.style(), base, mark.marker());
                     ctx.wantFont(mark.style(), base, RunXml.DIGITS);

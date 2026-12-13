@@ -30,6 +30,11 @@ final class PackageParts {
 
     static String settings(HeaderFooterSet hf, boolean footnotes, boolean hyphenation, boolean embedded,
             boolean browserBreaks) {
+        return settings(hf, footnotes, false, hyphenation, embedded, browserBreaks);
+    }
+
+    static String settings(HeaderFooterSet hf, boolean footnotes, boolean endnotes, boolean hyphenation,
+            boolean embedded, boolean browserBreaks) {
         boolean evenOdd = hf != null && (!hf.evenHeader().isEmpty() || !hf.evenFooter().isEmpty());
         return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                 + "<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
@@ -39,6 +44,7 @@ final class PackageParts {
                 + (evenOdd ? "<w:evenAndOddHeaders/>" : "")
                 + "<w:characterSpacingControl w:val=\"doNotCompress\"/>"
                 + (footnotes ? "<w:footnotePr><w:footnote w:id=\"-1\"/><w:footnote w:id=\"0\"/></w:footnotePr>" : "")
+                + (endnotes ? "<w:endnotePr><w:endnote w:id=\"-1\"/><w:endnote w:id=\"0\"/></w:endnotePr>" : "")
                 + "<w:compat>" + (browserBreaks ? "<w:doNotExpandShiftReturn/>" : "")
                 + "<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/>"
                 + "<w:compatSetting w:name=\"overrideTableStyleFontSizeAndJustification\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"1\"/>"
@@ -98,6 +104,11 @@ final class PackageParts {
     }
 
     static String documentRels(boolean numbering, boolean footnotes, Map<String, String> partRels, PartContext ctx) {
+        return documentRels(numbering, footnotes, false, partRels, ctx);
+    }
+
+    static String documentRels(boolean numbering, boolean footnotes, boolean endnotes, Map<String, String> partRels,
+            PartContext ctx) {
         StringBuilder sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                 + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
                 + "<Relationship Id=\"rId1\" Type=\"" + REL + "styles\" Target=\"styles.xml\"/>"
@@ -108,6 +119,9 @@ final class PackageParts {
         }
         if (footnotes) {
             sb.append("<Relationship Id=\"rId5\" Type=\"" + REL + "footnotes\" Target=\"footnotes.xml\"/>");
+        }
+        if (endnotes) {
+            sb.append("<Relationship Id=\"rId6\" Type=\"" + REL + "endnotes\" Target=\"endnotes.xml\"/>");
         }
         for (Map.Entry<String, String> e : partRels.entrySet()) {
             String[] kn = e.getValue().split("\\|");
@@ -131,6 +145,11 @@ final class PackageParts {
     }
 
     static String contentTypes(boolean numbering, boolean footnotes, Map<String, String> partRels, boolean fonts) {
+        return contentTypes(numbering, footnotes, false, partRels, fonts);
+    }
+
+    static String contentTypes(boolean numbering, boolean footnotes, boolean endnotes, Map<String, String> partRels,
+            boolean fonts) {
         StringBuilder sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                 + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
                 + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
@@ -149,6 +168,9 @@ final class PackageParts {
         }
         if (footnotes) {
             sb.append("<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>");
+        }
+        if (endnotes) {
+            sb.append("<Override PartName=\"/word/endnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml\"/>");
         }
         for (String v : partRels.values()) {
             String[] kn = v.split("\\|");

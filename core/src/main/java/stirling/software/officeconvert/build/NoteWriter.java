@@ -22,7 +22,9 @@ final class NoteWriter {
     private final Map<Integer, Boolean> custom = new HashMap<>();
     private List<Paragraph> held;
     private int heldId;
+    private boolean heldEndnote;
     private int nextAuto = 1;
+    private int nextEndAuto = 1;
 
     NoteWriter(DocSink sink, ParagraphFactory paragraphs, RunBuilder runs, StyleSheet styles) {
         this.sink = sink;
@@ -37,17 +39,21 @@ final class NoteWriter {
             for (ParaDraft d : layout.noteContinuation()) {
                 held.add(paragraphs.notePara(d));
             }
-            sink.footnote(heldId, held);
+            emit(heldId, held, heldEndnote);
             held = null;
         } else {
             strayLines = layout.noteContinuation();
         }
         for (PageLayout.Note note : layout.notes()) {
-            boolean own = !note.marker().equals(String.valueOf(nextAuto));
+            boolean own = !note.marker().equals(String.valueOf(note.endnote() ? nextEndAuto : nextAuto));
             if (!own) {
-                nextAuto++;
+                if (note.endnote()) {
+                    nextEndAuto++;
+                } else {
+                    nextAuto++;
+                }
             }
-            runs.registerNote(note.id(), note.marker(), own);
+            runs.registerNote(note.id(), note.marker(), own, note.endnote());
             pending.add(note);
             custom.put(note.id(), own);
         }
@@ -67,12 +73,15 @@ final class NoteWriter {
             Paragraph first = paras.getFirst();
             RunStyle markStyle = first.inlines.isEmpty() || !(first.inlines.getFirst() instanceof Inline.Text t)
                     ? styles.normal.withVertAlign(1) : t.style().withVertAlign(1);
-            first.inlines.addFirst(new Inline.FootnoteMark(note.marker(), custom.getOrDefault(note.id(), true), markStyle));
+            first.inlines.addFirst(note.endnote()
+                    ? new Inline.EndnoteMark(note.marker(), custom.getOrDefault(note.id(), true), markStyle)
+                    : new Inline.FootnoteMark(note.marker(), custom.getOrDefault(note.id(), true), markStyle));
             if (ni == pending.size() - 1) {
                 held = paras;
                 heldId = note.id();
+                heldEndnote = note.endnote();
             } else {
-                sink.footnote(note.id(), paras);
+                emit(note.id(), paras, note.endnote());
             }
         }
         pending.clear();
@@ -80,8 +89,16 @@ final class NoteWriter {
 
     void finish() {
         if (held != null) {
-            sink.footnote(heldId, held);
+            emit(heldId, held, heldEndnote);
             held = null;
+        }
+    }
+
+    private void emit(int id, List<Paragraph> paras, boolean endnote) {
+        if (endnote) {
+            sink.endnote(id, paras);
+        } else {
+            sink.footnote(id, paras);
         }
     }
 }

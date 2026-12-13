@@ -24,6 +24,10 @@ public sealed interface Inline {
 
     record FootnoteMark(String marker, boolean custom, RunStyle style) implements Inline {}
 
+    record EndnoteRef(int id, String marker, boolean custom, RunStyle style) implements Inline {}
+
+    record EndnoteMark(String marker, boolean custom, RunStyle style) implements Inline {}
+
     record TextBox(
             float x,
             float y,

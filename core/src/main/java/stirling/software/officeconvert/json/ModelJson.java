@@ -119,6 +119,10 @@ final class ModelJson {
                     .str("marker", r.marker()).flag("custom", r.custom()), r.style());
             case Inline.FootnoteMark m -> styled(new JsonOut(sb).str("type", "footnoteMark").str("marker", m.marker())
                     .flag("custom", m.custom()), m.style());
+            case Inline.EndnoteRef r -> styled(new JsonOut(sb).str("type", "endnoteRef").always("id", r.id())
+                    .str("marker", r.marker()).flag("custom", r.custom()), r.style());
+            case Inline.EndnoteMark m -> styled(new JsonOut(sb).str("type", "endnoteMark").str("marker", m.marker())
+                    .flag("custom", m.custom()), m.style());
             case Inline.TextBox b -> {
                 JsonOut o = new JsonOut(sb).str("type", "textBox").always("x", b.x()).always("y", b.y())
                         .always("width", b.width()).always("height", b.height()).color("fill", b.fillRgb())

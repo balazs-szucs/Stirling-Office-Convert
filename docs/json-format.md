@@ -25,6 +25,7 @@ written straight from the PDF.
   "lists": [ ... ],
   "body": [ paragraphs and tables ],
   "footnotes": [ { "id": 1, "paragraphs": [ ... ] } ],
+  "endnotes": [ { "id": 1, "paragraphs": [ ... ] } ],
   "media": [ { "id": "image1.png", "contentType": "image/png", "pixelWidth": 300, "pixelHeight": 200, "data": "base64" } ]
 }
 ```
@@ -82,6 +83,8 @@ Each item has a `type`; text is the default.
 | `shape` | `x`, `y`, `width`, `height`, `fill`, `line`, `lineWidth`, `rounded`, `ellipse` |
 | `footnoteRef` | `id` (of a footnote), `marker` |
 | `footnoteMark` | `marker`, the mark at the start of a footnote's text |
+| `endnoteRef` | `id` (of an endnote), `marker` |
+| `endnoteMark` | `marker`, the mark at the start of an endnote's text |
 
 ## Run style
 

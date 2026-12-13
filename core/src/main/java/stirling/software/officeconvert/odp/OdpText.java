@@ -159,7 +159,9 @@ final class OdpText {
                 case Inline.Tab t -> sb.append("<text:tab/>");
                 case Inline.Break b -> sb.append("<text:line-break/>");
                 case Inline.FootnoteRef f -> span(sb, f.marker(), f.style().withVertAlign(1), null, -1);
+                case Inline.EndnoteRef f -> span(sb, f.marker(), f.style().withVertAlign(1), null, -1);
                 case Inline.FootnoteMark f -> span(sb, f.marker(), f.style().withVertAlign(1), null, -1);
+                case Inline.EndnoteMark f -> span(sb, f.marker(), f.style().withVertAlign(1), null, -1);
                 case Inline.PageNumber n -> span(sb, "#", n.style(), null, -1);
                 default -> {
                 }

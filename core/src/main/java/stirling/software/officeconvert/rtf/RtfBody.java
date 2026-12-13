@@ -185,6 +185,19 @@ final class RtfBody {
                 case Inline.TextBox box -> shapes.textBox(sb, box);
                 case Inline.FormControl f -> inlines(sb, f.shown().inlines);
                 case Inline.FootnoteRef ref -> note(sb, ref);
+                case Inline.EndnoteRef ref -> note(sb,
+                        new Inline.FootnoteRef(ref.id(), ref.marker(), ref.custom(), ref.style()));
+                case Inline.EndnoteMark mark -> {
+                    RunStyle ms = styleOr(mark.style()).withVertAlign(1);
+                    sb.append('{').append(props(ms, false));
+                    if (mark.custom()) {
+                        sb.append(' ');
+                        RtfText.text(sb, mark.marker());
+                    } else {
+                        sb.append("\\chftn");
+                    }
+                    sb.append('}');
+                }
                 case Inline.FootnoteMark mark -> {
                     RunStyle ms = styleOr(mark.style()).withVertAlign(1);
                     sb.append('{').append(props(ms, false));

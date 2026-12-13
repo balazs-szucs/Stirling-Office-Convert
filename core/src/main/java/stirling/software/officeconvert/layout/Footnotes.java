@@ -33,7 +33,9 @@ final class Footnotes {
         float blockBottom = sep.pos();
         for (int i = 0; i < below.size(); i++) {
             Line l = below.get(i);
-            if (l.top - blockBottom > 1.2f * l.size + 2f) {
+            // The first note routinely starts about two line heights below the rule.
+            float gapLimit = (i == 0 ? 2.5f : 1.2f) * l.size + 2f;
+            if (l.top - blockBottom > gapLimit) {
                 above.addAll(below.subList(i, below.size()));
                 below = new ArrayList<>(below.subList(0, i));
                 break;
@@ -112,7 +114,7 @@ final class Footnotes {
         return new Found(notes, continuation, below, sep);
     }
 
-    private static List<Line> raisedMarkers(List<Line> rows) {
+    static List<Line> raisedMarkers(List<Line> rows) {
         rows.sort((a, b) -> Float.compare(a.baseline, b.baseline));
         List<Line> out = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
@@ -152,7 +154,7 @@ final class Footnotes {
         return best;
     }
 
-    private static String leadingMarker(Line l) {
+    static String leadingMarker(Line l) {
         Word first = l.words.getFirst();
         StringBuilder sb = new StringBuilder();
         for (Glyph g : first.glyphs) {
@@ -171,7 +173,7 @@ final class Footnotes {
         return null;
     }
 
-    private static Line withoutMarker(Line l, String marker) {
+    static Line withoutMarker(Line l, String marker) {
         Word first = l.words.getFirst();
         if (first.text.equals(marker)) {
             return l.words.size() > 1 ? l.slice(1, l.words.size()) : null;
@@ -201,7 +203,7 @@ final class Footnotes {
         return n;
     }
 
-    private static List<Glyph> findReference(List<Line> body, String marker, List<Glyph> taken) {
+    static List<Glyph> findReference(List<Line> body, String marker, List<Glyph> taken) {
         List<Line> ordered = new ArrayList<>(body);
         ordered.sort((a, b) -> Float.compare(a.baseline, b.baseline));
         for (Line l : ordered) {

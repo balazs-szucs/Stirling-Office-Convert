@@ -33,6 +33,7 @@ public final class JsonWriter implements DocSink, Closeable {
     private final Writer out;
     private final MediaStore media;
     private final Map<Integer, List<Paragraph>> notes = new TreeMap<>();
+    private final Map<Integer, List<Paragraph>> endnotes = new TreeMap<>();
     private HeaderFooterSet running;
     private boolean first = true;
 
@@ -75,6 +76,11 @@ public final class JsonWriter implements DocSink, Closeable {
     }
 
     @Override
+    public void endnote(int id, List<Paragraph> paragraphs) {
+        endnotes.put(id, paragraphs);
+    }
+
+    @Override
     public void finish(Section last, HeaderFooterSet runningSet, Numbering numbering, StyleSheet styles, String title,
             String author) throws IOException {
         StringBuilder sb = new StringBuilder("]");
@@ -101,17 +107,8 @@ public final class JsonWriter implements DocSink, Closeable {
         if (numbering != null && !numbering.isEmpty()) {
             ModelJson.lists(sb.append(",\"lists\":"), numbering);
         }
-        if (!notes.isEmpty()) {
-            sb.append(",\"footnotes\":[");
-            boolean firstNote = true;
-            for (Map.Entry<Integer, List<Paragraph>> n : notes.entrySet()) {
-                sb.append(firstNote ? "{\"id\":" : ",{\"id\":").append(n.getKey()).append(",\"paragraphs\":");
-                ModelJson.paragraphs(sb, n.getValue());
-                sb.append('}');
-                firstNote = false;
-            }
-            sb.append(']');
-        }
+        appendNotes(sb, "footnotes", notes);
+        appendNotes(sb, "endnotes", endnotes);
         sb.append(",\"media\":[");
         out.write(sb.toString());
         boolean firstMedia = true;
@@ -127,6 +124,21 @@ public final class JsonWriter implements DocSink, Closeable {
         }
         out.write("]}");
         out.flush();
+    }
+
+    private static void appendNotes(StringBuilder sb, String name, Map<Integer, List<Paragraph>> notes) {
+        if (notes.isEmpty()) {
+            return;
+        }
+        sb.append(",\"").append(name).append("\":[");
+        boolean firstNote = true;
+        for (Map.Entry<Integer, List<Paragraph>> n : notes.entrySet()) {
+            sb.append(firstNote ? "{\"id\":" : ",{\"id\":").append(n.getKey()).append(",\"paragraphs\":");
+            ModelJson.paragraphs(sb, n.getValue());
+            sb.append('}');
+            firstNote = false;
+        }
+        sb.append(']');
     }
 
     private static void running(StringBuilder sb, String name, List<Paragraph> paragraphs) {

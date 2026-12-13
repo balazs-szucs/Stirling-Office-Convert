@@ -232,6 +232,10 @@ final class MarkdownBlocks {
                     footnotes.add(ref.id());
                     sb.append("[^").append(ref.id()).append(']');
                 }
+                case Inline.EndnoteRef ref -> {
+                    footnotes.add(ref.id());
+                    sb.append("[^").append(ref.id()).append(']');
+                }
                 default -> { }
             }
         }
@@ -370,7 +374,8 @@ final class MarkdownBlocks {
                     return false;
                 }
                 any = true;
-            } else if (in instanceof Inline.Image || in instanceof Inline.TextBox || in instanceof Inline.FootnoteRef) {
+            } else if (in instanceof Inline.Image || in instanceof Inline.TextBox || in instanceof Inline.FootnoteRef
+                    || in instanceof Inline.EndnoteRef) {
                 return false;
             }
         }

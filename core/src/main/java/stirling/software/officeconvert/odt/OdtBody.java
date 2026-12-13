@@ -223,7 +223,7 @@ final class OdtBody {
     private static boolean hasText(Paragraph p) {
         for (Inline in : p.inlines) {
             if (in instanceof Inline.Text || in instanceof Inline.Tab || in instanceof Inline.PageNumber
-                    || in instanceof Inline.FootnoteRef) {
+                    || in instanceof Inline.FootnoteRef || in instanceof Inline.EndnoteRef) {
                 return true;
             }
         }
@@ -278,7 +278,12 @@ final class OdtBody {
                     note(sb, ref);
                     text.content();
                 }
+                case Inline.EndnoteRef ref -> {
+                    note(sb, new Inline.FootnoteRef(ref.id(), ref.marker(), ref.custom(), ref.style()));
+                    text.content();
+                }
                 case Inline.FootnoteMark mark -> { }
+                case Inline.EndnoteMark mark -> { }
             }
         }
         if (openLink != null) {

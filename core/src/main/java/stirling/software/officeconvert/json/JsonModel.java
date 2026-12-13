@@ -90,6 +90,10 @@ public final class JsonModel {
             JsonIn note = new JsonIn(n, "a footnote");
             sink.footnote(note.integer("id", 1, 1, 1_000_000), paragraphs(note.list("paragraphs")));
         }
+        for (Object n : doc.list("endnotes")) {
+            JsonIn note = new JsonIn(n, "an endnote");
+            sink.endnote(note.integer("id", 1, 1, 1_000_000), paragraphs(note.list("paragraphs")));
+        }
         JsonIn page = doc.obj("page");
         sink.finish(page == null ? defaultPage() : section(page), null, numbering, styles, doc.str("title", null),
                 doc.str("author", null));
@@ -308,6 +312,9 @@ public final class JsonModel {
             case "footnoteRef" -> new Inline.FootnoteRef(in.integer("id", 1, 1, 1_000_000), in.str("marker", ""),
                     in.flag("custom"), style(in, base));
             case "footnoteMark" -> new Inline.FootnoteMark(in.str("marker", ""), in.flag("custom"), style(in, base));
+            case "endnoteRef" -> new Inline.EndnoteRef(in.integer("id", 1, 1, 1_000_000), in.str("marker", ""),
+                    in.flag("custom"), style(in, base));
+            case "endnoteMark" -> new Inline.EndnoteMark(in.str("marker", ""), in.flag("custom"), style(in, base));
             case "textBox" -> new Inline.TextBox(in.length("x"), in.length("y"), in.num("width", 0, 0, JsonIn.MAX_LENGTH),
                     in.num("height", 0, 0, JsonIn.MAX_LENGTH), in.color("fill", -1), in.length("insetLeft"),
                     in.length("insetRight"), in.length("wrapGap"), paragraphs(in.list("paragraphs")), in.color("line", -1),

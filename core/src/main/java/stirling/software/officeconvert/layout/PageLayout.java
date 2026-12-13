@@ -27,7 +27,12 @@ public record PageLayout(
 
     public record Veil(Box box, List<PageGraphics.VectorMark> marks, int order) {}
 
-    public record Note(int id, String marker, List<ParaDraft> paras) {}
+    public record Note(int id, String marker, List<ParaDraft> paras, boolean endnote) {
+
+        public Note(int id, String marker, List<ParaDraft> paras) {
+            this(id, marker, paras, false);
+        }
+    }
 
     public record Decoration(Box box, int rgb, int lineRgb, float lineWidth, boolean rounded, boolean ellipse, int order) {
 

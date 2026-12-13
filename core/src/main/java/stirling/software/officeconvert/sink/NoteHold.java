@@ -62,6 +62,9 @@ public final class NoteHold {
             if (in instanceof Inline.FootnoteRef ref && missing.test(ref.id())) {
                 return true;
             }
+            if (in instanceof Inline.EndnoteRef ref && missing.test(ref.id())) {
+                return true;
+            }
             if (in instanceof Inline.TextBox box) {
                 for (Paragraph p : box.paragraphs()) {
                     if (refersToMissing(p, missing)) {
