@@ -137,6 +137,16 @@ final class Rewrite {
             } else if (options.images() != null || options.grayscale()) {
                 warnings.add("The PDF is encrypted, so its images and colours were kept as they are");
             }
+            if (!options.grayscale()) {
+                int overInk = InkLimit.overLimit(doc);
+                if (overInk > 0) {
+                    warnings.add(overInk + (overInk == 1 ? " Separation/DeviceN colour space can"
+                            : " Separation/DeviceN colour spaces can")
+                            + " lay down more than 300% total ink in "
+                            + (overInk == 1 ? "its" : "their") + " CMYK alternate space at full tint; "
+                            + "the optimizer does not cap spot-colour ink, so check it before printing");
+                }
+            }
             List<String> repairs = new ArrayList<>();
             if (source.rebuilt()) {
                 repairs.add("its cross-reference table was rebuilt");
