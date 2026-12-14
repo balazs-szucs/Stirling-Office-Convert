@@ -306,7 +306,7 @@ final class BodyXml {
                 }
                 case Inline.ColumnBreak cb -> sb.append("<w:r><w:br w:type=\"column\"/></w:r>");
                 case Inline.PageBreak pb -> sb.append("<w:r><w:br w:type=\"page\"/></w:r>");
-                case Inline.PageNumber pn -> runs.field(sb, pn.total() ? "NUMPAGES" : "PAGE", pn.style(), base);
+                case Inline.PageNumber pn -> runs.field(sb, pn.field(), Xml.esc(pn.shown()), pn.style(), base);
                 case Inline.RunningText rt -> runs.field(sb, "OCSTRING " + Xml.esc(rt.name()), Xml.esc(rt.fallback()),
                         rt.style(), base);
                 case Inline.Image img -> drawings.drawing(sb, img.picture());

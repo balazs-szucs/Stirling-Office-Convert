@@ -14,7 +14,23 @@ public sealed interface Inline {
 
     record PageBreak() implements Inline {}
 
-    record PageNumber(RunStyle style, boolean total) implements Inline {}
+    record PageNumber(RunStyle style, boolean total, boolean sectionPages, String shown) implements Inline {
+
+        public PageNumber {
+            if (sectionPages) {
+                total = false;
+            }
+            shown = shown == null || shown.isBlank() ? "1" : shown.strip();
+        }
+
+        public PageNumber(RunStyle style, boolean total) {
+            this(style, total, false, "1");
+        }
+
+        public String field() {
+            return sectionPages ? "SECTIONPAGES" : total ? "NUMPAGES" : "PAGE";
+        }
+    }
 
     record RunningText(String name, String fallback, RunStyle style) implements Inline {}
 

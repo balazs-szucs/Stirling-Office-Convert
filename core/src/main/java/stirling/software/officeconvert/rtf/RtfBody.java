@@ -177,8 +177,10 @@ final class RtfBody {
                 case Inline.PageBreak pb -> sb.append("\\page ");
                 case Inline.PageNumber pn -> {
                     String props = props(styleOr(pn.style()), false);
-                    sb.append("{\\field{\\*\\fldinst {").append(props).append(pn.total() ? " NUMPAGES " : " PAGE ")
-                            .append("}}{\\fldrslt {").append(props).append(" 1}}}");
+                    sb.append("{\\field{\\*\\fldinst {").append(props).append(' ').append(pn.field()).append(' ')
+                            .append("}}{\\fldrslt {").append(props).append(' ');
+                    RtfText.text(sb, pn.shown());
+                    sb.append("}}}");
                 }
                 case Inline.Image img -> shapes.picture(sb, img.picture());
                 case Inline.Shape shape -> shapes.shape(sb, shape);

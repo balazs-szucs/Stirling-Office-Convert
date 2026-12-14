@@ -112,8 +112,9 @@ final class ModelJson {
             case Inline.Break b -> new JsonOut(sb).str("type", "break").end();
             case Inline.ColumnBreak b -> new JsonOut(sb).str("type", "columnBreak").end();
             case Inline.PageBreak b -> new JsonOut(sb).str("type", "pageBreak").end();
-            case Inline.PageNumber n -> styled(new JsonOut(sb).str("type", "pageNumber").flag("total", n.total()),
-                    n.style());
+            case Inline.PageNumber n -> styled(new JsonOut(sb).str("type", "pageNumber").flag("total", n.total())
+                    .flag("sectionPages", n.sectionPages())
+                    .str("shown", "1".equals(n.shown()) ? null : n.shown()), n.style());
             case Inline.Image im -> picture(sb, im.picture());
             case Inline.FootnoteRef r -> styled(new JsonOut(sb).str("type", "footnoteRef").always("id", r.id())
                     .str("marker", r.marker()).flag("custom", r.custom()), r.style());

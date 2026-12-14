@@ -1,6 +1,9 @@
 package stirling.software.officeconvert.layout;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -17,6 +20,7 @@ public final class RunningLine {
     int buried;
     public int[] pageOffsets = new int[0];
     public boolean[] totalPages = new boolean[0];
+    public boolean[] sectionPages = new boolean[0];
 
     RunningLine(String signature, boolean top, float baseline) {
         this.signature = signature;
@@ -53,20 +57,27 @@ public final class RunningLine {
         int runs = countRuns(sample().text());
         pageOffsets = new int[runs];
         totalPages = new boolean[runs];
+        sectionPages = new boolean[runs];
+        List<Integer> pages = new ArrayList<>(occurrences.keySet());
+        Collections.sort(pages);
         for (int k = 0; k < runs; k++) {
             Integer offset = null;
             boolean consistent = true;
             boolean allTotal = true;
             int seen = 0;
-            for (Map.Entry<Integer, Line> e : occurrences.entrySet()) {
-                Integer v = runValue(e.getValue().text(), k);
+            boolean missing = false;
+            List<int[]> byPage = new ArrayList<>();
+            for (Integer page : pages) {
+                Integer v = runValue(occurrences.get(page).text(), k);
                 if (v == null) {
                     consistent = false;
                     allTotal = false;
+                    missing = true;
                     break;
                 }
                 seen++;
-                int off = v - e.getKey();
+                byPage.add(new int[] {page, v});
+                int off = v - page;
                 if (offset == null) {
                     offset = off;
                 } else if (offset != off) {
@@ -78,13 +89,39 @@ public final class RunningLine {
             }
             pageOffsets[k] = consistent && seen >= 2 && offset != null ? offset : Integer.MIN_VALUE;
             totalPages[k] = allTotal && seen >= 2;
+            // Only a count that changes block by block to each block's own length is a section count.
+            // A number that merely stays constant (a chapter, year or short total) is not: constant
+            // values cannot be told apart from a count repeated on every page.
+            sectionPages[k] = !missing && !consistent && !allTotal && seen >= 2 && isSectionCounts(byPage);
         }
+    }
+
+    private static boolean isSectionCounts(List<int[]> byPage) {
+        if (byPage.size() < 2) {
+            return false;
+        }
+        int groups = 0;
+        int start = 0;
+        while (start < byPage.size()) {
+            int end = start;
+            while (end + 1 < byPage.size() && byPage.get(end + 1)[1] == byPage.get(start)[1]
+                    && byPage.get(end + 1)[0] == byPage.get(end)[0] + 1) {
+                end++;
+            }
+            if (byPage.get(start)[1] != byPage.get(end)[0] - byPage.get(start)[0] + 1) {
+                return false;
+            }
+            groups++;
+            start = end + 1;
+        }
+        return groups >= 2;
     }
 
     void resolveLonePage() {
         int runs = countRuns(sample().text());
         pageOffsets = new int[runs];
         totalPages = new boolean[runs];
+        sectionPages = new boolean[runs];
         for (int k = 0; k < runs; k++) {
             pageOffsets[k] = k == 0 ? 1 : Integer.MIN_VALUE;
             totalPages[k] = k == 1;

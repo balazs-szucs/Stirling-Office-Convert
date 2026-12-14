@@ -163,11 +163,12 @@ final class RunningContent {
             while (m.find()) {
                 boolean page = run < r.pageOffsets.length && r.pageOffsets[run] != Integer.MIN_VALUE;
                 boolean total = run < r.totalPages.length && r.totalPages[run] && !page;
-                if (page || total) {
+                boolean section = run < r.sectionPages.length && r.sectionPages[run] && !page && !total;
+                if (page || total || section) {
                     if (m.start() > last) {
                         p.inlines.add(new Inline.Text(s.substring(last, m.start()), t.style(), t.link(), t.anchorPage()));
                     }
-                    p.inlines.add(new Inline.PageNumber(t.style(), total));
+                    p.inlines.add(new Inline.PageNumber(t.style(), total, section, m.group()));
                     last = m.end();
                 }
                 run++;

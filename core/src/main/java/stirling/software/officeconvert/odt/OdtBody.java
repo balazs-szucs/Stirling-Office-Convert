@@ -264,8 +264,15 @@ final class OdtBody {
                 case Inline.ColumnBreak cb -> { }
                 case Inline.PageBreak pb -> { }
                 case Inline.PageNumber pn -> span(sb, pageNumberStyle(pn.style(), base), base, () -> {
-                    sb.append(pn.total() ? "<text:page-count>1</text:page-count>"
-                            : "<text:page-number text:select-page=\"current\">1</text:page-number>");
+                    String shown = OdtXml.esc(pn.shown());
+                    if (pn.sectionPages()) {
+                        // ODF has no section-page-count field, and a current-page field would
+                        // renumber it on every page; write the shown count as plain text.
+                        text.append(sb, pn.shown());
+                    } else {
+                        sb.append(pn.total() ? "<text:page-count>" + shown + "</text:page-count>"
+                                : "<text:page-number text:select-page=\"current\">" + shown + "</text:page-number>");
+                    }
                     text.content();
                 });
                 case Inline.RunningText rt -> span(sb, rt.style(), base, rt.fallback(),
