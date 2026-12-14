@@ -91,6 +91,7 @@ public final class EpubWriter implements DocSink, Closeable {
     private int chapterChars;
     private int headings;
     private final byte[] cover;
+    private final List<OutlineEntry> outline;
     private final EbookOptions options;
     private String language;
     private int paragraphs;
@@ -100,15 +101,22 @@ public final class EpubWriter implements DocSink, Closeable {
     private StyleSheet styles;
     private boolean started;
 
-    public record Book(byte[] cover, String language, EbookOptions options) {
+    public record OutlineEntry(int level, String title, int page) {}
+
+    public record Book(byte[] cover, String language, EbookOptions options, List<OutlineEntry> outline) {
 
         public static final Book NONE = new Book(null, null, EbookOptions.defaults());
 
         private static final Pattern TAG = Pattern.compile("[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,7}");
 
+        public Book(byte[] cover, String language, EbookOptions options) {
+            this(cover, language, options, List.of());
+        }
+
         public Book {
             language = language == null || !TAG.matcher(language.strip()).matches() ? "und" : language.strip();
             Objects.requireNonNull(options, "options");
+            outline = outline == null ? List.of() : List.copyOf(outline);
         }
     }
 
@@ -121,6 +129,7 @@ public final class EpubWriter implements DocSink, Closeable {
         this.media = new MediaStore(pictures);
         this.blocks = new HtmlBlocks(media);
         this.cover = book.cover();
+        this.outline = book.outline();
         this.language = book.language();
         this.options = book.options();
         blocks.relativeSizes(options.device() == EbookOptions.Device.KINDLE);
@@ -515,23 +524,40 @@ public final class EpubWriter implements DocSink, Closeable {
     }
 
     private List<Entry> entries(String notesFile) {
-        boolean titledChapters = toc.stream().filter(Entry::titled).count() > 1;
-        List<Entry> entries = new ArrayList<>();
-        for (Entry e : toc) {
-            entries.add(titledChapters && !e.titled() ? new Entry(e.level() + 1, e.title(), e.file(), e.id(), false) : e);
-        }
+        List<Entry> entries = outlineEntries();
         if (entries.isEmpty()) {
-            for (int i = 0; i < chapters.size(); i++) {
-                Chapter c = chapters.get(i);
-                entries.add(new Entry(1, c.title() != null ? c.title() : "Part " + (i + 1), c.file(), null, false));
+            boolean titledChapters = toc.stream().filter(Entry::titled).count() > 1;
+            entries = new ArrayList<>();
+            for (Entry e : toc) {
+                entries.add(titledChapters && !e.titled() ? new Entry(e.level() + 1, e.title(), e.file(), e.id(), false) : e);
             }
-        } else if (!toc.get(0).file().equals(chapters.get(0).file()) || chapterStartsLater()) {
+            if (entries.isEmpty()) {
+                for (int i = 0; i < chapters.size(); i++) {
+                    Chapter c = chapters.get(i);
+                    entries.add(new Entry(1, c.title() != null ? c.title() : "Part " + (i + 1), c.file(), null, false));
+                }
+            } else if (!toc.get(0).file().equals(chapters.get(0).file()) || chapterStartsLater()) {
+                entries.add(0, new Entry(entries.get(0).level(), "Start", chapters.get(0).file(), null, false));
+            }
+        } else if (!entries.get(0).file().equals(chapters.get(0).file()) || chapterStartsLater()) {
             entries.add(0, new Entry(entries.get(0).level(), "Start", chapters.get(0).file(), null, false));
         }
         if (notesFile != null) {
             entries.add(new Entry(entries.stream().mapToInt(Entry::level).min().orElse(1), "Notes", notesFile, null, false));
         }
         return entries;
+    }
+
+    private List<Entry> outlineEntries() {
+        List<Entry> out = new ArrayList<>();
+        for (OutlineEntry e : outline) {
+            String id = "_Pg" + (e.page() + 1);
+            String file = idFile.get(id);
+            if (file != null && e.title() != null && !e.title().isBlank()) {
+                out.add(new Entry(Math.max(1, e.level()), escaped(e.title().strip()), file, id, false));
+            }
+        }
+        return out;
     }
 
     private boolean chapterStartsLater() {

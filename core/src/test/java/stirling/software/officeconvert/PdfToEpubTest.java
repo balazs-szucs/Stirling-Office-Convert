@@ -254,4 +254,46 @@ class PdfToEpubTest {
         String tablet = part("OEBPS/styles/book.css");
         assertTrue(tablet.contains(".s-Heading1{font-family:'Arial', 'Liberation Sans', 'Arimo', sans-serif;font-size:24pt;"), tablet);
     }
+
+    @Test
+    void identicalLargeRunningHeadStillCountsAsFurniture() throws IOException {
+        Path pdf = dir.resolve("runninghead.pdf");
+        try (PDDocument doc = new PDDocument()) {
+            for (int c = 0; c < 4; c++) {
+                PDPage page = new PDPage(PDRectangle.LETTER);
+                doc.addPage(page);
+                try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                    text(cs, BOLD, 16, 72, 720, "RUNNINGHEADMARKER");
+                    float y = 660;
+                    for (int line = 0; line < 4; line++, y -= 16) {
+                        text(cs, REGULAR, 12, 72, y, "running head body " + c + " line " + line + " words.");
+                    }
+                }
+            }
+            doc.getDocumentInformation().setTitle("Running Head Book");
+            doc.save(pdf.toFile());
+        }
+        Map<String, String> book = epubBook(pdf, "runninghead.epub");
+        StringBuilder xhtml = new StringBuilder();
+        book.forEach((name, content) -> {
+            if (name.endsWith(".xhtml")) {
+                xhtml.append(content);
+            }
+        });
+        assertFalse(xhtml.toString().contains("RUNNINGHEADMARKER"), xhtml.toString());
+        assertTrue(xhtml.toString().contains("running head body 3 line 3"), xhtml.toString());
+    }
+
+    private Map<String, String> epubBook(Path pdf, String name) throws IOException {
+        Path epub = dir.resolve(name);
+        OfficeConvert.convert(pdf, epub);
+        Map<String, String> book = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(Files.readAllBytes(epub)))) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                book.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        return book;
+    }
+
 }
