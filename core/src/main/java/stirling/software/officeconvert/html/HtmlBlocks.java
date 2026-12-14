@@ -39,6 +39,10 @@ final class HtmlBlocks {
     private PictureFiles files;
     private PdfWebFonts fonts;
     private float cellRoom = Float.NaN;
+    private boolean sawTitle;
+    // The Title-owns-h1 shift applies only where the writer asks for it (HTML); EPUB keeps
+    // the heading levels as the source styles declare them.
+    private boolean titleShift;
 
     interface PictureFiles {
         String source(Picture.MediaRef ref) throws IOException;
@@ -46,6 +50,10 @@ final class HtmlBlocks {
 
     HtmlBlocks(MediaStore media) {
         this.media = media;
+    }
+
+    void titleShift(boolean on) {
+        this.titleShift = on;
     }
 
     void styles(StyleSheet styles) {
@@ -174,11 +182,18 @@ final class HtmlBlocks {
         return styles.get(p.style).run();
     }
 
-    private static String tag(String style) {
-        if (style.matches("Heading[1-6]")) {
-            return "h" + style.charAt(7);
+    // With the title shift on (HTML only), a Title already owns h1, so later headings sit one
+    // level deeper (sizes come from the style classes); EPUB keeps the declared levels
+    private String tag(String style) {
+        if ("Title".equals(style)) {
+            sawTitle = true;
+            return "h1";
         }
-        return "Title".equals(style) ? "h1" : "p";
+        if (style.matches("Heading[1-6]")) {
+            int level = style.charAt(7) - '0';
+            return "h" + (titleShift && sawTitle ? Math.min(6, level + 1) : level);
+        }
+        return "p";
     }
 
     private String paragraphCss(Paragraph p, float textSize) {

@@ -62,6 +62,7 @@ public final class HtmlWriter implements DocSink, Closeable {
         this.out = new KeepOpen(target);
         this.media = new MediaStore(pictures);
         this.blocks = new HtmlBlocks(media);
+        blocks.titleShift(true);
         this.fonts = fonts;
         blocks.fonts(fonts);
     }
