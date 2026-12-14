@@ -113,6 +113,7 @@ final class Flow {
     private boolean inColumns;
     private final List<Block> held = new ArrayList<>();
     private Block waiting;
+    private Paragraph lastPara;
     private boolean outrun;
     private Element sized;
     private Element aroundOf;
@@ -950,7 +951,7 @@ final class Flow {
             box(e, d, look, frame, depth, fill, top, bottom, absolutes);
             return;
         }
-        boolean avoid = !inCell && BoxCss.avoidsBreaks(d);
+        boolean avoid = BoxCss.avoidsBreaks(d, inColumns);
         avoiding += avoid ? 1 : 0;
         Positioned.Hung hung = null;
         if (!absolutes.isEmpty()) {
@@ -985,6 +986,9 @@ final class Flow {
         }
         if (BoxCss.isPageBreak(d.get("break-before"))) {
             pendingBreak = true;
+        }
+        if (BoxCss.avoidsBreakBefore(d, inColumns)) {
+            keepLastWithNext();
         }
         Block before = lastBlock();
         int emittedBefore = emitted;
@@ -1104,6 +1108,9 @@ final class Flow {
         }
         if (BoxCss.isPageBreak(d.get("break-after"))) {
             pendingBreak = true;
+        }
+        if (BoxCss.avoidsBreakAfter(d, inColumns)) {
+            keepLastWithNext();
         }
         avoiding -= avoid ? 1 : 0;
         if (avoiding == 0) {
@@ -1236,6 +1243,15 @@ final class Flow {
         }
     }
 
+    // Inside a cell the last paragraph still takes a keep with the block across a break-before/after: avoid,
+    // which the row splitter honors between the cell's paragraphs; held paragraphs are the latest ones
+    private void keepLastWithNext() {
+        Block last = !held.isEmpty() ? held.getLast() : inCell ? lastPara : waiting;
+        if (last instanceof Paragraph p) {
+            p.keepNext = true;
+        }
+    }
+
     private void keepTogether() throws IOException {
         for (int i = 0; i < held.size(); i++) {
             if (held.get(i) instanceof Paragraph p) {
@@ -1249,6 +1265,9 @@ final class Flow {
     }
 
     private void send(Block b) throws IOException {
+        if (b instanceof Paragraph p) {
+            lastPara = p;
+        }
         if (inCell) {
             out.add(b);
             return;
@@ -2259,6 +2278,9 @@ final class Flow {
         margin(BoxCss.length(d.get("margin-top"), em, frame.width()));
         if (BoxCss.isPageBreak(d.get("break-before"))) {
             pendingBreak = true;
+        }
+        if (!inCell && BoxCss.avoidsBreakBefore(d, inColumns)) {
+            keepLastWithNext();
         }
         Table t = ctx.tables().table(e, d, look, frame, legacy, depth);
         if (t == null) {

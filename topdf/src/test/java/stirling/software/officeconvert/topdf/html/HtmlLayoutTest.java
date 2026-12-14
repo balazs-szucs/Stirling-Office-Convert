@@ -387,6 +387,157 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void aBlockWithBreakAfterAvoidStaysWithTheParagraphAfterIt() throws IOException {
+        String head = "<html><head><style>@page{margin:72pt}p{margin:0;font-size:12pt;line-height:14pt}</style>"
+                + "</head><body>";
+        int room = (int) lay(head + "<p>line</p>".repeat(80) + "</body></html>").words().stream()
+                .filter(w -> w.page() == 1).count();
+        for (String style : new String[] {"break-after:avoid", "page-break-after:avoid", "break-after:avoid-page"}) {
+            for (int filler = room - 4; filler < room; filler++) {
+                String html = head + "<p>line</p>".repeat(filler) + "<p style='" + style
+                        + "'>Label</p><p>first<br>second<br>third<br>fourth</p></body></html>";
+                Laid l = lay(html);
+                assertEquals(l.word("first").page(), l.word("Label").page(),
+                        "with " + style + " and " + filler + " of " + room + " lines filled");
+            }
+        }
+    }
+
+    @Test
+    void aBlockWithBreakBeforeAvoidStaysWithTheParagraphBeforeIt() throws IOException {
+        String head = "<html><head><style>@page{margin:72pt}p{margin:0;font-size:12pt;line-height:14pt}</style>"
+                + "</head><body>";
+        int room = (int) lay(head + "<p>line</p>".repeat(80) + "</body></html>").words().stream()
+                .filter(w -> w.page() == 1).count();
+        for (String style : new String[] {"break-before:avoid", "page-break-before:avoid",
+                "break-before:avoid-page"}) {
+            for (int filler = room - 4; filler < room; filler++) {
+                String html = head + "<p>line</p>".repeat(filler)
+                        + "<p>Prevline</p><p style='" + style + "'>Label</p>"
+                        + "<p>first<br>second<br>third<br>fourth</p></body></html>";
+                Laid l = lay(html);
+                assertEquals(l.word("Label").page(), l.word("Prevline").page(),
+                        "with " + style + " and " + filler + " of " + room + " lines filled");
+            }
+        }
+    }
+
+    private static String cellHead() {
+        return "<html><head><style>@page{margin:72pt}p{margin:0;font-size:12pt;line-height:14pt}"
+                + ".av{break-inside:avoid}.ka{break-after:avoid}.kb{break-before:avoid}</style></head><body>";
+    }
+
+    private int linesOnFirstPage(String head) throws IOException {
+        return (int) lay(head + "<p>line</p>".repeat(80) + "</body></html>").words().stream()
+                .filter(w -> w.page() == 1).count();
+    }
+
+    @Test
+    void anAvoidingBlockInsideATableCellMovesWholeToTheNextPage() throws IOException {
+        String head = cellHead();
+        int room = linesOnFirstPage(head);
+        String avoid = "<div class=av><p>InCellFirst</p><p>InCellSecond</p><p>InCellThird</p>"
+                + "<p>InCellFourth</p><p>InCellFifth</p><p>InCellLast</p></div>";
+        String plain = avoid.replace(" class=av", "");
+        boolean controlSplits = false;
+        for (int filler = room - 5; filler < room; filler++) {
+            String tail = "</td></tr></table></body></html>";
+            Laid l = lay(head + "<p>line</p>".repeat(filler)
+                    + "<table border=1 cellspacing=0 cellpadding=0><tr><td>" + avoid + tail);
+            int first = l.word("InCellFirst").page();
+            for (String word : new String[] {"InCellSecond", "InCellThird", "InCellFourth", "InCellFifth",
+                    "InCellLast"}) {
+                assertEquals(first, l.word(word).page(), word + " with " + filler + " of " + room + " lines filled");
+            }
+            Laid control = lay(head + "<p>line</p>".repeat(filler)
+                    + "<table border=1 cellspacing=0 cellpadding=0><tr><td>" + plain + tail);
+            controlSplits |= control.word("InCellFirst").page() != control.word("InCellLast").page();
+        }
+        assertTrue(controlSplits, "without break-inside:avoid the cell content should split across pages");
+    }
+
+    @Test
+    void anAvoidingBlockInsideAFlexItemKeepsTheFlexRowWhole() throws IOException {
+        String head = cellHead().replace("</style>", ".fx{display:flex}.fx>div{width:160pt}</style>");
+        int room = linesOnFirstPage(head);
+        boolean controlSplits = false;
+        for (int filler = room - 5; filler < room; filler++) {
+            String inner = "<div><p>FlexInnerFirst</p><p>FlexInnerSecond</p><p>FlexInnerThird</p>"
+                    + "<p>FlexInnerFourth</p><p>FlexInnerFifth</p><p>FlexInnerLast</p></div>";
+            String row = "<div class=fx>" + inner + "<div>FlexSide</div></div></body></html>";
+            Laid l = lay(head + "<p>line</p>".repeat(filler) + row.replace("<div><p>FlexInner",
+                    "<div><div class=av><p>FlexInner").replace("</p></div><div>FlexSide",
+                    "</p></div></div><div>FlexSide"));
+            int first = l.word("FlexInnerFirst").page();
+            assertEquals(first, l.word("FlexInnerLast").page(),
+                    "with " + filler + " of " + room + " lines filled");
+            assertEquals(first, l.word("FlexSide").page(), "the flex row should move as one line");
+            Laid control = lay(head + "<p>line</p>".repeat(filler) + row);
+            controlSplits |= control.word("FlexInnerFirst").page() != control.word("FlexInnerLast").page();
+        }
+        assertTrue(controlSplits, "without break-inside:avoid the flex item content should split across pages");
+    }
+
+    @Test
+    void anAvoidingBlockInsideAShortFlexItemKeepsTheFlexRowWhole() throws IOException {
+        String head = cellHead().replace("</style>", ".fx{display:flex}.fx>div{width:80pt}</style>");
+        int room = linesOnFirstPage(head);
+        boolean controlSplits = false;
+        for (int filler = room - 5; filler < room; filler++) {
+            String row = "<div class=fx><div><div class=av>ShortFirst<br>ShortSecond<br>ShortThird<br>"
+                    + "ShortFourth<br>ShortFifth<br>ShortLast</div></div><div>ShortSide</div></div></body></html>";
+            Laid l = lay(head + "<p>line</p>".repeat(filler) + row);
+            int first = l.word("ShortFirst").page();
+            assertEquals(first, l.word("ShortLast").page(),
+                    "with " + filler + " of " + room + " lines filled");
+            assertEquals(first, l.word("ShortSide").page(), "the flex row should move as one line");
+            Laid control = lay(head + "<p>line</p>".repeat(filler) + row.replace(" class=av", ""));
+            controlSplits |= control.word("ShortFirst").page() != control.word("ShortLast").page();
+        }
+        assertTrue(controlSplits, "without break-inside:avoid the short flex item should split across pages");
+    }
+
+    @Test
+    void breakAfterAvoidInsideATableCellKeepsTheParagraphWithTheNextLine() throws IOException {
+        String head = cellHead();
+        int room = linesOnFirstPage(head);
+        String body = "<p>CellAbove</p><p>CellMiddle</p><p>CellTitle</p><p>CellBody</p>";
+        boolean controlSplits = false;
+        for (int filler = room - 5; filler < room; filler++) {
+            String tail = "</td></tr></table></body></html>";
+            Laid l = lay(head + "<p>line</p>".repeat(filler)
+                    + "<table border=1 cellspacing=0 cellpadding=0><tr><td>"
+                    + body.replace("<p>CellTitle</p>", "<p class=ka>CellTitle</p>") + tail);
+            assertEquals(l.word("CellBody").page(), l.word("CellTitle").page(),
+                    "with " + filler + " of " + room + " lines filled");
+            Laid control = lay(head + "<p>line</p>".repeat(filler)
+                    + "<table border=1 cellspacing=0 cellpadding=0><tr><td>" + body + tail);
+            controlSplits |= control.word("CellTitle").page() != control.word("CellBody").page();
+        }
+        assertTrue(controlSplits, "without break-after:avoid the title should be stranded at a page end");
+    }
+
+    @Test
+    void breakBeforeAvoidInsideATableCellKeepsTheParagraphWithTheOneBeforeIt() throws IOException {
+        String head = cellHead();
+        int room = linesOnFirstPage(head);
+        String body = "<p>CellAbove</p><p>CellPrev</p><p>CellTitle</p><p>CellBody</p>";
+        boolean controlSplits = false;
+        for (int filler = room - 5; filler < room; filler++) {
+            String tail = "</td></tr></table></body></html>";
+            Laid l = lay(head + "<p>line</p>".repeat(filler)
+                    + "<table border=1 cellspacing=0 cellpadding=0><tr><td>"
+                    + body.replace("<p>CellTitle</p>", "<p class=kb>CellTitle</p>") + tail);
+            assertEquals(l.word("CellPrev").page(), l.word("CellTitle").page(),
+                    "with " + filler + " of " + room + " lines filled");
+            Laid control = lay(head + "<p>line</p>".repeat(filler)
+                    + "<table border=1 cellspacing=0 cellpadding=0><tr><td>" + body + tail);
+            controlSplits |= control.word("CellPrev").page() != control.word("CellTitle").page();
+        }
+        assertTrue(controlSplits, "without break-before:avoid the pair should split across pages");
+    }
+
+    @Test
     void aBlockThatAvoidsBreaksButOutrunsAPageTakesNoMorePagesThanWithout() throws IOException {
         StringBuilder paras = new StringBuilder();
         for (int i = 0; i < 300; i++) {

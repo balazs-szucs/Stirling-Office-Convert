@@ -60,8 +60,27 @@ final class BoxCss {
     }
 
     static boolean avoidsBreaks(Map<String, String> d) {
-        String v = d.getOrDefault("break-inside", d.getOrDefault("page-break-inside", "")).strip();
-        return v.toLowerCase(Locale.ROOT).startsWith("avoid");
+        return avoidsBreaks(d, false);
+    }
+
+    static boolean avoidsBreaks(Map<String, String> d, boolean columns) {
+        return avoidKeyword(d.getOrDefault("break-inside", d.getOrDefault("page-break-inside", "")), columns);
+    }
+
+    static boolean avoidsBreakBefore(Map<String, String> d, boolean columns) {
+        return avoidKeyword(d.get("break-before"), columns);
+    }
+
+    static boolean avoidsBreakAfter(Map<String, String> d, boolean columns) {
+        return avoidKeyword(d.get("break-after"), columns);
+    }
+
+    private static boolean avoidKeyword(String v, boolean columns) {
+        if (v == null) {
+            return false;
+        }
+        String t = v.strip().toLowerCase(Locale.ROOT);
+        return t.equals("avoid") || t.equals("avoid-page") || columns && t.equals("avoid-column");
     }
 
     static boolean light(int rgb) {
