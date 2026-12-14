@@ -27,6 +27,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 import stirling.software.officeconvert.Pictures;
+import stirling.software.officeconvert.build.RgbPixels;
 import stirling.software.officeconvert.model.Picture;
 import stirling.software.officeconvert.model.Scripts;
 import stirling.software.officeconvert.sink.KeepOpen;
@@ -136,13 +137,20 @@ public final class OdpWriter implements SlideSink {
         BufferedImage part = img.getSubimage(x, y, w, h);
         boolean jpeg = !lossless && pic.media.contentType().equals("image/jpeg") && !part.getColorModel().hasAlpha();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try (ImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {
-            if (!ImageIO.write(part, jpeg ? "jpeg" : "png", ios)) {
+        if (jpeg) {
+            if (!RgbPixels.writeJpeg(part, out)) {
                 return pic.media.name();
+            }
+        } else {
+            try (ImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {
+                if (!ImageIO.write(part, "png", ios)) {
+                    return pic.media.name();
+                }
             }
         }
         return media(out.toByteArray(), jpeg ? "jpeg" : "png", w, h, key).name();
     }
+
 
     @Override
     public void slide(Slide slide) throws IOException {

@@ -333,19 +333,17 @@ final class Art {
         return true;
     }
 
-    private static byte[] encode(BufferedImage img, boolean jpeg) throws IOException {
+    static byte[] encode(BufferedImage img, boolean jpeg) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        if (jpeg) {
-            if (write(RgbPixels.onWhite(img), "jpeg", out)) {
-                return out.toByteArray();
-            }
-            out.reset();
+        if (jpeg && RgbPixels.writeJpeg(img, out)) {
+            return out.toByteArray();
         }
         if (!write(img, "png", out)) {
             throw new IOException("No PNG writer");
         }
         return out.toByteArray();
     }
+
 
     private static boolean write(BufferedImage img, String format, ByteArrayOutputStream out) throws IOException {
         try (ImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {

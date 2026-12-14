@@ -1,6 +1,16 @@
 package stirling.software.officeconvert.build;
 
 import java.awt.Transparency;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.Iterator;
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import javax.imageio.ImageWriter;
+import javax.imageio.plugins.jpeg.JPEGImageWriteParam;
+import javax.imageio.stream.ImageOutputStream;
+import javax.imageio.stream.MemoryCacheImageOutputStream;
 import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;
 import java.awt.image.ColorModel;
@@ -22,6 +32,34 @@ public final class RgbPixels {
 
     public static BufferedImage forJpeg(BufferedImage img) {
         return img.getType() == BufferedImage.TYPE_BYTE_GRAY ? img : onWhite(img);
+    }
+
+    /**
+     * Writes one JPEG at explicit quality 0.9 with optimised Huffman tables, converting the
+     * picture for JPEG first. The ImageIO default (0.75) measurably costs fidelity and bytes
+     * on redrawn photographs, so every lane that re-encodes at JPEG shares this one helper.
+     *
+     * @return false when no JPEG writer is available (nothing written)
+     */
+    public static boolean writeJpeg(BufferedImage img, OutputStream out) throws IOException {
+        Iterator<ImageWriter> writers = ImageIO.getImageWritersByFormatName("jpeg");
+        if (!writers.hasNext()) {
+            return false;
+        }
+        ImageWriter writer = writers.next();
+        try (ImageOutputStream ios = new MemoryCacheImageOutputStream(out)) {
+            writer.setOutput(ios);
+            ImageWriteParam param = writer.getDefaultWriteParam();
+            param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+            param.setCompressionQuality(0.9f);
+            if (param instanceof JPEGImageWriteParam jpeg) {
+                jpeg.setOptimizeHuffmanTables(true);
+            }
+            writer.write(null, new IIOImage(forJpeg(img), null, null), param);
+        } finally {
+            writer.dispose();
+        }
+        return true;
     }
 
     public static BufferedImage onWhite(BufferedImage img) {

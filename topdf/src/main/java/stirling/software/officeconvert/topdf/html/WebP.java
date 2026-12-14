@@ -14,6 +14,7 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
 
 import com.twelvemonkeys.imageio.plugins.webp.WebPImageReaderSpi;
 
+import stirling.software.officeconvert.build.RgbPixels;
 import stirling.software.officeconvert.json.MediaBytes;
 
 /** WebP pictures, which pages mostly serve their photos as, redrawn as JPEG or PNG. The size is read from the header
@@ -51,9 +52,15 @@ final class WebP {
             }
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             String format = opaque ? "jpeg" : "png";
-            try (ImageOutputStream ios = new MemoryCacheImageOutputStream(bytes)) {
-                if (!ImageIO.write(out, format, ios)) {
+            if (opaque) {
+                if (!RgbPixels.writeJpeg(out, bytes)) {
                     return null;
+                }
+            } else {
+                try (ImageOutputStream ios = new MemoryCacheImageOutputStream(bytes)) {
+                    if (!ImageIO.write(out, format, ios)) {
+                        return null;
+                    }
                 }
             }
             return new MediaBytes(bytes.toByteArray(), format, img.getWidth(), img.getHeight());
@@ -63,6 +70,7 @@ final class WebP {
             reader.dispose();
         }
     }
+
 
     // The canvas size from the first chunk: VP8X (extended), VP8L (lossless) or VP8 (lossy)
     static int[] size(byte[] b) {
