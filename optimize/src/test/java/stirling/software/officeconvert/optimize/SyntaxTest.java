@@ -75,10 +75,11 @@ class SyntaxTest {
     void xmpPaddingIsDroppedButThePacketStaysWhole() {
         String head = "<?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?><x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>";
         String padded = head + "\n" + " ".repeat(2000) + "\n<?xpacket end=\"w\"?>";
-        assertEquals(head + "\n<?xpacket end=\"w\"?>", new String(Xmp.withoutPadding(bytes(padded)),
+        assertEquals(head + "<?xpacket end=\"w\"?>", new String(Xmp.compact(bytes(padded)),
                 StandardCharsets.ISO_8859_1));
-        byte[] tight = bytes(head + "\n<?xpacket end=\"w\"?>");
-        assertArrayEquals(tight, Xmp.withoutPadding(tight));
+        byte[] tight = bytes(head + "<?xpacket end=\"w\"?>");
+        assertEquals(tight.length, Xmp.compact(tight).length);
+        assertArrayEquals(tight, Xmp.compact(tight));
     }
 
     @Test

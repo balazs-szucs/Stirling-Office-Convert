@@ -45,7 +45,7 @@ final class Recoder {
     }
 
     record Job(byte[] raw, Kind kind, List<COSName> filters, List<COSBase> parms, boolean chained,
-            Predictors.Layout image, int rows, BrotliBudget budget) {}
+            Predictors.Layout image, int rows, BrotliBudget budget, boolean xmp) {}
 
     static Job prepare(COSStream s, Kind kind, Predictors.Layout image, BrotliBudget budget) throws IOException {
         if (s.getLength() > MAX_RAW_BYTES) {
@@ -68,7 +68,8 @@ final class Recoder {
                 }
             }
         }
-        return new Job(raw, kind, filters, parms, chained, image, imageRows(s), budget);
+        return new Job(raw, kind, filters, parms, chained, image, imageRows(s), budget,
+                COSName.METADATA.equals(s.getCOSName(COSName.TYPE)));
     }
 
     static Plan plan(Job job, PdfOptimizer.Effort effort) throws IOException {
@@ -82,7 +83,7 @@ final class Recoder {
         List<COSName> filters = job.filters;
         List<COSBase> parms = job.parms;
         if (kind == Kind.KEEP && job.filters.isEmpty() && job.chained) {
-            byte[] trimmed = Xmp.withoutPadding(raw);
+            byte[] trimmed = Xmp.compact(raw);
             if (trimmed != raw) {
                 Map<COSName, COSBase> replace = new LinkedHashMap<>();
                 replace.put(DL, null);
@@ -109,6 +110,9 @@ final class Recoder {
         }
         List<COSName> rest = filters.subList(peeled, filters.size());
         List<COSBase> restParms = parms.subList(peeled, parms.size());
+        if (job.xmp && rest.isEmpty()) {
+            data = Xmp.compact(data);
+        }
         boolean tidied = false;
         if (kind == Kind.TRUETYPE && rest.isEmpty()) {
             byte[] tidy = Sfnt.tidy(data);
