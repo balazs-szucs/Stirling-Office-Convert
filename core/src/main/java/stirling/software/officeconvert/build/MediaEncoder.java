@@ -7,12 +7,16 @@ import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
 import java.awt.geom.NoninvertibleTransformException;
+import java.awt.color.ColorSpace;
+import java.awt.color.ICC_Profile;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import javax.imageio.IIOImage;
@@ -32,6 +36,7 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceGray;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
+import org.apache.pdfbox.pdmodel.graphics.color.PDICCBased;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -206,8 +211,11 @@ final class MediaEncoder {
             return null;
         }
         PDColorSpace cs = x.getColorSpace();
+        // An ICCBased JPEG's profile lives in the PDF, not necessarily in the JPEG bytes, so a raw
+        // copy would be read as plain sRGB; only an sRGB ICC profile may be copied raw, because
+        // that reading is then the same interpretation. Other ICC images take the decoded path.
         boolean simple = cs instanceof PDDeviceRGB || cs instanceof PDDeviceGray
-                || cs != null && "ICCBased".equals(cs.getName()) && cs.getNumberOfComponents() != 4;
+                || cs instanceof PDICCBased icc && srgbIcc(icc);
         if (!simple || !anySize && Math.max(x.getWidth(), x.getHeight()) > MAX_SIDE) {
             return null;
         }
@@ -220,6 +228,47 @@ final class MediaEncoder {
                 return null;
             }
             return new Encoded(bytes, "jpeg", x.getWidth(), x.getHeight());
+        }
+    }
+
+    private static boolean srgbIcc(PDICCBased icc) {
+        if (icc.getNumberOfComponents() != 3) {
+            return false;
+        }
+        try (InputStream in = icc.getPDStream().createInputStream()) {
+            byte[] data = in.readNBytes((1 << 22) + 1);
+            if (data.length < 128 || data.length > (1 << 22)) {
+                return false;
+            }
+            if (Arrays.equals(data, ICC_Profile.getInstance(ColorSpace.CS_sRGB).getData())) {
+                return true;
+            }
+            // Header colour-space and PCS signatures at bytes 16 and 20 must be RGB and XYZ.
+            if (!"RGB ".equals(new String(data, 16, 4, StandardCharsets.US_ASCII))
+                    || !"XYZ ".equals(new String(data, 20, 4, StandardCharsets.US_ASCII))) {
+                return false;
+            }
+            ICC_Profile profile = ICC_Profile.getInstance(data);
+            byte[] head = profile.getData(ICC_Profile.icSigHead);
+            if (head != null && head.length >= ICC_Profile.icHdrModel + 7) {
+                String model = new String(Arrays.copyOfRange(head, ICC_Profile.icHdrModel,
+                        ICC_Profile.icHdrModel + 7), StandardCharsets.US_ASCII).trim();
+                if ("sRGB".equals(model)) {
+                    return true;
+                }
+            }
+            byte[] desc = profile.getData(ICC_Profile.icSigProfileDescriptionTag);
+            if (desc != null && desc.length >= 16) {
+                long count = (desc[8] & 0xFFL) << 24 | (desc[9] & 0xFFL) << 16 | (desc[10] & 0xFFL) << 8
+                        | desc[11] & 0xFFL;
+                int n = (int) Math.min(count, desc.length - 12L);
+                if (n > 0 && new String(desc, 12, n, StandardCharsets.US_ASCII).startsWith("sRGB")) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (IOException | RuntimeException e) {
+            return false;
         }
     }
 

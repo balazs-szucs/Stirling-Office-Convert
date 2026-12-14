@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="400pt" height="440pt" viewBox="0 0 400 440" xml:space="preserve">
+<defs>
+<image id="i1" width="64" height="64" preserveAspectRatio="none" style="image-rendering:optimizeSpeed;image-rendering:pixelated" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAY0lEQVR4Xu3PQQ0AIBDAMFxiB5u4QQAClkua9LXf1j17tPWnWQzUDNQM1AzUDNQM1AzUDNQM1AzUDNQM1AzUDNQM1AzUDNQM1AzUDNQM1AzUDNQM1AzUDNQM1AzUDNQM1AzUHn2SAZY1nhU8AAAAAElFTkSuQmCC"/>
+</defs>
+<rect width="400" height="440" fill="#fff"/>
+<use xlink:href="#i1" transform="matrix(5 0 0 5 40 40)"/>
+<text xml:space="preserve" transform="matrix(1 0 0 1 40 400)" font-size="13" x="0 8.67 15.9 18.78 21.67 28.9 32.51 39.01 46.24 49.13 56.35 63.58 67.91 71.53 80.91 88.14 95.37 101.87 109.1 112.71 123.54 130.77 137.99 145.22 148.11 155.34 162.56 166.18 172.68 179.91 190.74 197.96 204.46 208.08 215.31 222.53 225.42 231.92 235.53 239.15 243.48 250.7 261.53 265.15 268.03 271.65 278.15 281.76 290.43 299.82 307.76 311.38 318.6 322.93 330.16 333.78 336.66 339.55 346.77" font-family="'Helvetica',sans-serif" fill="#000000">Solid colour whose meaning comes only from its PDF profile.</text>
+</svg>
