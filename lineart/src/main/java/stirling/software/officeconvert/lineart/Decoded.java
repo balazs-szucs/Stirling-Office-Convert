@@ -186,7 +186,17 @@ final class Decoded {
     }
 
     private static void checkJbig2(byte[] data, long bitmap, int height) throws TooLarge {
+        // Skip a JBIG2 file header (T.88 Annex D.4) when present, as the decoder does:
+        // flag bit 1 clear means a 4-byte page count follows the flags byte.
         long at = 0;
+        byte[] id = {(byte) 0x97, 0x4A, 0x42, 0x32, 0x0D, 0x0A, 0x1A, 0x0A};
+        boolean header = data.length > id.length;
+        for (int i = 0; header && i < id.length; i++) {
+            header = data[i] == id[i];
+        }
+        if (header) {
+            at = (data[id.length] & 2) == 0 ? id.length + 5 : id.length + 1;
+        }
         while (at + 11 <= data.length) {
             long number = u32(data, at);
             int flags = data[(int) at + 4] & 0xFF;
