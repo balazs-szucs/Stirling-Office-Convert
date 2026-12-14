@@ -3,7 +3,9 @@ package stirling.software.officeconvert.layout;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import stirling.software.officeconvert.extract.Glyph;
 
@@ -29,11 +31,13 @@ final class LineGroups {
     }
 
     static List<Line> alignedTabs(List<Line> lines) {
+        float[] typical = new float[lines.size()];
+        boolean[] typicalDone = new boolean[lines.size()];
         List<float[]> starts = new ArrayList<>();
         for (int li = 0; li < lines.size(); li++) {
             Line l = lines.get(li);
             for (int i = 2; i < l.words.size(); i++) {
-                if (wideSpace(l, i)) {
+                if (wideSpace(l, i, typical, typicalDone, li)) {
                     starts.add(new float[] {l.words.get(i).x, li});
                 }
             }
@@ -41,9 +45,13 @@ final class LineGroups {
         if (starts.size() < ALIGNED_LINES) {
             return lines;
         }
-        for (Line l : lines) {
+        Map<Float, Integer> aligned = new HashMap<>();
+        for (int li = 0; li < lines.size(); li++) {
+            Line l = lines.get(li);
             for (int i = 2; i < l.words.size(); i++) {
-                if (wideSpace(l, i) && alignedLines(starts, l.words.get(i).x) >= ALIGNED_LINES) {
+                float x = l.words.get(i).x;
+                if (wideSpace(l, i, typical, typicalDone, li)
+                        && aligned.computeIfAbsent(x, at -> alignedLines(starts, at)) >= ALIGNED_LINES) {
                     l.gaps[i] = Line.TAB;
                 }
             }
@@ -51,12 +59,18 @@ final class LineGroups {
         return lines;
     }
 
-    private static boolean wideSpace(Line l, int i) {
+    private static boolean wideSpace(Line l, int i, float[] typical, boolean[] done, int li) {
         Word prev = l.words.get(i - 1);
         Word w = l.words.get(i);
         float gap = w.x - prev.right;
-        return l.gaps[i] == Line.SPACE && gap > ALIGNED_GAP_EM * Math.max(prev.size(), w.size())
-                && gap > STANDOUT * typicalSpace(l);
+        if (l.gaps[i] != Line.SPACE || gap <= ALIGNED_GAP_EM * Math.max(prev.size(), w.size())) {
+            return false;
+        }
+        if (!done[li]) {
+            typical[li] = typicalSpace(l);
+            done[li] = true;
+        }
+        return gap > STANDOUT * typical[li];
     }
 
     private static float typicalSpace(Line l) {
@@ -141,6 +155,7 @@ final class LineGroups {
     private static List<Word> hostOf(Word s, List<List<Word>> groups) {
         List<Word> best = null;
         float bestGap = Float.MAX_VALUE;
+        float scriptSize = s.size();
         for (List<Word> g : groups) {
             for (Word w : g) {
                 float size = w.size();
@@ -149,7 +164,7 @@ final class LineGroups {
                         ? rise > 0 && rise <= SCRIPT_REACH * size
                         : rise < 0 && -rise <= SCRIPT_REACH * size;
                 float gap = Math.max(s.x - w.right, w.x - s.right);
-                if (reaches && gap <= SCRIPT_GAP * size && s.size() <= SCRIPT_SIZE * size
+                if (reaches && gap <= SCRIPT_GAP * size && scriptSize <= SCRIPT_SIZE * size
                         && s.text.length() <= SCRIPT_CHARS && gap < bestGap) {
                     bestGap = gap;
                     best = g;

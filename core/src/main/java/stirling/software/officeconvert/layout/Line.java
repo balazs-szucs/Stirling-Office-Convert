@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.layout;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -203,18 +204,19 @@ public final class Line {
             return false;
         }
         float gap = words.get(wi).x - prev.right;
-        List<Float> others = new ArrayList<>();
+        float[] others = new float[words.size()];
+        int n = 0;
         for (int i = 1; i < words.size(); i++) {
             Word a = words.get(i - 1);
             char c = a.text.charAt(a.text.length() - 1);
             if (i != wi && gaps[i] == Line.SPACE && c != '.' && c != '?' && c != '!' && c != ':') {
-                others.add(words.get(i).x - a.right);
+                others[n++] = words.get(i).x - a.right;
             }
         }
         float usual = prev.last().spaceWidth;
-        if (others.size() >= 2) {
-            others.sort(null);
-            usual = Math.max(usual * 0.5f, others.get(others.size() / 2));
+        if (n >= 2) {
+            float[] gaps = Arrays.copyOf(others, n);
+            usual = Math.max(usual * 0.5f, LineBuilder.select(gaps, n / 2));
         }
         return gap >= SENTENCE_GAP * usual && gap >= SENTENCE_GAP * 0.8f * prev.last().spaceWidth;
     }

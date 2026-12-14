@@ -77,20 +77,36 @@ final class LineRoom {
         }
         Arrays.sort(rights);
         float max = rights[rights.length - 1];
+        int[] counts = withinEdge(rights);
         int best = 0;
         float edge = max;
         for (int i = rights.length - 1; i >= 0; i--) {
-            int n = 0;
-            for (float r : rights) {
-                if (Math.abs(r - rights[i]) <= EDGE) {
-                    n++;
-                }
-            }
+            int n = counts[i];
             if (n > best && rights[i] >= colLeft + (colRight - colLeft) * 0.5f) {
                 best = n;
                 edge = rights[i];
             }
         }
         return best >= 3 ? Math.max(edge, Math.min(max, colRight)) : Math.max(max, colRight);
+    }
+
+    // For each sorted right edge, how many edges lie within EDGE of it. The window only slides forward.
+    private static int[] withinEdge(float[] rights) {
+        int[] counts = new int[rights.length];
+        int lo = 0;
+        int hi = 0;
+        for (int i = 0; i < rights.length; i++) {
+            while (lo < rights.length && Math.abs(rights[lo] - rights[i]) > EDGE) {
+                lo++;
+            }
+            if (hi < lo) {
+                hi = lo;
+            }
+            while (hi < rights.length && Math.abs(rights[hi] - rights[i]) <= EDGE) {
+                hi++;
+            }
+            counts[i] = hi - lo;
+        }
+        return counts;
     }
 }
