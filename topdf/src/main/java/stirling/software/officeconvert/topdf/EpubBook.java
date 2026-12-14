@@ -197,6 +197,9 @@ final class EpubBook {
             if (!b.attr("class").isBlank()) {
                 body.append(" class=\"").append(escape(b.attr("class"))).append('"');
             }
+            if (!b.attr("epub:type").isBlank()) {
+                body.append(" epub:type=\"").append(escape(b.attr("epub:type"))).append('"');
+            }
             if (!style.isBlank()) {
                 body.append(" style=\"").append(escape(style)).append('"');
             }
