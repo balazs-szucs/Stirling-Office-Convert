@@ -36,6 +36,9 @@ final class HtmlBlocks {
     private StyleSheet styles;
     private int section = -1;
     private boolean relative;
+    private boolean epubTypes;
+    // Footnote ids actually emitted as in-text refs, so notes can link back only where a ref exists.
+    private final java.util.Set<Integer> footnoteRefs = new java.util.HashSet<>();
     private PictureFiles files;
     private PdfWebFonts fonts;
     private float cellRoom = Float.NaN;
@@ -62,6 +65,15 @@ final class HtmlBlocks {
 
     void relativeSizes(boolean on) {
         this.relative = on;
+    }
+
+    /** EPUB output marks footnote references with epub:type="noteref" (some readers require it to follow the link). */
+    void epubTypes(boolean on) {
+        this.epubTypes = on;
+    }
+
+    boolean sawFootnoteRef(int id) {
+        return footnoteRefs.contains(id);
     }
 
     static String styleClass(String id) {
@@ -253,9 +265,13 @@ final class HtmlBlocks {
                         image(sb, im.picture(), true);
                     }
                 }
-                case Inline.FootnoteRef ref -> sb.append("<sup><a class=\"footnote-ref\" href=\"#fn-").append(ref.id())
-                        .append("\" id=\"fnref-").append(ref.id()).append("\">").append(escaped(ref.marker()))
-                        .append("</a></sup>");
+                case Inline.FootnoteRef ref -> {
+                    footnoteRefs.add(ref.id());
+                    sb.append("<sup><a class=\"footnote-ref\" href=\"#fn-").append(ref.id())
+                            .append("\" id=\"fnref-").append(ref.id()).append('"')
+                            .append(epubTypes ? " epub:type=\"noteref\"" : "").append(">").append(escaped(ref.marker()))
+                            .append("</a></sup>");
+                }
                 case Inline.FootnoteMark mark -> sb.append("<sup>").append(escaped(mark.marker())).append("</sup> ");
                 default -> { }
             }
