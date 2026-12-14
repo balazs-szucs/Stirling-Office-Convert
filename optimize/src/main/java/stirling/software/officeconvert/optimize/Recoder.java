@@ -31,7 +31,7 @@ final class Recoder {
     private static final COSName DCT_ABBREVIATION = COSName.getPDFName("DCT");
 
     enum Kind {
-        CONTENT, PAGE_CONTENT, IMAGE, KEEP, TRUETYPE, OTHER
+        CONTENT, PAGE_CONTENT, IMAGE, KEEP, TRUETYPE, ICC, OTHER
     }
 
     record Plan(byte[] data, Map<COSName, COSBase> replace, boolean recoded) {}
@@ -115,6 +115,12 @@ final class Recoder {
             if (tidy != null) {
                 data = tidy;
                 tidied = true;
+            }
+        }
+        if (kind == Kind.ICC && rest.isEmpty()) {
+            byte[] trimmed = IccTrim.trim(data);
+            if (trimmed != null) {
+                data = trimmed;
             }
         }
         if ((kind == Kind.CONTENT || kind == Kind.PAGE_CONTENT) && rest.isEmpty()) {

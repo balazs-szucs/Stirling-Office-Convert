@@ -75,6 +75,8 @@ final class Roles {
 
     private static final COSName BEADS = COSName.getPDFName("B");
 
+    private static final COSName DEST_OUTPUT_PROFILE = COSName.getPDFName("DestOutputProfile");
+
     private static final Pattern PDFA_PART = Pattern.compile("pdfaid:part(?:\\s*=\\s*[\"']\\s*|\\s*>\\s*)(\\d)");
 
     private final Index index;
@@ -104,6 +106,28 @@ final class Roles {
     private final Set<Integer> drawnElsewhere = new HashSet<>();
 
     final Set<Integer> trueType = new HashSet<>();
+
+    final Set<Integer> iccProfiles = new HashSet<>();
+
+    // Profiles an OutputIntent names as its DestOutputProfile: never trimmed, even when the
+    // same stream is also an image colour space, because the OutputIntent identification
+    // (and any conformance claim resting on it) must keep describing the original profile.
+    private final Set<Integer> outputIntentProfiles = new HashSet<>();
+
+    boolean isOutputIntentProfile(int id) {
+        return outputIntentProfiles.contains(id);
+    }
+
+    private void collectOutputIntentProfile(COSBase item) {
+        if (item instanceof COSObject o && o.getKey() != null) {
+            outputIntentProfiles.add(index.id(o.getKey()));
+        } else if (item instanceof COSArray a && a.size() > 1 && COSName.ICCBASED.equals(a.getObject(0))
+                && a.get(1) instanceof COSObject o && o.getKey() != null) {
+            outputIntentProfiles.add(index.id(o.getKey()));
+        }
+        // A direct (non-indirect) DestOutputProfile stream has no index id and is never a
+        // trim candidate in its own right.
+    }
 
     boolean fontPrograms;
 
@@ -197,6 +221,12 @@ final class Roles {
                     }
                 }
             } else if (b instanceof COSArray a && depth < 64) {
+                if (a.size() > 1 && COSName.ICCBASED.equals(a.getObject(0))
+                        && a.get(1) instanceof COSObject o && o.getKey() != null) {
+                    Object[] path = at.path();
+                    boolean outputIntent = path.length > 0 && DEST_OUTPUT_PROFILE.equals(path[path.length - 1]);
+                    (outputIntent ? outputIntentProfiles : iccProfiles).add(index.id(o.getKey()));
+                }
                 for (int i = 0; i < a.size(); i++) {
                     COSBase v = a.get(i);
                     if (v instanceof COSDictionary || v instanceof COSArray) {
@@ -218,6 +248,7 @@ final class Roles {
         if (d.getItem(COSName.FONT_DESC) instanceof COSObject o && o.getKey() != null) {
             indirect.add(index.id(o.getKey()));
         }
+        collectOutputIntentProfile(d.getItem(DEST_OUTPUT_PROFILE));
         if (d.getItem(COSName.FONT_FILE2) instanceof COSObject o && o.getKey() != null) {
             trueType.add(index.id(o.getKey()));
             fontPrograms = true;
