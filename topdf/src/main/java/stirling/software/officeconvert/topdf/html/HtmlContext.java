@@ -136,19 +136,44 @@ final class HtmlContext {
         if (own < 1 && inheritsColor) {
             d.put("color", Css.faded(Css.hex(parent.color), own));
         }
+        inlineSides(d, parent.rightToLeft);
+        return d;
+    }
+
+    /** Settles inline logical margins and paddings onto their physical sides once direction is known. A physical
+     * side already present keeps its cascade win; a side a logical declaration displaced is restored from the
+     * backup the cascade left for it, so only the side the logical declaration governs changes. */
+    static void inlineSides(Map<String, String> d, boolean parentRightToLeft) {
         String direction = d.get("direction");
-        boolean rtl = direction == null ? parent.rightToLeft : "rtl".equalsIgnoreCase(direction.strip());
+        boolean rtl = direction == null ? parentRightToLeft : "rtl".equalsIgnoreCase(direction.strip());
         for (String box : new String[] {"margin", "padding"}) {
             String start = d.remove(box + "-inline-start");
             String end = d.remove(box + "-inline-end");
+            String backupLeft = null;
+            String backupRight = null;
+            for (String logical : new String[] {box + "-inline-start", box + "-inline-end", box + "-inline"}) {
+                String left = d.remove(Cascade.INLINE_BACKUP + logical + "-left");
+                String right = d.remove(Cascade.INLINE_BACKUP + logical + "-right");
+                if (backupLeft == null) {
+                    backupLeft = left;
+                }
+                if (backupRight == null) {
+                    backupRight = right;
+                }
+            }
             if (start != null) {
                 d.putIfAbsent(box + (rtl ? "-right" : "-left"), start);
             }
             if (end != null) {
                 d.putIfAbsent(box + (rtl ? "-left" : "-right"), end);
             }
+            if (backupLeft != null) {
+                d.putIfAbsent(box + "-left", backupLeft);
+            }
+            if (backupRight != null) {
+                d.putIfAbsent(box + "-right", backupRight);
+            }
         }
-        return d;
     }
 
     /** Whether a child of {@code e}, or anything inside one, lays out as a row of columns; each element is

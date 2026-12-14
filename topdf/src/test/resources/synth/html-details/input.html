@@ -1,0 +1,26 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><title>Fieldset and details probe</title>
+<style>body{font-family:Arial;font-size:12pt} fieldset{margin-bottom:18px}</style></head><body>
+<h2>Fieldset default</h2>
+<fieldset><legend>DefaultLegend</legend><p>InsideDefault AAA</p></fieldset>
+<h2>Fieldset styled border</h2>
+<fieldset style="border:2px solid #000; padding:10px;"><legend>StyledLegend</legend><p>InsideStyled BBB</p></fieldset>
+<h2>Fieldset no legend styled</h2>
+<fieldset style="border:2px solid #000; padding:10px;"><p>NoLegend CCC</p></fieldset>
+<h2>Fieldset legends late and second</h2>
+<fieldset style="border:2px solid #000; padding:10px;"><p>BeforeLegend FFF</p><legend>LateLegend</legend><p>Mid DDD</p><legend>SecondLegend</legend><p>AfterSecond EEE</p></fieldset>
+<h2>Details closed</h2>
+<details><summary>ClosedSummary</summary><p>HiddenClosed HHH</p></details>
+<h2>Details open</h2>
+<details open><summary>OpenSummary</summary><p>VisibleOpen III</p></details>
+<h2>Details open=false value</h2>
+<details open="false"><summary>FalseOpenSummary</summary><p>VisibleFalseOpen JJJ</p></details>
+<h2>Details closed no summary</h2>
+<details><p>HiddenNoSummary KKK</p></details>
+<h2>Details open no summary</h2>
+<details open><p>VisibleNoSummary LLL</p></details>
+<h2>Details summary not first</h2>
+<details><p>BeforeSummary MMM</p><summary>LateSummary</summary><p>AfterSummary NNN</p></details>
+<details open><p>BeforeOpenSummary OOO</p><summary>LateOpenSummary</summary><p>AfterOpenSummary PPP</p></details>
+<h2>Details nested closed in open</h2>
+<details open><summary>OuterOpen</summary><details><summary>InnerClosed</summary><p>HiddenInner QQQ</p></details><p>OuterVisible RRR</p></details>
+</body></html>

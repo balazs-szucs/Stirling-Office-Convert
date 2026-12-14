@@ -85,6 +85,19 @@ final class Presentation {
                 out.put("text-align", "center");
             }
             case "center" -> out.put("text-align", "-webkit-center");
+            case "fieldset" -> {
+                out.put("margin-inline-start", "2px");
+                out.put("margin-inline-end", "2px");
+                out.put("padding-block-start", "0.35em");
+                out.put("padding-block-end", "0.625em");
+                out.put("padding-inline-start", "0.75em");
+                out.put("padding-inline-end", "0.75em");
+                out.put("border", "1px solid #9b9b9b");
+            }
+            case "legend" -> {
+                out.put("padding-inline-start", "2px");
+                out.put("padding-inline-end", "2px");
+            }
             case "hr" -> vertical(out, "0.5em");
             default -> { }
         }

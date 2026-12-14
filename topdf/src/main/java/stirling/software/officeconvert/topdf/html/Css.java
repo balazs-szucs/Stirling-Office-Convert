@@ -265,7 +265,10 @@ final class Css {
             "page-break-after", "margin-inline", "padding-inline", "margin-block", "padding-block", "margin-block-start",
             "margin-block-end", "padding-block-start", "padding-block-end");
 
-    /** Splits the shorthands that held var() into their parts, once var() has been filled in. */
+    /** Splits the shorthands that held var() into their parts, once var() has been filled in. A block logical
+     * longhand only fills a side that is still unset: a physical longhand already present has won its cascade
+     * position, and the logical alias (kept unexpanded by the UA defaults, for one) must not clobber it. Author
+     * logical longhands reach here already canonicalised to physical keys by the cascade merge, in layer order. */
     static void expandShorthands(Map<String, String> d) {
         for (String name : SHORTHANDS) {
             String v = d.get(name);
@@ -273,7 +276,11 @@ final class Css {
                 d.remove(name);
                 Map<String, String> parts = new LinkedHashMap<>();
                 expand(parts, name, v);
-                d.putAll(parts);
+                if (name.endsWith("-block-start") || name.endsWith("-block-end")) {
+                    parts.forEach(d::putIfAbsent);
+                } else {
+                    d.putAll(parts);
+                }
             }
         }
     }

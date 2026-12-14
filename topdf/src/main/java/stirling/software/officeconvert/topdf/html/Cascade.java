@@ -879,27 +879,28 @@ final class Cascade {
         Map<String, String> own = generated.get(e);
         if (own != null) {
             Map<String, String> out = new HashMap<>();
-            put(out, own, false);
-            put(out, own, true);
+            put(out, own, false, true);
+            put(out, own, true, true);
             return out;
         }
         Map<String, String> out = new HashMap<>();
         Presentation.apply(e, out);
+        blockCanonical(out);
         List<Hit> list = hits(e);
         Map<String, String> inline = e.hasAttr("style") ? inline(e.attr("style")) : Map.of();
         // Normal rules, then the style attribute, then !important rules, then an !important style attribute
         if (list != null) {
             for (Hit h : list) {
-                put(out, h.declarations(), false);
+                put(out, h.declarations(), false, true);
             }
         }
-        put(out, inline, false);
+        put(out, inline, false, true);
         if (list != null) {
             for (Hit h : list) {
-                put(out, h.declarations(), true);
+                put(out, h.declarations(), true, true);
             }
         }
-        put(out, inline, true);
+        put(out, inline, true, true);
         return out;
     }
 
@@ -919,11 +920,37 @@ final class Cascade {
         return parsed;
     }
 
+    // Block logical longhands name the same sides as the physical ones in this layout (start is top), so they
+    // share one key: whichever layer puts last wins, whatever spelling each layer used
+    private static final Map<String, String> BLOCK_LONGHANDS = Map.of(
+            "margin-block-start", "margin-top",
+            "margin-block-end", "margin-bottom",
+            "padding-block-start", "padding-top",
+            "padding-block-end", "padding-bottom");
+
+    /** Physical values an inline logical declaration displaced, kept per logical key until the direction is known. */
+    static final String INLINE_BACKUP = "-oc-inline-backup-";
+
+    private static void blockCanonical(Map<String, String> out) {
+        BLOCK_LONGHANDS.forEach((logical, physical) -> {
+            String v = out.remove(logical);
+            if (v != null) {
+                out.putIfAbsent(physical, v);
+            }
+        });
+    }
+
     private static void put(Map<String, String> out, Map<String, String> declared, boolean important) {
+        put(out, declared, important, false);
+    }
+
+    private static void put(Map<String, String> out, Map<String, String> declared, boolean important,
+            boolean inlineBackup) {
         for (Map.Entry<String, String> d : declared.entrySet()) {
             boolean marked = d.getKey().startsWith(Css.IMPORTANT_MARK);
             if (marked == important) {
                 String key = marked ? d.getKey().substring(1) : d.getKey();
+                key = BLOCK_LONGHANDS.getOrDefault(key, key);
                 Css.resetBorderSide(out, key);
                 if (key.startsWith("margin")) {
                     if (!key.equals("margin-bottom")) {
@@ -931,6 +958,18 @@ final class Cascade {
                     }
                     if (!key.equals("margin-top")) {
                         out.remove(Presentation.DEFAULT_BOTTOM);
+                    }
+                }
+                if (inlineBackup && (key.endsWith("-inline-start") || key.endsWith("-inline-end")
+                        || key.equals("margin-inline") || key.equals("padding-inline"))) {
+                    // the physical sides this logical declaration now governs leave the map, so a later physical
+                    // declaration can still claim its side and the other side is restored once direction is known
+                    String box = key.startsWith("margin") ? "margin" : "padding";
+                    for (String side : new String[] {"left", "right"}) {
+                        String old = out.remove(box + "-" + side);
+                        if (old != null) {
+                            out.put(INLINE_BACKUP + key + "-" + side, old);
+                        }
                     }
                 }
                 out.put(key, d.getValue());

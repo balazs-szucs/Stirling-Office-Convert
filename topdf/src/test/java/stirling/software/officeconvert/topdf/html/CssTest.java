@@ -10,7 +10,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
 import org.junit.jupiter.api.Test;
+
+import stirling.software.officeconvert.model.RunStyle;
+import stirling.software.officeconvert.model.Section;
+import stirling.software.officeconvert.model.StyleSheet;
 
 class CssTest {
 
@@ -293,5 +299,56 @@ class CssTest {
         Css.expandShorthands(d);
         assertEquals("linear-gradient(blue, green)", d.get("background-gradient"));
         assertEquals("blue", d.get("background-color"));
+    }
+
+    private static Map<String, String> computed(String html, String selector) {
+        Document doc = Jsoup.parse(html);
+        HtmlContext ctx = new HtmlContext(new Cascade(doc, VIEWPORT),
+                new StyleSheet(new RunStyle("Times New Roman", 12, false, false, false, false, 0, -1, 0, false)),
+                new HtmlTablesTest.Blocks(), new ArrayList<>(), new Section(), new Linked(null));
+        return ctx.declared(doc.selectFirst(selector), new Look());
+    }
+
+    @Test
+    void authorPhysicalPaddingBeatsUaLogicalPaddingOnFieldset() {
+        Map<String, String> styled = computed(
+                "<fieldset style=\"padding:10px\"><legend>L</legend><p>x</p></fieldset>", "fieldset");
+        assertEquals("10px", styled.get("padding-top"));
+        assertEquals("10px", styled.get("padding-bottom"));
+        assertEquals("10px", styled.get("padding-left"));
+        assertEquals("10px", styled.get("padding-right"));
+        Map<String, String> longhand = computed("<fieldset style=\"padding-bottom:3px\"><p>x</p></fieldset>",
+                "fieldset");
+        assertEquals("3px", longhand.get("padding-bottom"));
+        assertEquals("0.35em", longhand.get("padding-top"));
+        Map<String, String> plain = computed("<fieldset><p>x</p></fieldset>", "fieldset");
+        assertEquals("0.35em", plain.get("padding-top"));
+        assertEquals("0.625em", plain.get("padding-bottom"));
+        assertEquals("9px", computed("<fieldset style=\"padding-left:9px\"><p>x</p></fieldset>", "fieldset")
+                .get("padding-left"));
+    }
+
+    @Test
+    void authorLogicalSidesBeatUaPhysicalSides() {
+        assertEquals("3px", computed("<p style=\"margin-block-end:3px\">x</p>", "p").get("margin-bottom"));
+        assertEquals("3px", computed("<p style=\"--x:3px;margin-block-end:var(--x)\">x</p>", "p")
+                .get("margin-bottom"));
+        Map<String, String> quote = computed("<blockquote style=\"margin-inline-start:5px\">x</blockquote>",
+                "blockquote");
+        assertEquals("5px", quote.get("margin-left"));
+        assertEquals("40px", quote.get("margin-right"));
+    }
+
+    @Test
+    void aLogicalBlockLonghandDoesNotClobberAPhysicalLonghand() {
+        Map<String, String> d = new HashMap<>();
+        d.put("padding-bottom", "10px");
+        d.put("padding-block-end", "0.625em");
+        Css.expandShorthands(d);
+        assertEquals("10px", d.get("padding-bottom"));
+        Map<String, String> bare = new HashMap<>();
+        bare.put("padding-block-end", "0.625em");
+        Css.expandShorthands(bare);
+        assertEquals("0.625em", bare.get("padding-bottom"));
     }
 }

@@ -492,6 +492,7 @@ public final class HtmlDocument {
         Map<String, String> d = cascade.declared(e);
         Vars.resolve(d, Vars.scope(parent.vars, d));
         Css.expandShorthands(d);
+        HtmlContext.inlineSides(d, parent.rightToLeft);
         return d;
     }
 

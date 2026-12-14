@@ -133,6 +133,13 @@ final class Flow {
     private RunStyle rightStyle;
     // the height left in a box that clips its overflow, as a browser shows only what fits
     private float clipLeft = Float.MAX_VALUE;
+    // the summary of the details being laid out, which carries its disclosure marker; null outside one
+    private Element markedSummary;
+    private String summaryMarker = "";
+    // a child a caller has already laid out elsewhere (a fieldset legend in its top border strip)
+    private Element suppress;
+    // a fieldset's top padding, owed after its legend rather than above it
+    private float afterLegendPad;
 
     Flow(HtmlContext ctx, Out out, boolean inCell) {
         this(ctx, out, inCell, false);
@@ -219,8 +226,67 @@ final class Flow {
         }
     }
 
+    private static Element firstChild(Element parent, String tag) {
+        for (Element c : parent.children()) {
+            if (c.normalName().equals(tag)) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    private void withSummary(Element summary, Look look, Frame frame, int depth, String marker) throws IOException {
+        Element outerSummary = markedSummary;
+        String outerMarker = summaryMarker;
+        markedSummary = summary;
+        summaryMarker = marker;
+        try {
+            element(summary, look, frame, depth);
+        } finally {
+            markedSummary = outerSummary;
+            summaryMarker = outerMarker;
+        }
+    }
+
     private void walkChildren(Element parent, Look look, Frame frame, int depth) throws IOException {
         Set<Element> skipping = Collections.newSetFromMap(new IdentityHashMap<>());
+        // a fieldset's first legend and a details' first summary lead their contents, wherever they stand
+        if (parent.normalName().equals("fieldset")) {
+            Element legend = firstChild(parent, "legend");
+            if (legend != null) {
+                skipping.add(legend);
+                if (legend != suppress) {
+                    element(legend, look, frame, depth + 1);
+                    if (afterLegendPad > 0) {
+                        pad(afterLegendPad);
+                        afterLegendPad = 0;
+                    }
+                }
+            }
+        } else if (parent.normalName().equals("details")) {
+            Element summary = firstChild(parent, "summary");
+            boolean open = parent.hasAttr("open");
+            String marker = open ? "▼ " : "► ";
+            if (!open) {
+                // a closed details shows its summary and nothing else
+                if (summary != null) {
+                    withSummary(summary, look, frame, depth + 1, marker);
+                } else {
+                    text(marker, look);
+                    text("Details", look);
+                    flush();
+                }
+                return;
+            }
+            if (summary != null) {
+                skipping.add(summary);
+                withSummary(summary, look, frame, depth + 1, marker);
+            } else {
+                text(marker, look);
+                text("Details", look);
+                flush();
+            }
+        }
         for (Node child : parent.childNodes()) {
             Admission.checkpoint();
             if (ctx.stopped()) {
@@ -588,13 +654,7 @@ final class Flow {
             text(e.text(), look);
             return;
         }
-        if (tag.equals("details") && !e.hasAttr("open")) {
-            Element summary = e.selectFirst("> summary");
-            if (summary != null) {
-                element(summary, look, frame, depth + 1);
-            }
-            return;
-        }
+        // a closed details is laid out like any block: walkChildren shows its summary alone (see there)
         boolean stacks = rowItemStart >= 0 && Layout.stacks(e, tag, d, parentLook, ctx);
         boolean nests = rowItemStart >= 0 && (display.endsWith("flex") || display.endsWith("grid"))
                 && !d.getOrDefault("flex-direction", "row").strip().toLowerCase(Locale.ROOT).startsWith("column");
@@ -979,7 +1039,16 @@ final class Flow {
         if (BoxCss.border(d, "top") > 0) {
             edgeTop = false;
         }
-        pad(BoxCss.padding(d.get("padding-top"), em, frame.width()));
+        float padTop = BoxCss.padding(d.get("padding-top"), em, frame.width());
+        Element legend = tag.equals("fieldset") && plan == null ? firstChild(e, "legend") : null;
+        boolean legendFirst = legend != null && legend != suppress;
+        float outerLegendPad = afterLegendPad;
+        if (legendFirst) {
+            // the legend leads at the top edge; the top padding is owed after it, before the rest
+            afterLegendPad = padTop;
+        } else {
+            pad(padTop);
+        }
         if (tag.equals("td") || tag.equals("th")) {
             edgeTop = true;
         }
@@ -1020,6 +1089,9 @@ final class Flow {
             clipLeft = Math.min(clipLeft, clip);
         }
         float inside = clipLeft;
+        if (e == markedSummary && !"none".equals(look.listStyle)) {
+            text(summaryMarker, look);
+        }
         boolean spacer = plan == null && absolutes.isEmpty() && BoxCss.height(d, look) > 0
                 && BoxCss.height(d, look) <= MAX_SPACER
                 && "none".equalsIgnoreCase(d.getOrDefault("float", "none").strip()) && blankSpacer(e);
@@ -1032,6 +1104,7 @@ final class Flow {
         } else {
             row(plan, look, inner, depth);
         }
+        afterLegendPad = outerLegendPad;
         floatOf = outerFloat;
         flush();
         if (!spacer && plan == null && emitted == emittedBefore && absolutes.isEmpty()
@@ -1368,6 +1441,153 @@ final class Flow {
         return false;
     }
 
+    private static void indentCell(Table.Cell cell, float left, float right) {
+        for (Paragraph p : cell.paragraphs) {
+            p.indentLeft += left;
+            p.indentRight += right;
+        }
+        for (Table.Nested nested : cell.tables) {
+            nested.table().indent += left;
+            for (Table.Row row : nested.table().rows) {
+                for (Table.Cell c : row.cells) {
+                    indentCell(c, left, right);
+                }
+            }
+        }
+    }
+
+    // A fieldset whose legend is plain text: the legend sits in a break in the top border, over a strip row,
+    // and the rest of the contents fill a spanning cell below it, as browsers draw the border behind the legend.
+    private boolean fieldsetStrip(Element e, Map<String, String> d, Look look, Frame frame, int depth, int fill,
+            float top, float bottom, List<Positioned.Item> absolutes, float width, float marginLeft,
+            float marginRight, float padLeft, float padRight) throws IOException {
+        if (!absolutes.isEmpty() || Backgrounds.url(d) != null || BoxCss.shadowed(d) || BoxCss.height(d, look) > 0) {
+            return false;
+        }
+        String gradient = d.get("background-gradient");
+        if (gradient != null && !gradient.equalsIgnoreCase("none")) {
+            return false;
+        }
+        Table.Border topBorder = HtmlTables.border(d, "top", 0);
+        if (!topBorder.visible()) {
+            return false;
+        }
+        Element legend = firstChild(e, "legend");
+        float em = look.size;
+        float innerWidth = Math.max(24, width - padLeft - padRight);
+        if (legend == null || legend.hasAttr("hidden")) {
+            return false;
+        }
+        Map<String, String> legendD = ctx.declared(legend, look);
+        if (legendD.getOrDefault("display", "").strip().equalsIgnoreCase("none")) {
+            return false;
+        }
+        for (Element desc : legend.getAllElements()) {
+            if (desc != legend && (BLOCKS.contains(desc.normalName()) || desc.normalName().equals("img")
+                    || desc.normalName().equals("svg") || desc.normalName().equals("table")
+                    || desc.normalName().equals("hr"))) {
+                return false;
+            }
+        }
+        String text = Layout.text(legend, BOX_TEXT);
+        if (text.strip().isEmpty()) {
+            return false;
+        }
+        Look legendLook = look.child(legendD, innerWidth, false);
+        float leftSeg = HtmlTables.border(d, "left", 0).width() + padLeft;
+        float estimate = Measure.width(text.strip(), legendLook.run())
+                + Math.max(0, BoxCss.length(legendD.get("margin-left"), legendLook.size, frame.width()))
+                + Math.max(0, BoxCss.length(legendD.get("margin-right"), legendLook.size, frame.width()))
+                + Math.max(0, BoxCss.length(legendD.get("padding-left"), legendLook.size, frame.width()))
+                + Math.max(0, BoxCss.length(legendD.get("padding-right"), legendLook.size, frame.width()))
+                + BoxCss.border(legendD, "left") + BoxCss.border(legendD, "right") + 4;
+        if (leftSeg + estimate + 8 > width) {
+            return false;
+        }
+        int cellShading = fill >= 0 && (fill != 0xFFFFFF || ctx.canvas() >= 0) ? fill : -1;
+        int legendFill = fill(legendD, legendLook);
+        Table.Cell legendCell = new Table.Cell();
+        legendCell.shading = legendFill >= 0 ? legendFill : cellShading;
+        Flow legendFlow = new Flow(ctx, legendCell::add, true);
+        ctx.enterCell();
+        try {
+            legendFlow.single(legend, look, new Frame(0, 0, innerWidth, -1), depth + 1);
+        } finally {
+            ctx.leaveCell();
+        }
+        if (legendCell.paragraphs.isEmpty() || !legendCell.tables.isEmpty()) {
+            return false;
+        }
+        float legendW = Measure.unwrapped(legendCell.paragraphs) + 8;
+        if (legendW <= 0 || leftSeg + legendW + 8 > width) {
+            return false;
+        }
+        float padTop = Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width()));
+        float padBottom = Math.max(0, BoxCss.padding(d.get("padding-bottom"), em, frame.width()));
+        Table.Cell main = new Table.Cell();
+        main.shading = cellShading;
+        main.bottom = HtmlTables.border(d, "bottom", 0);
+        main.left = HtmlTables.border(d, "left", 0);
+        main.right = HtmlTables.border(d, "right", 0);
+        Flow innerMain = new Flow(ctx, main::add, true);
+        innerMain.suppress = legend;
+        innerMain.pad(padTop);
+        ctx.enterCell();
+        try {
+            innerMain.children(e, look, new Frame(0, 0, innerWidth, -1), depth);
+        } finally {
+            ctx.leaveCell();
+        }
+        if (padBottom >= 1) {
+            innerMain.spacer(padBottom, new Frame(0, 0, width, -1));
+        }
+        if (main.empty()) {
+            main.paragraphs.add(CellBoxes.bar(Math.max(1, padTop + padBottom), look));
+        }
+        indentCell(main, padLeft, padRight);
+        Table t = new Table();
+        float rightSeg = width - leftSeg - legendW;
+        t.columnWidths.add(leftSeg);
+        t.columnWidths.add(legendW);
+        t.columnWidths.add(rightSeg);
+        t.indent = frame.left() + marginLeft;
+        if (look.rightToLeft) {
+            t.rightToLeft = true;
+            t.indent = frame.right() + marginRight;
+        }
+        t.cellMarginLeft = 0;
+        t.cellMarginRight = 0;
+        Table.Row strip = new Table.Row();
+        strip.splits = false;
+        Table.Cell leftCell = new Table.Cell();
+        leftCell.shading = cellShading;
+        leftCell.top = topBorder;
+        leftCell.left = main.left;
+        Table.Cell rightCell = new Table.Cell();
+        rightCell.shading = cellShading;
+        rightCell.top = topBorder;
+        rightCell.right = main.right;
+        strip.cells.add(leftCell);
+        strip.cells.add(legendCell);
+        strip.cells.add(rightCell);
+        t.rows.add(strip);
+        Table.Row body = new Table.Row();
+        body.splits = !BoxCss.avoidsBreaks(d);
+        main.gridSpan = 3;
+        body.cells.add(main);
+        t.rows.add(body);
+        margin(top);
+        if (pendingSpace > 0) {
+            spacer(pendingSpace, frame);
+        }
+        breakBefore(t, pendingBreak && !sectionStarted, frame);
+        sectionStarted = false;
+        ctx.count();
+        emit(t);
+        space(bottom);
+        return true;
+    }
+
     private void box(Element e, Map<String, String> d, Look look, Frame frame, int depth, int fill, float top,
             float bottom, List<Positioned.Item> absolutes) throws IOException {
         float em = look.size;
@@ -1379,6 +1599,11 @@ final class Flow {
         marginLeft += narrow[0];
         marginRight += narrow[1];
         float width = Math.max(36, frame.width() - marginLeft - marginRight);
+        if (e.normalName().equals("fieldset")
+                && fieldsetStrip(e, d, look, frame, depth, fill, top, bottom, absolutes, width, marginLeft,
+                        marginRight, padLeft, padRight)) {
+            return;
+        }
         Table.Cell cell = new Table.Cell();
         cell.shading = fill >= 0 && (fill != 0xFFFFFF || ctx.canvas() >= 0) ? fill : -1;
         cell.top = HtmlTables.border(d, "top", 0);
@@ -1386,7 +1611,15 @@ final class Flow {
         cell.left = HtmlTables.border(d, "left", 0);
         cell.right = HtmlTables.border(d, "right", 0);
         Flow inner = new Flow(ctx, cell::add, true);
-        inner.pad(Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width())));
+        float padTop0 = Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width()));
+        if (e.normalName().equals("fieldset") && firstChild(e, "legend") != null) {
+            inner.afterLegendPad = padTop0;
+        } else {
+            inner.pad(padTop0);
+        }
+        if (e == markedSummary && !"none".equals(look.listStyle)) {
+            inner.text(summaryMarker, look);
+        }
         ctx.enterCell();
         try {
             inner.children(e, look, new Frame(0, 0, Math.max(24, width - padLeft - padRight), -1), depth);
