@@ -16,9 +16,10 @@ final class NumberReader {
 
     private static final Pattern PREFIX = Pattern.compile(
             "^(US\\$|A\\$|C\\$|NZ\\$|HK\\$|S\\$|R\\$|[$£€¥₹₩₽₺₪₫₱₦฿]|(?:USD|EUR|GBP|CHF|JPY|CAD|AUD|NZD|SEK|NOK|DKK|PLN"
-                    + "|CZK|HUF|INR|CNY|ZAR|BRL|MXN|TRY|Rs\\.?) )( ?)");
+                    + "|CZK|HUF|INR|CNY|ZAR|BRL|MXN|TRY|Rs\\.?))( ?)");
     private static final Pattern SUFFIX = Pattern.compile(
-            "( ?)([$£€¥₹₽₺₪]|USD|EUR|GBP|CHF|JPY|CAD|AUD|SEK|NOK|DKK|PLN|CZK|HUF|kr\\.?|zł|Kč|Ft|lei)$");
+            "( ?)([$£€¥₹₩₽₺₪₫₱₦฿]|USD|EUR|GBP|CHF|JPY|CAD|AUD|NZD|SEK|NOK|DKK|PLN|CZK|HUF|INR|CNY|ZAR|BRL|MXN|TRY"
+                    + "|kr\\.?|zł|Kč|Ft|lei)$");
     private static final Pattern CHARS = Pattern.compile("[0-9][0-9.,' ’]*|[.,][0-9]+");
     private static final Pattern INTEGER = Pattern.compile("[0-9]+");
     private static final Pattern US_GROUPED = Pattern.compile("[0-9]{1,3}(,[0-9]{3})+(\\.[0-9]+)?");
@@ -113,6 +114,15 @@ final class NumberReader {
         if (pm.find()) {
             prefix = pm.group(1) + pm.group(2);
             s = s.substring(pm.end());
+            // An ISO code glued straight to a plain digit run is an identifier, not an amount:
+            // USD2024 (a year or SKU) must stay text. Require a space or other non-digit after
+            // the code before a plain number; grouped or decimal amounts (USD1,000.00,
+            // USD750.25) still read as money.
+            if (pm.group(2).isEmpty() && isIsoCode(pm.group(1)) && !s.isEmpty()
+                    && Character.isDigit(s.charAt(0))
+                    && s.chars().noneMatch(c -> c == '.' || c == ',' || c == '\'' || c == '\u2019' || c == ' ')) {
+                return null;
+            }
             if (!negative && !plus && s.startsWith("-")) {
                 negative = true;
                 s = s.substring(1).strip();
@@ -147,6 +157,11 @@ final class NumberReader {
         }
         return s.isEmpty() || !CHARS.matcher(s).matches() ? null
                 : new Marks(s, negative, parentheses, plus, prefix, suffix, percent);
+    }
+
+    private static boolean isIsoCode(String prefix) {
+        return prefix.length() >= 2
+                && prefix.chars().allMatch(c -> Character.isLetter(c) || c == '.');
     }
 
     static Digits digits(String s, DecimalMark mark) {
