@@ -57,6 +57,8 @@ final class DocxPackage {
 
     private FieldValues fieldValues;
 
+    private CustomXmlStore customXml;
+
     DocxPackage(OfficeZip zip, RenderJob job) throws IOException {
         this.zip = zip;
         this.job = job;
@@ -82,6 +84,34 @@ final class DocxPackage {
             }
         }
         return fieldValues;
+    }
+
+    CustomXmlStore customXml() {
+        if (customXml == null) {
+            try {
+                customXml = CustomXmlStore.read(zip, main);
+            } catch (RuntimeException e) {
+                customXml = CustomXmlStore.NONE;
+            }
+        }
+        return customXml;
+    }
+
+    String sdtBoundValue(XEl sdtPr) {
+        XEl binding = Sdt.dataBinding(sdtPr);
+        if (binding == null) {
+            return null;
+        }
+        String bound = customXml().value(binding);
+        // An empty match (a present but blank store node) is no value at all: the
+        // cached tag text stands rather than being replaced with nothing
+        if (bound == null || bound.isBlank()) {
+            return null;
+        }
+        if (Sdt.child(sdtPr, "date") != null) {
+            return Sdt.formatBoundDate(sdtPr, bound);
+        }
+        return bound;
     }
 
     // Content a bound refused to read: say so and mark the PDF partial

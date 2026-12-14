@@ -115,22 +115,154 @@ final class ContentReader {
                     out.add(t);
                 }
             }
-            case "w:sdt" -> {
-                XEl content = e.child("w:sdtContent");
-                if (content != null) {
-                    for (XEl k : content.kids) {
-                        block(k, out, layer);
-                    }
-                }
-            }
-            case "w:customXml", "w:ins", "w:moveTo", "w:smartTag" -> {
-                for (XEl k : e.kids) {
-                    block(k, out, layer);
-                }
-            }
+            case "w:sdt" -> blockSdt(e, out, layer);
+            case "w:customXml", "w:ins", "w:moveTo", "w:smartTag" -> blockChildren(e.kids, out, layer);
             default -> {
             }
         }
+    }
+
+    // Runs sitting where blocks belong, as in a block tag's content, form a paragraph of their own
+    private void blockChildren(List<XEl> kids, List<Block> out, Layer layer) {
+        List<XEl> pending = new ArrayList<>();
+        for (XEl k : kids) {
+            if (runKid(k.name)) {
+                pending.add(k);
+            } else {
+                flushRuns(pending, out, layer);
+                block(k, out, layer);
+            }
+        }
+        flushRuns(pending, out, layer);
+    }
+
+    private void flushRuns(List<XEl> pending, List<Block> out, Layer layer) {
+        if (!pending.isEmpty()) {
+            out.add(paragraph(new XEl("w:p", new String[0], List.copyOf(pending), null), layer));
+            pending.clear();
+        }
+    }
+
+    private static boolean runKid(String name) {
+        return switch (name) {
+            case "w:r", "w:hyperlink", "w:fldSimple", "w:bookmarkStart", "w:bookmarkEnd", "m:oMath",
+                    "m:oMathPara" -> true;
+            default -> false;
+        };
+    }
+
+    private void blockSdt(XEl e, List<Block> out, Layer layer) {
+        XEl pr = Sdt.props(e);
+        XEl content = Sdt.content(e);
+        String bound = pkg == null ? null : pkg.sdtBoundValue(pr);
+        boolean placeholder = Sdt.placeholder(pr);
+        if (Sdt.checkbox(pr)) {
+            Boolean checked = checkboxChecked(pr, content, bound);
+            Boolean shown = Sdt.glyphState(Sdt.storedText(content));
+            if (!Sdt.drawn(content) || shown != null && checked != null && !shown.equals(checked)) {
+                boolean state = checked != null ? checked : shown != null && shown;
+                out.add(textPara(Sdt.glyph(state), content, pr, layer));
+                return;
+            }
+            if (content != null) {
+                blockChildren(content.kids, out, layer);
+            }
+            return;
+        }
+        if (bound != null && (!Sdt.richText(pr) || placeholder)) {
+            if (content != null && content.kids.size() == 1 && content.kids.get(0).is("w:p")) {
+                Para para = paragraph(content.kids.get(0), layer);
+                replaceBound(para, bound);
+                out.add(para);
+                return;
+            }
+            if (content == null || content.kids.isEmpty() || inlineContent(content)) {
+                out.add(textPara(bound, content, pr, layer));
+                return;
+            }
+        }
+        if (placeholder) {
+            return;
+        }
+        if (content != null) {
+            blockChildren(content.kids, out, layer);
+        }
+    }
+
+    private Boolean checkboxChecked(XEl pr, XEl content, String bound) {
+        Boolean checked = Sdt.boundBoolean(bound);
+        if (checked == null) {
+            checked = Sdt.checked(pr);
+        }
+        if (checked == null) {
+            checked = Sdt.glyphState(Sdt.storedText(content));
+        }
+        return checked;
+    }
+
+    private static boolean inlineContent(XEl content) {
+        for (XEl k : content.kids) {
+            if (!runKid(k.name) && !k.is("w:sdt")) {
+                return false;
+            }
+        }
+        return !content.kids.isEmpty();
+    }
+
+    private Para textPara(String value, XEl content, XEl pr, Layer layer) {
+        XEl rPr = pr == null ? null : pr.child("w:rPr");
+        if (rPr == null) {
+            rPr = firstRunPr(content);
+        }
+        XEl t = new XEl("w:t", new String[] {"xml:space", "preserve"}, List.of(), value);
+        XEl run = new XEl("w:r", new String[0], rPr == null ? List.of(t) : List.of(rPr, t), null);
+        return paragraph(new XEl("w:p", new String[0], List.of(run), null), layer);
+    }
+
+    private static XEl firstRunPr(XEl e) {
+        if (e == null) {
+            return null;
+        }
+        for (XEl k : e.kids) {
+            if (k.is("w:r")) {
+                XEl pr = k.child("w:rPr");
+                if (pr != null) {
+                    return pr;
+                }
+            }
+        }
+        for (XEl k : e.kids) {
+            XEl pr = firstRunPr(k);
+            if (pr != null) {
+                return pr;
+            }
+        }
+        return null;
+    }
+
+    // A bound plain-text tag shows the bound value in place of its stored text, once
+    private void replaceBound(Para para, String bound) {
+        for (Inline item : para.items) {
+            if (!(item instanceof Inline.Text || item instanceof Inline.Bookmark || item instanceof Inline.Tab
+                    || item instanceof Inline.Break)) {
+                return;
+            }
+        }
+        List<Inline> items = new ArrayList<>();
+        boolean inserted = false;
+        for (Inline item : para.items) {
+            if (item instanceof Inline.Text first && !inserted) {
+                text(bound, first.rp(), items, first.link());
+                inserted = true;
+            } else if (item instanceof Inline.Bookmark) {
+                items.add(item);
+            }
+        }
+        if (!inserted) {
+            text(bound, para.mark, items, null);
+        }
+        para.items.clear();
+        para.items.addAll(items);
     }
 
     Para paragraph(XEl p, Layer layer) {
@@ -248,12 +380,7 @@ final class ContentReader {
                 case "w:fldSimple" -> simpleField(k, out, paraRun, link);
                 case "w:ins", "w:moveTo", "w:customXml", "w:smartTag", "w:dir", "w:bdo" ->
                         inline(k.kids, out, paraRun, link);
-                case "w:sdt" -> {
-                    XEl content = k.child("w:sdtContent");
-                    if (content != null) {
-                        inline(content.kids, out, paraRun, link);
-                    }
-                }
+                case "w:sdt" -> inlineSdt(k, out, paraRun, link);
                 case "w:bookmarkStart" -> {
                     String name = k.attr("name");
                     if (name != null && !name.isEmpty()) {
@@ -277,6 +404,55 @@ final class ContentReader {
                 }
             }
         }
+    }
+
+    private void inlineSdt(XEl e, List<Inline> out, RunProps paraRun, Inline.Link link) {
+        XEl pr = Sdt.props(e);
+        XEl content = Sdt.content(e);
+        String bound = pkg == null ? null : pkg.sdtBoundValue(pr);
+        boolean placeholder = Sdt.placeholder(pr);
+        if (Sdt.checkbox(pr)) {
+            Boolean checked = checkboxChecked(pr, content, bound);
+            Boolean shown = Sdt.glyphState(Sdt.storedText(content));
+            if (!Sdt.drawn(content) || shown != null && checked != null && !shown.equals(checked)) {
+                boolean state = checked != null ? checked : shown != null && shown;
+                text(Sdt.glyph(state), sdtRunProps(content, pr, paraRun), out, link);
+                return;
+            }
+            if (content != null) {
+                inlineStored(content.kids, out, paraRun, link);
+            }
+            return;
+        }
+        if (bound != null && (!Sdt.richText(pr) || placeholder)) {
+            text(bound, sdtRunProps(content, pr, paraRun), out, link);
+            return;
+        }
+        if (placeholder) {
+            return;
+        }
+        if (content != null) {
+            inlineStored(content.kids, out, paraRun, link);
+        }
+    }
+
+    // A paragraph folded inside a tag at run level still shows its runs, once
+    private void inlineStored(List<XEl> kids, List<Inline> out, RunProps paraRun, Inline.Link link) {
+        for (XEl k : kids) {
+            if (k.is("w:p")) {
+                inline(k.kids, out, paraRun, link);
+            } else if (!k.is("w:tbl")) {
+                inline(List.of(k), out, paraRun, link);
+            }
+        }
+    }
+
+    private RunProps sdtRunProps(XEl content, XEl pr, RunProps paraRun) {
+        XEl rPr = pr == null ? null : pr.child("w:rPr");
+        if (rPr == null) {
+            rPr = firstRunPr(content);
+        }
+        return runProps(rPr, paraRun);
     }
 
     // Equations are written in Word's linear form (x+1)/2, y^2, with scripts raised; nothing is evaluated
