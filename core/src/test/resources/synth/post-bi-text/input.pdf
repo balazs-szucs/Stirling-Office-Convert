@@ -1,0 +1,86 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 900 900] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 773 >>
+stream
+q
+BT
+  0 0 0 rg
+  /F1 8 Tf
+  10 0 0 10 45 720 Tm
+  (Inline Image) Tj
+ET
+200 0 0 100 550 700 cm
+BI
+  /Width  2
+  /Height 1
+  /BPC     8
+  /CS    /DeviceRGB
+  /ACME_Private << /SomeDict << /Type /FooBar /Self 5 0 R >> >>
+  /Filter [/ASCIIHexDecode]
+  /Length 999
+ID
+FF0000FFFF00>
+EI
+Q
+q
+BT
+  0 0 0 rg
+  /F1 8 Tf
+  10 0 0 10 45 520 Tm
+  (Marked content) Tj
+ET
+/Span << /Lang (en-AU) /Self 5 0 R >> BDC
+  BT
+    0 0 0 rg
+    /F1 4 Tf
+    10 0 0 10 45 460 Tm
+    (Inside marked content) Tj
+  ET
+EMC
+Q
+q
+BT
+  0 0 0 rg
+  /F1 8 Tf
+  10 0 0 10 45 320 Tm
+  (Compatibility section) Tj
+ET
+BX
+  << /SomeKey /SomeValue /InnerDict << /Key1 /Value1 /Self 5 0 R>> >> newoperator
+  BT
+    0 0 0 rg
+    /F1 4 Tf
+    10 0 0 10 45 260 Tm
+    (Inside BX/EX, after unknown operator) Tj
+  ET
+EX
+Q
+
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000247 00000 n 
+0000001071 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1141
+%%EOF

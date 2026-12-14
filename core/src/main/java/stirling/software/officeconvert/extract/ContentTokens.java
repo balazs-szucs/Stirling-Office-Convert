@@ -14,6 +14,7 @@ import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSBoolean;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSNull;
 import org.apache.pdfbox.cos.COSNumber;
@@ -37,8 +38,8 @@ public final class ContentTokens {
 
     private final byte[] data;
     private final int length;
-    private final RandomAccessReadBuffer source;
-    private final PDFStreamParser parser;
+    private RandomAccessReadBuffer source;
+    private PDFStreamParser parser;
     private int pos;
     private boolean closed;
 
@@ -129,14 +130,288 @@ public final class ContentTokens {
         if (token != UNUSUAL) {
             return token;
         }
+        boolean inline = inlineImageAt(start);
+        boolean dict = !inline && dictionaryAt(start);
         source.seek(start);
-        Object exact = parser.parseNextToken();
+        Object exact;
+        try {
+            exact = parser.parseNextToken();
+        } catch (IOException | RuntimeException e) {
+            if (e instanceof InterruptedIOException stop) {
+                throw stop;
+            }
+            int resumed = inline ? inlineImageEnd(start) : dict ? dictionaryEnd(start) : -1;
+            if (resumed < 0) {
+                if (e instanceof IOException io) {
+                    throw io;
+                }
+                throw (RuntimeException) e;
+            }
+            reopen(resumed);
+            return inline ? Operator.getOperator("BI") : emptyDictionary();
+        }
+        if (inline && exact instanceof Operator op && "BI".equals(op.getName())
+                && (op.getImageData() == null || op.getImageParameters() == null)) {
+            int resumed = inlineImageEnd(start);
+            if (resumed >= 0) {
+                reopen(resumed);
+                return exact;
+            }
+        }
+        if (exact == null && (inline || dict)) {
+            int resumed = inline ? inlineImageEnd(start) : dictionaryEnd(start);
+            if (resumed >= 0) {
+                reopen(resumed);
+                return inline ? Operator.getOperator("BI") : emptyDictionary();
+            }
+        }
         if (source.isClosed()) {
             closed = true;
         } else {
             pos = (int) source.getPosition();
         }
         return exact;
+    }
+
+    // PDFBox closes its source when a dictionary (for example one holding an indirect reference, which
+    // content streams do not normally contain) or a broken inline image stops it, losing every token
+    // after it. Resync at the matching >> or EI in the buffered bytes and parse afresh from there.
+    private void reopen(int at) throws IOException {
+        try {
+            parser.close();
+        } catch (IOException | RuntimeException e) {
+            // The failed parse already closed the source.
+        }
+        source = new RandomAccessReadBuffer(ByteBuffer.wrap(data, 0, length));
+        parser = new PDFStreamParser(new Source(source));
+        source.seek(at);
+        pos = at;
+        closed = false;
+    }
+
+    private static COSDictionary emptyDictionary() {
+        COSDictionary dict = new COSDictionary();
+        dict.setDirect(true);
+        return dict;
+    }
+
+    private boolean inlineImageAt(int at) {
+        return at + 1 < length && data[at] == 'B' && data[at + 1] == 'I'
+                && (at + 2 >= length || endOfName(data[at + 2] & 0xFF));
+    }
+
+    private boolean dictionaryAt(int at) {
+        return at + 1 < length && data[at] == '<' && data[at + 1] == '<';
+    }
+
+    private int dictionaryEnd(int start) {
+        int depth = 0;
+        int i = start;
+        while (i < length) {
+            i = skipSpaces(i);
+            if (i >= length) {
+                return -1;
+            }
+            if (data[i] == '(') {
+                i = skipString(i);
+            } else if (data[i] == '<') {
+                if (i + 1 < length && data[i + 1] == '<') {
+                    if (++depth > MAX_NESTING) {
+                        return -1;
+                    }
+                    i += 2;
+                } else {
+                    i = skipHex(i);
+                }
+            } else if (data[i] == '>' && i + 1 < length && data[i + 1] == '>') {
+                if (--depth == 0) {
+                    return i + 2;
+                }
+                i += 2;
+            } else {
+                i++;
+            }
+        }
+        return -1;
+    }
+
+    private int inlineImageEnd(int start) {
+        int i = start + 2;
+        int dict = 0;
+        int array = 0;
+        long declared = -1;
+        boolean wantLength = false;
+        while (true) {
+            i = skipSpaces(i);
+            if (i >= length) {
+                return -1;
+            }
+            int c = data[i] & 0xFF;
+            if (c == '(') {
+                i = skipString(i);
+                wantLength = false;
+                continue;
+            }
+            if (c == '<') {
+                if (i + 1 < length && data[i + 1] == '<') {
+                    if (++dict > MAX_NESTING) {
+                        return -1;
+                    }
+                    i += 2;
+                } else {
+                    i = skipHex(i);
+                }
+                wantLength = false;
+                continue;
+            }
+            if (c == '>' && i + 1 < length && data[i + 1] == '>') {
+                if (dict > 0) {
+                    dict--;
+                }
+                i += 2;
+                wantLength = false;
+                continue;
+            }
+            if (c == '[') {
+                if (++array > MAX_NESTING) {
+                    return -1;
+                }
+                i++;
+                wantLength = false;
+                continue;
+            }
+            if (c == ']') {
+                if (array > 0) {
+                    array--;
+                }
+                i++;
+                wantLength = false;
+                continue;
+            }
+            if (c == '/') {
+                int from = i + 1;
+                int to = from;
+                while (to < length && !endOfName(data[to] & 0xFF)) {
+                    to++;
+                }
+                wantLength = dict == 0 && array == 0 && (wordAt(from, to, "L") || wordAt(from, to, "Length"));
+                i = to;
+                continue;
+            }
+            int from = i;
+            while (i < length && !endOfName(data[i] & 0xFF)) {
+                i++;
+            }
+            if (i == from) {
+                i++;
+                wantLength = false;
+                continue;
+            }
+            if (dict == 0 && array == 0) {
+                if (wordAt(from, i, "ID")) {
+                    return imageDataEnd(i, declared);
+                }
+                if (wordAt(from, i, "EI")) {
+                    return i;
+                }
+                if (wantLength) {
+                    declared = declaredLength(from, i);
+                }
+            }
+            wantLength = false;
+        }
+    }
+
+    private int imageDataEnd(int afterId, long declared) {
+        int dataStart = afterId;
+        if (dataStart + 1 < length && data[dataStart] == '\r' && data[dataStart + 1] == '\n') {
+            dataStart += 2;
+        } else if (dataStart < length && whitespace(data[dataStart] & 0xFF)) {
+            dataStart++;
+        }
+        if (declared >= 0 && declared <= length - dataStart) {
+            int at = skipSpaces((int) (dataStart + declared));
+            if (wordAt(at, at + 2, "EI") && (at + 2 >= length || endOfName(data[at + 2] & 0xFF))) {
+                return at + 2;
+            }
+        }
+        int depth = 1;
+        int p = dataStart;
+        while (p < length) {
+            boolean before = p == dataStart || whitespace(data[p - 1] & 0xFF);
+            if (before && data[p] == 'E' && wordAt(p, p + 2, "EI")
+                    && (p + 2 >= length || endOfName(data[p + 2] & 0xFF))) {
+                if (depth == 1) {
+                    return p + 2;
+                }
+                depth--;
+                p += 2;
+                continue;
+            }
+            if (before && data[p] == 'B' && wordAt(p, p + 2, "BI")
+                    && (p + 2 >= length || endOfName(data[p + 2] & 0xFF))) {
+                if (++depth > MAX_NESTING) {
+                    return -1;
+                }
+                p += 2;
+                continue;
+            }
+            p++;
+        }
+        return -1;
+    }
+
+    private long declaredLength(int from, int to) {
+        if (to - from == 0 || to - from > 18) {
+            return -1;
+        }
+        long value = 0;
+        for (int i = from; i < to; i++) {
+            int c = data[i] & 0xFF;
+            if (c < '0' || c > '9') {
+                return -1;
+            }
+            value = value * 10 + (c - '0');
+        }
+        return value;
+    }
+
+    private boolean wordAt(int from, int to, String word) {
+        if (from < 0 || to > length || to - from != word.length()) {
+            return false;
+        }
+        for (int i = 0; i < word.length(); i++) {
+            if (data[from + i] != (byte) word.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private int skipString(int at) {
+        int depth = 0;
+        int i = at;
+        while (i < length) {
+            int c = data[i++] & 0xFF;
+            if (c == '\\') {
+                if (i < length) {
+                    i++;
+                }
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')' && --depth == 0) {
+                return i;
+            }
+        }
+        return length;
+    }
+
+    private int skipHex(int at) {
+        int i = at + 1;
+        while (i < length && data[i] != '>') {
+            i++;
+        }
+        return i < length ? i + 1 : length;
     }
 
     private Object token() throws IOException {
