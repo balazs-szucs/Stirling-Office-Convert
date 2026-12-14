@@ -146,8 +146,9 @@ final class TextFrames {
                 paint.drewAll(tb.box(), 2f, drawn);
             }
         }
+        int vertDir = vertical ? Math.floorMod(tb.turn().direction(), 360) : 0;
         TextShape shape = new TextShape(frame, paras, insetLeft, insetTop, insetRight, fill, line, tb.lineWidth(), radius,
-                wraps(drafts), false, vertical, drafts.stream().allMatch(Draft::ocr));
+                wraps(drafts), false, vertical, vertDir, drafts.stream().allMatch(Draft::ocr));
         int order = tb.turn() == null ? order(drafts) : paint.textOver(SlideBuilder.box(frame));
         return new Framed(shape, order, drawn);
     }
@@ -292,7 +293,7 @@ final class TextFrames {
         List<TextPara> paras = paras(group, boxLeft, boxRight, top, icons, true);
         float bottom = group.getLast().boxBottom();
         return new TextShape(new Frame(boxLeft, top, boxRight - boxLeft, Math.max(1f, bottom - top)), paras, 0, 0, 0,
-                -1, -1, 0, 0, wraps(group), false, false, group.getFirst().ocr);
+                -1, -1, 0, 0, wraps(group), false, false, 0, group.getFirst().ocr);
     }
 
     private List<TextPara> paras(List<Draft> group, float boxLeft, float boxRight, float top, List<SlideShape> icons,

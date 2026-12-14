@@ -101,7 +101,7 @@ final class OdpSlideXml {
                 .append(Odf.cm(t.insetLeft())).append("\" fo:padding-right=\"").append(Odf.cm(t.insetRight()))
                 .append("\" draw:shadow=\"hidden\"");
         if (t.vertical()) {
-            g.append(" style:writing-mode=\"tb-rl\"");
+            g.append(" style:writing-mode=\"").append(t.vertDir() == 90 ? "tb-lr" : "tb-rl").append('"');
         }
 
         g.append("/>");

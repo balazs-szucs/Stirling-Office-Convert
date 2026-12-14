@@ -90,7 +90,9 @@ final class SlideXml {
             sb.append("<a:noFill/>");
         }
         Ooxml.line(sb, t.lineRgb(), t.lineWidth());
-        sb.append("</p:spPr><p:txBody><a:bodyPr vert=\"").append(t.vertical() ? "eaVert" : "horz").append("\" wrap=\"")
+        sb.append("</p:spPr><p:txBody><a:bodyPr vert=\"")
+                .append(t.vertical() ? (t.vertDir() == 90 ? "mongolianVert" : "eaVert") : "horz")
+                .append("\" wrap=\"")
                 .append(t.wrap() ? "square" : "none")
                 .append("\" lIns=\"").append(Ooxml.emu(t.insetLeft()))
                 .append("\" tIns=\"").append(Ooxml.emu(t.insetTop())).append("\" rIns=\"").append(Ooxml.emu(t.insetRight()))

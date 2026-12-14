@@ -138,7 +138,7 @@ public final class PageReader {
             }
         }
         if (direction == 0) {
-            VerticalText.lift(glyphs, rotated);
+            VerticalText.lift(glyphs, rotated, height);
         }
         glyphs = dedupe(ShadowText.drop(Clusters.join(glyphs)));
         PageGraphics graphics =
