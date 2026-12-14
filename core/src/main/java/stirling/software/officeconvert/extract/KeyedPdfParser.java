@@ -8,6 +8,8 @@ import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSDocument;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNumber;
+import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.cos.COSObjectKey;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.io.RandomAccessRead;
@@ -113,11 +115,52 @@ final class KeyedPdfParser extends PDFParser {
 
     @Override
     protected COSStream parseCOSStream(COSDictionary dic) throws IOException {
-        COSStream stream = super.parseCOSStream(dic);
+        dropBogusLength(dic);
+        long at = source.getPosition();
+        COSStream stream;
+        try {
+            stream = super.parseCOSStream(dic);
+        } catch (IOException e) {
+            // A /Length that only reveals itself bogus at read time (e.g. one referencing this
+            // very stream, whose target dropBogusLength could not yet judge) makes PDFBox drop
+            // the whole object and leave a silently blank page. Other readers warn and rescan
+            // to "endstream"; dropping the bogus /Length takes that same path.
+            if (!tolerant || !lengthIsBogus(dic, e)) {
+                throw e;
+            }
+            dic.removeItem(COSName.LENGTH);
+            source.seek(at);
+            stream = super.parseCOSStream(dic);
+        }
         if (COSName.XREF.equals(dic.getItem(COSName.TYPE)) && BrotliStreams.uses(stream)) {
             decodeBrotli(stream);
         }
         return stream;
+    }
+
+    private static boolean lengthIsBogus(COSDictionary dic, IOException e) {
+        COSBase length = dic.getItem(COSName.LENGTH);
+        String message = e.getMessage();
+        return length != null && !(length instanceof COSNumber) && message != null
+                && (message.contains("Length") || message.contains("length"));
+    }
+
+    private void dropBogusLength(COSDictionary dic) {
+        COSBase length = dic.getItem(COSName.LENGTH);
+        if (length == null || length instanceof COSNumber) {
+            return;
+        }
+        if (length instanceof COSObject ref) {
+            COSObjectKey key = ref.getKey();
+            if (key != null && key.getNumber() != 0 && document != null
+                    && document.getXrefTable().containsKey(key)) {
+                COSBase target = ref.getObject();
+                if (target == null || target instanceof COSNumber) {
+                    return;
+                }
+            }
+        }
+        dic.removeItem(COSName.LENGTH);
     }
 
     @Override
