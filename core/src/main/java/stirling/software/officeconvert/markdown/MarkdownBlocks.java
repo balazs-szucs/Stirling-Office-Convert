@@ -8,6 +8,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import stirling.software.officeconvert.fonts.SymbolCodes;
+import stirling.software.officeconvert.model.Block;
 import stirling.software.officeconvert.model.Inline;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.Picture;
@@ -72,16 +73,26 @@ final class MarkdownBlocks {
         floats(sb, before);
         flush(sb);
         int heading = heading(p.style);
+        // Four spaces per level: a nested list must indent past its parent marker, and the
+        // marker is only resolved later (an ordered "1. " is 3 wide, "10. " is 4), so two
+        // spaces would leave nested items under ordered markers outside the parent item.
         String indent = p.list == null ? "" : "    ".repeat(Math.max(0, Math.min(8, p.list.level())));
         String text = inline(p, heading > 0 ? " " : "  \n" + indent + (p.list == null ? "" : "  "), false, heading > 0);
         if (!text.isBlank()) {
+            String blockText;
+            boolean listBlock = false;
             if (heading > 0) {
-                block(sb, "#".repeat(heading) + " " + keepClosingHash(text.strip()), false);
+                blockText = "#".repeat(heading) + " " + keepClosingHash(text.strip());
             } else if (p.list != null) {
-                block(sb, indent + MARK + "L" + p.list.numId() + ":" + p.list.level() + MARK + " " + startSafe(text.strip()), true);
+                blockText = indent + MARK + "L" + p.list.numId() + ":" + p.list.level() + MARK + " " + startSafe(text.strip());
+                listBlock = true;
             } else {
-                block(sb, startSafe(text.strip()), false);
+                blockText = startSafe(text.strip());
             }
+            if (isQuote(p.style)) {
+                blockText = quote(blockText);
+            }
+            block(sb, blockText, listBlock);
         }
         floats(sb, after);
     }
@@ -99,12 +110,35 @@ final class MarkdownBlocks {
         if (columns == 0 || t.rows.isEmpty()) {
             return;
         }
+        // GFM has exactly one header row. The leading header-flagged rows are
+        // the thead: the first becomes the GFM header and any further header
+        // rows follow as body rows, in order. A table with no header row gets
+        // a synthesized empty header row, so no data row is promoted to
+        // header. Merged cells flatten (GFM cannot span): a colspan cell's
+        // text stays in its first column and the rest stay empty, and a
+        // rowspan continuation cell stays empty.
+        int headers = 0;
+        while (headers < t.rows.size() && t.rows.get(headers).header) {
+            headers++;
+        }
         StringBuilder out = new StringBuilder();
+        if (headers == 0) {
+            out.append('|');
+            for (int i = 0; i < columns; i++) {
+                out.append("  |");
+            }
+            out.append('\n');
+            out.append('|');
+            for (int i = 0; i < columns; i++) {
+                out.append(" --- |");
+            }
+            out.append('\n');
+        }
         for (int r = 0; r < t.rows.size(); r++) {
             Table.Row row = t.rows.get(r);
             List<String> cells = new ArrayList<>();
             for (Table.Cell c : row.cells) {
-                cells.add(c.vMerge == 2 ? "" : cell(c, r == 0));
+                cells.add(c.vMerge == 2 ? "" : cell(c, r == 0 && headers > 0));
                 for (int s = 1; s < c.gridSpan; s++) {
                     cells.add("");
                 }
@@ -117,7 +151,7 @@ final class MarkdownBlocks {
                 out.append(' ').append(c.isEmpty() ? " " : c).append(" |");
             }
             out.append('\n');
-            if (r == 0) {
+            if (r == 0 && headers > 0) {
                 out.append('|');
                 for (int i = 0; i < columns; i++) {
                     out.append(" --- |");
@@ -130,24 +164,45 @@ final class MarkdownBlocks {
 
     private String cell(Table.Cell c, boolean header) throws IOException {
         List<String> parts = new ArrayList<>();
-        for (Paragraph p : c.paragraphs) {
-            for (Inline in : p.inlines) {
-                if (in instanceof Inline.Image im && pictures != null) {
-                    String img = image(im.picture());
-                    if (img != null) {
-                        parts.add(img);
+        cellParts(c, header, parts, 0);
+        return String.join("<br>", parts).replace("\n", " ");
+    }
+
+    private void cellParts(Table.Cell c, boolean header, List<String> parts, int depth) throws IOException {
+        for (Block b : c.blocks()) {
+            switch (b) {
+                case Paragraph p -> {
+                    for (Inline in : p.inlines) {
+                        if (in instanceof Inline.Image im) {
+                            String img = imageOrAlt(im.picture());
+                            if (img != null) {
+                                parts.add(img);
+                            }
+                        }
+                    }
+                    String s = inline(p, "<br>", true, header).strip();
+                    if (!s.isEmpty()) {
+                        if (p.list != null) {
+                            s = MARK + "L" + p.list.numId() + ":" + p.list.level() + MARK + " " + s;
+                        }
+                        parts.add(s);
+                    }
+                }
+                // A table nested in a cell cannot nest in GFM; flatten its
+                // cell texts into this cell instead of dropping them.
+                case Table nested -> {
+                    if (depth < Table.MAX_NESTING) {
+                        for (Table.Row row : nested.rows) {
+                            for (Table.Cell cell : row.cells) {
+                                if (cell.vMerge != 2) {
+                                    cellParts(cell, header, parts, depth + 1);
+                                }
+                            }
+                        }
                     }
                 }
             }
-            String s = inline(p, "<br>", true, header).strip();
-            if (!s.isEmpty()) {
-                if (p.list != null) {
-                    s = MARK + "L" + p.list.numId() + ":" + p.list.level() + MARK + " " + s;
-                }
-                parts.add(s);
-            }
         }
-        return String.join("<br>", parts).replace("\n", " ");
     }
 
     void note(StringBuilder sb, int id, List<Paragraph> paragraphs) throws IOException {
@@ -167,7 +222,7 @@ final class MarkdownBlocks {
     private void floats(StringBuilder sb, List<Inline> inlines) throws IOException {
         for (Inline in : inlines) {
             if (in instanceof Inline.Image im) {
-                String img = image(im.picture());
+                String img = imageOrAlt(im.picture());
                 if (img != null) {
                     block(sb, img, false);
                 }
@@ -189,6 +244,17 @@ final class MarkdownBlocks {
         }
         String alt = pic.description == null ? "" : pic.description.replaceAll("\\s+", " ").strip();
         return "![" + escape(alt) + "](" + uri + ")";
+    }
+
+    // A picture whose bytes could not be placed still keeps its alt text:
+    // figure alt is the only text the picture carried.
+    private String imageOrAlt(Picture pic) throws IOException {
+        String img = image(pic);
+        if (img != null) {
+            return img;
+        }
+        String alt = pic.description == null ? "" : pic.description.replaceAll("\\s+", " ").strip();
+        return alt.isEmpty() ? null : escape(alt);
     }
 
     private void block(StringBuilder sb, String text, boolean list) {
@@ -222,7 +288,7 @@ final class MarkdownBlocks {
                         : lineBreak);
                 case Inline.Image im -> {
                     if (!isFloat(in) && !inTable) {
-                        String img = image(im.picture());
+                        String img = imageOrAlt(im.picture());
                         if (img != null) {
                             sb.append(img);
                         }
@@ -272,6 +338,10 @@ final class MarkdownBlocks {
                 if (s.bold() && !plainWeight) {
                     body = "**" + body + "**";
                 }
+                if (s.underline()) {
+                    // GFM has no underline syntax; inline HTML carries it.
+                    body = "<u>" + body + "</u>";
+                }
                 if (s.vertAlign() > 0) {
                     body = "<sup>" + body + "</sup>";
                 } else if (s.vertAlign() < 0) {
@@ -279,7 +349,7 @@ final class MarkdownBlocks {
                 }
             }
         }
-        if (href != null && !href.startsWith("#")) {
+        if (href != null) {
             body = "[" + body + "](" + href.replace("(", "%28").replace(")", "%29").replace(" ", "%20") + ")";
         }
         sb.append(lead > 0 ? " " : "").append(body).append(trail < text.length() ? " " : "");
@@ -290,6 +360,7 @@ final class MarkdownBlocks {
             return true;
         }
         return a != null && b != null && a.bold() == b.bold() && a.italic() == b.italic() && a.strike() == b.strike()
+                && a.underline() == b.underline()
                 && Integer.signum(a.vertAlign()) == Integer.signum(b.vertAlign()) && mono(a) == mono(b);
     }
 
@@ -415,6 +486,21 @@ final class MarkdownBlocks {
         codeLines.clear();
         codeLength = 0;
         codeIndent = Float.NaN;
+    }
+
+    private static boolean isQuote(String style) {
+        return "Quote".equals(style) || "IntenseQuote".equals(style);
+    }
+
+    private static String quote(String text) {
+        StringBuilder sb = new StringBuilder(text.length() + 8);
+        for (String line : text.split("\n", -1)) {
+            if (!sb.isEmpty()) {
+                sb.append('\n');
+            }
+            sb.append("> ").append(line);
+        }
+        return sb.toString();
     }
 
     static int heading(String style) {

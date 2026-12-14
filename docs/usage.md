@@ -756,11 +756,15 @@ PdfToSvg.convert(pdf, Path.of("out.svg"), PdfToSvg.Options.defaults().fonts(WebF
   headers and footers with page fields, footnotes, links and bookmarks. Word and LibreOffice both open them.
 - RTF likewise, as Word writes it.
   Word lays RTF out in its 2007 compatibility mode, so it is a little further from the source than the DOCX.
-- Markdown (GitHub Flavored) has headings, paragraphs with bold, italic, strikethrough, code spans for monospaced runs
-  and links, nested bulleted and numbered lists (other labels such as `a)` or `IV.` stay in the text), pipe tables
-  (merged cells become empty cells; the first row is the header), footnotes as `[^n]` with their text at the end, and
-  pictures. Running headers, footers and page numbers are left out. Characters Markdown would read as syntax are
-  escaped.
+- Markdown (GitHub Flavored) has headings, paragraphs with bold, italic, strikethrough, underlined runs as `<u>`,
+  code spans for monospaced runs and links, Quote-style paragraphs as blockquotes, nested bulleted and numbered
+  lists indented two spaces per level (other labels such as `a)` or `IV.` stay in the text), pipe tables, footnotes
+  as `[^n]` with their text at the end, and pictures (a picture that cannot be placed keeps its alt text). Pipe
+  tables follow the table's header rows: the first header row is the GFM header, any further header rows follow as
+  body rows, and a table with no header row gets a synthesized empty header row so no data row is promoted. Merged
+  cells flatten, since GFM cannot span cells: a colspan cell's text stays in its first column with the rest empty,
+  a rowspan continuation stays empty, and a table nested in a cell flattens into the cell's text. Running headers,
+  footers and page numbers are left out. Characters Markdown would read as syntax are escaped.
 - Text reads columns one after the other, tables row by row with tabs between cells, running headers and footers once,
   footnotes after the page that refers to them, list items with their numbers; pictures are left out and never decoded.
 - HTML is one self-contained, flowing page: headings as `h1`-`h6`, paragraphs with their indents, spacing and
