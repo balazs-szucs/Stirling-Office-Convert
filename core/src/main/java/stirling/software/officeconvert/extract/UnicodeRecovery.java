@@ -1,11 +1,17 @@
 package stirling.software.officeconvert.extract;
 
 import java.io.IOException;
+import java.lang.ref.WeakReference;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntFunction;
 
 import org.apache.fontbox.ttf.CmapSubtable;
@@ -14,7 +20,10 @@ import org.apache.fontbox.ttf.GlyphData;
 import org.apache.fontbox.ttf.PostScriptTable;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.fontbox.ttf.WGL4Names;
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.font.PDCIDFontType2;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDTrueTypeFont;
@@ -33,6 +42,96 @@ final class UnicodeRecovery {
     };
 
     private static final int MAX_LOOKUPS = 64;
+
+    // Counts embedded-program lookups built so far; tests use the delta to prove a font is built once
+    static final AtomicLong LOOKUP_BUILDS = new AtomicLong();
+
+    static long lookupBuilds() {
+        return LOOKUP_BUILDS.get();
+    }
+
+    // Lookups shared across font instances, readers and passes on the same loaded font objects,
+    // scoped to the document that owns the font dictionary: the map key is the font dictionary
+    // held weakly, and the entry confirms the dictionary's encoding, descendant, CIDToGIDMap and
+    // embedded program objects (all by identity, names by value) through weak references, so
+    // replacing any of them misses the cache instead of reusing a stale program reading. When a
+    // document is dropped its entries become unreachable together with it; nothing here keeps a
+    // closed conversion's fonts (or the parsed programs anchored to them) alive.
+    private static final Map<COSDictionary, SharedEntry> SHARED =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
+    private record SharedEntry(WeakReference<COSBase> encoding,
+            WeakReference<COSBase> descendant, WeakReference<COSBase> cidToGid,
+            WeakReference<COSBase> program, Lookup lookup) {
+
+        static SharedEntry of(Key key, Lookup lookup) {
+            return new SharedEntry(weak(key.encoding()), weak(key.descendant()), weak(key.cidToGid()),
+                    weak(key.program()), lookup);
+        }
+
+        boolean matches(Key key) {
+            return Objects.equals(encoding.get(), key.encoding())
+                    && Objects.equals(descendant.get(), key.descendant())
+                    && Objects.equals(cidToGid.get(), key.cidToGid())
+                    && Objects.equals(program.get(), key.program());
+        }
+
+        private static WeakReference<COSBase> weak(COSBase base) {
+            return new WeakReference<>(base);
+        }
+    }
+
+    record Key(COSDictionary font, COSBase encoding, COSBase descendant, COSBase cidToGid, COSBase program) {
+
+        static Key of(COSDictionary dict) {
+            COSBase encoding = dict.getDictionaryObject(COSName.ENCODING);
+            COSBase descendant = null;
+            COSBase cidToGid = null;
+            COSArray descendants = dict.getCOSArray(COSName.DESCENDANT_FONTS);
+            if (descendants != null && descendants.size() > 0) {
+                COSBase first = descendants.getObject(0);
+                if (first instanceof COSDictionary desc) {
+                    descendant = desc;
+                    cidToGid = desc.getDictionaryObject(COSName.CID_TO_GID_MAP);
+                }
+            }
+            COSDictionary holder = descendant instanceof COSDictionary desc ? desc : dict;
+            COSBase program = null;
+            if (holder.getDictionaryObject(COSName.FONT_DESC) instanceof COSDictionary descriptor) {
+                program = descriptor.getDictionaryObject(COSName.FONT_FILE2);
+                if (program == null) {
+                    program = descriptor.getDictionaryObject(COSName.FONT_FILE3);
+                }
+                if (program == null) {
+                    program = descriptor.getDictionaryObject(COSName.FONT_FILE);
+                }
+            }
+            return new Key(dict, encoding, descendant, cidToGid, program);
+        }
+    }
+
+    static Lookup shared(PDFont font) {
+        Key key;
+        COSDictionary dict;
+        try {
+            dict = font.getCOSObject();
+            key = Key.of(dict);
+        } catch (RuntimeException e) {
+            return Lookup.of(font);
+        }
+        synchronized (SHARED) {
+            SharedEntry entry = SHARED.get(dict);
+            if (entry != null && entry.matches(key)) {
+                entry.lookup().rebind(font);
+                return entry.lookup();
+            }
+            Lookup lookup = Lookup.of(font);
+            if (lookup != null) {
+                SHARED.put(dict, SharedEntry.of(key, lookup));
+            }
+            return lookup;
+        }
+    }
 
     private final FontResolver fonts;
     private final Map<COSDictionary, Lookup> lookups = new LinkedHashMap<>(16, 0.75f, true) {
@@ -80,7 +179,7 @@ final class UnicodeRecovery {
         }
         Lookup lookup = lookups.get(font.getCOSObject());
         if (lookup == null) {
-            lookup = Lookup.of(font);
+            lookup = shared(font);
             if (lookup == null) {
                 return unicode;
             }
@@ -112,12 +211,12 @@ final class UnicodeRecovery {
     }
 
     static IntFunction<String> programText(PDFont font) {
-        Lookup lookup = Lookup.of(font);
+        Lookup lookup = shared(font);
         return lookup == null ? null : lookup::text;
     }
 
     static Map<Integer, String> programText(PDType0Font font, int codes) {
-        Lookup lookup = Lookup.of(font);
+        Lookup lookup = shared(font);
         Map<Integer, String> out = new java.util.TreeMap<>();
         if (lookup == null) {
             return out;
@@ -131,7 +230,10 @@ final class UnicodeRecovery {
         return out;
     }
 
-    private record Lookup(PDFont font, TrueTypeFont ttf, CmapSubtable cmap, PostScriptTable post,
+    // The font instance is held weakly (rebound on each cache hit): a shared lookup must not pin
+    // the document whose font dictionary keys its cache entry.
+    private record Lookup(AtomicReference<WeakReference<PDFont>> held,
+            TrueTypeFont ttf, CmapSubtable cmap, PostScriptTable post,
             boolean standardOrder, Map<Integer, Boolean> blanks, Map<Integer, String> drawn) {
 
         static Lookup of(PDFont font) {
@@ -140,13 +242,30 @@ final class UnicodeRecovery {
                 if (ttf == null) {
                     return null;
                 }
-                return new Lookup(font, ttf, unicodeCmap(ttf), ttf.getPostScript(), standardOrder(ttf), new HashMap<>(), new HashMap<>());
+                Lookup lookup = new Lookup(new AtomicReference<>(
+                        new WeakReference<>(font)), ttf, unicodeCmap(ttf), ttf.getPostScript(),
+                        standardOrder(ttf), new HashMap<>(), new HashMap<>());
+                LOOKUP_BUILDS.incrementAndGet();
+                return lookup;
             } catch (IOException | RuntimeException e) {
                 return null;
             }
         }
 
-        String encoded(int code, String unicode) {
+        private PDFont heldFont() {
+            WeakReference<PDFont> ref = held.get();
+            return ref == null ? null : ref.get();
+        }
+
+        synchronized void rebind(PDFont font) {
+            if (heldFont() == null) {
+                held.set(new WeakReference<>(font));
+            }
+        }
+
+        // A shared lookup serves fonts from concurrent conversions, so its memo maps and the
+        // lazily parsed font tables are only touched under this monitor.
+        synchronized String encoded(int code, String unicode) {
             String known = drawn.get(code);
             if (known == null) {
                 known = encode(code, unicode);
@@ -157,6 +276,7 @@ final class UnicodeRecovery {
 
         private String encode(int c, String unicode) {
             try {
+                PDFont font = heldFont();
                 if (font instanceof PDType0Font t0 && cmap != null) {
                     return composite(t0, c, unicode);
                 }
@@ -208,7 +328,7 @@ final class UnicodeRecovery {
             return cp >= 0xFB00 && cp <= 0xFDFF || cp >= 0xFE70 && cp <= 0xFEFF;
         }
 
-        boolean blank(int code) {
+        synchronized boolean blank(int code) {
             Boolean known = blanks.get(code);
             if (known == null) {
                 known = isBlank(code);
@@ -231,12 +351,16 @@ final class UnicodeRecovery {
         }
 
         private int gid(int code) throws IOException {
-            return font instanceof PDType0Font t0 ? t0.codeToGID(code) : ((PDTrueTypeFont) font).codeToGID(code);
+            PDFont font = heldFont();
+            if (font instanceof PDType0Font t0) {
+                return t0.codeToGID(code);
+            }
+            return font instanceof PDTrueTypeFont tt ? tt.codeToGID(code) : -1;
         }
 
-        String text(int code) {
+        synchronized String text(int code) {
             try {
-                int gid = font instanceof PDType0Font t0 ? t0.codeToGID(code) : ((PDTrueTypeFont) font).codeToGID(code);
+                int gid = gid(code);
                 if (gid <= 0) {
                     return null;
                 }

@@ -3,11 +3,15 @@ package stirling.software.officeconvert.extract;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -32,6 +36,41 @@ final class TextMaps {
     private static final int MAX_CODES = 0x10000;
     private static final int BLOCK = 100;
     private static final HexFormat HEX = HexFormat.of().withUpperCase();
+
+    // Synthesized text maps by font identity (see UnicodeRecovery.Key), shared across readers and
+    // passes on the same loaded font objects and scoped to the owning document: the map key is the
+    // font dictionary held weakly, with the key's other components confirmed weakly (see
+    // UnicodeRecovery), so entries die with their document instead of pinning it. An empty string
+    // marks a scan that found no usable text, so such a font is not rescanned on every pass.
+    private static final Map<COSDictionary, SeededEntry> SEEDED =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
+    private record SeededEntry(WeakReference<COSBase> encoding, WeakReference<COSBase> descendant,
+            WeakReference<COSBase> cidToGid, WeakReference<COSBase> program, String map) {
+
+        static SeededEntry of(UnicodeRecovery.Key key, String map) {
+            return new SeededEntry(weak(key.encoding()), weak(key.descendant()), weak(key.cidToGid()),
+                    weak(key.program()), map);
+        }
+
+        boolean matches(UnicodeRecovery.Key key) {
+            return Objects.equals(encoding.get(), key.encoding())
+                    && Objects.equals(descendant.get(), key.descendant())
+                    && Objects.equals(cidToGid.get(), key.cidToGid())
+                    && Objects.equals(program.get(), key.program());
+        }
+
+        private static WeakReference<COSBase> weak(COSBase base) {
+            return new WeakReference<>(base);
+        }
+    }
+
+    // Counts full seed scans run; tests use the delta to prove a font is scanned once
+    static final AtomicLong SEED_BUILDS = new AtomicLong();
+
+    static long seedBuilds() {
+        return SEED_BUILDS.get();
+    }
 
     private TextMaps() {}
 
@@ -106,26 +145,57 @@ final class TextMaps {
         if (!COSName.IDENTITY_H.equals(encoding) && !COSName.IDENTITY_V.equals(encoding)) {
             return;
         }
+        UnicodeRecovery.Key key = null;
         try {
+            key = UnicodeRecovery.Key.of(dict);
+        } catch (RuntimeException e) {
+            LOG.debug("No text map cache key for the font", e);
+        }
+        try {
+            String seenMap = null;
+            if (key != null) {
+                synchronized (SEEDED) {
+                    SeededEntry seen = SEEDED.get(dict);
+                    if (seen != null && seen.matches(key)) {
+                        seenMap = seen.map();
+                    }
+                }
+            }
+            if (seenMap != null) {
+                if (!seenMap.isEmpty()) {
+                    writeTextMap(doc, ref, dict, seenMap);
+                }
+                return;
+            }
             PDFont font = PDFontFactory.createFont(dict);
             if (!(font instanceof PDType0Font t0) || !t0.isEmbedded() || !(t0.getDescendantFont() instanceof PDCIDFontType2 cid)
                     || cid.getTrueTypeFont() == null) {
                 return;
             }
+            SEED_BUILDS.incrementAndGet();
             Map<Integer, String> text = UnicodeRecovery.programText(t0, codes(cid));
-            if (text.isEmpty()) {
-                return;
+            String built = text.isEmpty() ? "" : cmap(text);
+            if (key != null) {
+                synchronized (SEEDED) {
+                    SEEDED.put(dict, SeededEntry.of(key, built));
+                }
             }
-            COSStream map = doc.getDocument().createCOSStream();
-            try (OutputStream out = map.createOutputStream()) {
-                out.write(cmap(text).getBytes(StandardCharsets.US_ASCII));
-            }
-            dict.setItem(COSName.TO_UNICODE, map);
-            if (ref instanceof COSObject indirect && doc.getResourceCache() != null) {
-                doc.getResourceCache().put(indirect, (PDFont) null);
+            if (!built.isEmpty()) {
+                writeTextMap(doc, ref, dict, built);
             }
         } catch (IOException | RuntimeException e) {
             LOG.debug("No text map read from the font program", e);
+        }
+    }
+
+    private static void writeTextMap(PDDocument doc, COSBase ref, COSDictionary dict, String cmap) throws IOException {
+        COSStream map = doc.getDocument().createCOSStream();
+        try (OutputStream out = map.createOutputStream()) {
+            out.write(cmap.getBytes(StandardCharsets.US_ASCII));
+        }
+        dict.setItem(COSName.TO_UNICODE, map);
+        if (ref instanceof COSObject indirect && doc.getResourceCache() != null) {
+            doc.getResourceCache().put(indirect, (PDFont) null);
         }
     }
 
