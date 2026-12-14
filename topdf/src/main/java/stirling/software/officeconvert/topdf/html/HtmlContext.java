@@ -12,6 +12,7 @@ import org.jsoup.nodes.Element;
 import stirling.software.officeconvert.build.DocSink;
 import stirling.software.officeconvert.json.JsonModel;
 import stirling.software.officeconvert.model.Numbering;
+import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.RunStyle;
 import stirling.software.officeconvert.model.Section;
 import stirling.software.officeconvert.model.StyleSheet;
@@ -20,6 +21,7 @@ import stirling.software.officeconvert.model.StyleSheet;
 final class HtmlContext {
 
     private final Cascade cascade;
+    private final DocSink sink;
     private final Numbering numbering = new Numbering();
     private final StyleSheet styles;
     private final List<String> warnings;
@@ -96,6 +98,7 @@ final class HtmlContext {
 
     HtmlContext(Cascade cascade, StyleSheet styles, DocSink sink, List<String> warnings, Section page, Linked linked) {
         this.cascade = cascade;
+        this.sink = sink;
         this.styles = styles;
         this.warnings = warnings;
         this.images = new HtmlImages(sink, warnings, linked);
@@ -270,6 +273,70 @@ final class HtmlContext {
         if (++blocks == JsonModel.MAX_BLOCKS) {
             warn("Only the start of the document was converted: it has more than " + JsonModel.MAX_BLOCKS + " blocks");
         }
+    }
+
+    private int footnotes;
+
+    /** The next footnote number, in document order; the body is handed to the sink with {@link #note}. */
+    int nextFootnote() {
+        return ++footnotes;
+    }
+
+    void note(int id, List<Paragraph> paragraphs) {
+        sink.footnote(id, paragraphs);
+    }
+
+    private int footnoteBodies;
+
+    /** Inside a footnote body being captured: a nested {@code float: footnote} stays inline there. */
+    void enterFootnoteBody() {
+        footnoteBodies++;
+    }
+
+    void leaveFootnoteBody() {
+        footnoteBodies--;
+    }
+
+    boolean inFootnoteBody() {
+        return footnoteBodies > 0;
+    }
+
+    private Map<String, Element> footnoteDefs;
+
+    private final java.util.Set<Element> footnoteContainers = java.util.Collections
+            .newSetFromMap(new java.util.IdentityHashMap<>());
+
+    private final Map<String, Integer> footnoteIds = new HashMap<>();
+
+    boolean footnotesScanned() {
+        return footnoteDefs != null;
+    }
+
+    void footnotes(Map<String, Element> defs, java.util.Set<Element> containers) {
+        footnoteDefs = defs;
+        footnoteContainers.addAll(containers);
+    }
+
+    Element footnoteDef(String key) {
+        return footnoteDefs == null ? null : footnoteDefs.get(key);
+    }
+
+    boolean isFootnoteContainer(Element e) {
+        return footnoteContainers.contains(e);
+    }
+
+    /** The number for a definition key, assigned on its first reference; true only for that first call, which
+     * captures and registers the body. Later references to the same key reuse the number. */
+    boolean assignsFootnote(String key) {
+        if (footnoteIds.containsKey(key)) {
+            return false;
+        }
+        footnoteIds.put(key, nextFootnote());
+        return true;
+    }
+
+    int footnoteId(String key) {
+        return footnoteIds.get(key);
     }
 
     private Section cover;

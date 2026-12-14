@@ -124,6 +124,7 @@ public final class EpubWriter implements DocSink, Closeable {
         this.language = book.language();
         this.options = book.options();
         blocks.relativeSizes(options.device() == EbookOptions.Device.KINDLE);
+        blocks.epubTypes(true);
         blocks.pictureFiles(this::pictureFile);
     }
 
@@ -330,7 +331,12 @@ public final class EpubWriter implements DocSink, Closeable {
                 blocks.paragraph(inner, p);
             }
             sb.append(LOCAL_LINK.matcher(xhtml(inner.toString())).replaceAll(m -> Matcher.quoteReplacement(
-                    "href=\"\0A" + m.group(1) + "\0\""))).append("</aside>\n");
+                    "href=\"\0A" + m.group(1) + "\0\"")));
+            if (idFile.containsKey("fnref-" + n.getKey())) {
+                sb.append("<p><a epub:type=\"backlink\" class=\"footnote-backref\" href=\"\0Afnref-").append(n.getKey())
+                        .append("\0\">\u21a9</a></p>\n");
+            }
+            sb.append("</aside>\n");
         }
         sb.append("</section>\n</body>\n</html>\n");
         String text = sb.toString();

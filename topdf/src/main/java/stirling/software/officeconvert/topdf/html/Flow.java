@@ -5,6 +5,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -534,6 +535,168 @@ final class Flow {
         emit(t);
     }
 
+    /** A {@code float: footnote} element (CSS GCPM): its content leaves the flow for the footnote area of
+     * the page holding the call, and a superscript marker stays inline in its place. The body is captured
+     * apart and registered with the sink before the call is laid out, so sinks that hold a block back
+     * until its note arrives already have it. */
+    private void footnote(Element e, Look parentLook, Look look, Frame frame, int depth) throws IOException {
+        int id = ctx.nextFootnote();
+        String marker = Integer.toString(id);
+        List<Block> captured = new ArrayList<>();
+        Flow inner = new Flow(ctx, captured::add, true);
+        ctx.enterCell();
+        ctx.enterFootnoteBody();
+        try {
+            inner.single(e, parentLook, new Frame(0, 0, Math.max(24, frame.width()), -1), depth + 1);
+        } finally {
+            ctx.leaveFootnoteBody();
+            ctx.leaveCell();
+        }
+        List<Paragraph> paras = new ArrayList<>();
+        for (Block b : captured) {
+            switch (b) {
+                case Paragraph p -> paras.add(p);
+                case Table t -> paras.addAll(t.flatParagraphs());
+            }
+        }
+        if (paras.isEmpty()) {
+            paras.add(new Paragraph());
+        }
+        for (Paragraph p : paras) {
+            // a break before the note element belongs to the body flow it left, not to the note area
+            p.pageBreakBefore = false;
+        }
+        Paragraph first = paras.getFirst();
+        RunStyle mark = first.inlines.isEmpty() || !(first.inlines.getFirst() instanceof Inline.Text t)
+                ? look.run()
+                : t.style();
+        first.inlines.addFirst(new Inline.FootnoteMark(marker, false, mark.withVertAlign(1)));
+        ctx.note(id, paras);
+        inline(new Inline.FootnoteRef(id, marker, false, look.run().withVertAlign(1)), look);
+        lastSpace = false;
+    }
+
+    /** A linked footnote reference (the shape GFM and Pandoc HTML use): the body is the definition entry the
+     * link points at, captured once on its first reference and numbered in that order, before the superscript
+     * call is laid out. A link to a key with no definition stays an ordinary link. */
+    private void footnoteRef(Element a, Element def, Look parentLook, Look look, Frame frame, int depth)
+            throws IOException {
+        String key = HtmlRefs.percentDecoded(a.attr("href").strip().substring(1));
+        if (ctx.assignsFootnote(key)) {
+            int id = ctx.footnoteId(key);
+            String marker = Integer.toString(id);
+            List<Block> captured = new ArrayList<>();
+            Flow inner = new Flow(ctx, captured::add, true);
+            ctx.enterCell();
+            ctx.enterFootnoteBody();
+            try {
+                inner.single(def, defLook(def, parentLook, frame),
+                        new Frame(0, 0, Math.max(24, frame.width()), -1), depth + 1);
+            } finally {
+                ctx.leaveFootnoteBody();
+                ctx.leaveCell();
+            }
+            List<Paragraph> paras = new ArrayList<>();
+            for (Block b : captured) {
+                switch (b) {
+                    case Paragraph p -> paras.add(p);
+                    case Table t -> paras.addAll(t.flatParagraphs());
+                }
+            }
+            if (paras.isEmpty()) {
+                paras.add(new Paragraph());
+            }
+            for (Paragraph p : paras) {
+                p.pageBreakBefore = false;
+            }
+            Paragraph first = paras.getFirst();
+            RunStyle mark = first.inlines.isEmpty() || !(first.inlines.getFirst() instanceof Inline.Text t)
+                    ? look.run()
+                    : t.style();
+            first.inlines.addFirst(new Inline.FootnoteMark(marker, false, mark.withVertAlign(1)));
+            ctx.note(id, paras);
+        }
+        int id = ctx.footnoteId(key);
+        inline(new Inline.FootnoteRef(id, Integer.toString(id), false, look.run().withVertAlign(1)), look);
+        lastSpace = false;
+    }
+
+    /** The look the definition entry sits under: its own container chain folded over the reference's look, so
+     * the definitions' styling (size, color) reaches the body without the list it was captured from. */
+    private Look defLook(Element def, Look parentLook, Frame frame) {
+        List<Element> chain = new ArrayList<>();
+        for (Element p = def.parent(); p != null && !p.normalName().equals("body")
+                && !p.normalName().equals("html"); p = p.parent()) {
+            chain.add(p);
+            if (ctx.isFootnoteContainer(p)) {
+                break;
+            }
+        }
+        Collections.reverse(chain);
+        Look look = parentLook;
+        for (Element ancestor : chain) {
+            look = look.child(ctx.declared(ancestor, look), frame.width(), false);
+        }
+        return look;
+    }
+
+    private static boolean looksLikeFootnoteDefs(Element e) {
+        return e.hasClass("footnotes") || e.hasAttr("data-footnotes")
+                || e.id().equals("footnotes") || e.id().equals("footnotes-end-of-document");
+    }
+
+    private void ensureFootnoteDefs(Element e) {
+        if (ctx.footnotesScanned()) {
+            return;
+        }
+        Map<String, Element> defs = new HashMap<>();
+        Set<Element> containers = Collections.newSetFromMap(new IdentityHashMap<>());
+        Document doc = e.ownerDocument();
+        if (doc != null) {
+            for (Element container : doc.select("section.footnotes, div.footnotes, [data-footnotes]")) {
+                int before = defs.size();
+                for (Element li : container.select("li[id]")) {
+                    defs.putIfAbsent(li.id(), li);
+                }
+                if (defs.size() > before) {
+                    containers.add(container);
+                }
+            }
+        }
+        ctx.footnotes(defs, containers);
+    }
+
+    /** The definition entry an anchor points at, when the anchor is a footnote reference rather than a link. */
+    private Element footnoteDef(Element a) {
+        String href = a.attr("href").strip();
+        if (href.length() < 2 || href.charAt(0) != '#' || !isFootnoteRef(a)) {
+            return null;
+        }
+        ensureFootnoteDefs(a);
+        return ctx.footnoteDef(HtmlRefs.percentDecoded(href.substring(1)));
+    }
+
+    private static boolean isFootnoteRef(Element a) {
+        if (a.hasClass("footnote-ref") || a.hasAttr("data-footnote-ref")) {
+            return true;
+        }
+        if (a.id().startsWith("fnref")) {
+            return true;
+        }
+        if (a.attr("epub:type").contains("noteref")) {
+            return true;
+        }
+        Element parent = a.parent();
+        return parent != null && parent.normalName().equals("sup")
+                && (parent.hasClass("footnote-ref") || parent.id().startsWith("fnref"));
+    }
+
+    /** A definition's backreference to its call: dropped while the body is captured. */
+    private static boolean isBackref(Element a) {
+        return a.hasClass("footnote-backref") || a.hasClass("footnote-back")
+                || a.hasAttr("data-footnote-backref") || a.attr("href").strip().startsWith("#fnref");
+    }
+
     private void element(Element e, Look parentLook, Frame frame, int depth) throws IOException {
         String tag = e.normalName();
         if (tag.equals(Generated.LEADER)) {
@@ -574,6 +737,28 @@ final class Flow {
                 staticBox(e, d, look, frame, depth);
             }
             return;
+        }
+        if (!ctx.inFootnoteBody()
+                && "footnote".equalsIgnoreCase(d.getOrDefault("float", "").strip())) {
+            footnote(e, parentLook, look, frame, depth);
+            return;
+        }
+        if (looksLikeFootnoteDefs(e)) {
+            ensureFootnoteDefs(e);
+            if (ctx.isFootnoteContainer(e)) {
+                // the definitions leave the flow; each body is captured at its first reference instead
+                return;
+            }
+        }
+        if (tag.equals("a")) {
+            if (ctx.inFootnoteBody() && isBackref(e)) {
+                return;
+            }
+            Element def = footnoteDef(e);
+            if (def != null) {
+                footnoteRef(e, def, parentLook, look, frame, depth);
+                return;
+            }
         }
         String bookmark = ctx.bookmarkFor(e);
         boolean opensBlock = !inline && !tag.equals("br");
@@ -844,6 +1029,10 @@ final class Flow {
     }
 
     private void anchorAt(Element e, String tag, boolean boundary) throws IOException {
+        if (ctx.inFootnoteBody() && ctx.footnoteDef(e.id()) == e) {
+            // the definition entry being captured: its id names the note, not a bookmark target
+            return;
+        }
         String id = e.id().isEmpty() && tag.equals("a") ? e.attr("name") : e.id();
         if (!id.isEmpty() && anchors < MAX_ANCHORS) {
             if (boundary) {

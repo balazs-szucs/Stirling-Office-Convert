@@ -219,6 +219,16 @@ final class FootnoteFlow {
         }
     }
 
+    /** The same note called twice (one definition, several references): it is set once, at its first call. */
+    private static boolean placed(PageBox page, Inline.NoteRef n) {
+        for (Inline.NoteRef p : page.notes) {
+            if (p.endnote() == n.endnote() && p.id() == n.id()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     boolean fits(PageBox page, SectionProps sect, List<Inline.NoteRef> refs, float bottom, boolean split) {
         float extra = 0;
         float lastFull = 0;
@@ -226,8 +236,9 @@ final class FootnoteFlow {
         boolean any = !page.noteParts.isEmpty();
         boolean fresh = false;
         float width = noteWidth(sect);
+        java.util.Set<String> seen = new java.util.HashSet<>();
         for (Inline.NoteRef n : refs) {
-            if (n.endnote() || page.notes.contains(n)) {
+            if (n.endnote() || placed(page, n) || !seen.add((n.endnote() ? "e" : "f") + n.id())) {
                 continue;
             }
             if (!any) {
@@ -248,7 +259,7 @@ final class FootnoteFlow {
     }
 
     void add(PageBox page, SectionProps sect, Inline.NoteRef n, float bodyBottom) {
-        if (page.notes.contains(n)) {
+        if (placed(page, n)) {
             return;
         }
         float width = noteWidth(sect);

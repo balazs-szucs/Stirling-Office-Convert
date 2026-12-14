@@ -36,9 +36,13 @@ final class HtmlBlocks {
     private StyleSheet styles;
     private int section = -1;
     private boolean relative;
+    private boolean epubTypes;
     private PictureFiles files;
     private PdfWebFonts fonts;
     private float cellRoom = Float.NaN;
+
+    // One note called several times: only its first call keeps the plain fnref id the backlink targets
+    private final Map<Integer, Integer> refOccurrences = new HashMap<>();
 
     interface PictureFiles {
         String source(Picture.MediaRef ref) throws IOException;
@@ -62,6 +66,11 @@ final class HtmlBlocks {
 
     void relativeSizes(boolean on) {
         this.relative = on;
+    }
+
+    /** EPUB output marks footnote references with epub:type="noteref" (some readers require it to follow the link). */
+    void epubTypes(boolean on) {
+        this.epubTypes = on;
     }
 
     static String styleClass(String id) {
@@ -253,9 +262,13 @@ final class HtmlBlocks {
                         image(sb, im.picture(), true);
                     }
                 }
-                case Inline.FootnoteRef ref -> sb.append("<sup><a class=\"footnote-ref\" href=\"#fn-").append(ref.id())
-                        .append("\" id=\"fnref-").append(ref.id()).append("\">").append(escaped(ref.marker()))
-                        .append("</a></sup>");
+                case Inline.FootnoteRef ref -> {
+                    int seen = refOccurrences.merge(ref.id(), 1, Integer::sum);
+                    sb.append("<sup><a class=\"footnote-ref\" href=\"#fn-").append(ref.id())
+                            .append("\" id=\"fnref-").append(ref.id()).append(seen > 1 ? "-" + seen : "").append('"')
+                            .append(epubTypes ? " epub:type=\"noteref\"" : "").append(">")
+                            .append(escaped(ref.marker())).append("</a></sup>");
+                }
                 case Inline.FootnoteMark mark -> sb.append("<sup>").append(escaped(mark.marker())).append("</sup> ");
                 default -> { }
             }

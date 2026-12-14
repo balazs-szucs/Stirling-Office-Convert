@@ -224,6 +224,8 @@ public final class HtmlWriter implements DocSink, Closeable {
                 for (Paragraph p : n.getValue()) {
                     blocks.paragraph(tail, p);
                 }
+                tail.append("<p><a class=\"footnote-backref\" href=\"#fnref-").append(n.getKey())
+                        .append("\">\u21a9</a></p>\n");
                 tail.append("</div>\n");
             }
             tail.append("</section>\n");
