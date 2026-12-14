@@ -59,9 +59,14 @@ public final class MarkdownPage {
 
     private static final AttributeProvider ATTRIBUTES = new Attributes();
 
-    private static final HtmlRenderer RENDERER = HtmlRenderer.builder().extensions(EXTENSIONS).sanitizeUrls(true).percentEncodeUrls(true)
+    // Blocks is registered before the extensions: the first factory for a node type wins, so its
+    // TaskListItemMarker rendering replaces the extension's checkbox input with a ballot glyph.
+    // A glyph is plain text, so the checked state survives PDF text extraction instead of living
+    // only in a form widget.
+    private static final HtmlRenderer RENDERER = HtmlRenderer.builder().nodeRendererFactory(Blocks::new)
+            .extensions(EXTENSIONS).sanitizeUrls(true).percentEncodeUrls(true)
             .urlSanitizer(new SafeUrls())
-            .nodeRendererFactory(Blocks::new).attributeProviderFactory(context -> ATTRIBUTES).build();
+            .attributeProviderFactory(context -> ATTRIBUTES).build();
 
     private static final String STYLE = style();
 
@@ -270,12 +275,15 @@ public final class MarkdownPage {
 
         @Override
         public Set<Class<? extends Node>> getNodeTypes() {
-            return Set.of(MathSpan.class, MathBlock.class, Alert.class, HeadingId.class);
+            return Set.of(MathSpan.class, MathBlock.class, Alert.class, HeadingId.class, TaskListItemMarker.class);
         }
 
         @Override
         public void render(Node node) {
-            if (node instanceof Alert alert) {
+            if (node instanceof TaskListItemMarker marker) {
+                context.getWriter().raw("<span class=\"task-list-marker\">"
+                        + (marker.isChecked() ? "\u2611" : "\u2610") + "</span> ");
+            } else if (node instanceof Alert alert) {
                 context.getWriter().line();
                 context.getWriter().raw("<div class=\"alert alert-" + alert.kind() + "\"><p class=\"alert-title\">"
                         + TITLES.get(alert.kind()) + "</p>");

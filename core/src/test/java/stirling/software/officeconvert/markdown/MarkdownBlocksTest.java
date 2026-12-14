@@ -120,6 +120,16 @@ class MarkdownBlocksTest {
     }
 
     @Test
+    void ballotGlyphsStayAsTextInMarkdownOutput() throws IOException {
+        // The PDF-to-Markdown writer does not detect task items: ballot glyphs stay glyphs.
+        assertEquals("\u2610 open item", write(paragraph("\u2610 open item", PLAIN)));
+        assertEquals("text \u2611 inside stays", write(paragraph("text \u2611 inside stays", PLAIN)));
+        Paragraph listed = paragraph("\u2611 listed item", PLAIN);
+        listed.list = new Paragraph.ListRef(1, 0);
+        assertEquals(MarkdownBlocks.MARK + "L1:0" + MarkdownBlocks.MARK + " \u2611 listed item", write(listed));
+    }
+
+    @Test
     void listItemTextIsNotReadAsBlockSyntax() throws IOException {
         Paragraph p = paragraph("# of items", PLAIN);
         p.list = new Paragraph.ListRef(1, 0);

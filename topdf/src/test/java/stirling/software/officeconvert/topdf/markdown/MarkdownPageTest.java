@@ -81,10 +81,35 @@ class MarkdownPageTest {
         assertTrue(html.contains("<table>"), html);
         assertTrue(html.contains("<td align=\"right\">2</td>"), html);
         assertTrue(html.contains("<del>gone</del>"), html);
-        assertTrue(html.contains("<li class=\"task-list-item\"><input type=\"checkbox\" disabled=\"\"> open</li>"), html);
-        assertTrue(html.contains("checked=\"\"> done"), html);
+        assertTrue(html.contains("<li class=\"task-list-item\"><span class=\"task-list-marker\">\u2610</span> open</li>"),
+                html);
+        assertTrue(html.contains("<span class=\"task-list-marker\">\u2611</span> done"), html);
         assertTrue(html.contains("class=\"footnotes\""), html);
         assertTrue(html.contains("href=\"#fn-1\""), html);
+    }
+
+    @Test
+    void taskListMarkersAreBallotGlyphsInEveryListKind() {
+        String html = body("- [ ] open\n- [x] done\n- [X] upper\n  - [x] nested done\n  - [ ] nested open\n"
+                + "1. [ ] ordered open\n2. [x] ordered done\n\n- [ ] loose one\n\n- [x] loose two\n");
+        assertEquals(5, html.split("<span class=\"task-list-marker\">\u2611</span>", -1).length - 1, html);
+        assertEquals(4, html.split("<span class=\"task-list-marker\">\u2610</span>", -1).length - 1, html);
+        assertEquals(9, html.split("class=\"task-list-item\"", -1).length - 1, html);
+        assertTrue(html.contains("<span class=\"task-list-marker\">\u2611</span> nested done"), html);
+        assertTrue(html.contains("<span class=\"task-list-marker\">\u2610</span> ordered open"), html);
+        assertFalse(html.contains("<input"), html);
+    }
+
+    @Test
+    void bracketsThatAreNotTaskMarkersStayLiteral() {
+        String html = body("- [ ]a glued\n- [y] wrong letter\n- [] empty\n- [  ] two spaces\n- [x]no space\n"
+                + "plain [ ] not in a list\n");
+        assertFalse(html.contains("task-list-marker"), html);
+        assertTrue(html.contains("[ ]a glued"), html);
+        assertTrue(html.contains("[y] wrong letter"), html);
+        assertTrue(html.contains("[] empty"), html);
+        assertTrue(html.contains("[  ] two spaces"), html);
+        assertTrue(html.contains("[x]no space"), html);
     }
 
     @Test

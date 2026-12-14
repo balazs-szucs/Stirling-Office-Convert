@@ -36,6 +36,11 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import stirling.software.officeconvert.EbookOptions;
+import stirling.software.officeconvert.PdfToDocx;
+import stirling.software.officeconvert.PdfToEpub;
+import stirling.software.officeconvert.PdfToHtml;
+import stirling.software.officeconvert.PdfToMarkdown;
 import stirling.software.officeconvert.topdf.OfficeToPdf.Format;
 import stirling.software.officeconvert.topdf.testing.Fixtures;
 
@@ -303,6 +308,96 @@ class MarkdownToPdfTest {
             }
         }
         return n;
+    }
+
+    private static final String TASKS = """
+            - [ ] open item
+            - [x] done item
+            - [X] upper done
+            - plain item
+              - [x] nested done
+              - [ ] nested open
+            1. [ ] ordered open
+            2. [x] ordered done
+            - [ ]a literal brackets
+            """;
+
+    @Test
+    void taskListStateIsBallotGlyphTextInThePdf() throws IOException {
+        try (PDDocument doc = convert(write("tasks.md", TASKS), OPTIONS)) {
+            String text = new PDFTextStripper().getText(doc);
+            assertTrue(text.contains("\u2610 open item"), text);
+            assertTrue(text.contains("\u2611 done item"), text);
+            assertTrue(text.contains("\u2611 upper done"), text);
+            assertTrue(text.contains("\u2611 nested done"), text);
+            assertTrue(text.contains("\u2610 nested open"), text);
+            assertTrue(text.contains("\u2610 ordered open"), text);
+            assertTrue(text.contains("\u2611 ordered done"), text);
+            assertTrue(text.contains("[ ]a literal brackets"), text);
+            assertTrue(doc.getDocumentCatalog().getAcroForm() == null
+                    || doc.getDocumentCatalog().getAcroForm().getFields().isEmpty(), "task markers are not form fields");
+        }
+    }
+
+    @Test
+    void taskListItemsBecomeOrdinaryListItemsInLaterFormats() throws IOException {
+        // The ballot glyph is text in the PDF (see taskListStateIsBallotGlyphTextInThePdf), but core
+        // marker parsing treats ☐/☑ as ordinary bullets when converting onward: DOCX gets numbered
+        // bullet lists (the glyph survives only as a numbering level text), HTML/EPUB render the
+        // marker glyph itself, and Markdown gets plain list items, never [ ]/[x] task markers.
+        Path md = write("tasks-roundtrip.md", TASKS);
+        Path pdf = dir.resolve("tasks-roundtrip.pdf");
+        OfficeToPdf.convert(md, pdf, OPTIONS);
+        Path docx = dir.resolve("tasks-roundtrip.docx");
+        PdfToDocx.convert(pdf, docx, PdfToDocx.Options.defaults());
+        String xml = unzip(docx, "word/document.xml");
+        assertTrue(xml.contains("open item"), xml);
+        assertTrue(xml.contains("done item"), around(xml, "done item"));
+        assertTrue(xml.contains("<w:numPr>"), around(xml, "open item"));
+        assertFalse(xml.contains("\u2610") || xml.contains("\u2611"), around(xml, "done item"));
+        String numbering = unzip(docx, "word/numbering.xml");
+        assertTrue(numbering.contains("\u2610") || numbering.contains("\u2611"), numbering);
+        Path epub = dir.resolve("tasks-roundtrip.epub");
+        PdfToEpub.convert(pdf, epub, PdfToDocx.Options.defaults(), EbookOptions.defaults());
+        String xhtml = unzip(epub, ".xhtml");
+        assertTrue(xhtml.contains("open item"), around(xhtml, "open item"));
+        assertTrue(xhtml.contains("done item"), around(xhtml, "done item"));
+        // HTML-family writers render the bullet marker itself, glyph included.
+        assertTrue(around(xhtml, "open item").contains("\u2610"), around(xhtml, "open item"));
+        assertTrue(around(xhtml, "done item").contains("\u2611"), around(xhtml, "done item"));
+        Path html = dir.resolve("tasks-roundtrip.html");
+        PdfToHtml.convert(pdf, html, PdfToDocx.Options.defaults());
+        String page = Files.readString(html, StandardCharsets.UTF_8);
+        assertTrue(page.contains("open item"), around(page, "open item"));
+        assertTrue(page.contains("done item"), around(page, "done item"));
+        assertTrue(around(page, "open item").contains("\u2610"), around(page, "open item"));
+        assertTrue(around(page, "done item").contains("\u2611"), around(page, "done item"));
+        Path back = dir.resolve("tasks-roundtrip-back.md");
+        PdfToMarkdown.convert(pdf, back, PdfToDocx.Options.defaults());
+        String markdown = Files.readString(back, StandardCharsets.UTF_8);
+        assertTrue(markdown.contains("open item"), markdown);
+        assertTrue(markdown.contains("done item"), markdown);
+        assertFalse(markdown.contains("- [ ]") || markdown.contains("- [x]"), markdown);
+        assertFalse(markdown.chars().anyMatch(c -> c == 0x2610 || c == 0x2611), markdown);
+    }
+
+    private static String around(String s, String needle) {
+        int i = s.indexOf(needle);
+        return i < 0 ? s.substring(0, Math.min(1000, s.length()))
+                : s.substring(Math.max(0, i - 300), Math.min(s.length(), i + 100));
+    }
+
+    private static String unzip(Path zip, String suffix) throws IOException {
+        StringBuilder out = new StringBuilder();
+        try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(Files.newInputStream(zip))) {
+            java.util.zip.ZipEntry entry;
+            while ((entry = in.getNextEntry()) != null) {
+                if (entry.getName().endsWith(suffix)) {
+                    out.append(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+                }
+            }
+        }
+        return out.toString();
     }
 
     @Test

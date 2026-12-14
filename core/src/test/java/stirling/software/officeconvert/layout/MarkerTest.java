@@ -19,6 +19,13 @@ class MarkerTest {
     }
 
     @Test
+    void ballotGlyphsAreOrdinaryBullets() {
+        // Core marker parsing does not special-case task glyphs; ☐/☑ parse as bullets like any other.
+        assertTrue(Marker.parse("\u2610").isBullet());
+        assertTrue(Marker.parse("\u2611").isBullet());
+    }
+
+    @Test
     void parsesNumberedMarkers() {
         Marker m = Marker.parse("12.");
         assertEquals(Marker.Kind.DECIMAL, m.kind());
