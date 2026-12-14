@@ -306,12 +306,108 @@ class HtmlToPdfTest {
         Path out = dir.resolve("named.pdf");
         OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
         try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            // Unknown name: no @page rule, so it forms no group and stays on the tall page.
             assertEquals(3, doc.getNumberOfPages());
             assertEquals(595.3f, doc.getPage(0).getMediaBox().getWidth(), 1f);
             assertEquals(841.9f, doc.getPage(1).getMediaBox().getWidth(), 1f);
             assertEquals(419.5f, doc.getPage(2).getMediaBox().getWidth(), 1f);
             assertTrue(new PDFTextStripper().getText(doc).contains("Still small"));
         }
+    }
+
+    @Test
+    void aNamedPageEndsWithItsElement() throws IOException {
+        Path in = Files.writeString(dir.resolve("named-end.html"), "<style>@page{size:A4;margin:36pt}"
+                + "@page wide{size:A5 landscape;margin:36pt}.w{page:wide}"
+                + "@page tall{size:A5;margin:36pt}.t{page:tall}p{margin:0}</style>"
+                + "<p>Default first</p><div class=w><p>Wide outer</p>"
+                + "<div class=t><p>Tall inner</p></div><p>Wide again</p></div>"
+                + "Bare tail<p>Default again</p>", StandardCharsets.UTF_8);
+        Path out = dir.resolve("named-end.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(5, doc.getNumberOfPages());
+            float[][] sizes = {{595.3f, 841.9f}, {595.3f, 419.5f}, {419.5f, 595.3f}, {595.3f, 419.5f},
+                    {595.3f, 841.9f}};
+            String[] texts = {"Default first", "Wide outer", "Tall inner", "Wide again", "Bare tail"};
+            PDFTextStripper stripper = new PDFTextStripper();
+            for (int i = 0; i < sizes.length; i++) {
+                assertEquals(sizes[i][0], doc.getPage(i).getMediaBox().getWidth(), 1f, "page " + (i + 1));
+                assertEquals(sizes[i][1], doc.getPage(i).getMediaBox().getHeight(), 1f, "page " + (i + 1));
+                stripper.setStartPage(i + 1);
+                stripper.setEndPage(i + 1);
+                assertTrue(stripper.getText(doc).contains(texts[i]), "page " + (i + 1));
+            }
+        }
+    }
+
+    @Test
+    void anUnknownPageNameDoesNotForceANewPage() throws IOException {
+        // page:missing has no @page rule, so it forms no group: its content stays on the
+        // tall page it follows, and only the return to the unnamed page breaks
+        Path in = Files.writeString(dir.resolve("named-unknown.html"), "<style>@page{size:A5;margin:36pt}"
+                + "@page tall{size:A4;margin:36pt}.t{page:tall}p{margin:0}</style>"
+                + "<p>Small default</p><div class=t><p>Large tall</p></div>"
+                + "<div style=\"page:missing\"><p>Missing group</p></div><p>Plain after</p>",
+                StandardCharsets.UTF_8);
+        Path out = dir.resolve("named-unknown.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(3, doc.getNumberOfPages());
+            float[] widths = {419.5f, 595.3f, 419.5f};
+            String[] texts = {"Small default", "Missing group", "Plain after"};
+            PDFTextStripper stripper = new PDFTextStripper();
+            for (int i = 0; i < widths.length; i++) {
+                assertEquals(widths[i], doc.getPage(i).getMediaBox().getWidth(), 1f, "page " + (i + 1));
+                stripper.setStartPage(i + 1);
+                stripper.setEndPage(i + 1);
+                assertTrue(stripper.getText(doc).contains(texts[i]),
+                        "page " + (i + 1) + ": " + stripper.getText(doc));
+            }
+        }
+    }
+
+    @Test
+    void namedPagesWithoutPageRulesDoNotFormGroups() throws IOException {
+        Pdf p = convert("named-groups.html",
+                "<div style=\"page:b\">a</div><div style=\"page:b\">b</div><div>c</div>");
+        assertEquals(1, p.pages());
+        assertTrue(p.text().contains("a") && p.text().contains("b") && p.text().contains("c"), p.text());
+        Pdf nested = convert("named-nested.html",
+                "<div style=\"page:a\">a</div><div style=\"page:b\"><div style=\"page:a\">b</div></div>");
+        assertEquals(1, nested.pages());
+    }
+
+    @Test
+    void pageAutoInheritsTheEnclosingGroup() throws IOException {
+        Pdf p = convert("named-auto.html", "<style>@page a{size:A4}@page b{size:A5}</style>"
+                + "<html><body style=\"page:a\">"
+                + "<div style=\"page:a\">a</div><div style=\"page:auto\">b</div>"
+                + "<div style=\"page:b\">c</div></body></html>");
+        assertEquals(2, p.pages());
+    }
+
+    @Test
+    void pageNamesInsideAnInlineBlockDoNotStartGroups() throws IOException {
+        Pdf p = convert("named-inline-block.html", "<div style=\"display:inline-block\">"
+                + "<div style=\"page:a\">a</div><div style=\"page:b\">b</div></div>");
+        assertEquals(1, p.pages());
+    }
+
+    @Test
+    void aFloatsOwnPageNameDoesNotStartAGroup() throws IOException {
+        Pdf p = convert("named-float.html",
+                "<div style=\"page:a;float:left\">a</div><div style=\"page:b\">b</div>");
+        assertEquals(1, p.pages());
+        assertTrue(p.text().contains("a") && p.text().contains("b"), p.text());
+    }
+
+    @Test
+    void pageNamesInsideAnOrthogonalSubtreeDoNotFragmentIt() throws IOException {
+        Pdf p = convert("named-orthogonal.html", "<html style=\"writing-mode:vertical-rl\"><body>"
+                + "<div style=\"writing-mode:horizontal-tb\">"
+                + "<div style=\"page:a\">a</div><div style=\"page:b\">b</div></div></body></html>");
+        assertEquals(1, p.pages());
     }
 
     @Test
