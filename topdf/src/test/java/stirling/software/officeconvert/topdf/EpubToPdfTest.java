@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -510,9 +511,158 @@ class EpubToPdfTest {
         assertEquals("#epub-c1{color:red}\n", EpubBook.scoped("body{color:red}", 1, 0));
         assertEquals("#epub-c1 p, #epub-c1.x{a:b}\n", EpubBook.scoped("p, body.x{a:b}", 1, 0));
         assertEquals("@media print{#epub-c1 h1{a:b}\n}\n", EpubBook.scoped("@media print{h1{a:b}}", 1, 0));
-        assertEquals("", EpubBook.scoped("@page{margin:0}", 1, 0));
+        assertEquals("@page{margin:0}\n", EpubBook.scoped("@page{margin:0}", 1, 0));
         assertEquals("#epub-c2 #epub-c2-intro p{a:b}\n", EpubBook.scoped("#intro p{a:b}", 2, 0));
         assertEquals("#epub-c1 p{a:b}\n", EpubBook.scoped("/* note */p{a:b}/* open", 1, 0));
+        assertEquals("#epub-c3{--ink:red}\n", EpubBook.scoped(":root{--ink:red}", 3, 0));
+        assertEquals("#epub-c2 p{a:b}\n", EpubBook.scoped(":scope p{a:b}", 2, 0));
+        assertEquals("@layer base{#epub-c1 p{display:none}\n}\n", EpubBook.scoped("@layer base{p{display:none}}", 1, 0));
+        assertEquals("@container sidebar (min-width: 400px){#epub-c1 p{a:b}\n}\n",
+                EpubBook.scoped("@container sidebar (min-width: 400px){p{a:b}}", 1, 0));
+        assertEquals("@keyframes pulse{from{opacity:0}to{opacity:1}}\n",
+                EpubBook.scoped("@keyframes pulse{from{opacity:0}to{opacity:1}}", 1, 0));
+        assertEquals("#epub-c3 :is(h1, h2){color:red}\n", EpubBook.scoped(":is(h1, h2){color:red}", 3, 0));
+        assertEquals("#epub-c3 :not(a, b){color:red}\n", EpubBook.scoped(":not(a, b){color:red}", 3, 0));
+        assertEquals("#epub-c3 a[href=\"x,y\"]{color:red}\n", EpubBook.scoped("a[href=\"x,y\"]{color:red}", 3, 0));
+        assertEquals("#epub-c3 a[href=\"#frag\"]{color:red}\n", EpubBook.scoped("a[href=\"#frag\"]{color:red}", 3, 0));
+        assertEquals("#epub-c3 a[href='#frag']{color:red}\n", EpubBook.scoped("a[href='#frag']{color:red}", 3, 0));
+    }
+
+    @Test
+    void pageRulesInEmbeddedStylesSetThePaper() throws IOException {
+        byte[] chapter = utf8(chapter("<style>@page{size:200pt 200pt;margin:0}</style>",
+                "<p>Small paper text</p>"));
+        Path out = dir.resolve("page-style.pdf");
+        OfficeToPdf.convert(epub("page-style.epub", single(chapter, "x", Map.of(), "")), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(200f, doc.getPage(0).getMediaBox().getWidth(), 0.5f);
+            assertEquals(200f, doc.getPage(0).getMediaBox().getHeight(), 0.5f);
+            assertTrue(new PDFTextStripper().getText(doc).contains("Small paper text"));
+        }
+    }
+
+    @Test
+    void pageRulesInASheetLinkedByOneChapterSetThePaper() throws IOException {
+        Map<String, byte[]> e = book();
+        e.put("OEBPS/styles/page.css", utf8("@page{size:200pt 200pt;margin:0}"));
+        e.put("OEBPS/text/one.xhtml", utf8(chapter("<link rel=\"stylesheet\" href=\"../styles/book.css\"/>"
+                + "<link rel=\"stylesheet\" href=\"../styles/page.css\"/>",
+                "<h1 id=\"start\">Chapter One</h1><p>First chapter on small paper.</p>")));
+        Path out = dir.resolve("page-sheet.pdf");
+        OfficeToPdf.convert(epub("page-sheet.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            assertEquals(200f, doc.getPage(1).getMediaBox().getWidth(), 0.5f);
+            assertEquals(200f, doc.getPage(1).getMediaBox().getHeight(), 0.5f);
+        }
+    }
+
+    @Test
+    void bookPageRulesWinOverAChapterStylePageRule() throws IOException {
+        Map<String, byte[]> e = book();
+        e.put("OEBPS/styles/book.css", utf8(".secret { display: none } @page { size: 400pt 500pt; margin: 36pt }"));
+        e.put("OEBPS/text/one.xhtml", utf8(chapter("<link rel=\"stylesheet\" href=\"../styles/book.css\"/>"
+                + "<style>@page { size: 200pt 200pt; margin: 90pt }</style>",
+                "<h1 id=\"start\">Chapter One</h1><p>First chapter opening line.</p>")));
+        Path out = dir.resolve("book-page-wins.pdf");
+        OfficeToPdf.convert(epub("book-page-wins.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            boolean one = false;
+            boolean two = false;
+            for (int i = 0; i < doc.getNumberOfPages(); i++) {
+                String text = pageText(doc, i + 1);
+                if (text.contains("Chapter One") || text.contains("Chapter Two")) {
+                    one |= text.contains("Chapter One");
+                    two |= text.contains("Chapter Two");
+                    assertEquals(400f, doc.getPage(i).getMediaBox().getWidth(), 0.5f);
+                    assertEquals(500f, doc.getPage(i).getMediaBox().getHeight(), 0.5f);
+                    float x = firstX(doc, i);
+                    assertTrue(x >= 35 && x < 60, "page " + (i + 1) + " left " + x);
+                }
+            }
+            assertTrue(one && two, one + " " + two);
+        }
+    }
+
+    @Test
+    void sharedSheetPageRulesAreCollectedVerbatim() throws IOException {
+        StringBuilder out = new StringBuilder();
+        EpubBook.pageRules("p{color:red} /* x */ @page{margin:36pt} @media print{@page{size:400pt 500pt}}"
+                + " @page wide{size:600pt 300pt}", out, 0);
+        assertEquals("@page{margin:36pt}\n@media print{@page{size:400pt 500pt}\n}\n@page wide{size:600pt 300pt}\n",
+                out.toString());
+    }
+
+    @Test
+    void aLinkedSheetAfterAnEmbeddedStyleWinsOverIt() throws IOException {
+        Map<String, byte[]> e = book();
+        e.put("OEBPS/text/one.xhtml", utf8(chapter("<style>.secret{display:block}</style>"
+                + "<link rel=\"stylesheet\" href=\"../styles/book.css\"/>",
+                "<h1>Order Chapter</h1><p class=\"secret\">ORDERSECRET should be hidden by the later sheet</p>"
+                        + "<p>Rest of the order chapter.</p>")));
+        Path out = dir.resolve("cascade-order.pdf");
+        OfficeToPdf.convert(epub("cascade-order.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertFalse(text.contains("ORDERSECRET"), text);
+            assertTrue(text.contains("Rest of the order chapter"), text);
+        }
+    }
+
+    @Test
+    void importedSheetsAreInlinedWithTheSheetThatImportsThem() throws IOException {
+        Map<String, byte[]> e = book();
+        e.put("OEBPS/text/one.xhtml", utf8(chapter("<link rel=\"stylesheet\" href=\"../styles/main.css\"/>",
+                "<h1>Import Chapter</h1><p class=\"secret\">IMPORTSECRET should be hidden by the imported sheet</p>"
+                        + "<p>Visible import chapter text.</p>")));
+        e.put("OEBPS/styles/main.css", utf8("@import \"imported.css\";"));
+        e.put("OEBPS/styles/imported.css", utf8(".secret{display:none}"));
+        Path out = dir.resolve("imported.pdf");
+        OfficeToPdf.convert(epub("imported.epub", e), out,
+                OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertFalse(text.contains("IMPORTSECRET"), text);
+            assertTrue(text.contains("Visible import chapter text"), text);
+        }
+    }
+
+    @Test
+    void importedSheetMediaConditionsArePreserved() throws IOException {
+        HtmlAssets files = name -> "OEBPS/styles/imported.css".equals(name) ? utf8(".secret{display:none}") : null;
+        assertEquals("@media print{.secret{display:none}}\n",
+                EpubBook.expandImports("@import \"imported.css\" print;", "OEBPS/styles/main.css", files, Set.of(), 0));
+        assertEquals("@media (min-width: 400px){.secret{display:none}}\n",
+                EpubBook.expandImports("@import url(imported.css) (min-width: 400px);", "OEBPS/styles/main.css", files,
+                        Set.of(), 0));
+        assertEquals(".secret{display:none}",
+                EpubBook.expandImports("@import \"imported.css\";", "OEBPS/styles/main.css", files, Set.of(), 0));
+        assertEquals("", EpubBook.expandImports("@import \"imported.css\";@import \"imported.css\";",
+                "OEBPS/styles/main.css", name -> null, Set.of(), 0));
+    }
+
+    @Test
+    void synthCssScopingFixtureConvertsAsDocumented() throws IOException {
+        Path in = dir.resolve("input.epub");
+        try (var resource = EpubToPdfTest.class.getResourceAsStream("/synth/epub-css-scoping/input.epub")) {
+            assertTrue(resource != null, "synth input.epub missing");
+            Files.copy(resource, in);
+        }
+        Path out = dir.resolve("fixture.pdf");
+        OfficeToPdf.convert(in, out, OfficeToPdf.Options.defaults().timeout(Duration.ofMinutes(2)));
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            String text = new PDFTextStripper().getText(doc);
+            assertFalse(text.contains("ORDERSECRET"), text);
+            assertFalse(text.contains("IMPORTSECRET"), text);
+            assertFalse(text.contains("LAYERSECRET"), text);
+            assertFalse(text.contains("ROOTSECRET"), text);
+            assertTrue(text.contains("Visible scoping chapter one text"), text);
+            assertTrue(text.contains("Visible scoping chapter two text"), text);
+            assertTrue(text.contains("Ghost visible in chapter two"), text);
+        }
     }
 
     @Test
