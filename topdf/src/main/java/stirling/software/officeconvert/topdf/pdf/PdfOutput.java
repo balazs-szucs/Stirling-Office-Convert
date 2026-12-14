@@ -394,13 +394,43 @@ public final class PdfOutput implements Closeable {
         pdi.setCreator(CREATOR);
         pdi.setProducer(CREATOR);
         String now = DateConverter.toString(stamped == null ? Calendar.getInstance() : GregorianCalendar.from(stamped));
-        pdi.getCOSObject().setString(COSName.CREATION_DATE, now);
-        pdi.getCOSObject().setString(COSName.MOD_DATE, now);
+        String created = pdfDate(info.created());
+        String modified = pdfDate(info.modified());
+        pdi.getCOSObject().setString(COSName.CREATION_DATE, created != null ? created : now);
+        pdi.getCOSObject().setString(COSName.MOD_DATE, modified != null ? modified : now);
         if (idSeed != null) {
             fixId(now);
         }
         if (info.language() != null) {
             document.getDocumentCatalog().setLanguage(info.language());
         }
+    }
+
+    /** Convert a W3C date string from office core properties to a PDF date, preserving the instant and its zone offset. */
+    static String pdfDate(String w3c) {
+        if (w3c == null || w3c.isBlank() || w3c.length() > 64) {
+            return null;
+        }
+        String text = w3c.strip();
+        java.time.ZonedDateTime zoned;
+        try {
+            zoned = java.time.OffsetDateTime.parse(text).toZonedDateTime();
+        } catch (java.time.format.DateTimeParseException e) {
+            try {
+                zoned = java.time.LocalDateTime.parse(text).atZone(java.time.ZoneOffset.UTC);
+            } catch (java.time.format.DateTimeParseException e2) {
+                try {
+                    zoned = java.time.LocalDate.parse(text).atStartOfDay(java.time.ZoneOffset.UTC);
+                } catch (java.time.format.DateTimeParseException e3) {
+                    return null;
+                }
+            }
+        }
+        if (zoned.getYear() < 1900 || zoned.getYear() > 9999) {
+            return null;
+        }
+        Calendar cal = GregorianCalendar.from(zoned);
+        cal.set(Calendar.MILLISECOND, 0);
+        return DateConverter.toString(cal);
     }
 }
