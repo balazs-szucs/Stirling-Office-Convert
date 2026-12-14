@@ -365,6 +365,7 @@ final class GlyphCollector extends PDFStreamEngine {
             startPage(page);
             positions.page(page);
             runner.processPage(page);
+            flushUnclosedActual();
             hiddenContent.reset();
             annotationSeq = seq;
             Annotations.show(this, page, layers);
@@ -375,6 +376,7 @@ final class GlyphCollector extends PDFStreamEngine {
                 throw e;
             }
             BrokenOperators.brokenStream(e);
+            flushUnclosedActual();
             endPage(page);
         }
     }
@@ -483,12 +485,37 @@ final class GlyphCollector extends PDFStreamEngine {
 
     private static final float GLYPH_MIDDLE = 0.3f;
 
+    /**
+     * Applies an {@code /ActualText} span the stream ended inside (no EMC ever
+     * closed it) to everything it covers, as MuPDF does. Runs before annotation
+     * appearances are shown, so the covered range is page content only. The
+     * baseline-uniformity guard in {@link #merge} does not apply here: with no
+     * EMC the span runs to the end of the stream by definition, so following
+     * lines are inside it, not after it. The forced merge is limited to spans
+     * of similar size in {@link #merge}: a short replacement must not swallow
+     * a whole page of drawn text that follows it.
+     */
+    private void flushUnclosedActual() {
+        Span span = outerActual;
+        if (span == null) {
+            return;
+        }
+        outerActual = null;
+        actualDepth = 0;
+        spans.clear();
+        actualText(span, true);
+    }
+
     private void actualText(Span s) {
+        actualText(s, false);
+    }
+
+    private void actualText(Span s, boolean force) {
         if (s.start < 0 || s.start >= current.size()) {
             return;
         }
         List<RawGlyph> span = current.subList(s.start, current.size());
-        if (s.partlyHidden || !merge(s, span)) {
+        if (s.partlyHidden || !merge(s, span, force)) {
             span.removeIf(r -> r.glyph().text == HIDDEN);
         }
     }
@@ -499,7 +526,7 @@ final class GlyphCollector extends PDFStreamEngine {
         }
     }
 
-    private boolean merge(Span s, List<RawGlyph> span) {
+    private boolean merge(Span s, List<RawGlyph> span, boolean force) {
         String text = clean(s.actual);
         if (text == null || text.isBlank()) {
             return false;
@@ -518,7 +545,7 @@ final class GlyphCollector extends PDFStreamEngine {
         for (RawGlyph r : span) {
             Glyph g = r.glyph();
             if (r.direction() != main.direction() || r.invisible() != main.invisible()
-                    || Math.abs(g.baseline - m.baseline) > 0.9f * Math.max(g.size, m.size)) {
+                    || !force && Math.abs(g.baseline - m.baseline) > 0.9f * Math.max(g.size, m.size)) {
                 return false;
             }
             if (g.text == HIDDEN) {
@@ -528,6 +555,12 @@ final class GlyphCollector extends PDFStreamEngine {
             }
             lo = Math.min(lo, g.x);
             hi = Math.max(hi, g.right());
+        }
+        if (force && drawn.codePointCount(0, drawn.length())
+                > 2 * text.codePointCount(0, text.length())) {
+            // The replacement is far shorter than everything it would cover:
+            // keep the drawn text instead of replacing the rest of the page.
+            return false;
         }
         if (joiners(text)) {
             hi = lo + 0.01f;
@@ -546,6 +579,14 @@ final class GlyphCollector extends PDFStreamEngine {
 
     private void endPage(PDPage page) throws IOException {
         inPage = false;
+        if (outerActual != null) {
+            // Backstop for the processPage flush (which runs before annotation
+            // appearances append glyphs): apply the span guarded, never forced.
+            actualText(outerActual);
+            outerActual = null;
+            actualDepth = 0;
+            spans.clear();
+        }
         List<RawGlyph> glyphs = current;
         glyphs.removeIf(r -> r.glyph().text == HIDDEN);
         revealClipText(glyphs);
