@@ -115,6 +115,12 @@ class ArgsTest {
     }
 
     @Test
+    void ccittJbig2IsOptInOffByDefault() throws Usage {
+        assertFalse(Args.parse(new String[] {"in.pdf"}).ccittJbig2());
+        assertTrue(Args.parse(new String[] {"in.pdf", "--ccitt-jbig2"}).ccittJbig2());
+    }
+
+    @Test
     void pagesAndPicturesAreRead() throws Usage {
         Args a = Args.parse(new String[] {"in.pdf", "--pages", "2-", "--pictures", " LossLess "});
         assertEquals(2, a.first());

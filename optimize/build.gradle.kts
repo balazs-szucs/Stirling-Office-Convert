@@ -6,6 +6,7 @@ plugins {
 dependencies {
     api(libs.pdfbox)
     implementation(project(":core"))
+    implementation(project(":lineart"))
     implementation(libs.brotli.dec)
 
     testImplementation(testFixtures(project(":core")))

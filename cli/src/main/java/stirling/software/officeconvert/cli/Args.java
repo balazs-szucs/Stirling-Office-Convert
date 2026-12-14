@@ -53,7 +53,8 @@ record Args(
         PdfOptimizer.Images images,
         boolean grayscale,
         boolean quiet,
-        boolean overwrite) {
+        boolean overwrite,
+        boolean ccittJbig2) {
 
     static final float DEFAULT_IMAGE_QUALITY = 0.75f;
 
@@ -98,6 +99,7 @@ record Args(
         Integer imageDpi = null;
         Float imageQuality = null;
         boolean grayscale = false;
+        boolean ccittJbig2 = false;
         boolean attachFiles = false;
         OfficeToPdf.MailAttachments attachLimits = OfficeToPdf.MailAttachments.defaults();
         for (int i = 0; i < args.length; i++) {
@@ -171,6 +173,7 @@ record Args(
                 case "--image-dpi" -> imageDpi = imageDpi(value(args, ++i, a));
                 case "--image-quality" -> imageQuality = imageQuality(value(args, ++i, a));
                 case "--grayscale" -> grayscale = true;
+                case "--ccitt-jbig2" -> ccittJbig2 = true;
                 case "--pictures" -> pictures = pictures(value(args, ++i, a));
                 case "--no-chapters" -> ebook = ebook.chapters(false);
                 case "--device" -> ebook = ebook.device(device(value(args, ++i, a)));
@@ -225,7 +228,8 @@ record Args(
         office = office.fonts(fonts).password(password);
         return new Args(List.copyOf(inputs), List.copyOf(urls), output, format, formatGiven, first, last, pagesGiven, tables,
                 pictureFallback, dpi, password, pictures, sheets, tableFilter, ebook, office, fonts, web, localFiles, Set.copyOf(rewrites),
-                pdfaLevel, lineArt, lineArtTuned, effort, keepPrivateData, images, grayscale, quiet, overwrite);
+                pdfaLevel, lineArt, lineArtTuned, effort, keepPrivateData, images, grayscale, quiet, overwrite,
+                ccittJbig2);
     }
 
     static int[] pages(String s) throws Usage {

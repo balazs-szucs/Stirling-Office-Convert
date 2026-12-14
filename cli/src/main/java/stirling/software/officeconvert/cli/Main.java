@@ -122,9 +122,9 @@ public final class Main {
             throw new Usage("--threshold, --edge-level, --window, --sauvola-k, --codec and --ink-colour go with --line-art");
         }
         Mode mode = mode(a.rewrites());
-        if ((a.effort() != null || a.keepPrivateData() || a.images() != null || a.grayscale())
+        if ((a.effort() != null || a.keepPrivateData() || a.images() != null || a.grayscale() || a.ccittJbig2())
                 && mode != Mode.OPTIMIZE) {
-            throw new Usage("--effort, --keep-private-data, --image-dpi and --grayscale go with --optimize");
+            throw new Usage("--effort, --keep-private-data, --image-dpi, --grayscale and --ccitt-jbig2 go with --optimize");
         }
         if (mode.rewritesPdf() && (anyOffice || a.asksForOfficeFormat() || a.pagesGiven())) {
             throw new Usage(mode.flag() + " " + mode.purpose() + "; give it PDF input without --pages or --format");
@@ -271,7 +271,8 @@ public final class Main {
             case OPTIMIZE -> {
                 PdfOptimizer.Options shrink = PdfOptimizer.Options.defaults().password(a.password())
                         .timeout(office.timeout()).effort(a.effort() == null ? PdfOptimizer.Effort.DEFAULT : a.effort())
-                        .keepPrivateData(a.keepPrivateData()).images(a.images()).grayscale(a.grayscale());
+                        .keepPrivateData(a.keepPrivateData()).images(a.images()).grayscale(a.grayscale())
+                        .ccittJbig2(a.ccittJbig2());
                 yield (in, target) -> optimizeNotes(PdfOptimizer.optimize(in, target, shrink));
             }
             case CONVERT -> (in, target) -> {
@@ -546,7 +547,7 @@ public final class Main {
                         + " [--edge-level 1|2|3] [--window px] [--sauvola-k 0-1] [--codec smallest|jbig2|g4|flate] [--ink-colour]"
                         + " [--password p] [--timeout s] [--overwrite] [-q]"
                         + System.lineSeparator()
-                        + "       office-convert <in.pdf|dir>... --optimize [--effort fast|default|max] [--keep-private-data]"
+                        + "       office-convert <in.pdf|dir>... --optimize [--effort fast|default|max] [--keep-private-data] [--ccitt-jbig2]"
                         + " [--image-dpi n [--image-quality 0-1]] [--grayscale] [-o out.pdf|dir] [--password p] [--timeout s] [--overwrite] [-q]"
                         + System.lineSeparator()
                         + "Word, PowerPoint and Excel files (.docx .docm .dotx .dotm .pptx .pptm .ppsx .ppsm .potx .potm"
@@ -597,7 +598,8 @@ public final class Main {
                         + " applications' private data goes too unless --keep-private-data. An output that would not be"
                         + " smaller is normally a copy of the input; repaired PDFs may be larger. A copied input retains its private data."
                         + " Supported encrypted PDFs keep their encryption and permissions; use --password when required."
-                        + " --image-dpi makes it lossy: each image is resampled to that resolution at the size it is"
+                        + " --ccitt-jbig2 also transcodes faithful CCITT Group 4 images to JBIG2 when that is smaller"
+                        + " (pixels unchanged; PDF 1.4 or later only; off by default). --image-dpi makes it lossy: each image is resampled to that resolution at the size it is"
                         + " drawn and photographs are re-encoded as JPEG at --image-quality (default 0.75), or as JPEG"
                         + " 2000 when the photograph was JPEG 2000 and that is smaller at no lower quality. --grayscale"
                         + " converts text, graphics, shadings and images to gray. Signed and encrypted PDFs keep their"

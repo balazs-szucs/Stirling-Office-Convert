@@ -32,6 +32,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 
 import stirling.software.officeconvert.extract.BrotliBudget;
 import stirling.software.officeconvert.extract.PdfFiles;
+import stirling.software.officeconvert.lineart.LineArt;
 
 final class Rewrite {
 
@@ -132,8 +133,13 @@ final class Rewrite {
             if (index.kind(root) != Index.DICT) {
                 throw new IOException("The PDF has no document catalog");
             }
-            if ((options.images() != null || options.grayscale()) && encryption == null) {
-                r.lossy(doc, order, warnings);
+            if (encryption == null) {
+                if (options.ccittJbig2() && options.effort() != PdfOptimizer.Effort.FAST) {
+                    r.transcodeCcitt(doc);
+                }
+                if (options.images() != null || options.grayscale()) {
+                    r.lossy(doc, order, warnings);
+                }
             } else if (options.images() != null || options.grayscale()) {
                 warnings.add("The PDF is encrypted, so its images and colours were kept as they are");
             }
@@ -264,6 +270,25 @@ final class Rewrite {
             }
         }
         return recovered;
+    }
+
+    // Lossless: faithful CCITT Group 4 images become JBIG2 only when smaller and pixel-identical
+    private void transcodeCcitt(PDDocument doc) {
+        try {
+            for (COSStream stream : LineArt.transcodeCcittG4ToJbig2(doc)) {
+                int id = stream.getKey() == null ? -1 : index.find(stream.getKey());
+                if (id >= 0) {
+                    source.inject(stream.getKey(), stream);
+                    recorder.record(id, stream, null);
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            try {
+                PdfFiles.stopIfInterrupted();
+            } catch (IOException stopped) {
+                throw new java.io.UncheckedIOException(stopped);
+            }
+        }
     }
 
     private void lossy(PDDocument doc, List<COSObjectKey> order, List<String> warnings) throws IOException {

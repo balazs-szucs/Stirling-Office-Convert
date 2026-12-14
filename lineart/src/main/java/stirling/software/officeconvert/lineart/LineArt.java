@@ -251,6 +251,24 @@ public final class LineArt {
         }));
     }
 
+    /**
+     * Transcodes faithful CCITT Group 4 images to JBIG2 where the JBIG2 stream
+     * is smaller. Pixels are never altered: an image whose Group 4 decode is
+     * not provably faithful, or whose JBIG2 encoding does not decode back to
+     * the identical pixels, is left as it is. Other images are untouched.
+     * Documents below PDF 1.4 (the first version with JBIG2Decode) are left
+     * entirely as they are. Callers opt in explicitly; nothing calls this by
+     * default except through an explicit option.
+     *
+     * @return the image streams that were rewritten
+     */
+    public static List<COSStream> transcodeCcittG4ToJbig2(PDDocument document) throws IOException {
+        Objects.requireNonNull(document, "document");
+        PdfFiles.checkOpen(document);
+        PdfFiles.stopIfInterrupted();
+        return CcittJbig2.transcodeDocument(document);
+    }
+
     public static Result convert(PDDocument document, Options options) throws IOException {
         Objects.requireNonNull(document, "document");
         Objects.requireNonNull(options, "options");
@@ -377,6 +395,28 @@ public final class LineArt {
         PDColorSpace colourSpace = image.getColorSpace();
         boolean alreadyBilevel = image.getBitsPerComponent() == 1 && colourSpace.getNumberOfComponents() == 1
                 && options.method() != Method.EDGES;
+        if (image.getBitsPerComponent() == 1 && colourSpace.getNumberOfComponents() == 1
+                && (options.codec() == Codec.JBIG2 || options.codec() == Codec.SMALLEST)) {
+            CcittJbig2.Attempt attempt;
+            try {
+                attempt = CcittJbig2.transcode(image, f.resources());
+            } catch (IOException | RuntimeException e) {
+                rethrowCancelled(e);
+                warnings.add("Page " + f.page()
+                        + ": a CCITT Group 4 image could not be decoded faithfully and was left as it was ("
+                        + e.getMessage() + ")");
+                return null;
+            }
+            if (attempt.outcome() == CcittJbig2.Outcome.DONE) {
+                rewrite(stream, attempt.encoded(), colour(attempt.bitmap(), colourSpace, options.inkColour()), null);
+                return attempt.encoded();
+            }
+            if (attempt.outcome() == CcittJbig2.Outcome.UNFAITHFUL) {
+                warnings.add("Page " + f.page()
+                        + ": a CCITT Group 4 image could not be decoded faithfully and was left as it was");
+                return null;
+            }
+        }
         COSStream soft = stream.getDictionaryObject(COSName.SMASK) instanceof COSStream s ? s : null;
         boolean matte = soft != null && soft.getDictionaryObject(COSName.MATTE) != null;
         long budget = bandBudget();
@@ -512,7 +552,7 @@ public final class LineArt {
         return decode;
     }
 
-    private static void rewrite(COSStream stream, Codecs.Encoded encoded, COSBase colourSpace, COSArray decode)
+    static void rewrite(COSStream stream, Codecs.Encoded encoded, COSBase colourSpace, COSArray decode)
             throws IOException {
         for (COSName key : STALE) {
             stream.removeItem(key);

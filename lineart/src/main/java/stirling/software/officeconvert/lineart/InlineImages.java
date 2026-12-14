@@ -173,8 +173,16 @@ final class InlineImages {
         DecodeResult result = null;
         for (int i = 0; i < filters.size(); i++) {
             Capped out = new Capped(limit);
-            result = FilterFactory.INSTANCE.getFilter(filters.get(i)).decode(new ByteArrayInputStream(data), out,
-                    given, i);
+            // PDFBox pads truncated Group 4 data with zero rows; a decoder that
+            // runs into end-of-input before finishing its rows is not faithful
+            CcittJbig2.Tracker tracker = CcittJbig2.isCcitt(filters.get(i))
+                    && CcittJbig2.inlineParms(given, i).getInt(COSName.K, 0) == -1 ? new CcittJbig2.Tracker() : null;
+            InputStream source = tracker == null ? new ByteArrayInputStream(data)
+                    : tracker.input(new ByteArrayInputStream(data));
+            result = FilterFactory.INSTANCE.getFilter(filters.get(i)).decode(source, out, given, i);
+            if (tracker != null && tracker.eofReached()) {
+                throw new IOException("The inline CCITT image data ends before its last row");
+            }
             data = out.toByteArray();
         }
         if (result != null) {
@@ -190,16 +198,47 @@ final class InlineImages {
             Map<LineArt.Codec, Integer> codecs, long[] totals) throws IOException {
         boolean alreadyBilevel = image.getBitsPerComponent() == 1 && image.getColorSpace().getNumberOfComponents() == 1
                 && options.method() != LineArt.Method.EDGES;
-        Bitmap bitmap = Binarizer.binarize(image.getImage(), options);
-        Codecs.Encoded encoded = switch (options.codec()) {
-            case FLATE -> Codecs.flate(bitmap);
-            case JBIG2, CCITT_G4 -> Codecs.g4(bitmap);
-            case SMALLEST -> {
-                Codecs.Encoded g4 = Codecs.g4(bitmap);
-                Codecs.Encoded flate = Codecs.flate(bitmap);
-                yield flate.data().length < g4.data().length ? flate : g4;
+        Bitmap bitmap = null;
+        Codecs.Encoded encoded = null;
+        if (image.getBitsPerComponent() == 1 && image.getColorSpace().getNumberOfComponents() == 1
+                && (options.codec() == LineArt.Codec.JBIG2 || options.codec() == LineArt.Codec.SMALLEST)) {
+            CcittJbig2.Outcome gates;
+            long decodedBytes;
+            try {
+                decodedBytes = image.getData() == null ? -1 : image.getData().length;
+            } catch (RuntimeException e) {
+                decodedBytes = -1;
             }
-        };
+            gates = CcittJbig2.inlineGates(spot.parameters(), image.getWidth(), image.getHeight(), decodedBytes);
+            if (gates == CcittJbig2.Outcome.UNFAITHFUL) {
+                return null;
+            }
+            if (gates == CcittJbig2.Outcome.DONE) {
+                try {
+                    Bitmap exact = CcittJbig2.exact(image.getImage());
+                    Codecs.Encoded jb = CcittJbig2.verifiedJbig2(exact);
+                    if (jb != null && jb.data().length < spot.data().length && !CcittJbig2.containsMarker(jb.data())) {
+                        bitmap = exact;
+                        encoded = jb;
+                    }
+                } catch (IOException | RuntimeException e) {
+                    LineArt.rethrowCancelled(e);
+                    return null;
+                }
+            }
+        }
+        if (encoded == null) {
+            bitmap = Binarizer.binarize(image.getImage(), options);
+            encoded = switch (options.codec()) {
+                case FLATE -> Codecs.flate(bitmap);
+                case JBIG2, CCITT_G4 -> Codecs.g4(bitmap);
+                case SMALLEST -> {
+                    Codecs.Encoded g4 = Codecs.g4(bitmap);
+                    Codecs.Encoded flate = Codecs.flate(bitmap);
+                    yield flate.data().length < g4.data().length ? flate : g4;
+                }
+            };
+        }
         if (alreadyBilevel && encoded.data().length >= spot.data().length) {
             return null;
         }

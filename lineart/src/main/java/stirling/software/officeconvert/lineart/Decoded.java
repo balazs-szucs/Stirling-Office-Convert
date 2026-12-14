@@ -58,8 +58,19 @@ final class Decoded {
         return need > (Long.MAX_VALUE >> 3) ? Long.MAX_VALUE : 4 * need + (1 << 20);
     }
 
+    /** Observes one decode stage without changing it; both methods may return their argument unchanged. */
+    interface StageHook {
+        InputStream wrapInput(int index, InputStream in);
+
+        OutputStream wrapOutput(int index, OutputStream out);
+    }
+
     static InputStream open(COSStream stream, List<COSName> names, long need) throws IOException {
-        return open(stream, names, need, limit(need));
+        return open(stream, names, need, limit(need), null);
+    }
+
+    static InputStream open(COSStream stream, List<COSName> names, long need, StageHook hook) throws IOException {
+        return open(stream, names, need, limit(need), hook);
     }
 
     static void check(PDImageXObject image) throws IOException {
@@ -76,7 +87,7 @@ final class Decoded {
         if (streaming == names.size()) {
             drain(open(stream, names, need));
         } else if (streaming > 0) {
-            drain(open(stream, names.subList(0, streaming), need, stageLimit(need)));
+            drain(open(stream, names.subList(0, streaming), need, stageLimit(need), null));
         }
     }
 
@@ -89,7 +100,7 @@ final class Decoded {
         }
     }
 
-    private static InputStream open(COSStream stream, List<COSName> names, long need, long limit)
+    private static InputStream open(COSStream stream, List<COSName> names, long need, long limit, StageHook hook)
             throws IOException {
         List<Filter> filters = new ArrayList<>();
         List<COSName> kept = new ArrayList<>();
@@ -122,9 +133,11 @@ final class Decoded {
                 InputStream from = in;
                 int index = i;
                 writers.add(Thread.ofVirtual().start(() -> {
-                    try (from; OutputStream to = new Capped(out, cap)) {
+                    try (from; OutputStream capped = new Capped(out, cap)) {
+                        OutputStream to = hook == null ? capped : hook.wrapOutput(index, capped);
                         try {
-                            InputStream input = jbig2 ? checkedJbig2(from, stream, index, need, bitmap) : from;
+                            InputStream raw = jbig2 ? checkedJbig2(from, stream, index, need, bitmap) : from;
+                            InputStream input = hook == null ? raw : hook.wrapInput(index, raw);
                             filter.decode(input, to, stream, index);
                         } catch (Throwable e) {
                             if (!pipe.closed) {
