@@ -10,10 +10,18 @@ import java.awt.image.WritableRaster;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,6 +47,7 @@ import org.apache.pdfbox.contentstream.operator.state.Save;
 import org.apache.pdfbox.contentstream.operator.state.SetMatrix;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSBoolean;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSName;
@@ -52,9 +61,14 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
+import org.apache.pdfbox.pdmodel.graphics.color.PDCalGray;
+import org.apache.pdfbox.pdmodel.graphics.color.PDCalRGB;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceN;
+import org.apache.pdfbox.pdmodel.graphics.color.PDICCBased;
 import org.apache.pdfbox.pdmodel.graphics.color.PDIndexed;
+import org.apache.pdfbox.pdmodel.graphics.color.PDLab;
+import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
 import org.apache.pdfbox.pdmodel.graphics.color.PDSeparation;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
@@ -115,9 +129,17 @@ final class Downsample {
 
     private final List<COSStream> masks = new ArrayList<>();
 
-    private final Map<COSStream, Double> waitingForProfile = new LinkedHashMap<>();
+    private final Map<COSStream, Encoded> waitingForProfile = new LinkedHashMap<>();
 
     private final Map<COSStream, Map<String, COSObject>> resampledMasks = new HashMap<>();
+
+    private final Map<String, Prepared> preparedByContent = new HashMap<>();
+
+    private final Map<String, BufferedImage> decodedByContent = new LinkedHashMap<>(16, 0.75f, true);
+
+    private long decodedPixelsCached;
+
+    private long preparedBytesCached;
 
     private COSArray srgb;
 
@@ -135,8 +157,9 @@ final class Downsample {
         Downsample run = new Downsample(settings, gray, fresh, BrotliBudget.of(doc));
         Map<COSObjectKey, Double> needed = new LinkedHashMap<>();
         Map<COSObjectKey, COSStream> streams = new HashMap<>();
+        Placements placements = null;
         if (settings != null) {
-            Placements placements = placements(doc);
+            placements = placements(doc);
             needed.putAll(placements.needed);
             streams.putAll(placements.streams);
         }
@@ -151,8 +174,8 @@ final class Downsample {
             failed += run.tryRewrite(streams.get(e.getKey()), e.getValue(), changed);
         }
         if (run.srgb != null) {
-            for (Map.Entry<COSStream, Double> e : run.waitingForProfile.entrySet()) {
-                failed += run.tryRewrite(e.getKey(), e.getValue(), changed);
+            for (Map.Entry<COSStream, Encoded> e : run.waitingForProfile.entrySet()) {
+                failed += run.tryApplyDeferred(e.getKey(), e.getValue(), changed);
             }
         }
         changed.addAll(run.masks);
@@ -164,6 +187,24 @@ final class Downsample {
         try {
             if (rewrite(stream, inchesPerPixel)) {
                 changed.add(stream);
+            }
+            return 0;
+        } catch (IOException | RuntimeException ex) {
+            if (ex instanceof java.io.InterruptedIOException interrupted) {
+                throw interrupted;
+            }
+            return 1;
+        }
+    }
+
+    private int tryApplyDeferred(COSStream stream, Encoded best, List<COSStream> changed) throws IOException {
+        PdfFiles.stopIfInterrupted();
+        try {
+            if (cost(best) < stream.getLength() * MIN_SAVING) {
+                PDColorSpace colorSpace = new PDImageXObject(new PDStream(stream), null).getColorSpace();
+                if (applyBest(stream, best, false, colorSpace)) {
+                    changed.add(stream);
+                }
             }
             return 0;
         } catch (IOException | RuntimeException ex) {
@@ -200,6 +241,8 @@ final class Downsample {
         private final Set<COSStream> forms = new HashSet<>();
 
         private final BrotliBudget budget;
+
+        private final Map<COSObjectKey, int[]> jpxSizes = new HashMap<>();
 
         Placements(BrotliBudget budget) {
             this.budget = budget;
@@ -263,6 +306,32 @@ final class Downsample {
             needed.merge(key, inchesPerPixel, Math::max);
             streams.putIfAbsent(key, image.getCOSObject());
         }
+
+        private int[] size(PDImageXObject image) {
+            COSStream stream = image.getCOSObject();
+            int width = stream.getInt(COSName.WIDTH);
+            int height = stream.getInt(COSName.HEIGHT);
+            if (width > 0 && height > 0 && onlyJpx(stream)) {
+                COSObjectKey key = stream.getKey();
+                int[] cached = key == null ? null : jpxSizes.get(key);
+                if (cached != null) {
+                    return cached;
+                }
+                int[] result;
+                try (var in = stream.createRawInputStream()) {
+                    int[] header = JpxDecoder.size(in.readAllBytes());
+                    result = header[0] == width && header[1] == height ? new int[] {width, height}
+                            : new int[] {image.getWidth(), image.getHeight()};
+                } catch (IOException | RuntimeException e) {
+                    result = new int[] {image.getWidth(), image.getHeight()};
+                }
+                if (key != null) {
+                    jpxSizes.put(key, result);
+                }
+                return result;
+            }
+            return new int[] {image.getWidth(), image.getHeight()};
+        }
     }
 
     private PDImageXObject withoutBrotli(COSStream stream) throws IOException {
@@ -286,6 +355,20 @@ final class Downsample {
     private record Encoded(byte[] data, COSName filter, COSDictionary parms, int bitsPerComponent, int width,
             int height, Output space, int[] palette) {}
 
+    private static final int PREP_KEEP = 0;
+
+    private static final int PREP_APPLY = 1;
+
+    private static final int PREP_DEFER = 2;
+
+    private static final long MAX_DECODED_CACHE_PIXELS = 16_000_000L;
+
+    private static final long MAX_DECODED_CACHE_ENTRY_PIXELS = 8_000_000L;
+
+    private static final long MAX_PREPARED_CACHE_BYTES = 32L << 20;
+
+    private record Prepared(Encoded best, boolean toGray, int decision) {}
+
     private enum Output { GRAY, RGB, SRGB_PALETTE, SOURCE }
 
     private boolean rewrite(COSStream stream, double inchesPerPixel) throws IOException {
@@ -299,6 +382,9 @@ final class Downsample {
         String family = colorSpace.getName();
         boolean indexed = colorSpace instanceof PDIndexed;
         boolean special = indexed || "Separation".equals(family) || "DeviceN".equals(family) || "Lab".equals(family);
+        if (!faithfullyDecodable(colorSpace)) {
+            return false;
+        }
         boolean toGray = gray && !rendersGray(colorSpace);
         boolean colourKey = stream.getDictionaryObject(COSName.MASK) instanceof COSArray
                 || stream.getInt(COSName.SMASK_IN_DATA, 0) != 0
@@ -326,30 +412,57 @@ final class Downsample {
         if (sampled * 4 > Recoder.MAX_DECODED_BYTES) {
             return false;
         }
+        int width = Math.max(1, (int) Math.round(image.getWidth() * scale));
+        int height = Math.max(1, (int) Math.round(image.getHeight() * scale));
+        String fingerprint = contentFingerprint(stream);
+        String preparedKey = fingerprint == null ? null
+                : fingerprint + '|' + subsampling + '|' + width + 'x' + height + '|' + (srgb != null) + '|'
+                        + stream.getLength();
+        Prepared prepared = preparedKey == null ? null : preparedByContent.get(preparedKey);
+        if (prepared != null) {
+            return applyPrepared(stream, prepared, colorSpace);
+        }
+        prepared = prepare(stream, image, colorSpace, components, special, indexed, toGray, resample, subsampling,
+                width, height, fingerprint);
+        if (preparedKey != null) {
+            storePrepared(preparedKey, prepared);
+        }
+        return applyPrepared(stream, prepared, colorSpace);
+    }
+
+    private Prepared prepare(COSStream stream, PDImageXObject image, PDColorSpace colorSpace, int components,
+            boolean special, boolean indexed, boolean toGray, boolean resample, int subsampling, int width,
+            int height, String fingerprint) throws IOException {
         PDImageXObject readable = Filters.brotli(stream.getItem(COSName.FILTER)) ? withoutBrotli(stream) : image;
         if (readable == null) {
-            return false;
+            return new Prepared(null, toGray, PREP_KEEP);
         }
         PDImage source = onlyJpx(stream) && ImageBudget.affordable(readable) ? ImageBudget.fitted(readable) : readable;
-        BufferedImage decoded = source != readable ? source.getImage(null, subsampling)
-                : readable.getOpaqueImage(null, subsampling);
+        boolean fitted = source != readable;
+        String decodedKey = fingerprint == null ? null
+                : fingerprint + "#decoded|" + subsampling + '|' + fitted;
+        BufferedImage decoded = decodedKey == null ? null : decodedByContent.get(decodedKey);
         if (decoded == null) {
-            return false;
+            decoded = fitted ? source.getImage(null, subsampling) : readable.getOpaqueImage(null, subsampling);
+            if (decoded != null && decodedKey != null) {
+                storeDecoded(decodedKey, decoded);
+            }
+        }
+        if (decoded == null) {
+            return new Prepared(null, toGray, PREP_KEEP);
         }
         boolean lossySource = hasFilter(stream, COSName.DCT_DECODE) || hasFilter(stream, COSName.JPX_DECODE);
         boolean manyColours = colours(decoded) >= MIN_COLOURS_FOR_JPEG;
         if (!lossySource && !resample && !gray && !manyColours) {
-            return false;
+            return new Prepared(null, toGray, PREP_KEEP);
         }
 
-        int width = Math.max(1, (int) Math.round(image.getWidth() * scale));
-        int height = Math.max(1, (int) Math.round(image.getHeight() * scale));
         boolean grayOut = gray || (special ? neutral(decoded) : components == 1);
         Resized resized = resize(decoded, width, height, grayOut);
         boolean photographic = lossySource
                 || manyColours && (survivesJpeg(resized.image) || resample && survivesJpeg(rawGrayToRgb(decoded)));
         if (!photographic && !resample && !gray) {
-            return false;
+            return new Prepared(null, toGray, PREP_KEEP);
         }
         float quality = settings == null ? GRAY_QUALITY : settings.quality();
         List<Encoded> options = new ArrayList<>();
@@ -392,15 +505,29 @@ final class Downsample {
         }
         long profile = profileCost(best);
         if (!toGray && cost(best) >= stream.getLength() * MIN_SAVING) {
-            if (profile > 0 && cost(best) - profile < stream.getLength() * MIN_SAVING) {
-                waitingForProfile.put(stream, inchesPerPixel);
-            }
+            boolean defer = profile > 0 && cost(best) - profile < stream.getLength() * MIN_SAVING;
+            return new Prepared(best, toGray, defer ? PREP_DEFER : PREP_KEEP);
+        }
+        return new Prepared(best, toGray, PREP_APPLY);
+    }
+
+    private boolean applyPrepared(COSStream stream, Prepared prepared, PDColorSpace colorSpace) throws IOException {
+        if (prepared.decision() == PREP_KEEP) {
             return false;
         }
+        if (prepared.decision() == PREP_DEFER) {
+            waitingForProfile.put(stream, prepared.best());
+            return false;
+        }
+        return applyBest(stream, prepared.best(), prepared.toGray(), colorSpace);
+    }
+
+    private boolean applyBest(COSStream stream, Encoded best, boolean toGray, PDColorSpace colorSpace)
+            throws IOException {
         if (toGray) {
             grayMatte(stream, colorSpace);
         }
-        if (best.width != image.getWidth() || best.height != image.getHeight()) {
+        if (best.width != stream.getInt(COSName.WIDTH) || best.height != stream.getInt(COSName.HEIGHT)) {
             resampleMask(stream, best.width, best.height);
         }
 
@@ -420,6 +547,247 @@ final class Downsample {
             case SOURCE -> stream.getDictionaryObject(COSName.COLORSPACE);
         });
         return true;
+    }
+
+    private void storePrepared(String key, Prepared prepared) {
+        long bytes = prepared.best() == null ? 0
+                : prepared.best().data.length
+                        + (prepared.best().palette == null ? 0 : prepared.best().palette.length * 3L);
+        if (preparedBytesCached + bytes > MAX_PREPARED_CACHE_BYTES) {
+            preparedByContent.clear();
+            preparedBytesCached = 0;
+        }
+        if (bytes <= MAX_PREPARED_CACHE_BYTES && preparedByContent.put(key, prepared) == null) {
+            preparedBytesCached += bytes;
+        }
+    }
+
+    private void storeDecoded(String key, BufferedImage image) {
+        long pixels = (long) image.getWidth() * image.getHeight();
+        if (pixels > MAX_DECODED_CACHE_ENTRY_PIXELS) {
+            return;
+        }
+        while (decodedPixelsCached + pixels > MAX_DECODED_CACHE_PIXELS && !decodedByContent.isEmpty()) {
+            Iterator<Map.Entry<String, BufferedImage>> it = decodedByContent.entrySet().iterator();
+            Map.Entry<String, BufferedImage> eldest = it.next();
+            decodedPixelsCached -= (long) eldest.getValue().getWidth() * eldest.getValue().getHeight();
+            it.remove();
+        }
+        if (decodedPixelsCached + pixels <= MAX_DECODED_CACHE_PIXELS) {
+            decodedByContent.put(key, image);
+            decodedPixelsCached += pixels;
+        }
+    }
+
+    private String contentFingerprint(COSStream stream) throws IOException {
+        if (stream.getLength() > Recoder.MAX_RAW_BYTES) {
+            return null;
+        }
+        MessageDigest digest = sha256();
+        update(digest, "rawtop:" + stream.getLength() + ":");
+        long rawCount = 0;
+        try (InputStream in = stream.createRawInputStream()) {
+            byte[] buffer = new byte[1 << 16];
+            int read;
+            while ((read = in.read(buffer)) >= 0) {
+                if (read > 0) {
+                    digest.update(buffer, 0, read);
+                    rawCount += read;
+                }
+            }
+        }
+        if (rawCount != stream.getLength()) {
+            return null;
+        }
+        update(digest, "|len=" + stream.getLength() + "|");
+        List<COSName> keys = new ArrayList<>(stream.keySet());
+        keys.sort((a, b) -> a.getName().compareTo(b.getName()));
+        Set<Object> stack = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (COSName key : keys) {
+            if (COSName.LENGTH.equals(key)) {
+                continue;
+            }
+            update(digest, key.getName() + '=');
+            boolean ok;
+            if (COSName.SMASK.equals(key) || COSName.MASK.equals(key)) {
+                ok = maskSummary(digest, stream.getDictionaryObject(key), stack);
+            } else {
+                ok = fingerprintValue(digest, stream.getItem(key), stack, 0);
+            }
+            if (!ok) {
+                return null;
+            }
+            update(digest, ";");
+        }
+        byte[] hash = digest.digest();
+        StringBuilder hex = new StringBuilder(hash.length * 2);
+        for (byte b : hash) {
+            hex.append(String.format("%02x", b));
+        }
+        return hex.toString();
+    }
+
+    private boolean maskSummary(MessageDigest digest, COSBase resolved, Set<Object> stack) throws IOException {
+        if (resolved instanceof COSStream mask) {
+            // Hash the mask fully: its bytes and whole dictionary, not just its dimensions and
+            // filter. Two soft masks with the same size but different pixels must not share a
+            // dedup key, or the second image would reuse an encoding prepared for the first mask.
+            if (mask.getLength() > Recoder.MAX_RAW_BYTES) {
+                return false;
+            }
+            update(digest, "maskstream:");
+            return fingerprintValue(digest, mask, stack, 0);
+        }
+        if (resolved == null) {
+            update(digest, "masknone");
+            return true;
+        }
+        update(digest, "mask:");
+        return fingerprintValue(digest, resolved, stack, 0);
+    }
+
+    private boolean fingerprintValue(MessageDigest digest, COSBase base, Set<Object> stack, int depth)
+            throws IOException {
+        if (depth > 12) {
+            return false;
+        }
+        if (base == null) {
+            update(digest, "null");
+            return true;
+        }
+        if (base instanceof COSObject object) {
+            if (!stack.add(object)) {
+                return false;
+            }
+            try {
+                COSBase resolved = object.getObject();
+                if (resolved == null) {
+                    COSObjectKey key = object.getKey();
+                    update(digest, "ref:" + (key == null ? "?" : key.getNumber() + "_" + key.getGeneration()));
+                    return true;
+                }
+                return fingerprintValue(digest, resolved, stack, depth);
+            } finally {
+                stack.remove(object);
+            }
+        }
+        if (base instanceof COSStream stream) {
+            if (!stack.add(stream)) {
+                return false;
+            }
+            try {
+                update(digest, "stream[" + stream.getLength() + ":");
+                long rawCount = 0;
+                try (InputStream in = stream.createRawInputStream()) {
+                    byte[] buffer = new byte[1 << 16];
+                    int read;
+                    while ((read = in.read(buffer)) >= 0) {
+                        if (read > 0) {
+                            digest.update(buffer, 0, read);
+                            rawCount += read;
+                        }
+                    }
+                }
+                if (rawCount != stream.getLength()) {
+                    return false;
+                }
+                if (!fingerprintDictionary(digest, stream, stack, depth)) {
+                    return false;
+                }
+                update(digest, "]");
+                return true;
+            } finally {
+                stack.remove(stream);
+            }
+        }
+        if (base instanceof COSDictionary dictionary) {
+            if (!stack.add(dictionary)) {
+                return false;
+            }
+            try {
+                update(digest, "{");
+                boolean ok = fingerprintDictionary(digest, dictionary, stack, depth);
+                if (ok) {
+                    update(digest, "}");
+                }
+                return ok;
+            } finally {
+                stack.remove(dictionary);
+            }
+        }
+        if (base instanceof COSArray array) {
+            if (!stack.add(array)) {
+                return false;
+            }
+            try {
+                update(digest, "[");
+                for (int i = 0; i < array.size(); i++) {
+                    if (!fingerprintValue(digest, array.getObject(i), stack, depth + 1)) {
+                        return false;
+                    }
+                    update(digest, ",");
+                }
+                update(digest, "]");
+                return true;
+            } finally {
+                stack.remove(array);
+            }
+        }
+        if (base instanceof COSString string) {
+            byte[] bytes = string.getBytes();
+            update(digest, "str:" + bytes.length + ":");
+            digest.update(bytes);
+            return true;
+        }
+        if (base instanceof COSName name) {
+            update(digest, "/" + name.getName());
+            return true;
+        }
+        if (base instanceof COSNumber number) {
+            update(digest, "num:" + number.toString());
+            return true;
+        }
+        if (base instanceof COSBoolean bool) {
+            update(digest, "bool:" + bool.getValue());
+            return true;
+        }
+        if (base instanceof org.apache.pdfbox.cos.COSNull) {
+            update(digest, "null");
+            return true;
+        }
+        return false;
+    }
+
+    private boolean fingerprintDictionary(MessageDigest digest, COSDictionary dictionary, Set<Object> stack, int depth)
+            throws IOException {
+        List<COSName> keys = new ArrayList<>(dictionary.keySet());
+        keys.sort((a, b) -> a.getName().compareTo(b.getName()));
+        for (COSName key : keys) {
+            if (COSName.LENGTH.equals(key)) {
+                continue;
+            }
+            update(digest, key.getName() + '=');
+            if (!fingerprintValue(digest, dictionary.getItem(key), stack, depth + 1)) {
+                return false;
+            }
+            update(digest, ";");
+        }
+        return true;
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void update(MessageDigest digest, String text) {
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        digest.update(new byte[] {(byte) (bytes.length >>> 24), (byte) (bytes.length >>> 16),
+                (byte) (bytes.length >>> 8), (byte) bytes.length});
+        digest.update(bytes);
     }
 
     private static void lossless(BufferedImage image, boolean grayOut, boolean quantise, List<Encoded> options) {
@@ -613,6 +981,63 @@ final class Downsample {
         return srgb;
     }
 
+    private static final float[] D50_WHITE_POINT = {0.9642f, 1f, 0.8249f};
+
+    private static final float D50_TOLERANCE = 0.01f;
+
+    private static boolean faithfullyDecodable(PDColorSpace space) throws IOException {
+        // PDFBox returns the samples (nearly) unchanged for CalRGB/CalGray, reads a
+        // Lab space against its dictionary white point with no Bradford adaptation,
+        // and takes an ICCBased profile's component count over the declared /N.
+        // Decoding through any of those and writing the result as sRGB shifts the
+        // colour by tens of ΔE, so such images are left alone instead. The walk is
+        // iterative and cycle-guarded: spaces may reference themselves.
+        Set<COSBase> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<PDColorSpace> todo = new ArrayDeque<>();
+        todo.push(space);
+        int steps = 0;
+        while (!todo.isEmpty()) {
+            if (++steps > 64) {
+                return false;
+            }
+            PDColorSpace current = todo.pop();
+            if (current == null || !seen.add(current.getCOSObject())) {
+                continue;
+            }
+            try {
+                if (current instanceof PDCalRGB || current instanceof PDCalGray) {
+                    return false;
+                } else if (current instanceof PDLab lab) {
+                    var whitePoint = lab.getWhitepoint();
+                    if (Math.abs(whitePoint.getX() - D50_WHITE_POINT[0]) > D50_TOLERANCE
+                            || Math.abs(whitePoint.getY() - D50_WHITE_POINT[1]) > D50_TOLERANCE
+                            || Math.abs(whitePoint.getZ() - D50_WHITE_POINT[2]) > D50_TOLERANCE) {
+                        return false;
+                    }
+                } else if (current instanceof PDICCBased icc) {
+                    if (icc.getPDStream().getCOSObject().getInt(COSName.N, -1)
+                            != icc.getNumberOfComponents()) {
+                        return false;
+                    }
+                    todo.push(icc.getAlternateColorSpace());
+                } else if (current instanceof PDIndexed indexed) {
+                    todo.push(indexed.getBaseColorSpace());
+                } else if (current instanceof PDSeparation separation) {
+                    todo.push(separation.getAlternateColorSpace());
+                } else if (current instanceof PDDeviceN deviceN) {
+                    todo.push(deviceN.getAlternateColorSpace());
+                } else if (current instanceof PDPattern pattern) {
+                    todo.push(pattern.getUnderlyingColorSpace());
+                }
+            } catch (java.io.InterruptedIOException interrupted) {
+                throw interrupted;
+            } catch (IOException | RuntimeException e) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static boolean invisible(PDColorSpace space) throws IOException {
         if (space instanceof PDIndexed indexed) {
             return invisible(indexed.getBaseColorSpace());
@@ -641,23 +1066,6 @@ final class Downsample {
 
     private static boolean hasMattedMask(COSStream stream) {
         return stream.getDictionaryObject(COSName.SMASK) instanceof COSStream mask && mask.containsKey(MATTE);
-    }
-
-    private static int[] size(PDImageXObject image) {
-        COSStream stream = image.getCOSObject();
-        int width = stream.getInt(COSName.WIDTH);
-        int height = stream.getInt(COSName.HEIGHT);
-        if (width > 0 && height > 0 && onlyJpx(stream)) {
-            try (var in = stream.createRawInputStream()) {
-                int[] header = JpxDecoder.size(in.readAllBytes());
-                if (header[0] == width && header[1] == height) {
-                    return new int[] {width, height};
-                }
-            } catch (IOException | RuntimeException e) {
-                return new int[] {image.getWidth(), image.getHeight()};
-            }
-        }
-        return new int[] {image.getWidth(), image.getHeight()};
     }
 
     private static boolean onlyJpx(COSStream stream) {
@@ -696,7 +1104,7 @@ final class Downsample {
         return colours.size();
     }
 
-    private static boolean survivesJpeg(BufferedImage image) throws IOException {
+    private boolean survivesJpeg(BufferedImage image) throws IOException {
         BufferedImage back = decodeJpeg(jpeg(image, TRIAL_QUALITY));
         if (back == null || back.getWidth() != image.getWidth() || back.getHeight() != image.getHeight()) {
             return false;
@@ -863,7 +1271,7 @@ final class Downsample {
         return first;
     }
 
-    private static byte[] jpx(BufferedImage image, byte[] jpeg, boolean gray) throws IOException {
+    private byte[] jpx(BufferedImage image, byte[] jpeg, boolean gray) throws IOException {
         if ((long) image.getWidth() * image.getHeight() * (gray ? 1 : 3) > MAX_JPX_SAMPLES) {
             return null;
         }
@@ -872,7 +1280,7 @@ final class Downsample {
         return target == null ? null : JpxEncoder.encodeAsClose(planes, target, jpeg.length);
     }
 
-    private static JpxEncoder.Target target(JpxEncoder.Planes planes, byte[] jpeg, boolean gray) throws IOException {
+    private JpxEncoder.Target target(JpxEncoder.Planes planes, byte[] jpeg, boolean gray) throws IOException {
         BufferedImage decoded = decodeJpeg(jpeg);
         if (decoded == null || planes.depths().length != (gray ? 1 : 3)) {
             return null;
