@@ -32,6 +32,8 @@ final class HtmlBlocks {
     private static final float CELL_SLACK = 1f;
 
     private final MediaStore media;
+    // MathML emission is on for HTML/EPUB; the KF8/MOBI lane turns it off and keeps plain runs.
+    private boolean mathMl = true;
     private final Map<String, String> dataUris = new HashMap<>();
     private StyleSheet styles;
     private int section = -1;
@@ -46,6 +48,14 @@ final class HtmlBlocks {
 
     HtmlBlocks(MediaStore media) {
         this.media = media;
+    }
+
+    void mathMl(boolean on) {
+        this.mathMl = on;
+    }
+
+    boolean mathMl() {
+        return mathMl;
     }
 
     void styles(StyleSheet styles) {
@@ -229,10 +239,55 @@ final class HtmlBlocks {
     private int runs(StringBuilder sb, Paragraph p, RunStyle base, boolean gaps) throws IOException {
         int lastTab = -1;
         List<Inline> list = p.inlines;
+        String openMath = null;
+        Inline.Text afterMath = null;
+        java.util.Set<String> rejectedMath = new java.util.HashSet<>();
         for (int i = 0; i < list.size(); i++) {
             Inline in = list.get(i);
+            String math = mathMl && in instanceof Inline.Text t && t.style() != null ? t.style().math() : null;
+            String mathMl = null;
+            boolean duplicateMath = false;
+            if (math != null && math.equals(openMath)) {
+                duplicateMath = true;
+                afterMath = (Inline.Text) in;
+            } else if (math != null && !rejectedMath.contains(math)) {
+                mathMl = MathMl.of(math, altText(list, i, math));
+                if (mathMl == null) {
+                    rejectedMath.add(math);
+                }
+            }
+            if (!duplicateMath) {
+                if (afterMath != null) {
+                    trailingSpace(sb, afterMath);
+                    afterMath = null;
+                    openMath = null;
+                }
+                if (mathMl != null) {
+                    Inline.Text t = (Inline.Text) in;
+                    String lead = SymbolCodes.plain(
+                            t.text().substring(0, t.text().length() - t.text().stripLeading().length()),
+                            t.style() == null ? null : t.style().font());
+                    HtmlText.escape(sb, lead);
+                    String href = Links.target(t);
+                    if (href != null) {
+                        sb.append("<a href=\"");
+                        HtmlText.escape(sb, href);
+                        sb.append("\">");
+                    }
+                    sb.append(mathMl);
+                    if (href != null) {
+                        sb.append("</a>");
+                    }
+                    openMath = math;
+                    afterMath = t;
+                    continue;
+                }
+            }
             switch (in) {
                 case Inline.Text t -> {
+                    if (duplicateMath) {
+                        break;
+                    }
                     StringBuilder text = new StringBuilder(SymbolCodes.plain(t.text(), t.style() == null ? null : t.style().font()));
                     while (i + 1 < list.size() && list.get(i + 1) instanceof Inline.Text n
                             && Objects.equals(n.style(), t.style()) && Objects.equals(n.link(), t.link())
@@ -260,7 +315,28 @@ final class HtmlBlocks {
                 default -> { }
             }
         }
+        if (afterMath != null) {
+            trailingSpace(sb, afterMath);
+        }
         return lastTab;
+    }
+
+    /** The equation's plain runs, for {@code alttext}: every glyph carrying this OMML string. */
+    private static String altText(List<Inline> list, int from, String math) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = from; i < list.size(); i++) {
+            if (!(list.get(i) instanceof Inline.Text t) || t.style() == null || !math.equals(t.style().math())) {
+                break;
+            }
+            sb.append(SymbolCodes.plain(t.text(), t.style().font()));
+        }
+        return sb.toString();
+    }
+
+    private static void trailingSpace(StringBuilder sb, Inline.Text t) {
+        String text = SymbolCodes.plain(t.text(), t.style() == null ? null : t.style().font());
+        String tail = text.substring(text.stripTrailing().length());
+        HtmlText.escape(sb, tail);
     }
 
     private static List<Inline.Shape> shapes(Paragraph p) {

@@ -86,6 +86,8 @@ public final class EpubWriter implements DocSink, Closeable {
     private final Map<String, String> byRef = new HashMap<>();
     private final List<Media> pictureFiles = new ArrayList<>();
     private final List<Chapter> chapters = new ArrayList<>();
+    // Chapter (and notes) files containing MathML, for the OPF properties attribute
+    private final java.util.Set<String> mathFiles = new java.util.HashSet<>();
     private final List<Entry> toc = new ArrayList<>();
     private final Map<String, String> idFile = new HashMap<>();
     private int chapterChars;
@@ -117,9 +119,14 @@ public final class EpubWriter implements DocSink, Closeable {
     }
 
     public EpubWriter(OutputStream target, Pictures pictures, Book book) {
+        this(target, pictures, book, true);
+    }
+
+    EpubWriter(OutputStream target, Pictures pictures, Book book, boolean mathMl) {
         this.zip = new FixedTimeZip(new KeepOpen(target), StandardCharsets.UTF_8);
         this.media = new MediaStore(pictures);
         this.blocks = new HtmlBlocks(media);
+        this.blocks.mathMl(mathMl);
         this.cover = book.cover();
         this.language = book.language();
         this.options = book.options();
@@ -180,6 +187,9 @@ public final class EpubWriter implements DocSink, Closeable {
             chapterChars = 0;
         }
         String file = chapters.get(chapters.size() - 1).file();
+        if (html.contains("<math")) {
+            mathFiles.add(file);
+        }
         if (level >= 1 && level <= 3) {
             String title = text(html);
             if (!title.isBlank()) {
@@ -334,6 +344,9 @@ public final class EpubWriter implements DocSink, Closeable {
         }
         sb.append("</section>\n</body>\n</html>\n");
         String text = sb.toString();
+        if (text.contains("<math")) {
+            mathFiles.add(file);
+        }
         Matcher m = Pattern.compile("\\x00([^\\x00]*)\\x00").matcher(text);
         StringBuilder out = new StringBuilder(text.length());
         while (m.find()) {
@@ -597,10 +610,18 @@ public final class EpubWriter implements DocSink, Closeable {
                 .append("<item id=\"css\" href=\"styles/book.css\" media-type=\"text/css\"/>\n");
         for (int i = 0; i < chapters.size(); i++) {
             sb.append("<item id=\"ch").append(i + 1).append("\" href=\"").append(chapters.get(i).file())
-                    .append("\" media-type=\"application/xhtml+xml\"/>\n");
+                    .append("\" media-type=\"application/xhtml+xml\"");
+            if (mathFiles.contains(chapters.get(i).file())) {
+                sb.append(" properties=\"mathml\"");
+            }
+            sb.append("/>\n");
         }
         if (notesFile != null) {
-            sb.append("<item id=\"notes\" href=\"").append(notesFile).append("\" media-type=\"application/xhtml+xml\"/>\n");
+            sb.append("<item id=\"notes\" href=\"").append(notesFile).append("\" media-type=\"application/xhtml+xml\"");
+            if (mathFiles.contains(notesFile)) {
+                sb.append(" properties=\"mathml\"");
+            }
+            sb.append("/>\n");
         }
         if (cover != null) {
             sb.append("<item id=\"cover\" href=\"").append(COVER).append(coverExtension())

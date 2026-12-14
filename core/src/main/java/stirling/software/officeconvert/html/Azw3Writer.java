@@ -36,7 +36,8 @@ public final class Azw3Writer implements DocSink, Closeable {
             Files.deleteIfExists(epub);
             throw e;
         }
-        this.book = new EpubWriter(epubOut, pictures, book);
+        // KF8/MOBI has no MathML: the temp EPUB carries the plain runs (alttext fallback) instead.
+        this.book = new EpubWriter(epubOut, pictures, book, false);
     }
 
     @Override

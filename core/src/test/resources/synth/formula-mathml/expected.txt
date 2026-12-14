@@ -1,0 +1,15 @@
+FD77 synth fixture expectations (input.pdf, lines top to bottom)
+
+HTML (flowing) and EPUB chapter:
+- exactly one <math> per detected TeX formula; its plain glyph runs are not
+  repeated outside the <math> element
+- line 1 fraction: <mfrac> with numerator 1 and denominator N
+- line 2 scripts: <msubsup> for x with subscript i and superscript 2
+- line 3 radical: the body x+1 is a <math> row and the Symbol "√" glyph stays
+  plain text (the radical cluster is not recognised end-to-end for this
+  glyph; OMML <m:rad> converts to <msqrt>/<mroot> when produced — see
+  MathMlTest). Nothing is dropped.
+- line 4 Helvetica control: NO <math> (no TeX font names, so no structured
+  detection); the numerator/denominator/main lines stay plain text
+- every <math> carries xmlns="http://www.w3.org/1998/Math/MathML" and an
+  alttext with the equation's plain runs
