@@ -326,28 +326,60 @@ public final class Salvage {
         left[0] -= decoded.length;
         int count;
         int offset;
+        // /N and /First are read independently: either may be the damaged entry, and a
+        // bad /N must not defeat recovery when the header itself is scannable.
         try {
             count = Integer.parseInt(n.group(1));
+        } catch (NumberFormatException e) {
+            count = -1;
+        }
+        try {
             offset = Integer.parseInt(first.group(1));
         } catch (NumberFormatException e) {
-            return;
-        }
-        if (count <= 0 || count > MAX_OBJECTS || offset <= 0 || offset > decoded.length) {
-            return;
+            offset = -1;
         }
         String content = new String(decoded, StandardCharsets.ISO_8859_1);
-        String[] index = content.substring(0, offset).trim().split("\\s+");
-        List<int[]> members = new ArrayList<>();
-        for (int i = 0; i + 1 < index.length && members.size() < count; i += 2) {
-            try {
-                int number = Integer.parseInt(index[i]);
-                int at = Integer.parseInt(index[i + 1]);
-                if (number <= 0 || number >= 8_000_000 || at < 0 || offset + (long) at > content.length()) {
+        List<int[]> members = null;
+        if (count > 0 && count <= MAX_OBJECTS) {
+            members = header(content, count, offset);
+            if (members == null) {
+                // /First lies (a zeroed value is common): the header holds count
+                // number/offset pairs, so the first body starts right after its last token.
+                int recomputed = headerEnd(content, count);
+                if (recomputed > 0) {
+                    members = header(content, count, recomputed);
+                }
+            }
+        }
+        if (members == null) {
+            // /N lies or is unparsable: accept the pairs ending at the declared
+            // /First whatever their count, then fall back to inferring both the
+            // count and the first body from the monotonic pair scan.
+            members = declaredHeader(content, offset, count);
+        }
+        if (members == null) {
+            members = scannedHeader(content);
+        }
+        if (members == null) {
+            if (count <= 0 || count > MAX_OBJECTS || offset <= 0 || offset > content.length()) {
+                return;
+            }
+            members = new ArrayList<>();
+            String[] index = content.substring(0, offset).trim().split("\\s+");
+            for (int i = 0; i + 1 < index.length && members.size() < count; i += 2) {
+                try {
+                    int number = Integer.parseInt(index[i]);
+                    int at = Integer.parseInt(index[i + 1]);
+                    if (number <= 0 || number >= 8_000_000 || at < 0 || offset + (long) at > content.length()) {
+                        break;
+                    }
+                    members.add(new int[] {number, offset + at});
+                } catch (NumberFormatException e) {
                     break;
                 }
-                members.add(new int[] {number, offset + at});
-            } catch (NumberFormatException e) {
-                break;
+            }
+            if (members.isEmpty()) {
+                return;
             }
         }
         for (int i = 0; i < members.size(); i++) {
@@ -365,6 +397,185 @@ public final class Salvage {
                 order.put(members.get(i)[0], ((long) start << 20) + 1 + i);
             }
         }
+    }
+
+    /** The members named by the header ending at {@code offset}, or null when it does not hold exactly count sane pairs. */
+    private static List<int[]> header(String content, int count, int offset) {
+        if (offset <= 0 || offset > content.length()) {
+            return null;
+        }
+        String[] index = content.substring(0, offset).trim().split("\\s+");
+        if (index.length != 2 * count) {
+            return null;
+        }
+        List<int[]> members = new ArrayList<>();
+        long previous = -1;
+        for (int i = 0; i < index.length; i += 2) {
+            int number;
+            int at;
+            try {
+                number = Integer.parseInt(index[i]);
+                at = Integer.parseInt(index[i + 1]);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+            if (number <= 0 || number >= 8_000_000 || at < previous || offset + (long) at > content.length()) {
+                return null;
+            }
+            previous = at;
+            members.add(new int[] {number, offset + at});
+        }
+        return members;
+    }
+
+    /** The offset just past the whitespace following the count header pairs, or -1 when the header does not scan as pairs. */
+    private static int headerEnd(String content, int count) {
+        int p = 0;
+        long previous = -1;
+        for (int token = 0; token < 2 * count; token++) {
+            while (p < content.length() && whitespace(content.charAt(p))) {
+                p++;
+            }
+            int start = p;
+            while (p < content.length() && content.charAt(p) >= '0' && content.charAt(p) <= '9') {
+                p++;
+            }
+            if (p == start || p < content.length() && !whitespace(content.charAt(p))) {
+                return -1;
+            }
+            long value;
+            try {
+                value = Long.parseLong(content.substring(start, p));
+            } catch (NumberFormatException e) {
+                return -1;
+            }
+            if (token % 2 == 0) {
+                if (value <= 0 || value >= 8_000_000) {
+                    return -1;
+                }
+            } else {
+                if (value < previous || value > content.length()) {
+                    return -1;
+                }
+                previous = value;
+            }
+        }
+        while (p < content.length() && whitespace(content.charAt(p))) {
+            p++;
+        }
+        return p > 0 && p < content.length() ? p : -1;
+    }
+
+    /** Pairs ending exactly at {@code offset}; the count check applies only when /N reads sanely. */
+    private static List<int[]> declaredHeader(String content, int offset, int count) {
+        if (offset <= 0 || offset > content.length()) {
+            return null;
+        }
+        List<int[]> pairs = new ArrayList<>();
+        int at = 0;
+        int lastEnd = -1;
+        int previous = -1;
+        while (true) {
+            at = skipWhitespace(content, at);
+            if (at >= offset) {
+                break;
+            }
+            int[] number = scanUnsigned(content, at);
+            if (number == null || number[1] > offset) {
+                return null;
+            }
+            at = skipWhitespace(content, number[1]);
+            if (at >= offset) {
+                return null;
+            }
+            int[] where = scanUnsigned(content, at);
+            if (where == null || where[1] > offset) {
+                return null;
+            }
+            at = where[1];
+            lastEnd = at;
+            if (number[0] <= 0 || number[0] >= 8_000_000 || where[0] < previous
+                    || offset + (long) where[0] > content.length()) {
+                return null;
+            }
+            previous = where[0];
+            pairs.add(new int[] {number[0], where[0]});
+        }
+        if (pairs.isEmpty() || lastEnd < 0 || skipWhitespace(content, lastEnd) != offset) {
+            return null;
+        }
+        if (count > 0 && count <= MAX_OBJECTS && pairs.size() != count) {
+            return null;
+        }
+        List<int[]> members = new ArrayList<>(pairs.size());
+        for (int[] pair : pairs) {
+            members.add(new int[] {pair[0], offset + pair[1]});
+        }
+        return members;
+    }
+
+    /** Count and first body inferred from the pair scan alone: offsets are monotonic from 0. */
+    private static List<int[]> scannedHeader(String content) {
+        List<int[]> pairs = new ArrayList<>();
+        int base = -1;
+        int at = 0;
+        int previous = -1;
+        while (pairs.size() < MAX_OBJECTS) {
+            int start = skipWhitespace(content, at);
+            int[] number = scanUnsigned(content, start);
+            if (number == null) {
+                break;
+            }
+            int[] where = scanUnsigned(content, skipWhitespace(content, number[1]));
+            if (where == null) {
+                break;
+            }
+            int end = skipWhitespace(content, where[1]);
+            if (number[0] <= 0 || number[0] >= 8_000_000 || where[0] < previous
+                    || (pairs.isEmpty() && where[0] != 0) || end + (long) where[0] >= content.length()) {
+                break;
+            }
+            previous = where[0];
+            pairs.add(new int[] {number[0], where[0]});
+            base = end;
+            at = where[1];
+        }
+        if (base < 0 || pairs.isEmpty()) {
+            return null;
+        }
+        List<int[]> members = new ArrayList<>(pairs.size());
+        for (int[] pair : pairs) {
+            members.add(new int[] {pair[0], base + pair[1]});
+        }
+        return members;
+    }
+
+    private static int[] scanUnsigned(String content, int from) {
+        if (from < 0 || from >= content.length()) {
+            return null;
+        }
+        long value = 0;
+        int at = from;
+        while (at < content.length()) {
+            char c = content.charAt(at);
+            if (c < '0' || c > '9') {
+                break;
+            }
+            value = value * 10 + (c - '0');
+            if (value > Integer.MAX_VALUE) {
+                return null;
+            }
+            at++;
+        }
+        return at == from ? null : new int[] {(int) value, at};
+    }
+
+    private static int skipWhitespace(String content, int from) {
+        int at = from;
+        while (at < content.length() && whitespace(content.charAt(at))) {
+            at++;
+        }
+        return at;
     }
 
     private static int indexOf(byte[] data, String word, int from, int end) {
