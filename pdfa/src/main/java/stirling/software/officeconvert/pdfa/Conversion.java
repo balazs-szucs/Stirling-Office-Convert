@@ -107,6 +107,7 @@ final class Conversion {
         StructureSlimming.run(doc);
         Metadata.run(doc, level);
         PdfFiles.stopIfInterrupted();
+        ImageRecompress.run(doc);
         save(doc, out, level);
         return new PdfToPdfA.Result(options.level(), pages, report.warnings(), report.flattenedPages(),
                 report.substitutedFonts(), level, report.unverified());
