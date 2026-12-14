@@ -46,6 +46,16 @@ public final class Salvage {
 
     private static final Pattern FIRST = Pattern.compile("/First\\s+(\\d+)");
 
+    private static final Pattern PREDICTOR = Pattern.compile("/Predictor\\s+(\\d+)");
+
+    private static final Pattern PARMS_COLUMNS = Pattern.compile("/Columns\\s+(\\d+)");
+
+    private static final Pattern PARMS_COLORS = Pattern.compile("/Colors\\s+(\\d+)");
+
+    private static final Pattern PARMS_BPC = Pattern.compile("/BitsPerComponent\\s+(\\d+)");
+
+    private static final Pattern INDIRECT_PARMS = Pattern.compile("/(?:DecodeParms|DP)\\s+(\\d+)\\s+(\\d+)\\s+R");
+
     private static final int MAX_UNPACKED = 64 << 20;
 
     public record Rebuilt(int pages, int unpacked) {}
@@ -194,7 +204,7 @@ public final class Salvage {
             bodies.put(number, head);
             order.put(number, (long) start << 20);
             if (stream >= 0 && left[0] > 0 && OBJECT_STREAM.matcher(head).find()) {
-                unpack(data, start, Math.min(end, data.length), head, packed, order, budget, left);
+                unpack(data, text, offsets, start, Math.min(end, data.length), head, packed, order, budget, left);
             }
         }
     }
@@ -264,18 +274,41 @@ public final class Salvage {
                 || filter.matches("(?s)/Filter\\s*\\[\\s*/" + name + "\\s*\\].*");
     }
 
-    private static void unpack(byte[] data, int start, int end, String head, Map<Integer, String> packed,
-            Map<Integer, Long> order, BrotliBudget budget, long[] left) throws IOException {
+    private static void unpack(byte[] data, String text, TreeMap<Integer, Integer> offsets, int start, int end,
+            String head, Map<Integer, String> packed, Map<Integer, Long> order, BrotliBudget budget,
+            long[] left) throws IOException {
         int cap = (int) Math.min(MAX_UNPACKED, left[0]);
         Matcher n = COUNT.matcher(head);
         Matcher first = FIRST.matcher(head);
-        if (!n.find() || !first.find() || head.contains("/DecodeParms") || head.contains("/DP")) {
+        if (!n.find() || !first.find()) {
             return;
         }
         String filter = head.contains("/Filter") ? head.substring(head.indexOf("/Filter")) : "";
         boolean flate = only(filter, "FlateDecode");
         boolean brotli = only(filter, "BrotliDecode");
         if (!filter.isEmpty() && !flate && !brotli) {
+            return;
+        }
+        // Flate data may carry a predictor in DecodeParms (inline, or indirect and resolved
+        // through the scan's own object table); undo it below or the packed bodies stay
+        // garbled. Predictors on non-Flate data, and unresolvable indirect parms, keep the
+        // old bail-out.
+        boolean hasParms = head.contains("/DecodeParms") || head.contains("/DP");
+        String parmsText = head;
+        if (hasParms && !flate) {
+            return;
+        }
+        if (hasParms) {
+            parmsText = indirectParms(text, offsets, head);
+            if (parmsText == null) {
+                return;
+            }
+        }
+        int predictor = parmsInt(parmsText, PREDICTOR, 1);
+        int columns = parmsInt(parmsText, PARMS_COLUMNS, 1);
+        int colors = parmsInt(parmsText, PARMS_COLORS, 1);
+        int bpc = parmsInt(parmsText, PARMS_BPC, 8);
+        if (predictor < 0 || columns < 0 || colors < 0 || bpc < 0) {
             return;
         }
         int keyword = indexOf(data, "stream", start + head.length(), end);
@@ -323,6 +356,12 @@ public final class Salvage {
             decoded = raw;
             complete = true;
         }
+        if (flate && predictor > 1) {
+            decoded = applyPredictor(decoded, predictor, columns, colors, bpc);
+            if (decoded == null) {
+                return;
+            }
+        }
         left[0] -= decoded.length;
         int count;
         int offset;
@@ -365,6 +404,116 @@ public final class Salvage {
                 order.put(members.get(i)[0], ((long) start << 20) + 1 + i);
             }
         }
+    }
+
+    /**
+     * DecodeParms text for an ObjStm head: the head itself when the dictionary is inline, or
+     * the referenced object's body when indirect. The reference is resolved through the scan's
+     * object offset table (the table salvage already built for this file, so no new whole-file
+     * copy), and the resolved object's {@code num gen obj} header must match the reference.
+     * Returns {@code null} when the referenced object is not in the table.
+     */
+    private static String indirectParms(String text, TreeMap<Integer, Integer> offsets, String head) {
+        Matcher m = INDIRECT_PARMS.matcher(head);
+        if (!m.find()) {
+            return head;
+        }
+        int number;
+        int generation;
+        try {
+            number = Integer.parseInt(m.group(1));
+            generation = Integer.parseInt(m.group(2));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (!offsets.containsKey(number)) {
+            return null;
+        }
+        String body = objectText(text, offsets, number);
+        if (!Pattern.compile("^" + number + "\\s+" + generation + "\\s+obj\\b").matcher(body).find()) {
+            return null;
+        }
+        return body;
+    }
+
+    private static int parmsInt(String head, Pattern pattern, int fallback) {
+        Matcher m = pattern.matcher(head);
+        if (!m.find()) {
+            return fallback;
+        }
+        try {
+            return Integer.parseInt(m.group(1));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /**
+     * Undoes a FlateDecode predictor (post-inflation). Only 8-bit components are
+     * supported; anything else (other bit depths, malformed rows, invalid
+     * predictor values) returns {@code null} so the caller keeps the old bail-out.
+     */
+    private static byte[] applyPredictor(byte[] decoded, int predictor, int columns, int colors, int bpc) {
+        if (bpc != 8 || columns <= 0 || colors <= 0 || colors > 32
+                || columns > decoded.length || colors > decoded.length) {
+            return null;
+        }
+        long rowBytesWide = (long) columns * colors;
+        if (rowBytesWide <= 0 || rowBytesWide > Integer.MAX_VALUE - 1) {
+            return null;
+        }
+        int rowBytes = (int) rowBytesWide;
+        if (predictor == 2) {
+            byte[] out = decoded.clone();
+            for (int start = 0; start < out.length; start += rowBytes) {
+                int end = Math.min(out.length, start + rowBytes);
+                for (int i = start + colors; i < end; i++) {
+                    out[i] += out[i - colors];
+                }
+            }
+            return out;
+        }
+        if (predictor < 10 || predictor > 15) {
+            return null;
+        }
+        int stride = rowBytes + 1;
+        int rows = decoded.length / stride;
+        if (rows == 0) {
+            return null;
+        }
+        byte[] out = new byte[rows * rowBytes];
+        for (int row = 0; row < rows; row++) {
+            int filter = decoded[row * stride] & 0xFF;
+            if (filter > 4) {
+                return null;
+            }
+            int src = row * stride + 1;
+            int dst = row * rowBytes;
+            int prev = dst - rowBytes;
+            for (int i = 0; i < rowBytes; i++) {
+                int left = i >= colors ? out[dst + i - colors] & 0xFF : 0;
+                int up = prev >= 0 ? out[prev + i] & 0xFF : 0;
+                int upLeft = prev >= 0 && i >= colors ? out[prev + i - colors] & 0xFF : 0;
+                int value = decoded[src + i] & 0xFF;
+                int predicted = switch (filter) {
+                    case 0 -> 0;
+                    case 1 -> left;
+                    case 2 -> up;
+                    case 3 -> (left + up) / 2;
+                    default -> paeth(left, up, upLeft);
+                };
+                out[dst + i] = (byte) (value + predicted);
+            }
+        }
+        return out;
+    }
+
+    private static int paeth(int a, int b, int c) {
+        int p = a + b - c;
+        int pa = Math.abs(p - a);
+        int pb = Math.abs(p - b);
+        int pc = Math.abs(p - c);
+        return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
     }
 
     private static int indexOf(byte[] data, String word, int from, int end) {
