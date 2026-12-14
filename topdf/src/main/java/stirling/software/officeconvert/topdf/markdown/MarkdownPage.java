@@ -48,7 +48,8 @@ public final class MarkdownPage {
 
     private static final int MAX_DELIMITER_RUN = 32;
 
-    private static final List<Extension> EXTENSIONS = List.of(TablesExtension.create(), StrikethroughExtension.create(),
+    private static final List<Extension> EXTENSIONS = List.of(TablesExtension.create(),
+            StrikethroughExtension.create(), InlineExtensions.create(),
             TaskListItemsExtension.create(), FootnotesExtension.create());
 
     private static final Parser PARSER = Parser.builder().postProcessor(new Flatten()).extensions(EXTENSIONS)

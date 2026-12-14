@@ -88,6 +88,87 @@ class MarkdownPageTest {
     }
 
     @Test
+    void singleTildeIsStrikethroughAgain() {
+        String html = body("~~gone~~ intraword a~~b~~c, and H~2~O plus ~sub~ and ~two words~\n");
+        assertTrue(html.contains("<del>gone</del>"), html);
+        assertTrue(html.contains("a<del>b</del>c"), html);
+        assertTrue(html.contains("H<del>2</del>O"), html);
+        assertTrue(html.contains("<del>sub</del>"), html);
+        assertTrue(html.contains("<del>two words</del>"), html);
+        assertFalse(html.contains("<sub>"), html);
+    }
+
+    @Test
+    void spacedSuperscriptStaysLiteral() {
+        String html = body("x^2^ ^a b^ a^one two^c\n");
+        assertTrue(html.contains("x<sup>2</sup>"), html);
+        assertTrue(html.contains("^a b^"), html);
+        assertTrue(html.contains("a^one two^c"), html);
+        assertFalse(html.contains("<sup>a b</sup>"), html);
+        assertFalse(html.contains("<sup>one two</sup>"), html);
+    }
+
+    @Test
+    void highlightAndSuperscriptBecomeHtmlTags() {
+        String html = body("==hi== a==b==c x^2^ a^b^c ==*hi*== *==hi==* ^*x*^ *^x^*\n");
+        assertTrue(html.contains("<mark>hi</mark>"), html);
+        assertTrue(html.contains("a<mark>b</mark>c"), html);
+        assertTrue(html.contains("x<sup>2</sup>"), html);
+        assertTrue(html.contains("a<sup>b</sup>c"), html);
+        assertTrue(html.contains("<mark><em>hi</em></mark>"), html);
+        assertTrue(html.contains("<em><mark>hi</mark></em>"), html);
+        assertTrue(html.contains("<sup><em>x</em></sup>"), html);
+        assertTrue(html.contains("<em><sup>x</sup></em>"), html);
+    }
+
+    @Test
+    void spacesInsideDelimitersStayLiteral() {
+        String html = body("a ~~ gone ~~ == hi == ~ sub ~ ^ sup ^\n");
+        assertTrue(html.contains("~~ gone ~~"), html);
+        assertTrue(html.contains("== hi =="), html);
+        assertTrue(html.contains("~ sub ~"), html);
+        assertTrue(html.contains("^ sup ^"), html);
+        assertFalse(html.contains("<del>"), html);
+        assertFalse(html.contains("<mark>"), html);
+    }
+
+    @Test
+    void escapedAndCodeSpanDelimitersStayLiteral() {
+        String html = body("\\~\\~gone\\~\\~ \\~sub\\~ \\^sup\\^ \\==hi\\== `~~x~~` `==x==` `~x~` `^x^`\n");
+        assertTrue(html.contains("~~gone~~"), html);
+        assertTrue(html.contains("~sub~"), html);
+        assertTrue(html.contains("^sup^"), html);
+        assertTrue(html.contains("==hi=="), html);
+        assertTrue(html.contains("<code>~~x~~</code>"), html);
+        assertTrue(html.contains("<code>==x==</code>"), html);
+        assertFalse(html.contains("<del>"), html);
+        assertFalse(html.contains("<mark>"), html);
+        assertFalse(html.contains("<sub>"), html);
+        assertFalse(html.contains("<sup>"), html);
+    }
+
+    @Test
+    void emptyAndUnclosedInlineExtensionsStayLiteral() {
+        String html = body("a ==== b ^^ c ~~~~ d ~~gone ==hi ~sub ^sup\n");
+        assertTrue(html.contains("===="), html);
+        assertTrue(html.contains("^^"), html);
+        assertFalse(html.contains("<del></del>"), html);
+        assertFalse(html.contains("<mark></mark>"), html);
+        assertFalse(html.contains("<sub></sub>"), html);
+        assertFalse(html.contains("<sup></sup>"), html);
+    }
+
+    @Test
+    void inlineExtensionsNestWithEachOtherAndEmphasis() {
+        String html = body("~~a ~b~ c~~ ~a ~~b~~ c~ ==a ^b^== ~~*gone*~~ *~~gone~~*\n");
+        assertTrue(html.contains("<del>a <del>b</del> c</del>"), html);
+        assertTrue(html.contains("<del>a <del>b</del> c</del>"), html);
+        assertTrue(html.contains("<mark>a <sup>b</sup></mark>"), html);
+        assertTrue(html.contains("<del><em>gone</em></del>"), html);
+        assertTrue(html.contains("<em><del>gone</del></em>"), html);
+    }
+
+    @Test
     void disallowedRawHtmlIsFiltered() {
         String html = body("<strong> <title> <style> <em>\n\n<script>alert(1)</script>\n");
         assertTrue(html.contains("<strong> &lt;title> &lt;style> <em>"), html);
