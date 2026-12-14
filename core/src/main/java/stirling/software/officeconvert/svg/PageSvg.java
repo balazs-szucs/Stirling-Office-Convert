@@ -63,6 +63,7 @@ import org.apache.pdfbox.util.Vector;
 import stirling.software.officeconvert.extract.HiddenContent;
 import stirling.software.officeconvert.extract.ImageBudget;
 import stirling.software.officeconvert.extract.OperatorBudget;
+import stirling.software.officeconvert.extract.PageReader;
 import stirling.software.officeconvert.extract.PdfColours;
 import stirling.software.officeconvert.sink.Links;
 
@@ -1762,7 +1763,7 @@ final class PageSvg extends PDFGraphicsStreamEngine {
                     }
                     a.constructAppearances(document);
                 }
-                int rotation = page.getRotation();
+                int rotation = PageReader.snappedRotation(page);
                 PDRectangle rect = a.getRectangle();
                 if (a.isNoRotate() && rotation % 360 != 0 && rect != null) {
                     AffineTransform saved = new AffineTransform(out.toSvg);

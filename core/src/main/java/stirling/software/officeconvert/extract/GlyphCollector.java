@@ -383,7 +383,7 @@ final class GlyphCollector extends PDFStreamEngine {
         budget = new OperatorBudget("reading text");
         inPage = true;
         pageIndex = currentPageNo - 1;
-        rotation = page.getRotation();
+        rotation = PageReader.snappedRotation(page);
         cropX = page.getCropBox().getLowerLeftX();
         cropY = page.getCropBox().getLowerLeftY();
         blankPagesBefore(pageIndex);

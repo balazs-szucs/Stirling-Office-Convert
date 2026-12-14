@@ -17,6 +17,7 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
@@ -98,7 +99,7 @@ public final class PageReader {
         if (!withGraphics) {
             annotationSeqs.put(index, annotationSeq);
         }
-        int direction = raw.isEmpty() ? Math.floorMod(page.getRotation(), 360) / 90 * 90 : dominantDirection(raw);
+        int direction = raw.isEmpty() ? snappedRotation(page) : dominantDirection(raw);
         PDRectangle crop = page.getCropBox();
         boolean swapped = direction == 90 || direction == 270;
         float k = fitScale(crop);
@@ -566,6 +567,58 @@ public final class PageReader {
             default -> new AffineTransform(1, 0, 0, -1, -llx, h + lly);
         });
         return t;
+    }
+
+    // PDFBox reports 0 for any /Rotate that is not a multiple of 90, but display viewers snap
+    // such values to the nearest quarter turn (MuPDF: 45 -> 90, 135 -> 180, -45 -> 0), so the raw
+    // inheritable entry is read here and snapped the same way.
+    public static int snappedRotation(PDPage page) {
+        return snappedRotation(rawRotation(page));
+    }
+
+    public static int snappedRotation(int rotation) {
+        int normalized = Math.floorMod(rotation, 360);
+        return (normalized + 45) / 90 % 4 * 90;
+    }
+
+    static int rawRotation(PDPage page) {
+        COSDictionary dict = page.getCOSObject();
+        for (int depth = 0; dict != null && depth < 32; depth++) {
+            if (dict.getDictionaryObject(COSName.ROTATE) instanceof COSNumber number) {
+                return number.intValue();
+            }
+            COSDictionary parent = dict.getDictionaryObject(COSName.PARENT) instanceof COSDictionary parentDict
+                    ? parentDict : null;
+            dict = parent;
+        }
+        return 0;
+    }
+
+    public interface RotationScope extends AutoCloseable {
+        @Override
+        void close();
+    }
+
+    // Transiently writes the snapped rotation into the page dictionary so PDFBox-internal rotation
+    // handling (text stripper, renderer) agrees with snappedRotation; the prior entry (or its
+    // absence) is restored on close. No-op when the snapped value already matches PDFBox's.
+    public static RotationScope snappedRotationScope(PDPage page) {
+        int raw = rawRotation(page);
+        int snapped = snappedRotation(raw);
+        int pdfbox = Math.floorMod(raw, 90) == 0 ? Math.floorMod(raw, 360) : 0;
+        if (snapped == pdfbox) {
+            return () -> {};
+        }
+        COSDictionary dict = page.getCOSObject();
+        var prior = dict.getItem(COSName.ROTATE);
+        dict.setInt(COSName.ROTATE, snapped);
+        return () -> {
+            if (prior == null) {
+                dict.removeItem(COSName.ROTATE);
+            } else {
+                dict.setItem(COSName.ROTATE, prior);
+            }
+        };
     }
 
     static float fitScale(PDRectangle crop) {

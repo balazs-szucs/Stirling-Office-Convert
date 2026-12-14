@@ -228,7 +228,8 @@ public final class SlideConversion {
             h = (best & 0xFFFFFFFFL) / 4f;
         } else {
             var box = doc.getPage(first).getCropBox();
-            boolean turned = Math.floorMod(doc.getPage(first).getRotation(), 180) == 90;
+            int snapped = PageReader.snappedRotation(doc.getPage(first));
+            boolean turned = snapped == 90 || snapped == 270;
             w = turned ? box.getHeight() : box.getWidth();
             h = turned ? box.getWidth() : box.getHeight();
         }

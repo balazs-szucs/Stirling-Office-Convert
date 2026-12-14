@@ -33,6 +33,7 @@ import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.extract.GuardedRenderer;
 import stirling.software.officeconvert.extract.HiddenContent;
+import stirling.software.officeconvert.extract.PageReader;
 import stirling.software.officeconvert.extract.PageTokens;
 import stirling.software.officeconvert.extract.RgbGroup;
 import stirling.software.officeconvert.extract.StrictFilters;
@@ -87,7 +88,7 @@ final class ArtRenderer extends PDFRenderer {
 
     private static AffineTransform deviceTransform(PDPage page) {
         PDRectangle crop = page.getCropBox();
-        int rotation = Math.floorMod(page.getRotation(), 360);
+        int rotation = PageReader.snappedRotation(page);
         AffineTransform t = new AffineTransform();
         if (rotation != 0) {
             float tx = 0;

@@ -12,6 +12,7 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 
 import stirling.software.officeconvert.extract.HiddenContent;
+import stirling.software.officeconvert.extract.PageReader;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.html.FixedHtml;
 import stirling.software.officeconvert.memory.Admission;
@@ -34,7 +35,7 @@ public final class SvgPages {
         PdfFiles.stopIfInterrupted();
         PDPage page = doc.getPage(index);
         PDRectangle box = page.getCropBox();
-        int rotation = ((page.getRotation() % 360) + 360) % 360;
+        int rotation = PageReader.snappedRotation(page);
         boolean turned = rotation == 90 || rotation == 270;
         float w = turned ? box.getHeight() : box.getWidth();
         float h = turned ? box.getWidth() : box.getHeight();

@@ -50,6 +50,7 @@ import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.build.RgbPixels;
 import stirling.software.officeconvert.extract.GuardedRenderer;
+import stirling.software.officeconvert.extract.PageReader;
 import stirling.software.officeconvert.extract.PdfColours;
 import stirling.software.officeconvert.memory.Admission;
 import stirling.software.officeconvert.sink.KeepOpen;
@@ -202,7 +203,7 @@ public final class FixedHtml {
         }
         PDPage page = doc.getPage(index);
         PDRectangle box = page.getCropBox();
-        int rotation = ((page.getRotation() % 360) + 360) % 360;
+        int rotation = PageReader.snappedRotation(page);
         boolean turned = rotation == 90 || rotation == 270;
         return ";size:" + HtmlText.pt(turned ? box.getHeight() : box.getWidth()) + " "
                 + HtmlText.pt(turned ? box.getWidth() : box.getHeight());
@@ -210,9 +211,21 @@ public final class FixedHtml {
 
     private static void page(PDDocument doc, GuardedRenderer renderer, int index, Options options, Writer w,
             OutputStream out, Fonts fonts, Set<String> sizes) throws IOException {
+        // The PDFBox text stripper and renderer read /Rotate themselves (0 for non-quarter
+        // values); snap it transiently so their geometry matches the snapped rotation below.
+        PageReader.RotationScope scope = PageReader.snappedRotationScope(doc.getPage(index));
+        try {
+            paintedPage(doc, renderer, index, options, w, out, fonts, sizes);
+        } finally {
+            scope.close();
+        }
+    }
+
+    private static void paintedPage(PDDocument doc, GuardedRenderer renderer, int index, Options options, Writer w,
+            OutputStream out, Fonts fonts, Set<String> sizes) throws IOException {
         PDPage page = doc.getPage(index);
         PDRectangle box = page.getCropBox();
-        int rotation = ((page.getRotation() % 360) + 360) % 360;
+        int rotation = PageReader.snappedRotation(page);
         boolean turned = rotation == 90 || rotation == 270;
         float width = turned ? box.getHeight() : box.getWidth();
         float height = turned ? box.getWidth() : box.getHeight();

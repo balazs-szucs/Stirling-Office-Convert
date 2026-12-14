@@ -41,6 +41,7 @@ import stirling.software.officeconvert.extract.ImageBudget;
 import stirling.software.officeconvert.extract.Jpeg;
 import stirling.software.officeconvert.extract.PageGraphics.ImageDraw;
 import stirling.software.officeconvert.extract.PageGraphics;
+import stirling.software.officeconvert.extract.PageReader;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.extract.StreamGuard;
 import stirling.software.officeconvert.extract.Warnings;
@@ -287,7 +288,7 @@ final class MediaEncoder {
     private BufferedImage wholePage(PDFRenderer with, PDPage page, int pageIndex, AffineTransform toDisplay)
             throws IOException, NoninvertibleTransformException {
         PDRectangle crop = page.getCropBox();
-        boolean quarter = Math.floorMod(page.getRotation(), 180) != 0;
+        boolean quarter = Math.floorMod(PageReader.snappedRotation(page), 180) != 0;
         float k = (float) Math.sqrt(Math.abs(toDisplay.getDeterminant()));
         Box whole = new Box(0, 0, (quarter ? crop.getHeight() : crop.getWidth()) * k,
                 (quarter ? crop.getWidth() : crop.getHeight()) * k);
@@ -417,7 +418,7 @@ final class MediaEncoder {
 
     private static AffineTransform renderTransform(PDPage page) {
         PDRectangle crop = page.getCropBox();
-        int rotation = Math.floorMod(page.getRotation(), 360);
+        int rotation = PageReader.snappedRotation(page);
         AffineTransform t = new AffineTransform();
         if (rotation != 0) {
             float tx = 0;

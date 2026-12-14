@@ -22,6 +22,7 @@ import org.apache.pdfbox.rendering.ImageType;
 
 import stirling.software.officeconvert.build.RgbPixels;
 import stirling.software.officeconvert.extract.GuardedRenderer;
+import stirling.software.officeconvert.extract.PageReader;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.html.EpubWriter;
 import stirling.software.officeconvert.memory.Admission;
@@ -64,7 +65,7 @@ final class PdfBook {
         PdfFiles.stopIfInterrupted();
         PDPage page = doc.getPage(index);
         PDRectangle box = page.getCropBox();
-        int rotation = ((page.getRotation() % 360) + 360) % 360;
+        int rotation = PageReader.snappedRotation(page);
         float width = rotation == 90 || rotation == 270 ? box.getHeight() : box.getWidth();
         float height = rotation == 90 || rotation == 270 ? box.getWidth() : box.getHeight();
         if (!(width >= 1 && height >= 1)) {
@@ -73,12 +74,14 @@ final class PdfBook {
         float scale = COVER_SIDE / Math.max(width, height);
         long pixels = (long) Math.ceil(width * scale) * (long) Math.ceil(height * scale);
         Admission.Ticket ticket = Admission.jvm().enter(pixels * 4L * 3L);
+        PageReader.RotationScope scope = PageReader.snappedRotationScope(page);
         try {
             GuardedRenderer renderer = new GuardedRenderer(doc, "drawing the book cover");
             renderer.setSubsamplingAllowed(true);
             BufferedImage image = renderer.draw(index, scale, ImageType.RGB);
             return blank(image) ? null : palette ? CoverPicture.encode(image) : jpeg(image);
         } finally {
+            scope.close();
             ticket.close();
         }
     }

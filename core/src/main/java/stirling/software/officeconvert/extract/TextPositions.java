@@ -49,7 +49,7 @@ final class TextPositions {
     }
 
     void page(PDPage page) {
-        pageRotation = page.getRotation();
+        pageRotation = PageReader.snappedRotation(page);
         pageSize = page.getCropBox();
         if (Float.compare(pageSize.getLowerLeftX(), 0) == 0 && Float.compare(pageSize.getLowerLeftY(), 0) == 0) {
             translateMatrix = null;
