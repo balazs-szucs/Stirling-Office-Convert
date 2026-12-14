@@ -74,14 +74,17 @@ final class MarkdownBlocks {
         int heading = heading(p.style);
         String indent = p.list == null ? "" : "    ".repeat(Math.max(0, Math.min(8, p.list.level())));
         String text = inline(p, heading > 0 ? " " : "  \n" + indent + (p.list == null ? "" : "  "), false, heading > 0);
+        String anchor = p.bookmark == null ? "" : "<a id=\"" + anchorId(p.bookmark) + "\"></a>";
         if (!text.isBlank()) {
             if (heading > 0) {
-                block(sb, "#".repeat(heading) + " " + keepClosingHash(text.strip()), false);
+                block(sb, "#".repeat(heading) + " " + anchor + keepClosingHash(text.strip()), false);
             } else if (p.list != null) {
-                block(sb, indent + MARK + "L" + p.list.numId() + ":" + p.list.level() + MARK + " " + startSafe(text.strip()), true);
+                block(sb, anchor + indent + MARK + "L" + p.list.numId() + ":" + p.list.level() + MARK + " " + startSafe(text.strip()), true);
             } else {
-                block(sb, startSafe(text.strip()), false);
+                block(sb, anchor + startSafe(text.strip()), false);
             }
+        } else if (!anchor.isEmpty()) {
+            block(sb, anchor, false);
         }
         floats(sb, after);
     }
@@ -279,7 +282,7 @@ final class MarkdownBlocks {
                 }
             }
         }
-        if (href != null && !href.startsWith("#")) {
+        if (href != null) {
             body = "[" + body + "](" + href.replace("(", "%28").replace(")", "%29").replace(" ", "%20") + ")";
         }
         sb.append(lead > 0 ? " " : "").append(body).append(trail < text.length() ? " " : "");
@@ -320,6 +323,10 @@ final class MarkdownBlocks {
             best = Math.max(best, run);
         }
         return best;
+    }
+
+    private static String anchorId(String bookmark) {
+        return bookmark.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private static String keepClosingHash(String title) {

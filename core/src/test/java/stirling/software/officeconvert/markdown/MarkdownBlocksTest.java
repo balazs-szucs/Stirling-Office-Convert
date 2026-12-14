@@ -127,6 +127,20 @@ class MarkdownBlocksTest {
     }
 
     @Test
+    void internalPageLinksKeepTheirAnchorAndTarget() throws IOException {
+        Paragraph target = paragraph("Second Section", PLAIN);
+        target.style = "Heading1";
+        target.bookmark = "_Pg2";
+        Paragraph source = new Paragraph();
+        source.inlines.add(new Inline.Text("See ", PLAIN, null, -1));
+        source.inlines.add(new Inline.Text("SectionTwo", PLAIN, null, 1));
+        source.inlines.add(new Inline.Text(" here.", PLAIN, null, -1));
+        assertEquals(
+                "# <a id=\"_Pg2\"></a>Second Section\n\nSee [SectionTwo](#_Pg2) here.",
+                write(target, source));
+    }
+
+    @Test
     void longCodeListingsAreWrittenAsTheyGo() throws IOException {
         MarkdownBlocks blocks = new MarkdownBlocks(null);
         StringBuilder sb = new StringBuilder();

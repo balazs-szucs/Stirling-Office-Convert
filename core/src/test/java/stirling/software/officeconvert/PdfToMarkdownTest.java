@@ -106,7 +106,7 @@ class PdfToMarkdownTest {
 
     @Test
     void titleIsAHeading() {
-        assertTrue(markdown.startsWith("# Quarterly Report\n"), markdown);
+        assertTrue(markdown.startsWith("# <a id=\"_Pg1\"></a>Quarterly Report\n"), markdown);
     }
 
     @Test

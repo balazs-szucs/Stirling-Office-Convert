@@ -17,7 +17,7 @@ import org.apache.pdfbox.pdmodel.PDDocumentNameDictionary;
 import org.apache.pdfbox.pdmodel.common.PDNameTreeNode;
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination;
 
-final class NamedDestinations {
+public final class NamedDestinations {
 
     static final long MAX_STEPS = 20_000_000;
 
@@ -26,11 +26,11 @@ final class NamedDestinations {
     private final Map<COSDictionary, Node> nodes = new IdentityHashMap<>();
     private long steps;
 
-    NamedDestinations(PDDocument document) {
+    public NamedDestinations(PDDocument document) {
         catalog = document.getDocumentCatalog();
     }
 
-    PDPageDestination find(String name) throws IOException {
+    public PDPageDestination find(String name) throws IOException {
         if (found.containsKey(name)) {
             return found.get(name);
         }

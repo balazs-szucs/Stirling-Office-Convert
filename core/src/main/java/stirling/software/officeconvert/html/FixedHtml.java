@@ -24,6 +24,7 @@ import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingColor;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingColorN;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingColorSpace;
@@ -37,9 +38,13 @@ import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.action.PDAction;
+import org.apache.pdfbox.pdmodel.interactive.action.PDActionGoTo;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDDestination;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDNamedDestination;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PageDrawer;
 import org.apache.pdfbox.rendering.PageDrawerParameters;
@@ -50,6 +55,8 @@ import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.build.RgbPixels;
 import stirling.software.officeconvert.extract.GuardedRenderer;
+import stirling.software.officeconvert.extract.LinkUris;
+import stirling.software.officeconvert.extract.NamedDestinations;
 import stirling.software.officeconvert.extract.PdfColours;
 import stirling.software.officeconvert.memory.Admission;
 import stirling.software.officeconvert.sink.KeepOpen;
@@ -160,11 +167,12 @@ public final class FixedHtml {
         renderer.setSubsamplingAllowed(true);
         Fonts fonts = new Fonts(options.text() == Text.LIVE ? options.fonts() : null);
         Set<String> sizes = new HashSet<>();
+        LinkTargets targets = new LinkTargets(doc);
         for (int i = first - 1; i < last; i++) {
             if (Thread.currentThread().isInterrupted()) {
                 throw new IOException("The conversion was stopped");
             }
-            page(doc, renderer, i, options, w, out, fonts, sizes);
+            page(doc, renderer, i, options, w, out, fonts, sizes, targets);
         }
         w.write("</body>\n</html>\n");
         w.flush();
@@ -209,7 +217,7 @@ public final class FixedHtml {
     }
 
     private static void page(PDDocument doc, GuardedRenderer renderer, int index, Options options, Writer w,
-            OutputStream out, Fonts fonts, Set<String> sizes) throws IOException {
+            OutputStream out, Fonts fonts, Set<String> sizes, LinkTargets targets) throws IOException {
         PDPage page = doc.getPage(index);
         PDRectangle box = page.getCropBox();
         int rotation = ((page.getRotation() % 360) + 360) % 360;
@@ -226,7 +234,7 @@ public final class FixedHtml {
             span(text, s, live, live && s.rgb() >= 0 ? fonts.family(s.pdFont(), faces) : null);
         }
         text.append("</svg>\n");
-        links(text, page, box, rotation, width, height);
+        links(text, page, box, rotation, width, height, targets);
         StringBuilder sb = new StringBuilder(512);
         String size = "s" + Math.round(width * 10) + "x" + Math.round(height * 10);
         if (sizes.add(size)) {
@@ -527,14 +535,33 @@ public final class FixedHtml {
         return t.contains(".") ? t.replaceAll("0+$", "").replaceAll("\\.$", "") : t;
     }
 
-    private static void links(StringBuilder sb, PDPage page, PDRectangle box, int rotation, float width, float height)
-            throws IOException {
+    private static void links(StringBuilder sb, PDPage page, PDRectangle box, int rotation, float width, float height,
+            LinkTargets targets) throws IOException {
         for (PDAnnotation a : page.getAnnotations()) {
             if (!(a instanceof PDAnnotationLink link)) {
                 continue;
             }
             PDAction action = link.getAction();
-            String url = action instanceof PDActionURI uri && uri.getURI() != null ? Links.safeUrl(uri.getURI()) : null;
+            String url = null;
+            if (action instanceof PDActionURI uri && uri.getURI() != null) {
+                url = Links.safeUrl(LinkUris.uri(uri));
+            }
+            if (url == null) {
+                int target = -1;
+                try {
+                    if (action instanceof PDActionGoTo goTo) {
+                        target = targets.pageOf(goTo.getDestination());
+                    }
+                    if (target < 0) {
+                        target = targets.pageOf(link.getDestination());
+                    }
+                } catch (IOException | RuntimeException e) {
+                    target = -1;
+                }
+                if (target >= 0) {
+                    url = "#page-" + (target + 1);
+                }
+            }
             PDRectangle r = link.getRectangle();
             if (url == null || r == null) {
                 continue;
@@ -583,6 +610,46 @@ public final class FixedHtml {
             sb.append("\" style=\"left:").append(HtmlText.pt(left)).append(";top:").append(HtmlText.pt(top))
                     .append(";width:").append(HtmlText.pt(w)).append(";height:").append(HtmlText.pt(h))
                     .append("\"></a>\n");
+        }
+    }
+
+    private static final class LinkTargets {
+
+        private final PDDocument document;
+        private NamedDestinations named;
+        private Map<COSDictionary, Integer> pages;
+
+        LinkTargets(PDDocument document) {
+            this.document = document;
+        }
+
+        int pageOf(PDDestination dest) throws IOException {
+            if (dest instanceof PDNamedDestination namedDest) {
+                if (named == null) {
+                    named = new NamedDestinations(document);
+                }
+                dest = named.find(namedDest.getNamedDestination());
+            }
+            if (dest instanceof PDPageDestination pageDest) {
+                PDPage target = pageDest.getPage();
+                if (target == null) {
+                    return pageDest.getPageNumber();
+                }
+                Integer n = pages().get(target.getCOSObject());
+                return n == null ? -1 : n;
+            }
+            return -1;
+        }
+
+        private Map<COSDictionary, Integer> pages() {
+            if (pages == null) {
+                pages = new HashMap<>();
+                int i = 0;
+                for (PDPage p : document.getPages()) {
+                    pages.putIfAbsent(p.getCOSObject(), i++);
+                }
+            }
+            return pages;
         }
     }
 

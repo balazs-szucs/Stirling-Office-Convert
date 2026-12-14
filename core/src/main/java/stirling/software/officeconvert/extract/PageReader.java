@@ -480,7 +480,7 @@ public final class PageReader {
             try {
                 PDAction action = link.getAction();
                 if (action instanceof PDActionURI u) {
-                    uri = u.getURI();
+                    uri = LinkUris.uri(u);
                 } else if (action instanceof PDActionGoTo g) {
                     target = pageOf(g.getDestination());
                 }
