@@ -123,7 +123,7 @@ final class HtmlInput {
         if (!is(source, requested)) {
             return null;
         }
-        return render(source, sink, options, renderer, options.htmlAssets().session(), options.zoom());
+        return render(source, sink, options, renderer, options.htmlAssets().session(), options.zoom(), true);
     }
 
     private static boolean html(Format requested) {
@@ -162,7 +162,7 @@ final class HtmlInput {
         Path page = Files.createTempFile("office-to-pdf-", ".html");
         try {
             Files.writeString(page, html, StandardCharsets.UTF_8);
-            return render(page, sink, options, renderer, besidePage(options.htmlAssets().session()), options.zoom());
+            return render(page, sink, options, renderer, besidePage(options.htmlAssets().session()), options.zoom(), true);
         } finally {
             OfficeToPdf.deleteQuietly(page);
         }
@@ -214,7 +214,7 @@ final class HtmlInput {
             Path page = Files.createTempFile("office-to-pdf-", ".html");
             try {
                 pkg.extractPage(page);
-                return render(page, sink, options, renderer, pkg, options.zoom());
+                return render(page, sink, options, renderer, pkg, options.zoom(), true);
             } finally {
                 OfficeToPdf.deleteQuietly(page);
             }
@@ -234,7 +234,7 @@ final class HtmlInput {
         try {
             Files.writeString(page, ebook.book().html(), StandardCharsets.UTF_8);
             return render(page, sink, BookFonts.with(options, ebook.book().fonts(), ebook.assets()), renderer,
-                    ebook.assets(), 1f);
+                    ebook.assets(), 1f, false);
         } finally {
             OfficeToPdf.deleteQuietly(page);
         }
@@ -250,7 +250,7 @@ final class HtmlInput {
         Path page = Files.createTempFile("office-to-pdf-", ".html");
         try {
             Files.writeString(page, html, StandardCharsets.UTF_8);
-            return render(page, sink, options, renderer, assets, assets == HtmlAssets.NONE ? 1f : options.zoom());
+            return render(page, sink, options, renderer, assets, assets == HtmlAssets.NONE ? 1f : options.zoom(), true);
         } finally {
             OfficeToPdf.deleteQuietly(page);
         }
@@ -295,7 +295,7 @@ final class HtmlInput {
     }
 
     private static Result render(Path source, OutputStream sink, Options options, OfficeToPdf.Renderer renderer,
-            HtmlAssets assets, float scale) throws IOException {
+            HtmlAssets assets, float scale, boolean spacerChain) throws IOException {
         long bytes = Files.size(source);
         if (bytes > MAX_BYTES) {
             throw new IOException("The HTML file is larger than " + (MAX_BYTES >> 20) + " MB");
@@ -326,21 +326,21 @@ final class HtmlInput {
                             if (page >= 0) {
                                 pages.put(id, page + 1);
                             }
-                        }));
+                        }), spacerChain);
                 OfficeToPdf.stopIfInterrupted();
                 laid = lay(source, pkg, options, bytes, zoom, scale, once, pages);
             }
             float printed = laid.fit() * laid.scale();
             if (laid.fit() >= 0.99f && laid.scale() == 1f) {
                 return Rewritten.render(pkg, source, laid.converted(), sink, options, renderer, strings(laid),
-                        job -> { });
+                        job -> { }, spacerChain);
             }
             Path wide = Files.createTempFile("office-to-pdf-", ".pdf");
             try {
                 Result r;
                 try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(wide), 1 << 16)) {
                     r = Rewritten.render(pkg, source, laid.converted(), os, options, renderer, strings(laid),
-                            job -> { });
+                            job -> { }, spacerChain);
                 }
                 PageScale.shrink(wide, laid.fit() >= 0.99f ? laid.scale() : printed, sink);
                 return r;

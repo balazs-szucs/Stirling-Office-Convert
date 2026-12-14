@@ -25,7 +25,14 @@ final class Rewritten {
     static Result render(Path pkg, Path source, Converted outcome, OutputStream sink, Options options,
             OfficeToPdf.Renderer renderer, Consumer<RenderJob> before, Consumer<RenderJob> rendered)
             throws IOException {
+        return render(pkg, source, outcome, sink, options, renderer, before, rendered, false);
+    }
+
+    static Result render(Path pkg, Path source, Converted outcome, OutputStream sink, Options options,
+            OfficeToPdf.Renderer renderer, Consumer<RenderJob> before, Consumer<RenderJob> rendered,
+            boolean spacerChain) throws IOException {
         Result r = OfficeToPdf.render(pkg, Format.DOCX, sink, options, (s, job) -> {
+            job.spacerChain(spacerChain);
             before.accept(job);
             renderer.render(source, job);
             rendered.accept(job);

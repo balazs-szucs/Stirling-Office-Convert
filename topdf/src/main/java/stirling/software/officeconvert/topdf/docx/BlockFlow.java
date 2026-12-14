@@ -5,6 +5,7 @@ import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.List;
 
+
 public final class BlockFlow {
 
     public static final int CHAIN_LIMIT = 512;
@@ -85,6 +86,17 @@ public final class BlockFlow {
         boolean headed = false;
         if (j < blocks.size()) {
             Block last = blocks.get(j);
+            // Blank spacer paragraphs carry the spacing before a table or shaded block; the block they
+            // precede is the follower the chain must keep with, not the spacer itself. This skipping
+            // is scoped to HTML/Markdown flows, whose layout builds such spacers; in DOCX flows a
+            // blank paragraph is the author's own paragraph and the chain ends at it as before.
+            while (spacerChain() && last instanceof Para p && !startsPage(p) && !Boolean.TRUE.equals(p.pp.keepNext) && spacer(p)) {
+                float[] m = paras.measure(p, width, null, r);
+                chain += paras.collapse(m[0], after) + m[1];
+                after = m[2];
+                j++;
+                last = j < blocks.size() ? blocks.get(j) : null;
+            }
             if (last instanceof Para p && !startsPage(p)) {
                 float[] m = paras.measure(p, width, null, r);
                 chain += paras.collapse(m[0], after) + (Boolean.TRUE.equals(p.pp.keepLines) ? m[1] : m[3]);
@@ -195,6 +207,30 @@ public final class BlockFlow {
 
     private static boolean startsPage(Para p) {
         return hardBreak(p) == LEADING_BREAK || Boolean.TRUE.equals(p.pp.pageBreakBefore);
+    }
+
+    // Whether blank spacer paragraphs may be skipped over in a keep chain: only HTML/Markdown
+    // flows set this on the job, because only they build spacing as spacer paragraphs and
+    // render through a rewritten DOCX package, which erases the source format by layout time.
+    private boolean spacerChain() {
+        return ctx.job != null && ctx.job.spacerChain();
+    }
+
+    // A paragraph with no ink of its own: only bookmarks and blank text, as spacing spacers are built
+    private static boolean spacer(Para p) {
+        if (p.label != null && !p.label.isEmpty()) {
+            return false;
+        }
+        for (Inline in : p.items) {
+            if (in instanceof Inline.Bookmark) {
+                continue;
+            }
+            if (in instanceof Inline.Text t && t.text().replace('\u00a0', ' ').isBlank()) {
+                continue;
+            }
+            return false;
+        }
+        return true;
     }
 
     private static boolean continuesChain(List<Block> blocks, int i) {

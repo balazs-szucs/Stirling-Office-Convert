@@ -54,6 +54,7 @@ public final class RenderJob {
 
     private boolean truncated;
     private boolean partial;
+    private boolean spacerChain;
 
     private boolean dropped;
 
@@ -96,6 +97,15 @@ public final class RenderJob {
 
     public OfficeToPdf.Format format() {
         return format;
+    }
+
+    /** HTML/Markdown flows (only) may skip blank spacer paragraphs in keep chains; see BlockFlow. */
+    public void spacerChain(boolean on) {
+        this.spacerChain = on;
+    }
+
+    public boolean spacerChain() {
+        return spacerChain;
     }
 
     public OfficeToPdf.Options options() {

@@ -263,8 +263,100 @@ class MarkdownToPdfTest {
         return y[0];
     }
 
+    private static List<String> pageTexts(PDDocument doc) throws IOException {
+        List<String> pages = new ArrayList<>();
+        PDFTextStripper stripper = new PDFTextStripper();
+        for (int i = 0; i < doc.getNumberOfPages(); i++) {
+            stripper.setStartPage(i + 1);
+            stripper.setEndPage(i + 1);
+            pages.add(stripper.getText(doc));
+        }
+        return pages;
+    }
+
+    private static String fillerParas(int n) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 1; i <= n; i++) {
+            b.append("FILL").append(String.format("%03d", i)).append(" filler text here\n\n");
+        }
+        return b.toString();
+    }
+
+    private static int pageOf(List<String> pages, String token) {
+        for (int i = 0; i < pages.size(); i++) {
+            if (pages.get(i).contains(token)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     @Test
-    void aPageWiderThanThePaperIsShrunkToFit() throws IOException {
+    void headingKeepsWithCodeTableAndQuoteAtPageBottom() throws IOException {
+        String code = "## HEADCODE\n\n```java\nCODELINE1 x();\nCODELINE2 x();\nCODELINE3 x();\n"
+                + "CODELINE4 x();\nCODELINE5 x();\nCODELINE6 x();\n```\n\nTail.\n";
+        StringBuilder table = new StringBuilder("## HEADTABLE\n\n| HC1 | HC2 |\n|---|---|\n");
+        for (int i = 1; i <= 5; i++) {
+            table.append("| TROW").append(i).append(" | v").append(i).append(" |\n");
+        }
+        table.append("\nTail.\n");
+        String quote = "## HEADQUOTE\n\n> QUOTETEXT one two three four five six seven eight nine ten eleven twelve\n"
+                + "> QUOTETEXT continues here with more words to wrap onto a second line of quote\n\nTail.\n";
+        String[][] cases = {{"code", code, "HEADCODE", "CODELINE1"},
+                {"table", table.toString(), "HEADTABLE", "TROW1"}, {"quote", quote, "HEADQUOTE", "QUOTETEXT"}};
+        for (String[] c : cases) {
+            try (PDDocument doc = convert(write("keep" + c[0] + ".md", fillerParas(25) + c[1]), OPTIONS)) {
+                List<String> pages = pageTexts(doc);
+                int heading = pageOf(pages, c[2]);
+                int follower = pageOf(pages, c[3]);
+                assertTrue(heading >= 0 && follower >= 0, c[0] + " pages: " + pages);
+                assertEquals(heading, follower,
+                        c[0] + ": heading stranded on page " + (heading + 1) + ", follower on " + (follower + 1));
+            }
+        }
+    }
+
+    @Test
+    void tallTableRowsMoveWholeToTheNextPage() throws IOException {
+        StringBuilder md = new StringBuilder("| HCOL | HTEXT |\n|---|---|\n");
+        for (int r = 1; r <= 30; r++) {
+            md.append("| ROW").append(String.format("%03d", r)).append(" | ")
+                    .append(String.format("ROW%03d ", r)).append("fillerword ".repeat(45))
+                    .append(String.format("END%03d", r)).append(" |\n");
+        }
+        try (PDDocument doc = convert(write("tallrows.md", md.toString()), OPTIONS)) {
+            List<String> pages = pageTexts(doc);
+            for (int r = 1; r <= 30; r++) {
+                String start = String.format("ROW%03d", r);
+                String end = String.format("END%03d", r);
+                int startPage = pageOf(pages, start);
+                int endPage = -1;
+                for (int i = 0; i < pages.size(); i++) {
+                    if (pages.get(i).contains(end)) {
+                        endPage = i;
+                    }
+                }
+                assertTrue(startPage >= 0 && endPage >= 0, "row " + r + " lost");
+                assertEquals(startPage, endPage, "row " + r + " split across pages");
+            }
+        }
+    }
+
+    @Test
+    void aRowTallerThanAPageStillSplitsAndLosesNothing() throws IOException {
+        String md = "| HCOL | HTEXT |\n|---|---|\n| BEFORE | before |\n| GIANT | "
+                + "giantword ".repeat(3000) + " GIANTEND |\n| AFTER | after |\n";
+        try (PDDocument doc = convert(write("giantrow.md", md), OPTIONS)) {
+            List<String> pages = pageTexts(doc);
+            String all = String.join("\n", pages);
+            assertTrue(pages.size() > 1, "giant row should paginate");
+            assertTrue(all.contains("GIANTEND") && all.contains("AFTER"), "giant row text lost");
+            assertTrue(pages.stream().filter(p -> p.contains("HCOL")).count() >= 2, "header should repeat");
+        }
+    }
+
+    @Test
+    void aWideTableFitsByClampingItsColumnsNotByShrinkingTheDocument() throws IOException {
         StringBuilder wide = new StringBuilder("# Title\n\n|");
         StringBuilder rule = new StringBuilder("|");
         StringBuilder row = new StringBuilder("|");
@@ -274,7 +366,26 @@ class MarkdownToPdfTest {
             row.append(" v1.").append(c).append(" |");
         }
         String table = wide + "\n" + rule + "\n" + row + "\n";
-        assertTrue(titleHeight(write("wide.md", table)) < 0.8f * titleHeight(write("plain.md", "# Title\n\nText\n")));
+        Path wideMd = write("wide.md", table + "\nBody paragraph text here.\n");
+        float plain = titleHeight(write("plain.md", "# Title\n\nText\n"));
+        float wideHeight = titleHeight(wideMd);
+        assertTrue(wideHeight >= 0.99f * plain,
+                "one wide table shrank the whole document: " + wideHeight + " vs " + plain);
+        try (PDDocument doc = convert(wideMd, OPTIONS)) {
+            float width = doc.getPage(0).getMediaBox().getWidth();
+            List<Float> ends = new ArrayList<>();
+            PDFTextStripper stripper = new PDFTextStripper() {
+                @Override
+                protected void writeString(String text, List<org.apache.pdfbox.text.TextPosition> positions) {
+                    for (var p : positions) {
+                        ends.add(p.getXDirAdj() + p.getWidthDirAdj());
+                    }
+                }
+            };
+            stripper.getText(doc);
+            assertFalse(ends.isEmpty());
+            assertTrue(ends.stream().allMatch(x -> x <= width), "table text past the right edge");
+        }
     }
 
     private float titleHeight(Path md) throws IOException {

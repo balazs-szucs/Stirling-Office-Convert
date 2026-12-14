@@ -17,6 +17,7 @@ kbd { border: 1px solid #d1d9e0; border-radius: 4px; padding: 0.1em 0.3em; backg
 blockquote { padding: 0 1em; color: #59636e; border-left: 0.25em solid #d1d9e0; margin-left: 0; }
 ul, ol { padding-left: 2em; }
 table { border-collapse: collapse; max-width: 100%; }
+tr { break-inside: avoid; }
 th, td { border: 1px solid #d1d9e0; padding: 4px 10px; vertical-align: top; }
 th { font-weight: bold; background-color: #f6f8fa; }
 tr:nth-child(2n) td { background-color: #f6f8fa; }

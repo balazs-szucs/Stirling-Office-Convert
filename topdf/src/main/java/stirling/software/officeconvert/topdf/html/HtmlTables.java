@@ -325,7 +325,8 @@ final class HtmlTables {
         float[] fixed = new float[columns];
         float[] natural = new float[columns];
         float[] least = new float[columns];
-        float[] unwrapped = new float[columns];
+        // Widths content that cannot wrap asks for: only these may widen the page (see need below)
+        float[] rigid = new float[columns];
         Elements cols = table.select(COL_QUERY);
         for (int c = 0; c < Math.min(columns, cols.size()); c++) {
             Float w = width(ctx.declared(cols.get(c), look).get("width"), look, given == null ? room : given);
@@ -362,19 +363,23 @@ final class HtmlTables {
                 least[c] = Math.max(least[c], Math.min(room / 2, longest + across));
                 least[c] = Math.max(least[c], Math.min(room, leastInside(s.element(), s.look(), 1) + across));
                 boolean nowrap = s.look().whiteSpace.equals("nowrap") || s.look().whiteSpace.equals("pre");
-                unwrapped[c] = Math.max(unwrapped[c], (nowrap ? Glyphs.estimate(text, size, s.look().font, s.look().bold) : longest) + across);
+                if (nowrap) {
+                    rigid[c] = Math.max(rigid[c], Glyphs.estimate(text, size, s.look().font, s.look().bold) + across);
+                }
                 float[] pictures = pictures(s, room);
                 if (pictures[0] > 0) {
                     natural[c] = Math.max(natural[c], Math.min(room, pictures[1] + across));
                     least[c] = Math.max(least[c], Math.min(room, pictures[0] + across));
-                    unwrapped[c] = Math.max(unwrapped[c], pictures[0] + across);
+                    rigid[c] = Math.max(rigid[c], pictures[0] + across);
                 }
             }
         }
         spanned(grid, natural, room);
+        // Wrappable cells wrap inside columns clamped to the room below; only widths that cannot wrap
+        // (fixed or nowrap columns, pictures) ask for wider paper, which shrinks the whole page to fit
         float need = 0;
         for (int c = 0; c < columns; c++) {
-            need += Math.max(Math.max(fixed[c], unwrapped[c]), MIN_COLUMN);
+            need += Math.max(Math.max(fixed[c], rigid[c]), MIN_COLUMN);
         }
         need = Math.max(need, given == null ? 0 : given);
         if (need > room) {
