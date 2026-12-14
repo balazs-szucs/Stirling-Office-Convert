@@ -128,6 +128,124 @@ class ScanAndBlockTest {
         assertTrue(body.contains("readable OCR layer line 5"), body);
     }
 
+    @Test
+    void aYellowedScanKeepsItsBodyText() throws Exception {
+        BufferedImage img = scanPage(new Color(255, 230, 120), false, "Yellowed page body text line ");
+        Path pdf = scan(img, cs -> hiddenLines(cs, "Yellowed page body text line "));
+        String body = body(pdf);
+        assertTrue(body.contains("Yellowed page body text line 3"), body);
+    }
+
+    @Test
+    void aGrayBackedScanKeepsItsBodyText() throws Exception {
+        BufferedImage img = scanPage(new Color(175, 175, 175), false, "Gray backed page body text line ");
+        Path pdf = scan(img, cs -> hiddenLines(cs, "Gray backed page body text line "));
+        String body = body(pdf);
+        assertTrue(body.contains("Gray backed page body text line 3"), body);
+    }
+
+    @Test
+    void aShadedScanKeepsItsBodyText() throws Exception {
+        BufferedImage img = scanPage(Color.WHITE, true, "Shaded page body text line ");
+        Path pdf = scan(img, cs -> hiddenLines(cs, "Shaded page body text line "));
+        String body = body(pdf);
+        assertTrue(body.contains("Shaded page body text line 3"), body);
+    }
+
+    private static BufferedImage scanPage(Color bg, boolean gradient, String prefix) {
+        BufferedImage img = blank();
+        Graphics2D g = img.createGraphics();
+        g.setColor(bg);
+        g.fillRect(0, 0, img.getWidth(), img.getHeight());
+        if (gradient) {
+            for (int x = 0; x < img.getWidth(); x++) {
+                int lum = 160 + (255 - 160) * x / img.getWidth();
+                g.setColor(new Color(lum, lum, lum));
+                g.fillRect(x, 0, 1, img.getHeight());
+            }
+        }
+        g.setColor(Color.BLACK);
+        g.setFont(new Font(Font.SERIF, Font.PLAIN, 22));
+        for (int i = 0; i < 6; i++) {
+            g.drawString(prefix + i, px(72), px(300 + i * 18));
+        }
+        g.dispose();
+        return img;
+    }
+
+    private static void hiddenLines(PDPageContentStream cs, String prefix) throws IOException {
+        for (int i = 0; i < 6; i++) {
+            hidden(cs, 72, 792 - (300 + i * 18), prefix + i);
+        }
+    }
+
+    @Test
+    void aMisregisteredOcrLayerKeepsEveryWord() throws Exception {
+        // DjVu-to-PDF files often carry an OCR layer offset from the scan (a wrong DPI scale puts
+        // it tens of points out by the foot of the page). The scan's own text ink is then not
+        // masked by the OCR words and must not be carved out as a picture that swallows the words
+        // whose shifted centres fall inside it.
+        String[] lines = {
+            "Chapter One DjVu Page Test",
+            "The quick brown fox jumps over",
+            "the lazy dog 1234567890.",
+            "Ill ill lily jiffy ffff.",
+            "ends with rightmarginword",
+        };
+        BufferedImage img = blank();
+        Graphics2D g = img.createGraphics();
+        g.setColor(Color.BLACK);
+        g.setFont(new Font(Font.SERIF, Font.BOLD, 30));
+        for (int i = 0; i < lines.length; i++) {
+            g.drawString(lines[i], px(50), px(101 + i * 22));
+        }
+        g.dispose();
+        Path pdf = scan(img, cs -> {
+            for (int i = 0; i < lines.length; i++) {
+                float top = 101 + i * 22;
+                hidden(cs, 200, 792 - top + 80, lines[i]);
+            }
+        });
+        String body = body(pdf);
+        assertTrue(body.contains("Ill ill lily jiffy"), body);
+        assertTrue(body.contains("ends with rightmarginword"), body);
+        assertTrue(body.contains("Chapter One DjVu Page Test"), body);
+    }
+
+    @Test
+    void ocrOnTintedAgedPaperIsRead() throws Exception {
+        // Aged DjVu scans sit on saturated yellowish stock; judging ink by absolute saturation
+        // counted the paper itself as ink, carved the page out as one figure and dropped the
+        // (aligned) OCR text inside it.
+        String[] lines = {
+            "Chapter One DjVu Page Test",
+            "The quick brown fox jumps over",
+            "the lazy dog 1234567890.",
+            "Ill ill lily jiffy ffff.",
+            "ends with rightmarginword",
+        };
+        BufferedImage img = new BufferedImage(px(612), px(792), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.setColor(new Color(242, 222, 128));
+        g.fillRect(0, 0, img.getWidth(), img.getHeight());
+        g.setColor(Color.BLACK);
+        g.setFont(new Font(Font.SERIF, Font.BOLD, 30));
+        for (int i = 0; i < lines.length; i++) {
+            g.drawString(lines[i], px(50), px(101 + i * 22));
+        }
+        g.dispose();
+        Path pdf = scan(img, cs -> {
+            for (int i = 0; i < lines.length; i++) {
+                float top = 101 + i * 22;
+                hidden(cs, 50, 792 - top, lines[i]);
+            }
+        });
+        String body = body(pdf);
+        assertTrue(body.contains("Chapter One DjVu Page Test"), body);
+        assertTrue(body.contains("Ill ill lily jiffy"), body);
+        assertTrue(body.contains("ends with rightmarginword"), body);
+    }
+
     private interface Layer {
         void draw(PDPageContentStream cs) throws IOException;
     }

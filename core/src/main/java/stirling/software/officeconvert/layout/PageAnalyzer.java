@@ -561,6 +561,7 @@ public final class PageAnalyzer {
         }
         for (Line seg : segments) {
             List<Word> keep = new ArrayList<>();
+            List<Word> inFigures = new ArrayList<>();
             for (Word w : seg.words) {
                 float cx = Regions.wordX(w);
                 float cy = Regions.wordY(seg);
@@ -569,9 +570,25 @@ public final class PageAnalyzer {
                     tableWords.get(owner).add(w);
                 } else if (!Regions.insideAny(cx, cy, figures, 0.5f)) {
                     keep.add(w);
+                } else {
+                    inFigures.add(w);
                 }
             }
-            if (keep.size() == seg.words.size()) {
+            // A segment that crosses a figure boundary is body text running past (or behind) the
+            // figure, not picture-internal text; dropping only the inside words would truncate
+            // lines whose OCR layer is misregistered against the scan (DjVu-to-PDF files).
+            if (!keep.isEmpty() && !inFigures.isEmpty()) {
+                keep.clear();
+                for (Word w : seg.words) {
+                    float cx = Regions.wordX(w);
+                    float cy = Regions.wordY(seg);
+                    boolean owner = tables.stream().anyMatch(t -> TableFinder.contains(t, cx, cy));
+                    if (!owner) {
+                        keep.add(w);
+                    }
+                }
+            }
+            if (inFigures.isEmpty() && keep.size() == seg.words.size()) {
                 flow.add(seg);
             } else if (!keep.isEmpty()) {
                 flow.add(LineGroups.fromWords(keep));

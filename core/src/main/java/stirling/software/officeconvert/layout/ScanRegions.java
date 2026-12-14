@@ -46,7 +46,8 @@ final class ScanRegions {
         for (int[] c : components(ink)) {
             int area = (c[2] - c[0] + 1) * (c[3] - c[1] + 1);
             Box b = box(c, scan, cols, rows, pageW, pageH);
-            if (c[4] >= 0.35f * area && b.area() >= 0.012f * pageW * pageH && b.width() >= 20 && b.height() >= 14) {
+            if (c[4] >= 0.35f * area && b.area() >= 0.012f * pageW * pageH && b.width() >= 20 && b.height() >= 14
+                    && !crossed(b, ocrLines)) {
                 out.add(b);
             }
         }
@@ -54,8 +55,8 @@ final class ScanRegions {
             int area = (c[2] - c[0] + 1) * (c[3] - c[1] + 1);
             Box b = box(c, scan, cols, rows, pageW, pageH);
             if (c[4] < SPARSE * area || b.area() < 0.012f * pageW * pageH || inside(c, ink) < BARE * c[4]
-                    || wordsIn(b, ocrLines) > FEW_WORDS || b.width() > MAX_ASPECT * b.height()
-                    || b.height() > MAX_ASPECT * b.width()) {
+                    || wordsIn(b, ocrLines) > FEW_WORDS || crossed(b, ocrLines)
+                    || b.width() > MAX_ASPECT * b.height() || b.height() > MAX_ASPECT * b.width()) {
                 continue;
             }
             out.removeIf(o -> o.x() >= b.x() - 1 && o.right() <= b.right() + 1 && o.top() >= b.top() - 1
@@ -91,6 +92,27 @@ final class ScanRegions {
             }
         }
         return n;
+    }
+
+    // A text line that runs into and out of the box is body text crossing it, not text inside a
+    // picture: a misregistered OCR layer (common in DjVu-to-PDF files) leaves the scan's own text
+    // ink unmasked, and the crossing test is what keeps that ink from becoming a figure.
+    private static boolean crossed(Box b, List<Line> lines) {
+        for (Line l : lines) {
+            boolean inside = false;
+            boolean outside = false;
+            for (Word w : l.words) {
+                if (b.contains(Regions.wordX(w), Regions.wordY(l))) {
+                    inside = true;
+                } else {
+                    outside = true;
+                }
+                if (inside && outside) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static int wordsIn(Box b, List<Line> lines) {
@@ -160,6 +182,9 @@ final class ScanRegions {
         boolean[][] ink = new boolean[rows][cols];
         int w = img.getWidth();
         int h = img.getHeight();
+        int paper = paperLuminance(img);
+        int darkLevel = Math.min(190, paper - 40);
+        int colourLevel = Math.min(210, paper - 15);
         for (int r = 0; r < rows; r++) {
             for (int c = 0; c < cols; c++) {
                 int x0 = c * w / cols;
@@ -176,7 +201,8 @@ final class ScanRegions {
                         int blue = rgb & 0xFF;
                         int max = Math.max(red, Math.max(green, blue));
                         int min = Math.min(red, Math.min(green, blue));
-                        if (max - min > 40 || (red * 299 + green * 587 + blue * 114) / 1000 < 190) {
+                        int lum = (red * 299 + green * 587 + blue * 114) / 1000;
+                        if (lum < darkLevel || (max - min > 40 && lum < colourLevel)) {
                             dark++;
                         }
                         total++;
@@ -186,6 +212,36 @@ final class ScanRegions {
             }
         }
         return ink;
+    }
+
+    // Median luminance is the paper level on a text page. Absolute thresholds flood on
+    // yellowed, gray-backed or shaded scans: the paper itself becomes one ink component,
+    // whose figure then claims and deletes every OCR word on the page.
+    private static int paperLuminance(BufferedImage img) {
+        int w = img.getWidth();
+        int h = img.getHeight();
+        int step = Math.max(1, (int) Math.sqrt((double) w * h / 65536));
+        long[] histogram = new long[256];
+        long total = 0;
+        for (int y = 0; y < h; y += step) {
+            for (int x = 0; x < w; x += step) {
+                int rgb = img.getRGB(x, y);
+                int lum = (((rgb >> 16) & 0xFF) * 299 + ((rgb >> 8) & 0xFF) * 587 + (rgb & 0xFF) * 114) / 1000;
+                histogram[lum]++;
+                total++;
+            }
+        }
+        if (total == 0) {
+            return 255;
+        }
+        long seen = 0;
+        for (int lum = 0; lum < 256; lum++) {
+            seen += histogram[lum];
+            if (seen * 2 >= total) {
+                return lum;
+            }
+        }
+        return 255;
     }
 
     private static void maskWords(boolean[][] ink, List<Line> lines, ImageDraw scan, int cols, int rows) {
