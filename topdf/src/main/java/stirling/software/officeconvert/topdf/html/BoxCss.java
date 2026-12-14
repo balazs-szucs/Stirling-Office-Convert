@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.topdf.html;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,10 +18,23 @@ final class BoxCss {
 
     private BoxCss() {}
 
-    static float columnGap(Map<String, String> d, Look look) {
-        String v = d.getOrDefault("column-gap", "normal").strip();
-        Float pt = v.equalsIgnoreCase("normal") ? null : Css.length(v, look.size, 0);
+    static float columnGap(Map<String, String> d, Look look, float width) {
+        String v = d.get("column-gap");
+        if (v == null) {
+            // the gap shorthand sets the column gap last: gap: <row-gap> <column-gap>
+            String shorthand = d.get("gap");
+            if (shorthand != null) {
+                List<String> parts = Css.tokens(shorthand);
+                v = parts.isEmpty() ? null : parts.get(parts.size() - 1);
+            }
+        }
+        String t = v == null ? "normal" : v.strip();
+        Float pt = t.equalsIgnoreCase("normal") ? null : Css.length(t, look.size, width);
         return pt == null ? look.size : Math.max(0, Math.min(pt, 144));
+    }
+
+    static boolean columnFillAuto(Map<String, String> d) {
+        return "auto".equalsIgnoreCase(d.getOrDefault("column-fill", "balance").strip());
     }
 
     static int columnCount(Map<String, String> d, Look look, float width, float gap) {

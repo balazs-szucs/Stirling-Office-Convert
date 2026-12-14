@@ -604,6 +604,204 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void columnWidthAloneGivesTheSpecColumnCount() throws IOException {
+        String words = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi. ".repeat(10);
+        Laid l = lay("<html><body><p>Before</p><div style=\"column-width:200px;column-gap:20px\">"
+                + "<p>Widthstart " + words + " Widthend</p></div><p>After</p></body></html>");
+        assertEquals(1, l.pages());
+        Word first = containing(l, "Widthstart");
+        float room = l.pageWidth() - 2 * l.word("After").left();
+        float gap = 20 * 0.75f;
+        int n = Math.max(1, (int) ((room + gap) / (200 * 0.75f + gap)));
+        assertTrue(n > 1, "room " + room);
+        float pitch = (room + gap) / n;
+        Word end = containing(l, "Widthend");
+        assertTrue(end.left() > first.left() + (n - 1) * pitch - 3, end + " pitch " + pitch + " n " + n);
+        assertTrue(l.words().stream().filter(w -> w.top() >= first.top() - 1 && w.top() < l.word("After").top())
+                .allMatch(w -> {
+                    int col = (int) ((w.left() - first.left()) / pitch);
+                    return col < 0 || col >= n || w.right() <= first.left() + (col + 1) * pitch - gap + 3;
+                }), l.words().toString());
+    }
+
+    @Test
+    void columnsShorthandCapsTheCountAtWhatTheWidthAllows() throws IOException {
+        String words = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi. ".repeat(10);
+        Laid l = lay("<html><body><div style=\"columns:400px 3;column-gap:20px\">"
+                + "<p>Shortstart " + words + " Shortend</p></div><p>After</p></body></html>");
+        Word first = containing(l, "Shortstart");
+        float room = l.pageWidth() - 2 * l.word("After").left();
+        float gap = 20 * 0.75f;
+        int byWidth = Math.max(1, (int) ((room + gap) / (400 * 0.75f + gap)));
+        assertEquals(1, byWidth, "room " + room);
+        Word end = containing(l, "Shortend");
+        assertTrue(end.left() < first.left() + room / 2, end + " first " + first);
+        assertTrue(end.top() > first.top() + 60, end + " first " + first);
+        assertTrue(l.words().stream().filter(w -> w.top() >= first.top() - 1 && w.top() < l.word("After").top())
+                .allMatch(w -> w.right() <= first.left() + room + 3), l.words().toString());
+    }
+
+    @Test
+    void columnGapAcceptsPercentagesAndTheGapShorthand() throws IOException {
+        String words = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi. ".repeat(8);
+        Laid l = lay("<html><body><div style=\"column-count:2;column-gap:10%\">"
+                + "<p>Pctstart " + words + " Pctend</p></div><p>Mid</p>"
+                + "<div style=\"columns:2;gap:40px\"><p>Shstart " + words + " Shend</p></div>"
+                + "<p>After</p></body></html>");
+        assertEquals(1, l.pages());
+        float room = l.pageWidth() - 2 * l.word("After").left();
+        assertGap(l, "Pctstart", "Pctend", "Mid", room, room * 0.10f);
+        assertGap(l, "Shstart", "Shend", "After", room, 40 * 0.75f);
+    }
+
+    private static void assertGap(Laid l, String start, String end, String after, float room, float gap) {
+        Word first = containing(l, start);
+        Word last = containing(l, end);
+        float each = (room - gap) / 2;
+        float col1Right = first.left() + each;
+        float col2Left = col1Right + gap;
+        assertTrue(last.left() > col1Right - 3, last + " col1Right " + col1Right);
+        assertTrue(l.words().stream()
+                .filter(w -> w.top() >= first.top() - 1 && w.top() < l.word(after).top())
+                .allMatch(w -> w.right() <= col1Right + 3 || w.left() >= col2Left - 3),
+                start + " gap " + gap + " col1Right " + col1Right + " col2Left " + col2Left + " words "
+                        + l.words().stream().filter(w -> w.top() >= first.top() - 1
+                                && w.top() < l.word(after).top()).toList());
+    }
+
+    @Test
+    void columnSpanAllTakesTheFullWidthAndTheColumnsResumeBelowIt() throws IOException {
+        String words = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi. ".repeat(8);
+        Laid l = lay("<html><body><p>Before</p><div style=\"column-count:2;column-gap:20px\">"
+                + "<p>Beforespan " + words + "</p><h2 style=\"column-span:all\">Spannerhead</h2>"
+                + "<p>Afterspan " + words + " Tail</p></div><p>After</p></body></html>");
+        assertEquals(1, l.pages());
+        Word before = containing(l, "Beforespan");
+        float room = l.pageWidth() - 2 * l.word("After").left();
+        float each = (room - 20 * 0.75f) / 2;
+        Word head = l.word("Spannerhead");
+        assertEquals(before.left(), head.left(), 2f);
+        float beforeBottom = (float) l.words().stream()
+                .filter(w -> w.top() >= before.top() - 1 && w.top() < head.top()).mapToDouble(Word::top)
+                .max().orElse(0);
+        assertTrue(head.top() > beforeBottom - 2, head + " beforeBottom " + beforeBottom + " " + l.words());
+        Word afterSpan = containing(l, "Afterspan");
+        assertTrue(afterSpan.top() > head.top() + 10, afterSpan + " head " + head);
+        assertEquals(before.left(), afterSpan.left(), 2f);
+        Word tail = l.word("Tail");
+        assertTrue(tail.left() > before.left() + each - 3, tail + " each " + each + " " + l.words());
+        assertTrue(l.word("After").top() > tail.top(), l.words().toString());
+    }
+
+    @Test
+    void balancedColumnsDoNotSplitAShortParagraphAgainstWidows() throws IOException {
+        String words = java.util.stream.IntStream.range(0, 9).mapToObj(i -> "Tok" + i).reduce("", (a, b) -> a + " " + b);
+        Laid l = lay("<html><head><style>.cols{column-count:3;column-gap:18px}</style></head><body>"
+                + "<div class=cols><p>" + words + "</p></div></body></html>");
+        Word first = l.word("Tok0");
+        Word secondLine = l.word("Tok6");
+        assertTrue(secondLine.top() > first.top(), l.words().toString());
+        assertEquals(first.left(), secondLine.left(), 1f, l.words().toString());
+    }
+
+    @Test
+    void columnSpanAtTheStartLeavesNoEmptyColumnsAboveIt() throws IOException {
+        String words = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi. ".repeat(8);
+        Laid l = lay("<html><body><p>Before</p><div style=\"column-count:2;column-gap:20px\">"
+                + "<h2 style=\"column-span:all\">Topspan</h2><p>Bodytext " + words + " Bodyend</p></div>"
+                + "<p>After</p></body></html>");
+        Word top = l.word("Topspan");
+        Word body = containing(l, "Bodytext");
+        assertTrue(top.top() < body.top() - 5, top + " body " + body);
+        assertTrue(top.top() - l.word("Before").top() < 60, top + " before " + l.word("Before"));
+        assertEquals(body.left(), top.left(), 2f);
+        float room = l.pageWidth() - 2 * l.word("After").left();
+        assertTrue(containing(l, "Bodyend").left() > body.left() + (room - 20 * 0.75f) / 2 - 3,
+                l.words().toString());
+    }
+
+    @Test
+    void columnFillAutoFillsTheFirstColumnToThePageBottom() throws IOException {
+        String words = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi. ".repeat(12);
+        Laid l = lay("<html><body><div style=\"column-count:3;column-gap:20px;column-fill:auto\">"
+                + "<p>Fillstart " + words + " Fillend</p></div><p>After</p></body></html>");
+        Word first = containing(l, "Fillstart");
+        Word end = containing(l, "Fillend");
+        float room = l.pageWidth() - 2 * l.word("After").left();
+        float each = (room - 2 * 20 * 0.75f) / 3;
+        assertTrue(end.left() < first.left() + each + 3, end + " each " + each + " " + l.words());
+        assertTrue(end.top() > first.top() + 200, end + " first " + first);
+        assertTrue(l.word("After").top() > end.top(), l.words().toString());
+    }
+
+    @Test
+    void aColumnsHeightIsKeptWhenBalancedAndWhenFilled() throws IOException {
+        String words = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi. ".repeat(6);
+        String more = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi. ".repeat(10);
+        Laid l = lay("<html><body><div style=\"column-count:2;column-gap:20px;height:600px\">"
+                + "<p>Balstart " + words + " Balend</p></div><p>Mid</p>"
+                + "<div style=\"column-count:3;column-gap:20px;column-fill:auto;height:160px\">"
+                + "<p>Autostart " + more + " Autoend</p></div><p>After</p></body></html>");
+        Word bal = containing(l, "Balstart");
+        assertTrue(l.word("Mid").top() > bal.top() + 600 * 0.75f - 40,
+                "Mid " + l.word("Mid") + " bal " + bal + " " + l.words());
+        Word auto = containing(l, "Autostart");
+        float room = l.pageWidth() - 2 * l.word("After").left();
+        float pitch = (room + 20 * 0.75f) / 3;
+        Word autoEnd = containing(l, "Autoend");
+        assertTrue(autoEnd.left() > auto.left() + 2 * pitch - 3,
+                autoEnd + " pitch " + pitch + " auto " + auto + " " + l.words());
+        float col1Bottom = (float) l.words().stream()
+                .filter(w -> w.top() >= auto.top() - 1 && w.top() < l.word("After").top()
+                        && w.left() < auto.left() + (room - 2 * 20 * 0.75f) / 3 + 3)
+                .mapToDouble(Word::top).max().orElse(0);
+        assertTrue(col1Bottom < auto.top() + 160 * 0.75f + 20,
+                "col1Bottom " + col1Bottom + " auto " + auto + " " + l.words());
+        assertTrue(l.word("After").top() > auto.top() + 160 * 0.75f - 40, l.words().toString());
+    }
+
+    @Test
+    void columnsOnTheBodyFlowTheWholeBody() throws IOException {
+        String words = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi. ".repeat(8);
+        Laid l = lay("<html><head><style>body{margin:0;columns:2;column-gap:20px}</style></head><body>"
+                + "<p>Bodycolone " + words + " Bodycoloneend</p><p>Secondpara " + words
+                + " Bodycoltwoend</p></body></html>");
+        assertEquals(1, l.pages());
+        Word first = containing(l, "Bodycolone");
+        float room = l.pageWidth() - 2 * first.left();
+        float col2Left = first.left() + (room - 20 * 0.75f) / 2 + 20 * 0.75f;
+        assertEquals(col2Left, containing(l, "Secondpara").left(), 3f);
+        assertTrue(containing(l, "Bodycoloneend").left() < col2Left - 20, l.words().toString());
+        assertTrue(containing(l, "Bodycoltwoend").left() > col2Left - 3, l.words().toString());
+    }
+
+    @Test
+    void columnSpanInsideAPlainWrapperStillSpans() throws IOException {
+        String words = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi. ".repeat(6);
+        Laid l = lay("<html><body><div style=\"column-count:2;column-gap:20px\">"
+                + "<p>Outerstart " + words + "</p><div><h2 style=\"column-span:all\">Nestedspan</h2></div>"
+                + "<p>Outerend " + words + " Tail</p></div><p>After</p></body></html>");
+        assertEquals(1, l.pages());
+        Word head = l.word("Nestedspan");
+        assertEquals(containing(l, "Outerstart").left(), head.left(), 2f);
+        assertTrue(head.top() > containing(l, "Outerstart").top() + 30, head + " " + l.words());
+        assertTrue(containing(l, "Outerend").top() > head.top() + 10, l.words().toString());
+        assertTrue(l.word("Tail").left() > l.pageWidth() / 2, l.words().toString());
+    }
+
+    @Test
+    void columnsOnTheHtmlElementFlowTheBody() throws IOException {
+        String words = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi. ".repeat(8);
+        Laid l = lay("<html><head><style>html{columns:2;column-gap:20px}body{margin:0}</style></head><body>"
+                + "<p>Htmlcolstart " + words + " Htmlcolend</p></body></html>");
+        assertEquals(1, l.pages());
+        Word first = containing(l, "Htmlcolstart");
+        float room = l.pageWidth() - 2 * first.left();
+        assertTrue(containing(l, "Htmlcolend").left() > first.left() + (room - 20 * 0.75f) / 2 - 3,
+                l.words().toString());
+    }
+
+    @Test
     void svgTextIsSetAsTextWhereTheDrawingPutsIt() throws IOException {
         Laid l = lay("""
                 <html><body style="margin:0;font-family:Arial"><p>Chart</p>

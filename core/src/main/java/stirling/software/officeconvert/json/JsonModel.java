@@ -471,6 +471,9 @@ public final class JsonModel {
         s.footerDistance = in.num("footerDistance", Math.min(s.footerDistance, s.pageHeight), 0, s.pageHeight);
         s.continuous = in.flag("continuous");
         s.titlePage = in.flag("titlePage");
+        s.columnFillAuto = in.flag("columnFillAuto");
+        s.columnWidowBalance = in.flag("columnWidowBalance");
+        s.columnHeight = in.num("columnHeight", 0, 0, JsonIn.MAX_LENGTH);
         s.pageNumberStart = in.integer("pageNumberStart", 1, 0, 32_767);
         List<?> cols = in.list("columns");
         for (int i = 0; i < Math.min(cols.size(), 45); i++) {

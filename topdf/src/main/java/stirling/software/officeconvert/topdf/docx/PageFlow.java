@@ -51,6 +51,11 @@ final class PageFlow extends Region {
 
     private float balanceBottom;
 
+    // where the current section started, so a multi-column container of definite height keeps that height
+    private float sectionTop;
+
+    private int sectionPage = -1;
+
     private final List<Inline.NoteRef> endnotes = new ArrayList<>();
 
     private final FootnoteFlow notes;
@@ -251,10 +256,14 @@ final class PageFlow extends Region {
         String type = props.type == null ? "nextPage" : props.type;
         if ((type.equals("continuous") || type.equals("nextColumn")) && props.samePage(previous)) {
             if (type.equals("continuous")) {
-                if (balanceBottom > 0 || hard) {
+                if (balanceBottom > 0 || hard || previous.colFillAuto) {
                     y = lowest(previousIndex);
                 } else {
                     balance(previous, previousIndex);
+                }
+                if (previous.colLimit > 0 && sectionPage == pages.size() - 1 && page != null) {
+                    // a container of definite height ends at that height, however short its last column fell
+                    y = Math.max(y, Math.min(sectionTop + previous.colLimit, page.bodyBottom));
                 }
                 balanceBottom = 0;
                 sect = props;
@@ -746,7 +755,9 @@ final class PageFlow extends Region {
 
     private void prepareBalance(List<Section> sections, int i) {
         balanceBottom = 0;
-        if (sect.cols < 2 || i + 1 >= sections.size()) {
+        sectionTop = frameTop;
+        sectionPage = pages.isEmpty() ? -1 : pages.size() - 1;
+        if (sect.cols < 2 || sect.colFillAuto || i + 1 >= sections.size()) {
             return;
         }
         SectionProps next = sections.get(i + 1).props();
@@ -777,11 +788,16 @@ final class PageFlow extends Region {
             tallest = Math.max(tallest, p.strip.height);
         }
         float avail = page.bodyBottom - page.noteHeight - y;
+        if (sect.colLimit > 0) {
+            avail = Math.min(avail, sect.colLimit);
+        }
         if (!ColumnBalance.fits(list, gaps, avail, cols, topSuppressed)) {
             return;
         }
         float lo = Math.max(tallest, total / cols - 1);
-        float hi = ColumnBalance.shortest(list, gaps, lo, avail, cols, topSuppressed);
+        float hi = sect.widowBalance
+                ? ColumnBalance.shortestLegal(list, gaps, lo, avail, cols, topSuppressed)
+                : ColumnBalance.shortest(list, gaps, lo, avail, cols, topSuppressed);
         balanceBottom = y + hi + 0.5f;
     }
 
@@ -813,7 +829,9 @@ final class PageFlow extends Region {
         if (!ColumnBalance.fits(list, gaps, hi, cols, topSuppressed)) {
             return;
         }
-        float height = ColumnBalance.shortest(list, gaps, lo, hi, cols, topSuppressed);
+        float height = previous.widowBalance
+                ? ColumnBalance.shortestLegal(list, gaps, lo, hi, cols, topSuppressed)
+                : ColumnBalance.shortest(list, gaps, lo, hi, cols, topSuppressed);
         y = frameTop + ColumnBalance.arrange(list, gaps, height, colX, frameTop, topSuppressed);
     }
 
@@ -842,6 +860,9 @@ final class PageFlow extends Region {
         float l = page.bodyBottom - page.noteHeight + page.tail;
         if (balanceBottom > 0 && col < colX.length - 1) {
             l = Math.min(l, balanceBottom);
+        }
+        if (sect != null && sect.colLimit > 0 && colX.length > 1) {
+            l = Math.min(l, frameTop + sect.colLimit);
         }
         return l;
     }

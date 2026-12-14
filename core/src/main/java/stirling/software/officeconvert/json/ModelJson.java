@@ -259,7 +259,10 @@ final class ModelJson {
                 .always("marginTop", s.marginTop).always("marginBottom", s.marginBottom)
                 .always("marginLeft", s.marginLeft).always("marginRight", s.marginRight)
                 .always("headerDistance", s.headerDistance).always("footerDistance", s.footerDistance)
-                .flag("continuous", s.continuous).flag("titlePage", s.titlePage).integer("pageNumberStart", s.pageNumberStart, 1);
+                .flag("continuous", s.continuous).flag("titlePage", s.titlePage)
+                .flag("columnFillAuto", s.columnFillAuto).flag("columnWidowBalance", s.columnWidowBalance)
+                .num("columnHeight", s.columnHeight)
+                .integer("pageNumberStart", s.pageNumberStart, 1);
         if (!s.columns.isEmpty()) {
             StringBuilder cols = o.key("columns").append('[');
             for (int i = 0; i < s.columns.size(); i++) {

@@ -62,6 +62,55 @@ final class ColumnBalance {
         return hi;
     }
 
+    // Widow-aware balancing, opt-in for HTML multi-column only: like shortest(), then step the
+    // height up until every column break keeps orphans behind and widows ahead of it (or the
+    // available bound is reached, degrading to the plain shortest height).
+    static float shortestLegal(List<Placed> list, float[] gaps, float lo, float hi, int cols,
+            boolean topSuppressed) {
+        float bound = hi;
+        hi = shortest(list, gaps, lo, hi, cols, topSuppressed);
+        // Step up until breaks are legal.
+        float step = 1;
+        for (Placed p : list) {
+            step = Math.max(step, p.strip.height);
+        }
+        for (int guard = 0; guard < 10_000 && hi < bound && !fitsLegal(list, gaps, hi, cols, topSuppressed); guard++) {
+            hi = Math.min(bound, hi + step);
+        }
+        return hi;
+    }
+
+    static boolean fitsLegal(List<Placed> list, float[] gaps, float height, int cols, boolean topSuppressed) {
+        int c = 0;
+        float at = 0;
+        for (int k = 0; k < list.size(); k++) {
+            Placed p = list.get(k);
+            float g = gaps[k];
+            if (at > 0 && at + g + p.strip.height > height + 0.05f) {
+                c++;
+                at = 0;
+                g = topSuppressed ? 0 : gaps[k];
+                if (c >= cols || !legalBreak(p)) {
+                    return false;
+                }
+            }
+            at += g + p.strip.height;
+        }
+        return true;
+    }
+
+    // Keep orphans behind and widows ahead of a break.
+    private static boolean legalBreak(Placed p) {
+        Strip s = p.strip;
+        if (s.lines <= 0 || s.line <= 0) {
+            return true;
+        }
+        if (s.keepLines) {
+            return false;
+        }
+        return s.line >= s.orphans && s.lines - s.line >= s.widows;
+    }
+
     static float arrange(List<Placed> list, float[] gaps, float height, float[] colX, float frameTop,
             boolean topSuppressed) {
         int cols = colX.length;

@@ -16,6 +16,12 @@ public final class Section {
     public boolean continuous;
     public final List<float[]> columns = new ArrayList<>();
     public boolean columnRule;
+    // CSS column-fill:auto: fill each column to its full height instead of balancing the columns
+    public boolean columnFillAuto;
+    // definite height of a multi-column container in points, 0 when it has none
+    public float columnHeight;
+    // balance columns respecting orphan/widow lines (HTML multi-column only; DOCX sections never set it)
+    public boolean columnWidowBalance;
     public boolean titlePage;
     public int pageNumberStart = 1;
     public float tailStretch;
@@ -33,6 +39,9 @@ public final class Section {
         s.continuous = continuous;
         s.columns.addAll(columns);
         s.columnRule = columnRule;
+        s.columnFillAuto = columnFillAuto;
+        s.columnHeight = columnHeight;
+        s.columnWidowBalance = columnWidowBalance;
         s.titlePage = titlePage;
         s.pageNumberStart = pageNumberStart;
         s.tailStretch = tailStretch;

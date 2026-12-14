@@ -24,6 +24,9 @@ final class SectionProps {
     float[] colWidths;
     float[] colSpaces;
     boolean colSeparator;
+    boolean colFillAuto;
+    float colLimit;
+    boolean widowBalance;
     boolean titlePg;
     final Map<String, String> headers = new HashMap<>();
     final Map<String, String> footers = new HashMap<>();
@@ -84,6 +87,10 @@ final class SectionProps {
                     s.colSpace = Math.max(0, Ooxml.twips(k.attr("space"), 36));
                     s.colsEqual = Ooxml.flag(k.attr("equalWidth"), true);
                     s.colSeparator = Ooxml.flag(k.attr("sep"), false);
+                    s.colFillAuto = "auto".equals(k.attr("so:colFill"));
+                    Float colH = Ooxml.twips(k.attr("so:colH"));
+                    s.colLimit = colH == null ? 0 : Math.max(18, Math.min(colH, 14_400));
+                    s.widowBalance = Ooxml.flag(k.attr("so:widowBalance"), false);
                     var list = k.children("w:col");
                     if (!s.colsEqual && !list.isEmpty()) {
                         s.cols = Math.min(45, list.size());

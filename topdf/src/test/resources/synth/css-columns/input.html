@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSS multi-column layout</title>
+<style>
+  body { margin: 24px; font-family: Arial, sans-serif; font-size: 12pt; }
+  h1 { font-size: 20pt; }
+  h2 { font-size: 15pt; }
+  .balanced { columns: 3; column-gap: 18px; column-rule: 1px solid #bbbbbb; }
+  .spanned { columns: 2; column-gap: 20px; }
+  .spanned h2 { column-span: all; }
+  .bywidth { column-width: 180px; column-gap: 8%; }
+  .shorthand { columns: 240px 2; gap: 36px; }
+  .filled { columns: 3; column-gap: 20px; column-fill: auto; height: 160px; }
+  .sized { columns: 2; column-gap: 20px; height: 600px; }
+</style>
+</head>
+<body>
+<h1>CSS multi-column layout</h1>
+
+<p>Before the balanced columns.</p>
+<div class="balanced">
+  <p>Balancedstart Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda
+     mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega. Alpha beta gamma
+     delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma
+     tau upsilon phi chi psi omega. Alpha beta gamma delta epsilon zeta eta theta
+     iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi
+     omega. Balancedend</p>
+</div>
+<p>After the balanced columns.</p>
+
+<div class="spanned">
+  <p>Beforespan Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda
+     mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega. Alpha beta
+     gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi
+     rho sigma tau upsilon phi chi psi omega.</p>
+  <h2>Spannerhead across every column</h2>
+  <p>Afterspan Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda
+     mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega. Alpha beta
+     gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi
+     rho sigma tau upsilon phi chi psi omega. Tailword</p>
+</div>
+<p>After the spanned columns.</p>
+
+<div class="bywidth">
+  <p>Widthstart Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda
+     mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega. Alpha beta
+     gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi
+     rho sigma tau upsilon phi chi psi omega. Widthend</p>
+</div>
+<p>After the width columns.</p>
+
+<div class="shorthand">
+  <p>Shortstart Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda
+     mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega. Alpha beta
+     gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi
+     rho sigma tau upsilon phi chi psi omega. Shortend</p>
+</div>
+<p>After the shorthand columns.</p>
+
+<div class="filled">
+  <p>Fillstart Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda
+     mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega. Alpha beta
+     gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi
+     rho sigma tau upsilon phi chi psi omega. Alpha beta gamma delta epsilon
+     zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau
+     upsilon phi chi psi omega. Fillend</p>
+</div>
+<p>After the filled columns.</p>
+
+<div class="sized">
+  <p>Sizedstart Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda
+     mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega. Sizedend</p>
+</div>
+<p>After the sized columns.</p>
+</body>
+</html>

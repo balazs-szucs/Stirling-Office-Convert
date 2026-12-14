@@ -134,6 +134,21 @@ final class Flow {
     // the height left in a box that clips its overflow, as a browser shows only what fits
     private float clipLeft = Float.MAX_VALUE;
 
+    // the multi-column container being walked, for a spanner nested inside a plain wrapper in it
+    private Element columnsContainer;
+
+    private Section columnsBase;
+
+    private Section columnsSet;
+
+    private Frame columnsFrame;
+
+    private Frame columnsInner;
+
+    private Frame columnsFull;
+
+    private Look columnsLook;
+
     Flow(HtmlContext ctx, Out out, boolean inCell) {
         this(ctx, out, inCell, false);
     }
@@ -166,9 +181,32 @@ final class Flow {
         }
         Map<String, String> d = ctx.declared(body, look);
         String top = d.get("margin-top");
-        margin(top == null ? HtmlDocument.BODY_MARGIN : Math.max(0, BoxCss.length(top, look.size, frame.width())));
-        pad(BoxCss.padding(d.get("padding-top"), look.size, frame.width()));
-        children(body, look, frame);
+        float topMargin = top == null ? HtmlDocument.BODY_MARGIN
+                : Math.max(0, BoxCss.length(top, look.size, frame.width()));
+        String bottom = d.get("margin-bottom");
+        float bottomMargin = bottom == null ? HtmlDocument.BODY_MARGIN
+                : Math.max(0, BoxCss.length(bottom, look.size, frame.width()));
+        // columns set on the html element flow the whole body too, as Chrome draws them
+        Element html = body.parent();
+        if (html != null && html.normalName().equals("html") && !d.containsKey("columns")
+                && !d.containsKey("column-count") && !d.containsKey("column-width")) {
+            Map<String, String> hd = ctx.declared(html, new Look());
+            for (String key : new String[] {"columns", "column-count", "column-width", "column-gap", "gap",
+                    "column-fill", "column-rule", "column-rule-width", "column-rule-style"}) {
+                String v = hd.get(key);
+                if (v != null) {
+                    d.putIfAbsent(key, v);
+                }
+            }
+        }
+        // the body's margins and padding already sit in the page margins, so only its borders narrow the columns
+        boolean laid = columns(body, d, look, frame, 0, BoxCss.border(d, "left"), BoxCss.border(d, "right"),
+                topMargin, bottomMargin, frame.shading());
+        if (!laid) {
+            margin(topMargin);
+            pad(BoxCss.padding(d.get("padding-top"), look.size, frame.width()));
+            children(body, look, frame);
+        }
         if (waiting != null) {
             out.add(waiting);
             waiting = null;
@@ -220,8 +258,12 @@ final class Flow {
     }
 
     private void walkChildren(Element parent, Look look, Frame frame, int depth) throws IOException {
+        walkNodes(parent.childNodes(), look, frame, depth);
+    }
+
+    private void walkNodes(List<Node> nodes, Look look, Frame frame, int depth) throws IOException {
         Set<Element> skipping = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (Node child : parent.childNodes()) {
+        for (Node child : nodes) {
             Admission.checkpoint();
             if (ctx.stopped()) {
                 return;
@@ -233,6 +275,10 @@ final class Flow {
                 text(t.getWholeText(), look);
             } else if (child instanceof Element e) {
                 FloatRun run = besideFloat(e, look, frame);
+                if (run != null && inColumns && crosses(run, nodes)) {
+                    // a float row must not swallow a spanner that follows this fragment of the columns
+                    run = null;
+                }
                 if (run != null) {
                     floatRow(run.floats(), run.beside(), look, frame, depth + 1);
                     skipping.addAll(run.beside());
@@ -242,6 +288,29 @@ final class Flow {
                 }
             }
         }
+    }
+
+    private static boolean crosses(FloatRun run, List<Node> nodes) {
+        for (Element e : run.floats()) {
+            if (!held(nodes, e)) {
+                return true;
+            }
+        }
+        for (Element e : run.beside()) {
+            if (!held(nodes, e)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean held(List<Node> nodes, Element e) {
+        for (Node n : nodes) {
+            if (n == e) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private record FloatRun(List<Element> floats, List<Element> beside) {}
@@ -573,6 +642,12 @@ final class Flow {
                 ctx.place(e);
                 staticBox(e, d, look, frame, depth);
             }
+            return;
+        }
+        if (inColumns && columnsContainer != null && avoiding == 0 && held.isEmpty() && rowItemStart < 0
+                && forceInline == 0 && clipLeft == Float.MAX_VALUE && !look.rightToLeft && spanner(e, d)
+                && spansIntoColumns(e, parentLook)) {
+            nestedSpanner(e, parentLook, depth);
             return;
         }
         String bookmark = ctx.bookmarkFor(e);
@@ -1118,7 +1193,7 @@ final class Flow {
             return false;
         }
         float width = frame.width() - left - right;
-        float gap = BoxCss.columnGap(d, look);
+        float gap = BoxCss.columnGap(d, look, width);
         int n = BoxCss.columnCount(d, look, width, gap);
         float each = n < 2 ? 0 : (width - gap * (n - 1)) / n;
         if (n < 2 || each < 36) {
@@ -1136,15 +1211,10 @@ final class Flow {
             space.pageBreakBefore = newPage;
             emit(space);
         }
-        Paragraph opening = sectionMark(frame);
-        opening.endsSection = ctx.ending(base);
         space(0);
         pad(BoxCss.padding(d.get("padding-top"), em, frame.width()));
         pendingBreak = false;
         sectionStarted = false;
-        ctx.count();
-        emit(opening);
-        ctx.continuing(true);
         Section set = base.copy();
         set.marginLeft += frame.left() + left;
         set.marginRight += frame.right() + right;
@@ -1152,25 +1222,170 @@ final class Flow {
             set.columns.add(new float[] {each, i + 1 < n ? gap : 0});
         }
         set.columnRule = BoxCss.columnRule(d) > 0;
+        set.columnFillAuto = BoxCss.columnFillAuto(d);
+        set.columnWidowBalance = true;
+        float declaredHeight = BoxCss.height(d, look);
+        if (declaredHeight > 0) {
+            float tall = declaredHeight;
+            if (!"border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip())) {
+                tall += BoxCss.padding(d.get("padding-top"), em, frame.width())
+                        + BoxCss.padding(d.get("padding-bottom"), em, frame.width()) + BoxCss.border(d, "top")
+                        + BoxCss.border(d, "bottom");
+            }
+            set.columnHeight = Math.min(tall, 14_400);
+        }
+        // a child with column-span:all breaks the columns: the content before it balances in the columns,
+        // the child takes the container's full width, and the content after it balances again below it
+        List<List<Node>> segments = new ArrayList<>();
+        List<Element> spanners = new ArrayList<>();
+        List<Node> segment = new ArrayList<>();
+        for (Node child : e.childNodes()) {
+            if (child instanceof Element se && spanner(se, look)) {
+                segments.add(segment);
+                segment = new ArrayList<>();
+                spanners.add(se);
+            } else {
+                segment.add(child);
+            }
+        }
+        segments.add(segment);
         Look outerLook = blockLook;
         Frame outerFrame = blockFrame;
         Frame inner = new Frame(0, 0, each, fill >= 0 && fill != 0xFFFFFF ? fill : -1);
-        blockLook = look;
-        blockFrame = inner;
-        inColumns = true;
-        walkChildren(e, look, inner, depth);
-        flush();
-        inColumns = false;
-        Paragraph closing = sectionMark(inner);
-        closing.endsSection = ctx.ending(set);
-        ctx.count();
-        emit(closing);
+        Frame full = frame.inner(left, right, fill);
+        Element savedContainer = columnsContainer;
+        Section savedBase = columnsBase;
+        Section savedSet = columnsSet;
+        Frame savedFrame = columnsFrame;
+        Frame savedInner = columnsInner;
+        Frame savedFull = columnsFull;
+        Look savedLook = columnsLook;
+        columnsContainer = e;
+        columnsBase = base;
+        columnsSet = set;
+        columnsFrame = frame;
+        columnsInner = inner;
+        columnsFull = full;
+        columnsLook = look;
+        boolean opened = false;
+        for (int i = 0; i < segments.size(); i++) {
+            if (spanners.isEmpty() || meaningful(segments.get(i))) {
+                Paragraph opening = sectionMark(frame);
+                opening.endsSection = ctx.ending(base);
+                ctx.count();
+                emit(opening);
+                if (!opened) {
+                    ctx.continuing(true);
+                    opened = true;
+                }
+                blockLook = look;
+                blockFrame = inner;
+                inColumns = true;
+                walkNodes(segments.get(i), look, inner, depth);
+                flush();
+                inColumns = false;
+                Paragraph closing = sectionMark(inner);
+                closing.endsSection = ctx.ending(set);
+                ctx.count();
+                emit(closing);
+            }
+            if (i < spanners.size()) {
+                blockLook = look;
+                blockFrame = full;
+                element(spanners.get(i), look, full, depth + 1);
+                flush();
+            }
+        }
+        if (!opened) {
+            ctx.continuing(true);
+        }
+        columnsContainer = savedContainer;
+        columnsBase = savedBase;
+        columnsSet = savedSet;
+        columnsFrame = savedFrame;
+        columnsInner = savedInner;
+        columnsFull = savedFull;
+        columnsLook = savedLook;
         blockLook = outerLook;
         blockFrame = outerFrame;
         space(0);
         pad(BoxCss.padding(d.get("padding-bottom"), em, frame.width()));
         margin(bottom);
         return true;
+    }
+
+    private boolean spanner(Element se, Look look) {
+        return spanner(se, ctx.declared(se, look));
+    }
+
+    private boolean spanner(Element se, Map<String, String> d) {
+        String tag = se.normalName();
+        if (SKIPPED.contains(tag) || se.hasAttr("hidden")) {
+            return false;
+        }
+        if (!"all".equalsIgnoreCase(d.getOrDefault("column-span", "").strip())) {
+            return false;
+        }
+        String display = d.getOrDefault("display", BLOCKS.contains(tag) ? "block" : "inline").strip()
+                .toLowerCase(Locale.ROOT);
+        if (display.startsWith("inline") || display.equals("contents") || display.equals("none")) {
+            return false;
+        }
+        String visibility = d.getOrDefault("visibility", "visible").strip();
+        if (visibility.equalsIgnoreCase("hidden") || visibility.equalsIgnoreCase("collapse")) {
+            return false;
+        }
+        return "none".equalsIgnoreCase(d.getOrDefault("float", "none").strip()) && !Positioned.outOfFlow(d);
+    }
+
+    // a spanner inside a plain wrapper in the columns still spans, as Chrome draws it, so long as every
+    // element between it and the container is in flow
+    private boolean spansIntoColumns(Element se, Look parentLook) {
+        Element p = se.parent();
+        int hops = 0;
+        while (p != null && p != columnsContainer && hops++ < 32) {
+            String tag = p.normalName();
+            if (SKIPPED.contains(tag) || Set.of("table", "tr", "td", "th", "tbody", "thead", "tfoot", "caption")
+                    .contains(tag)) {
+                return false;
+            }
+            Map<String, String> d = ctx.declared(p, parentLook);
+            if (!"none".equalsIgnoreCase(d.getOrDefault("float", "none").strip()) || Positioned.outOfFlow(d)
+                    || d.getOrDefault("display", "").strip().equalsIgnoreCase("none")) {
+                return false;
+            }
+            p = p.parent();
+        }
+        return p == columnsContainer;
+    }
+
+    private void nestedSpanner(Element se, Look parentLook, int depth) throws IOException {
+        flush();
+        Paragraph closing = sectionMark(columnsInner);
+        closing.endsSection = ctx.ending(columnsSet);
+        ctx.count();
+        emit(closing);
+        inColumns = false;
+        blockLook = columnsLook;
+        blockFrame = columnsFull;
+        element(se, parentLook, columnsFull, depth);
+        flush();
+        Paragraph opening = sectionMark(columnsFrame);
+        opening.endsSection = ctx.ending(columnsBase);
+        ctx.count();
+        emit(opening);
+        inColumns = true;
+        blockLook = columnsLook;
+        blockFrame = columnsInner;
+    }
+
+    private static boolean meaningful(List<Node> segment) {
+        for (Node node : segment) {
+            if (node instanceof Element || node instanceof TextNode t && !t.isBlank()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Paragraph sectionMark(Frame frame) {
