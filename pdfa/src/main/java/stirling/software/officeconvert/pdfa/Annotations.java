@@ -71,7 +71,8 @@ final class Annotations {
             COSName sub = a.getCOSName(COSName.SUBTYPE);
             String type = sub == null ? "" : sub.getName();
             boolean flatten = level.part() == 1 && Set.of("Polygon", "PolyLine", "Caret").contains(type);
-            boolean forbidden = level.part() == 4 && "FileAttachment".equals(type);
+            boolean forbidden = level.part() == 4 && !"F".equals(level.conformance())
+                    && "FileAttachment".equals(type);
             boolean allowed = (level.part() == 1 ? ALLOWED_A1 : ALLOWED).contains(type)
                     || level.part() == 4 && "Projection".equals(type);
             if (!allowed && poster(a, type, level)) {

@@ -46,7 +46,7 @@ drawn) print to stderr as `warning: <file>: <message>` unless `-q`.
 The output file's extension picks the format: `.docx`, `.odt`, `.fodt`, `.xml` (flat ODT), `.rtf`, `.txt`,
 `.html`, `.json`, `.md`, `.epub`, `.azw3`, `.pptx`, `.odp`, `.ppt`, `.xlsx`, `.ods` or `.svg` (see Other formats). For a folder of PDFs, `--format ext` names it; `--sheets
 page|table|single` sets a spreadsheet's layout, and `--table-filter strict|balanced|lenient` how sure a grid must look before a sheet per table or a CSV keeps it (default balanced: strict leaves out more headers, letterheads and chart labels and the odd small table, lenient keeps nearly every table and more of those). Each file prints its time and the heap in use when it finished.
-`--pdfa 1a|1b|2a|2b|2u|3a|3b|3u|4` makes an archival PDF/A copy of each PDF instead (see PDF to PDF/A): `in.pdfa.pdf` beside the
+`--pdfa 1a|1b|2a|2b|2u|3a|3b|3u|4|4e|4f` makes an archival PDF/A copy of each PDF instead (see PDF to PDF/A): `in.pdfa.pdf` beside the
 input, or the `-o` file or folder; it takes `--password`, `--timeout`, `--fonts`, `--font-map` and
 `--no-system-fonts`, and prints what it changed as
 `note: <file>: <message>`.
@@ -845,7 +845,7 @@ zip with no entries. A Path target gets the zip whatever its name, so pass `Form
 
 ## PDF to PDF/A
 
-The `pdfa` module (`stirling-office-convert-pdfa`) rewrites a PDF as PDF/A-1a, 1b, 2a, 2b, 2u, 3a, 3b, 3u or 4 in plain Java, without
+The `pdfa` module (`stirling-office-convert-pdfa`) rewrites a PDF as PDF/A-1a, 1b, 2a, 2b, 2u, 3a, 3b, 3u, 4, 4e or 4f in plain Java, without
 Ghostscript or LibreOffice. It changes only what the level forbids, so pages keep their content streams, text stays
 text and fonts keep their glyphs:
 
@@ -938,7 +938,7 @@ exactly what is written.
   recompressed with Flate; forms that borrow their parent's resources get their own; encryption is removed, with a
   warning (give the password for a protected file).
 - Embedded files: removed for part 1, kept for part 2 only when they validate as PDF/A-1 or PDF/A-2, and for part 4
-  when they validate as PDF/A-1, PDF/A-2 or PDF/A-4. Part 3 keeps arbitrary file types with a MIME type, a modification
+  when they validate as PDF/A-1, PDF/A-2 or PDF/A-4; parts 4e and 4f keep arbitrary file types. Part 3 keeps arbitrary file types with a MIME type, a modification
   date, an `AFRelationship` and the catalog's `AF` array. Eligible files are listed in the embedded-file name tree
   before annotations or associations are removed. Duplicate filenames get distinct tree entries, legacy DOS, Mac
   and Unix streams gain standard references, and retained attachment bytes are not rewritten. Incompatible variants

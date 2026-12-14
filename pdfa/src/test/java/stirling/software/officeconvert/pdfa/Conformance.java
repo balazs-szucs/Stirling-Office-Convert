@@ -24,7 +24,7 @@ final class Conformance {
 
     private static final Pattern PART = Pattern.compile("pdfaid:part(?:=\"|>)\\s*(\\d)");
 
-    private static final Pattern CONFORMANCE = Pattern.compile("pdfaid:conformance(?:=\"|>)\\s*([ABUabu])");
+    private static final Pattern CONFORMANCE = Pattern.compile("pdfaid:conformance(?:=\"|>)\\s*([ABUabuefEF])");
 
     static {
         VeraPdf.rules(PdfALevel.A2B);

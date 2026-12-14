@@ -69,7 +69,8 @@ class AttachmentPayloadTypesTest {
         Path output = dir.resolve("mixed-" + level + ".pdf");
         PdfToPdfA.convert(input, output, PdfToPdfA.Options.defaults().level(level));
         VeraPdf.assertCompliant(output, level);
-        Map<String, byte[]> expected = level.part() == 1 ? Map.of() : level.part() == 3 ? files : allowed;
+        boolean anyFile = level.part() == 3 || level.part() == 4 && !level.conformance().isEmpty();
+        Map<String, byte[]> expected = level.part() == 1 ? Map.of() : anyFile ? files : allowed;
         try (PDDocument doc = Loader.loadPDF(output.toFile())) {
             var tree = doc.getDocumentCatalog().getNames().getEmbeddedFiles();
             Map<String, PDComplexFileSpecification> actual = tree == null || tree.getNames() == null

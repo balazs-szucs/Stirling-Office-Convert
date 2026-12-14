@@ -59,11 +59,12 @@ class AttachmentPreservationTest {
         PdfToPdfA.convert(input, output, PdfToPdfA.Options.defaults().level(level));
         VeraPdf.assertCompliant(output, level);
         Map<String, byte[]> files = files(output);
-        assertEquals(level.part() == 1 ? 0 : level.part() == 3 ? 2 : 1, files.size());
+        boolean anyFile = level.part() == 3 || level.part() == 4 && !level.conformance().isEmpty();
+        assertEquals(level.part() == 1 ? 0 : anyFile ? 2 : 1, files.size());
         if (level.part() > 1) {
             assertArrayEquals(archive, files.get("archive.pdf"));
         }
-        if (level.part() == 3) {
+        if (anyFile) {
             assertArrayEquals(BINARY, files.get("Résumé-合同.bin"));
         }
     }

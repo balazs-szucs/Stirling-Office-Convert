@@ -17,6 +17,8 @@ import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDDocumentNameDictionary;
+import org.apache.pdfbox.pdmodel.PDEmbeddedFilesNameTreeNode;
 import org.apache.pdfbox.pdmodel.PDPage;
 
 final class EmbeddedFiles {
@@ -81,10 +83,14 @@ final class EmbeddedFiles {
         COSDictionary cat = doc.getDocumentCatalog().getCOSObject();
         List<COSDictionary> specifications = new ArrayList<>();
         List<COSDictionary> associations = new ArrayList<>();
+        List<COSDictionary> associationOwners = new ArrayList<>();
         CosWalk.walk(doc, b -> {
             if (b instanceof COSDictionary d) {
                 if (level.part() < 3) {
                     associations.add(d);
+                }
+                if (level.part() == 4 && d.containsKey(AF)) {
+                    associationOwners.add(d);
                 }
                 if (d.containsKey(COSName.EF)) {
                     specifications.add(d);
@@ -115,6 +121,15 @@ final class EmbeddedFiles {
                 report.warn("Removed the embedded files, which PDF/A-1 does not allow");
             } else if (tree != null) {
                 prune(tree, new Visits(), 0);
+                // An EmbeddedFiles tree emptied by pruning is removed, except at PDF/A-4f where
+                // ensureEmbeddedFilesNameTree() below requires the key to stay present (empty).
+                if (!(level.part() == 4 && "F".equals(level.conformance()))) {
+                    COSArray pairs = ContentGraph.array(tree.getDictionaryObject(COSName.NAMES));
+                    COSArray kids = ContentGraph.array(tree.getDictionaryObject(COSName.KIDS));
+                    if (pairs != null && pairs.size() == 0 && (kids == null || kids.size() == 0)) {
+                        names.removeItem(COSName.EMBEDDED_FILES);
+                    }
+                }
             }
         }
         for (PDPage page : doc.getPages()) {
@@ -161,8 +176,48 @@ final class EmbeddedFiles {
         } else if (level.part() < 3) {
             cat.removeItem(AF);
         }
+        if (level.part() == 4) {
+            // An association must not outlive the embedded file it points to.
+            Set<COSDictionary> keptSpecs = Collections.newSetFromMap(new IdentityHashMap<>());
+            keptSpecs.addAll(retained);
+            for (COSDictionary owner : associationOwners) {
+                COSArray af = ContentGraph.array(owner.getDictionaryObject(AF));
+                if (af == null) {
+                    continue;
+                }
+                COSArray keptAf = new COSArray();
+                for (int i = 0; i < af.size(); i++) {
+                    COSDictionary d = ContentGraph.dict(af.getObject(i));
+                    if (d != null && keptSpecs.contains(d)) {
+                        keptAf.add(af.get(i));
+                    }
+                }
+                if (keptAf.size() == 0) {
+                    owner.removeItem(AF);
+                } else if (keptAf.size() != af.size()) {
+                    owner.setItem(AF, keptAf);
+                }
+            }
+        }
+        if (level.part() == 4 && "F".equals(level.conformance())) {
+            ensureEmbeddedFilesNameTree();
+        }
         if (level.part() > 1) {
             AttachmentNames.retain(doc, retained);
+        }
+    }
+
+    /** PDF/A-4f requires the EmbeddedFiles name tree key even when no file is retained. */
+    private void ensureEmbeddedFilesNameTree() throws IOException {
+        PDDocumentNameDictionary names = doc.getDocumentCatalog().getNames();
+        if (names == null) {
+            names = new PDDocumentNameDictionary(doc.getDocumentCatalog());
+        }
+        if (names.getEmbeddedFiles() == null) {
+            PDEmbeddedFilesNameTreeNode tree = new PDEmbeddedFilesNameTreeNode();
+            tree.setNames(Map.of());
+            names.setEmbeddedFiles(tree);
+            doc.getDocumentCatalog().setNames(names);
         }
     }
 
@@ -214,7 +269,7 @@ final class EmbeddedFiles {
         if (ef == null) {
             return false;
         }
-        if (level.part() == 2 || level.part() == 4) {
+        if (level.part() == 2 || level.part() == 4 && level.conformance().isEmpty()) {
             for (COSName key : new ArrayList<>(ef.keySet())) {
                 COSBase embedded = ef.getDictionaryObject(key);
                 if (!(embedded instanceof COSStream stream) || !compatible(stream)) {

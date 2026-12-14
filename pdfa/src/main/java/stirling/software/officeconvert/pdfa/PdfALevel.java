@@ -11,7 +11,9 @@ public enum PdfALevel {
     A3A(3, "A"),
     A3B(3, "B"),
     A3U(3, "U"),
-    A4(4, "");
+    A4(4, ""),
+    A4E(4, "E"),
+    A4F(4, "F");
 
     private final int part;
 
@@ -68,8 +70,10 @@ public enum PdfALevel {
             case "2a" -> A2A;
             case "3a" -> A3A;
             case "4" -> A4;
+            case "4e" -> A4E;
+            case "4f" -> A4F;
             default -> throw new IllegalArgumentException(
-                    "Unknown PDF/A level '" + text + "': use 1a, 1b, 2a, 2b, 2u, 3a, 3b, 3u or 4");
+                    "Unknown PDF/A level '" + text + "': use 1a, 1b, 2a, 2b, 2u, 3a, 3b, 3u, 4, 4e or 4f");
         };
     }
 }

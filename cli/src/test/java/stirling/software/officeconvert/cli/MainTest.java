@@ -616,7 +616,7 @@ class MainTest {
     @Test
     void pdfaRefusesOfficeInputAndUnknownLevels() throws Exception {
         Path pdf = helloPdf(dir.resolve("in.pdf"));
-        assertUsage(run(pdf.toString(), "--pdfa", "9"), "1a, 1b, 2a, 2b, 2u, 3a, 3b, 3u or 4");
+        assertUsage(run(pdf.toString(), "--pdfa", "9"), "1a, 1b, 2a, 2b, 2u, 3a, 3b, 3u, 4, 4e or 4f");
         assertUsage(run(pdf.toString(), "--pdfa", "2b", "-o", dir.resolve("x.docx").toString()), "name the output .pdf");
         Path docx = minimalDocx(dir.resolve("a.docx"));
         assertUsage(run(docx.toString(), "--pdfa", "2b"), "PDF input");
