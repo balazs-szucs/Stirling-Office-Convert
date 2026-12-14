@@ -62,6 +62,19 @@ class RecoderTest {
     }
 
     @Test
+    void anEqualCostFlateEncodeWinsOverTheStoredBytes() throws Exception {
+        // Stored bytes are already the fresh Deflate.best output, so the Flate
+        // candidate ties the stored candidate on cost. The tie goes to the fresh
+        // encode (recoded plan), so identical decoded streams share bytes and
+        // can merge instead of each keeping its own original encoding.
+        byte[] raw = sample();
+        byte[] stored = Deflate.best(raw, PdfOptimizer.Effort.DEFAULT);
+        Recoder.Plan p = plan(stored, COSName.FLATE_DECODE);
+        assertTrue(p.recoded(), "equal-cost tie must take the fresh Flate encode");
+        assertArrayEquals(stored, p.data());
+    }
+
+    @Test
     void sizedReadsMatchReadNBytesWhateverTheDeclaredLength() throws Exception {
         byte[] data = sample();
         for (int length : new int[] {0, 1, 5000, data.length}) {

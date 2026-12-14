@@ -178,7 +178,14 @@ final class Recoder {
             data = null;
         }
         byte[] flated = rest.isEmpty() ? Deflate.best(flateInput, quick, effort) : quick;
-        best = better(best, candidate(flated, flateFilters, flateParms));
+        Candidate flateCandidate = candidate(flated, flateFilters, flateParms);
+        best = better(best, flateCandidate);
+        if (best.data == raw && flateCandidate.cost == best.cost) {
+            // Equal-cost tie with the stored bytes: take the fresh Flate encode
+            // so streams with the same decoded content share bytes (and can
+            // merge) instead of each keeping its own original encoding.
+            best = flateCandidate;
+        }
         if (best.data == raw) {
             return original(raw);
         }
