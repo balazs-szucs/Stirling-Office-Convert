@@ -56,6 +56,17 @@ final class Cascade {
 
     private static final Pattern SIDED_MARGIN = Pattern.compile("@margin-(first|left|right) (\\S+)");
     private final Map<String, Map<String, String>> named = new HashMap<>();
+    // The !important halves of the default and named @page declarations, kept apart so a sided
+    // declaration can be ranked against them (importance outranks specificity, as in CSS)
+    private final Map<String, String> pageImportant = new HashMap<>();
+    private final Map<String, Map<String, String>> namedImportant = new HashMap<>();
+    private int pageOrder;
+    private final Map<String, Integer> namedOrder = new HashMap<>();
+    // Sided @page declarations, keyed <name>|<pseudo,...> (name empty for an unnamed page)
+    private final Map<String, Map<String, String>> sidedPage = new HashMap<>();
+    private final Map<String, Map<String, String>> sidedPageImportant = new HashMap<>();
+    private final Map<String, Integer> sidedPageOrder = new HashMap<>();
+    private boolean sidedGeometry;
     private long work;
     private long forgotten;
     private final Set<Evaluator> tested = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -141,13 +152,33 @@ final class Cascade {
             if ("@page".equals(rule.selector())) {
                 put(page, rule.declarations(), false);
                 put(page, rule.declarations(), true);
+                put(pageImportant, rule.declarations(), true);
+                pageOrder = order;
+                continue;
+            }
+            if (rule.selector().startsWith("@page-side ")) {
+                String key = rule.selector().substring(11);
+                if (sidedPage.size() < MAX_NAMED_PAGES || sidedPage.containsKey(key)) {
+                    put(sidedPage.computeIfAbsent(key, k -> new HashMap<>()), rule.declarations(), false);
+                    put(sidedPageImportant.computeIfAbsent(key, k -> new HashMap<>()), rule.declarations(), true);
+                    sidedPageOrder.put(key, order);
+                    for (String prop : rule.declarations().keySet()) {
+                        String bare = prop.startsWith(Css.IMPORTANT_MARK) ? prop.substring(1) : prop;
+                        if (bare.equals("size") || bare.startsWith("margin")) {
+                            sidedGeometry = true;
+                        }
+                    }
+                }
                 continue;
             }
             if (rule.selector().startsWith("@page ")) {
                 if (named.size() < MAX_NAMED_PAGES || named.containsKey(rule.selector().substring(6))) {
-                    Map<String, String> own = named.computeIfAbsent(rule.selector().substring(6), k -> new HashMap<>());
+                    String pageName = rule.selector().substring(6);
+                    Map<String, String> own = named.computeIfAbsent(pageName, k -> new HashMap<>());
                     put(own, rule.declarations(), false);
                     put(own, rule.declarations(), true);
+                    put(namedImportant.computeIfAbsent(pageName, k -> new HashMap<>()), rule.declarations(), true);
+                    namedOrder.put(pageName, order);
                 }
                 continue;
             }
@@ -976,9 +1007,14 @@ final class Cascade {
         return sidedMargins.containsKey(side);
     }
 
+    /** Whether an @page:first/:left/:right rule declares page geometry (a size, or margins). */
+    boolean sidedPages() {
+        return sidedGeometry;
+    }
+
     /** Whether the page asks for its own paper (a size, or named pages), in which case it is printed as it asks. */
     boolean declaresPages() {
-        return page.containsKey("size") || !named.isEmpty();
+        return page.containsKey("size") || !named.isEmpty() || sidedGeometry;
     }
 
     /** A named page's declarations over the default page's, or null when no @page has that name. */
@@ -989,6 +1025,92 @@ final class Cascade {
         }
         Map<String, String> out = new HashMap<>(page);
         out.putAll(own);
+        return out;
+    }
+
+    // One declaration competing for a property: importance, then specificity, then rule order
+    private record Bid(String value, boolean important, int named, int first, int side, int order) {}
+
+    private static void bid(Map<String, Bid> best, Map<String, String> declared, boolean important, int namedSpec,
+            int firstSpec, int sideSpec, int order) {
+        if (declared == null) {
+            return;
+        }
+        for (Map.Entry<String, String> d : declared.entrySet()) {
+            Bid next = new Bid(d.getValue(), important, namedSpec, firstSpec, sideSpec, order);
+            Bid held = best.get(d.getKey());
+            if (held == null || wins(next, held)) {
+                best.put(d.getKey(), next);
+            }
+        }
+    }
+
+    private static boolean wins(Bid a, Bid b) {
+        if (a.important() != b.important()) {
+            return a.important();
+        }
+        if (a.named() != b.named()) {
+            return a.named() > b.named();
+        }
+        if (a.first() != b.first()) {
+            return a.first() > b.first();
+        }
+        if (a.side() != b.side()) {
+            return a.side() > b.side();
+        }
+        return a.order() > b.order();
+    }
+
+    /** The declarations for page {@code index} (0-based) of the group named {@code name} (empty):
+     * the default and named @page declarations under any sided declarations matching this page
+     * (:first is page 0 only, :left the even-numbered pages, :right the odd ones, page 1 included).
+     * Each property comes from its winning declaration. Null when no @page has that name. */
+    Map<String, String> page(String name, int index) {
+        if (!name.isEmpty() && !named.containsKey(name)) {
+            return null;
+        }
+        Map<String, Bid> best = new HashMap<>();
+        Map<String, String> plainPage = new HashMap<>(page);
+        plainPage.keySet().removeAll(pageImportant.keySet());
+        bid(best, plainPage, false, 0, 0, 0, pageOrder);
+        bid(best, pageImportant, true, 0, 0, 0, pageOrder);
+        if (!name.isEmpty()) {
+            Map<String, String> ownImportant = namedImportant.getOrDefault(name, Map.of());
+            Map<String, String> plainOwn = new HashMap<>(named.get(name));
+            plainOwn.keySet().removeAll(ownImportant.keySet());
+            int order = namedOrder.getOrDefault(name, 0);
+            bid(best, plainOwn, false, 1, 0, 0, order);
+            bid(best, ownImportant, true, 1, 0, 0, order);
+        }
+        for (Map.Entry<String, Map<String, String>> sided : sidedPage.entrySet()) {
+            String key = sided.getKey();
+            int bar = key.indexOf('|');
+            String sidedName = key.substring(0, bar);
+            if (!sidedName.isEmpty() && !sidedName.equals(name)) {
+                continue;
+            }
+            List<String> pseudos = List.of(key.substring(bar + 1).split(","));
+            boolean matches = true;
+            for (String pseudo : pseudos) {
+                matches &= switch (pseudo) {
+                    case "first" -> index == 0;
+                    case "left" -> index % 2 == 1;
+                    case "right" -> index % 2 == 0;
+                    default -> false;
+                };
+            }
+            if (!matches) {
+                continue;
+            }
+            int firstSpec = pseudos.contains("first") ? 1 : 0;
+            int sideSpec = pseudos.contains("left") || pseudos.contains("right") ? 1 : 0;
+            int namedSpec = sidedName.isEmpty() ? 0 : 1;
+            int order = sidedPageOrder.getOrDefault(key, 0);
+            bid(best, sided.getValue(), false, namedSpec, firstSpec, sideSpec, order);
+            bid(best, sidedPageImportant.get(key), true, namedSpec, firstSpec, sideSpec, order);
+        }
+        Map<String, String> out = new HashMap<>();
+        best.forEach((k, v) -> out.put(k, v.value()));
         return out;
     }
 }

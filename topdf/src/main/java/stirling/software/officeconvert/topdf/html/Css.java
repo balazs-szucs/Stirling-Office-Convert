@@ -30,6 +30,12 @@ final class Css {
     private static final Pattern MARGIN_BOX = Pattern.compile(
             "@((?:top|bottom)-(?:left|center|right))\\s*\\{([^{}]*)\\}", Pattern.CASE_INSENSITIVE);
 
+    // An @page selector: an optional page name and :first/:left/:right/:blank pseudo-classes, no spaces
+    private static final Pattern PAGE_SELECTOR = Pattern.compile(
+            "([A-Za-z_][A-Za-z0-9_-]{0,63})?((?::[A-Za-z-]+)*)", Pattern.CASE_INSENSITIVE);
+
+    private static final Set<String> PAGE_PSEUDOS = Set.of("first", "left", "right", "blank");
+
     // The size of the root element's font, which rem lengths count in; set while one document converts
     private static final ThreadLocal<Float> ROOT_SIZE = ThreadLocal.withInitial(() -> 12f);
 
@@ -109,23 +115,42 @@ final class Css {
                 } else if (at.equals("@font-face")) {
                     into.add(new Rule("@font-face", rawDeclarations(inner)));
                 } else if (at.startsWith("@page")) {
-                    // @page, or a named page: "@page wide"; page selectors like :first are left to the default page
-                    String name = head.substring(5).strip();
-                    String side = name.toLowerCase(Locale.ROOT);
-                    if (side.equals(":first") || side.equals(":left") || side.equals(":right")) {
-                        Matcher box = MARGIN_BOX.matcher(inner);
-                        while (box.find()) {
-                            into.add(new Rule("@margin-" + side.substring(1) + " " + box.group(1).toLowerCase(Locale.ROOT),
-                                    declarations(box.group(2))));
+                    // @page [<name>] [:first|:left|:right]*: margin boxes of an unnamed page become
+                    // @margin rules, its other declarations (size, margins) a sided page rule the
+                    // cascade selects by page index and parity; selector lists are dropped, as
+                    // Chrome drops them, and a :blank rule is dropped whole as before
+                    String rest = head.substring(5).strip();
+                    if (!rest.contains(",")) {
+                        Matcher sel = PAGE_SELECTOR.matcher(rest.replaceAll("\\s+", ""));
+                        if (sel.matches()) {
+                            String name = sel.group(1) == null ? "" : sel.group(1);
+                            List<String> pseudos = new ArrayList<>();
+                            if (sel.group(2) != null) {
+                                for (String pseudo : sel.group(2).split(":")) {
+                                    String p = pseudo.toLowerCase(Locale.ROOT);
+                                    if (!p.isEmpty() && !pseudos.contains(p)) {
+                                        pseudos.add(p);
+                                    }
+                                }
+                            }
+                            if (pseudos.stream().allMatch(PAGE_PSEUDOS::contains) && !pseudos.contains("blank")) {
+                                if (name.isEmpty() && pseudos.size() <= 1) {
+                                    String side = pseudos.isEmpty() ? "@margin " : "@margin-" + pseudos.get(0) + " ";
+                                    Matcher box = MARGIN_BOX.matcher(inner);
+                                    while (box.find()) {
+                                        into.add(new Rule(side + box.group(1).toLowerCase(Locale.ROOT),
+                                                declarations(box.group(2))));
+                                    }
+                                }
+                                String own = MARGIN_BOX.matcher(inner).replaceAll("");
+                                if (pseudos.isEmpty()) {
+                                    into.add(new Rule(name.isEmpty() ? "@page" : "@page " + name, declarations(own)));
+                                } else {
+                                    into.add(new Rule("@page-side " + name + "|" + String.join(",", pseudos),
+                                            declarations(own)));
+                                }
+                            }
                         }
-                    } else if (name.isEmpty() || name.matches("[A-Za-z_][A-Za-z0-9_-]{0,63}")) {
-                        Matcher box = MARGIN_BOX.matcher(inner);
-                        while (name.isEmpty() && box.find()) {
-                            into.add(new Rule("@margin " + box.group(1).toLowerCase(Locale.ROOT),
-                                    declarations(box.group(2))));
-                        }
-                        String own = MARGIN_BOX.matcher(inner).replaceAll("");
-                        into.add(new Rule(name.isEmpty() ? "@page" : "@page " + name, declarations(own)));
                     }
                 }
                 continue;

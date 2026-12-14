@@ -37,6 +37,9 @@ final class HtmlContext {
     private float insetRight;
     private int canvas = -1;
     private int shadowShapes;
+    // The page being laid out (0-based); sided @page geometry is selected by this index and
+    // parity, advanced at explicit breaks and at natural overflow in the flow
+    private int pageIndex;
     private Generated.Result generated = Generated.Result.NONE;
     private final Map<String, String> aliases = new HashMap<>();
     // the most items of any row of columns in an element or inside it, 0 when none
@@ -291,12 +294,53 @@ final class HtmlContext {
         return page;
     }
 
+    boolean sidedPages() {
+        return cascade.sidedPages();
+    }
+
+    int pageIndex() {
+        return pageIndex;
+    }
+
+    /** A break (explicit, or natural overflow in the flow) ended the current section:
+     * the next page is one on, sided-selected. */
+    void pageSplit() {
+        pageIndex++;
+    }
+
+    /** The section page {@code index} of group {@code name} lays out on under the sided @page
+     * rules, or null for an unknown page name (the default group always counts as known). */
+    Section pageSection(String name, int index) {
+        if (cover != null && HtmlDocument.BOOK_COVER.equals(name)) {
+            return cover;
+        }
+        Map<String, String> d = cascade.page(name, index);
+        if (d == null) {
+            return null;
+        }
+        Section s = HtmlDocument.page(d);
+        if (name.isEmpty()) {
+            s.marginLeft += insetLeft;
+            s.marginRight += insetRight;
+        }
+        if (index == 0 && cascade.styledPages("first")) {
+            s.titlePage = true;
+        }
+        return s;
+    }
+
     /** The section the document ends on, for the package's last section. */
     Section lastSection() {
         return ending(currentSection());
     }
 
     Section currentSection() {
+        if (cascade.sidedPages()) {
+            Section sided = pageSection(pageName, pageIndex);
+            if (sided != null) {
+                return sided;
+            }
+        }
         Section named = section(pageName);
         return named != null ? named : page;
     }

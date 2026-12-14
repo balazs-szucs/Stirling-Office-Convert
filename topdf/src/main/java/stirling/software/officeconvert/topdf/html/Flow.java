@@ -1206,7 +1206,127 @@ final class Flow {
         pendingMargin = s;
     }
 
+    // Whether the current section already holds a block a page break could end
+    private boolean sidedContent;
+
+    // Estimated height already placed on the current sided page, for natural overflow
+    private float sidedUsed;
+
+    // An explicit break under sided @page geometry ends the section, so the next page gets the
+    // size and margins its own :first/:left/:right rules select, by index and by parity
+    private void sidedBreak(Paragraph p) throws IOException {
+        sidedBreak();
+        if (p != null) {
+            p.pageBreakBefore = false;
+        }
+    }
+
+    private void sidedBreak() throws IOException {
+        Section ended = ctx.pageSection(ctx.pageName(), ctx.pageIndex());
+        if (ended == null) {
+            return;
+        }
+        Paragraph mark = sectionMark(blockFrame);
+        mark.endsSection = ctx.ending(ended);
+        ctx.continuing(false);
+        String bookmark = pendingBookmark;
+        pendingBookmark = null;
+        emit(mark);
+        pendingBookmark = bookmark;
+        ctx.pageSplit();
+        sidedContent = false;
+        sidedUsed = 0;
+    }
+
+    // Estimated height of a block on a page of the given section, as in fits(): lines from the
+    // run sizes over the content width, pictures and controls at their own height, plus spacing.
+    // Tables sum their rows, each row as tall as its tallest cell.
+    private static float estimateHeight(Block b, Section s) {
+        float width = Math.max(24, s.pageWidth - s.marginLeft - s.marginRight);
+        if (b instanceof Paragraph p) {
+            float room = Math.max(24, width - p.indentLeft - p.indentRight);
+            float lines = 0;
+            float tallest = 0;
+            int chars = 0;
+            float size = 12;
+            for (Inline i : p.inlines) {
+                if (i instanceof Inline.Text t) {
+                    size = Math.max(size, t.style().size());
+                    chars += t.text().length();
+                } else if (i instanceof Inline.Image img) {
+                    tallest = Math.max(tallest, img.picture().height);
+                } else if (i instanceof Inline.TextBox tb) {
+                    tallest = Math.max(tallest, tb.height());
+                } else if (i instanceof Inline.FormControl f) {
+                    tallest = Math.max(tallest, f.height());
+                } else if (i instanceof Inline.Break || i instanceof Inline.PageBreak
+                        || i instanceof Inline.ColumnBreak) {
+                    lines += Math.max(1, (float) Math.ceil(chars * size * 0.5f / room));
+                    chars = 0;
+                }
+            }
+            lines += Math.max(chars > 0 || tallest == 0 ? 1 : 0,
+                    (float) Math.ceil(chars * size * 0.5f / room));
+            float line = Math.max(p.lineHeight, size * 1.15f);
+            return Math.max(0, p.spaceBefore) + Math.max(0, p.spaceAfter) + Math.max(lines * line, tallest);
+        }
+        if (b instanceof Table t) {
+            float total = 0;
+            for (Table.Row row : t.rows) {
+                if (row.height > 0) {
+                    total += row.height;
+                    continue;
+                }
+                float rowHeight = 0;
+                for (Table.Cell cell : row.cells) {
+                    float cellHeight = 0;
+                    for (Paragraph p : cell.paragraphs) {
+                        cellHeight += estimateHeight(p, s);
+                    }
+                    rowHeight = Math.max(rowHeight, cellHeight);
+                }
+                total += rowHeight;
+            }
+            return total;
+        }
+        return 0;
+    }
+
+    // Natural overflow under sided @page geometry ends the section before this block, so the
+    // page it lands on is selected by its own index and parity, not the geometry it flowed from.
+    // The estimate is inflated a little: breaking a little early keeps the parity of every later
+    // page right, where spilling past the break would shift them all by one.
+    private void sidedOverflow(Block b) throws IOException {
+        if (!ctx.sidedPages() || inCell || inColumns || !sidedContent) {
+            return;
+        }
+        if (b instanceof Paragraph p && p.endsSection != null) {
+            return;
+        }
+        Section current = ctx.pageSection(ctx.pageName(), ctx.pageIndex());
+        if (current == null) {
+            return;
+        }
+        float room = current.pageHeight - current.marginTop - current.marginBottom;
+        if (room <= 0) {
+            return;
+        }
+        float height = estimateHeight(b, current) * 1.2f;
+        if (sidedUsed > 0 && sidedUsed + height > room) {
+            sidedBreak();
+        }
+        sidedUsed += height;
+    }
+
     private void emit(Block b) throws IOException {
+        if (ctx.sidedPages() && sidedContent && !inCell && !inColumns && b instanceof Paragraph p
+                && p.pageBreakBefore && p.endsSection == null) {
+            sidedBreak(p);
+        }
+        sidedOverflow(b);
+        if (!(b instanceof Paragraph bp && bp.endsSection != null)) {
+            sidedContent = true;
+        }
         edgeTop = false;
         quirkyMargin = 0;
         emitted++;
@@ -1516,13 +1636,19 @@ final class Flow {
             ctx.pageName(next);
             return cover(next, frame);
         }
-        Section ending = ctx.section(ctx.pageName());
+        Section ending = ctx.sidedPages() ? ctx.pageSection(ctx.pageName(), ctx.pageIndex())
+                : ctx.section(ctx.pageName());
         Paragraph mark = new Paragraph();
         mark.indentLeft = frame.left();
         mark.lineRule = Paragraph.LineRule.EXACT;
         mark.lineHeight = 1;
         mark.endsSection = ctx.ending(ending != null ? ending : ctx.defaultSection());
         emit(mark);
+        if (ctx.sidedPages()) {
+            ctx.pageSplit();
+            sidedContent = false;
+            sidedUsed = 0;
+        }
         ctx.continuing(false);
         ctx.pageName(next);
         // the new section starts a page already, so a forced break right after it is the same break
