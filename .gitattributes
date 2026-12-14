@@ -3,3 +3,4 @@ gradlew text eol=lf
 *.bat text eol=crlf
 *.jar binary
 *.pdf binary
+core/src/test/resources/synth/fd17-csv/output.csv binary

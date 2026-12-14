@@ -15,6 +15,9 @@ import org.apache.commons.logging.LogFactory;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDDocumentInformation;
+import org.apache.pdfbox.pdmodel.interactive.form.PDAcroForm;
+import org.apache.pdfbox.pdmodel.interactive.form.PDField;
+import org.apache.pdfbox.pdmodel.interactive.form.PDTerminalField;
 
 import stirling.software.officeconvert.csv.CsvWriter;
 import stirling.software.officeconvert.extract.PageData;
@@ -231,6 +234,7 @@ public final class PdfToXlsx {
         int[] range = PdfFiles.pageRange(total, options.firstPage(), options.lastPage());
         int first = range[0];
         int last = range[1];
+        drawFieldValues(doc);
         PageReader reader = new PageReader(doc).keepSlantedText();
         DocStats stats = new DocStats();
         ConventionEvidence evidence = new ConventionEvidence();
@@ -302,6 +306,50 @@ public final class PdfToXlsx {
             PDDocumentInformation info = doc.getDocumentInformation();
             builder.finish(info == null ? null : PdfFiles.property(info.getTitle()),
                     info == null ? null : PdfFiles.property(info.getAuthor()));
+        }
+    }
+
+    // A viewer draws a field's stored value when its widget has no appearance, and redraws every appearance when
+    // the AcroForm's NeedAppearances asks for it; reading page text alone would lose or stale-date both cases.
+    private static void drawFieldValues(PDDocument doc) throws IOException {
+        PDAcroForm acro;
+        try {
+            acro = doc.getDocumentCatalog().getAcroForm();
+        } catch (RuntimeException e) {
+            return;
+        }
+        if (acro == null) {
+            return;
+        }
+        boolean regenerate;
+        try {
+            regenerate = acro.getNeedAppearances();
+        } catch (RuntimeException e) {
+            regenerate = false;
+        }
+        try {
+            for (PDField field : acro.getFieldTree()) {
+                PageStream.stopIfInterrupted();
+                if (!(field instanceof PDTerminalField terminal)) {
+                    continue;
+                }
+                String name = "?";
+                try {
+                    name = field.getFullyQualifiedName();
+                    boolean missing = terminal.getWidgets().stream()
+                            .anyMatch(widget -> widget.getNormalAppearanceStream() == null);
+                    String value = terminal.getValueAsString();
+                    boolean hasValue = value != null && !value.isEmpty() && !"Off".equals(value);
+                    if (!regenerate && !(missing && hasValue)) {
+                        continue;
+                    }
+                    acro.refreshAppearances(List.of(field));
+                } catch (IOException | RuntimeException e) {
+                    Warnings.note(LOG, "Form field " + name + " could not be drawn from its stored value", e);
+                }
+            }
+        } catch (RuntimeException e) {
+            Warnings.note(LOG, "Form fields could not be read", e);
         }
     }
 
