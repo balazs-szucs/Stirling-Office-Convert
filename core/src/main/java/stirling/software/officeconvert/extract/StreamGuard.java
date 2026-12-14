@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.extract;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
@@ -11,6 +12,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.zip.DataFormatException;
+import java.util.zip.Inflater;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -37,6 +40,8 @@ public final class StreamGuard {
     private static final Map<COSStream, Boolean> FITS = Collections.synchronizedMap(new WeakHashMap<>());
 
     private static final Map<COSStream, Boolean> EMPTIED = Collections.synchronizedMap(new WeakHashMap<>());
+
+    private static final Map<COSStream, Boolean> PROBED = Collections.synchronizedMap(new WeakHashMap<>());
 
     private StreamGuard() {}
 
@@ -76,6 +81,27 @@ public final class StreamGuard {
             Warnings.leftOut(LOG, emptied + " stream(s) inflate past " + (MAX_DECODED >> 20) + " MB and were left out");
         }
         return emptied;
+    }
+
+    // Damage is judged only for a stream the conversion is about to decode as content,
+    // and only once for it: decoding every stream at open cost a second full pass over
+    // the document and flagged streams the conversion never reads.
+    static void probe(COSStream s) throws InterruptedIOException {
+        if (PROBED.containsKey(s)) {
+            return;
+        }
+        boolean damaged;
+        try {
+            damaged = isDamaged(s);
+        } catch (InterruptedIOException stop) {
+            throw stop;
+        } catch (IOException | RuntimeException broken) {
+            damaged = false;
+        }
+        PROBED.put(s, damaged);
+        if (damaged) {
+            Warnings.leftOut(LOG, "A content stream is damaged; only the content before the damage is kept");
+        }
     }
 
     public static boolean fits(COSStream s) {
@@ -130,6 +156,247 @@ public final class StreamGuard {
         try (InputStream raw = s.createRawInputStream()) {
             return overflows(filters, raw, s.getLength(), s);
         }
+    }
+
+    private static final long MAX_CHECKED_RAW = 64L << 20;
+
+    // The stock filters return the decoded prefix of a damaged stream as if it were whole,
+    // so a stream that breaks off would lose its tail without a word. Only a real decode
+    // failure names the loss here: a deflate error or a break inside a block, an LZW code
+    // the table cannot hold, a run past the bytes, an ASCII85 character the reader rejects.
+    // A missing trailer is not a failure (no Adler-32 check, no LZW end code, no finished
+    // deflate block required), and an unknown filter is skipped rather than called damaged:
+    // the files that carry one are handled, or not, by the paths that meet it.
+    // The prefix itself is still read and used, as before.
+    private static boolean isDamaged(COSStream s) throws IOException {
+        if (s.getDictionaryObject(COSName.getPDFName("F")) != null
+                || s.getDictionaryObject(COSName.getPDFName("FFilter")) != null) {
+            return true;
+        }
+        List<COSName> filters = filters(s.getFilters());
+        if (filters.isEmpty() || COSName.IMAGE.equals(s.getDictionaryObject(COSName.SUBTYPE))) {
+            return false;
+        }
+        for (COSName filter : filters) {
+            if ("BrotliDecode".equals(filter.getName())) {
+                return false;
+            }
+            try {
+                FilterFactory.INSTANCE.getFilter(filter);
+            } catch (IOException unknown) {
+                return false;
+            }
+        }
+        if (s.getLength() > MAX_CHECKED_RAW) {
+            return false;
+        }
+        byte[] data;
+        try (InputStream raw = s.createRawInputStream()) {
+            data = raw.readAllBytes();
+        } catch (InterruptedIOException stop) {
+            throw stop;
+        } catch (IOException | RuntimeException broken) {
+            return true;
+        }
+        if (data.length == 0 || data.length > MAX_CHECKED_RAW) {
+            return false;
+        }
+        for (int i = 0; i < filters.size(); i++) {
+            COSName filter = filters.get(i);
+            COSDictionary parms = decodeParms(s, i);
+            switch (filter.getName()) {
+                case "FlateDecode", "Fl" -> {
+                    if (inflateBroken(data)) {
+                        return true;
+                    }
+                }
+                case "LZWDecode", "LZW" -> {
+                    if (!lzwValid(data, parms == null || parms.getInt(COSName.EARLY_CHANGE, 1) != 0)) {
+                        return true;
+                    }
+                }
+                case "RunLengthDecode", "RL" -> {
+                    if (!runLengthValid(data)) {
+                        return true;
+                    }
+                }
+                case "ASCII85Decode", "A85" -> {
+                    if (!ascii85Valid(data)) {
+                        return true;
+                    }
+                }
+                case "ASCIIHexDecode", "AHx" -> {
+                }
+                default -> {
+                    return false;
+                }
+            }
+            if (i + 1 < filters.size()) {
+                data = decodedStage(s, filter, data, parms, i);
+                if (data == null) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static byte[] decodedStage(COSStream s, COSName filter, byte[] data, COSDictionary parms, int index)
+            throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            FilterFactory.INSTANCE.getFilter(filter).decode(new ByteArrayInputStream(data), out, s, index);
+        } catch (InterruptedIOException stop) {
+            throw stop;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        if (out.size() > MAX_CHECKED_RAW) {
+            return null;
+        }
+        return out.toByteArray();
+    }
+
+    private static COSDictionary decodeParms(COSStream s, int index) {
+        COSBase parms = s.getDictionaryObject(COSName.getPDFName("DP"), COSName.DECODE_PARMS);
+        if (parms instanceof COSDictionary d) {
+            return index == 0 ? d : null;
+        }
+        if (parms instanceof COSArray a && index < a.size()
+                && a.getObject(index) instanceof COSDictionary d) {
+            return d;
+        }
+        return null;
+    }
+
+    // No trailer is consulted. A stream that runs out of input unfinished is only broken
+    // when it also breaks inside a block: one that ended at a block boundary (the sync
+    // flush many writers stop at, without a final block) is completed by an appended
+    // empty final block, byte pair 03 00, without producing any further output.
+    private static boolean inflateBroken(byte[] data) {
+        Inflater inflater = new Inflater(true);
+        int skip = Math.min(2, data.length);
+        inflater.setInput(data, skip, data.length - skip);
+        byte[] buffer = new byte[8192];
+        try {
+            while (!inflater.finished()) {
+                if (inflater.needsInput()) {
+                    inflater.setInput(new byte[] {3, 0});
+                    while (!inflater.finished() && !inflater.needsInput()) {
+                        int extra = inflater.inflate(buffer);
+                        if (extra != 0 || (!inflater.finished() && !inflater.needsInput())) {
+                            return true;
+                        }
+                    }
+                    return !inflater.finished();
+                }
+                int got = inflater.inflate(buffer);
+                if (got == 0 && !inflater.finished() && !inflater.needsInput()) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (DataFormatException e) {
+            return true;
+        } finally {
+            inflater.end();
+        }
+    }
+
+    private static boolean lzwValid(byte[] data, boolean earlyChange) {
+        int bits = data.length * 8;
+        int at = 0;
+        int width = 9;
+        int table = 258;
+        boolean previous = false;
+        while (true) {
+            if (at + width > bits) {
+                // No end code: the codes that are there decoded cleanly, and the
+                // stock reader keeps exactly those, so the stream is not called damaged.
+                return true;
+            }
+            int code = 0;
+            for (int b = 0; b < width; b++) {
+                int p = at + b;
+                code = code << 1 | (data[p >> 3] >> (7 - (p & 7)) & 1);
+            }
+            at += width;
+            if (code == 256) {
+                table = 258;
+                width = 9;
+                previous = false;
+                continue;
+            }
+            if (code == 257) {
+                return true;
+            }
+            if (code > table || code == table && !previous) {
+                return false;
+            }
+            if (previous) {
+                table++;
+            }
+            previous = true;
+            int grown = table + (earlyChange ? 1 : 0);
+            width = grown >= 2048 ? 12 : grown >= 1024 ? 11 : grown >= 512 ? 10 : 9;
+        }
+    }
+
+    // The stock ASCII85 reader rejects a character outside '!'..'u' (with 'z' shorthand),
+    // but as the last stage of a chain nothing downstream notices the break. Mirroring its
+    // alphabet names an invalid character mid-stream; whitespace, a missing '~>' and a
+    // trailing partial group are tolerated exactly as the stock reader tolerates them.
+    private static boolean ascii85Valid(byte[] data) {
+        int i = 0;
+        while (true) {
+            i = skip85Space(data, i);
+            if (i >= data.length || data[i] == '~') {
+                return true;
+            }
+            if (data[i] == 'z') {
+                i++;
+                continue;
+            }
+            for (int k = 0; k < 5; k++) {
+                i = skip85Space(data, i);
+                if (i >= data.length || data[i] == '~') {
+                    return true;
+                }
+                int c = data[i++] & 0xFF;
+                if (c < '!' || (c > 'u' && c != 'z')) {
+                    return false;
+                }
+            }
+        }
+    }
+
+    private static int skip85Space(byte[] data, int i) {
+        while (i < data.length && (data[i] == ' ' || data[i] == '\n' || data[i] == '\r')) {
+            i++;
+        }
+        return i;
+    }
+
+    private static boolean runLengthValid(byte[] data) {
+        int i = 0;
+        while (i < data.length) {
+            int header = data[i++] & 0xFF;
+            if (header == 128) {
+                return true;
+            }
+            if (header <= 127) {
+                if (data.length - i < header + 1) {
+                    return false;
+                }
+                i += header + 1;
+            } else {
+                if (i >= data.length) {
+                    return false;
+                }
+                i++;
+            }
+        }
+        return true;
     }
 
     static InputStream head(COSStream s, long limit) throws IOException {

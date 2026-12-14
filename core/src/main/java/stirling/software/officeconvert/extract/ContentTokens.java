@@ -11,17 +11,22 @@ import java.util.List;
 
 import org.apache.pdfbox.contentstream.PDContentStream;
 import org.apache.pdfbox.contentstream.operator.Operator;
+import org.apache.pdfbox.contentstream.operator.OperatorName;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSBoolean;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSNull;
 import org.apache.pdfbox.cos.COSNumber;
+import org.apache.pdfbox.cos.COSObject;
+import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.io.RandomAccessRead;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdfparser.PDFStreamParser;
 import org.apache.pdfbox.pdmodel.PDResources;
+import org.apache.pdfbox.pdmodel.common.COSObjectable;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.util.Matrix;
 
@@ -50,6 +55,7 @@ public final class ContentTokens {
     }
 
     static StreamRunner.Tokens open(PDContentStream stream) throws IOException {
+        probeDamaged(stream);
         byte[] bytes;
         int count = 0;
         try (RandomAccessRead in = stream.getContentsForStreamParsing()) {
@@ -79,6 +85,30 @@ public final class ContentTokens {
         }
         ContentTokens tokens = new ContentTokens(bytes, count);
         return tokens::next;
+    }
+
+    private static void probeDamaged(PDContentStream stream) throws IOException {
+        if (!(stream instanceof COSObjectable o)) {
+            return;
+        }
+        COSBase base = o.getCOSObject();
+        if (base instanceof COSStream s) {
+            StreamGuard.probe(s);
+        } else if (base instanceof COSDictionary d) {
+            COSBase contents = d.getDictionaryObject(COSName.CONTENTS);
+            if (contents instanceof COSStream s) {
+                StreamGuard.probe(s);
+            } else if (contents instanceof COSArray a) {
+                for (COSBase b : a) {
+                    if (b instanceof COSObject indirect) {
+                        b = indirect.getObject();
+                    }
+                    if (b instanceof COSStream s) {
+                        StreamGuard.probe(s);
+                    }
+                }
+            }
+        }
     }
 
     private static StreamRunner.Tokens streamed(PDContentStream stream) throws IOException {
@@ -155,7 +185,7 @@ public final class ContentTokens {
                 return peekAt(pos + 1) == '<' ? UNUSUAL : hex();
             case 'B': {
                 String word = readString();
-                return "BI".equals(word) ? UNUSUAL : Operator.getOperator(word);
+                return "BI".equals(word) ? inlineImage() : Operator.getOperator(word);
             }
             case 'n': {
                 String word = readString();
@@ -188,6 +218,124 @@ public final class ContentTokens {
             default:
                 return operator();
         }
+    }
+
+    // The stock parser only accepts EI when the next token looks like the end of a drawing
+    // block, so text drawn straight after an inline image is swallowed as image data.
+    // Reading the image by its declared or scanned length keeps what follows.
+    private Object inlineImage() throws IOException {
+        COSDictionary params = new COSDictionary();
+        while (true) {
+            pos = skipSpaces(pos);
+            if (pos >= length) {
+                return UNUSUAL;
+            }
+            int c = data[pos] & 0xFF;
+            int next = peekAt(pos + 1);
+            if (c == 'I' && next == 'D' && (pos + 2 >= length || whitespace(peekAt(pos + 2)))) {
+                break;
+            }
+            if (c != '/') {
+                return UNUSUAL;
+            }
+            Object key = name();
+            if (key == UNUSUAL) {
+                return UNUSUAL;
+            }
+            pos = skipSpaces(pos);
+            if (pos >= length) {
+                return UNUSUAL;
+            }
+            Object value = token();
+            if (value == UNUSUAL || !(value instanceof COSBase)) {
+                return UNUSUAL;
+            }
+            params.setItem((COSName) key, (COSBase) value);
+        }
+        pos += 2;
+        if (pos < length && data[pos] == '\r' && peekAt(pos + 1) == '\n') {
+            pos += 2;
+        } else if (pos < length && whitespace(data[pos] & 0xFF)) {
+            pos++;
+        }
+        int start = pos;
+        int end = inlineImageEnd(params, start);
+        if (end < 0) {
+            return UNUSUAL;
+        }
+        Operator image = Operator.getOperator(OperatorName.BEGIN_INLINE_IMAGE);
+        image.setImageParameters(params);
+        image.setImageData(Arrays.copyOfRange(data, start, end));
+        return image;
+    }
+
+    private int inlineImageEnd(COSDictionary params, int start) {
+        COSBase filter = params.getItem(COSName.FILTER);
+        if (filter == null) {
+            filter = params.getItem(COSName.getPDFName("F"));
+        }
+        boolean filtered = filter != null && !(filter instanceof COSNull)
+                && !(filter instanceof COSArray a && a.size() == 0);
+        long expected = expectedImageBytes(params);
+        if (!filtered && expected >= 0) {
+            int end = (int) Math.min(length, start + expected);
+            int after = skipSpaces(end);
+            if (after + 1 < length && data[after] == 'E' && data[after + 1] == 'I') {
+                pos = after + 2;
+                return after;
+            }
+            pos = end;
+            return end;
+        }
+        for (int i = start; i + 1 < length; i++) {
+            if (data[i] == 'E' && data[i + 1] == 'I' && (i == start || whitespace(data[i - 1] & 0xFF))
+                    && (i + 2 >= length || whitespace(data[i + 2] & 0xFF))) {
+                pos = i + 2;
+                return i;
+            }
+        }
+        pos = length;
+        return length;
+    }
+
+    private static long expectedImageBytes(COSDictionary params) {
+        COSBase space = params.getItem(COSName.COLORSPACE);
+        if (space == null) {
+            space = params.getItem(COSName.getPDFName("CS"));
+        }
+        int components = space == null ? 1 : imageComponents(space);
+        if (components < 0) {
+            int declared = params.getInt(COSName.getPDFName("DL"), -1);
+            return declared >= 0 ? declared : -1;
+        }
+        int width = params.getInt(COSName.WIDTH, COSName.getPDFName("W"), -1);
+        int height = params.getInt(COSName.HEIGHT, COSName.getPDFName("H"), -1);
+        if (width < 0 || height < 0) {
+            int declared = params.getInt(COSName.getPDFName("DL"), -1);
+            return declared >= 0 ? declared : -1;
+        }
+        int bpc = params.getInt(COSName.BITS_PER_COMPONENT, COSName.getPDFName("BPC"), 1);
+        if (bpc <= 0) {
+            return -1;
+        }
+        long row = ((long) width * components * bpc + 7) / 8;
+        return row * height;
+    }
+
+    private static int imageComponents(COSBase space) {
+        COSBase base = space;
+        if (space instanceof COSArray a && a.size() > 0) {
+            base = a.get(0);
+        }
+        if (!(base instanceof COSName name)) {
+            return -1;
+        }
+        return switch (name.getName()) {
+            case "DeviceGray", "G", "Gray", "CalGray", "I", "Indexed", "Index", "Separation" -> 1;
+            case "DeviceRGB", "RGB", "CalRGB", "Lab" -> 3;
+            case "DeviceCMYK", "CMYK" -> 4;
+            default -> -1;
+        };
     }
 
     private Object number(int first) throws IOException {

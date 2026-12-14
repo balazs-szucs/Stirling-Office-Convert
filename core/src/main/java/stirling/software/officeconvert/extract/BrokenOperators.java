@@ -17,7 +17,7 @@ final class BrokenOperators {
         if (e instanceof InterruptedIOException) {
             throw e;
         }
-        LOG.debug("Content stream broke off; keeping what came before", e);
+        Warnings.leftOut(LOG, "A content stream broke off; only the content before the break is kept", e);
     }
 
     static void skip(Operator operator, Exception e) throws InterruptedIOException {
