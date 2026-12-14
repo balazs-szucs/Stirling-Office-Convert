@@ -11,7 +11,7 @@ import java.util.List;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBoolean;
 import org.apache.pdfbox.cos.COSNumber;
-import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
+import stirling.software.officeconvert.extract.PdfColours;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType2;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType3;
@@ -66,7 +66,7 @@ final class Shades {
         }
         lo = Math.max(lo, -1000);
         hi = Math.min(hi, 1000);
-        List<Stop> stops = sample(s, s.getColorSpace());
+        List<Stop> stops = sample(s);
         if (stops == null) {
             return null;
         }
@@ -95,7 +95,7 @@ final class Shades {
             return null;
         }
         boolean[] extend = extend(s.getExtend());
-        List<Stop> stops = sample(s, s.getColorSpace());
+        List<Stop> stops = sample(s);
         if (stops == null) {
             return null;
         }
@@ -218,7 +218,7 @@ final class Shades {
         }
     }
 
-    static List<Stop> sample(PDShadingType2 s, PDColorSpace cs) throws IOException {
+    static List<Stop> sample(PDShadingType2 s) throws IOException {
         float t0 = 0;
         float t1 = 1;
         COSArray domain = s.getDomain();
@@ -227,14 +227,10 @@ final class Shades {
             t0 = a.floatValue();
             t1 = b.floatValue();
         }
-        if (cs == null) {
-            return null;
-        }
         int[] rgb = new int[SAMPLES + 1];
         for (int i = 0; i <= SAMPLES; i++) {
             float t = t0 + (t1 - t0) * i / SAMPLES;
-            float[] v = s.evalFunction(t);
-            float[] c = cs.toRGB(v);
+            float[] c = PdfColours.shadingRgb(s, t);
             rgb[i] = channel(c[0]) << 16 | channel(c[1]) << 8 | channel(c[2]);
         }
         List<Integer> keep = new ArrayList<>();

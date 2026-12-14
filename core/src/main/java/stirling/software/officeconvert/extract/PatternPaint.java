@@ -75,7 +75,7 @@ final class PatternPaint {
             t0 = d[0];
             t1 = d[1];
         }
-        float[] rgb = shading.getColorSpace().toRGB(shading.evalFunction(t0 + t * (t1 - t0)));
+        float[] rgb = PdfColours.shadingRgb(shading, t0 + t * (t1 - t0));
         int out = 0;
         for (float v : rgb) {
             out = out << 8 | Math.round(Math.clamp(v, 0f, 1f) * 255);
