@@ -9,10 +9,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -263,7 +271,16 @@ public final class PdfOptimizer {
         Objects.requireNonNull(options, "options");
         PdfFiles.stopIfInterrupted();
         PdfFiles.checkOpen(document);
+        // The file form copies a signed input byte-for-byte; this form cannot: it only has the
+        // in-memory document, whose save already rewrites the signed bytes. Writing that save
+        // while reporting "left unchanged" would silently invalidate the signature, so refuse.
+        if (looksSigned(document)) {
+            throw new IOException("The PDF is signed; optimization through the document API would rewrite "
+                    + "its bytes and invalidate its signature, and the original bytes are not available to "
+                    + "copy unchanged. Remove the signature first or use the file API");
+        }
         Path saved = Files.createTempFile("pdf-optimize-", ".pdf");
+        Path part = Files.createTempFile("pdf-optimize-", ".part");
         try {
             return DEADLINE.run(options.timeout(), () -> {
                 Admission.Ticket saving = Admission.jvm().enter(Admission.BASE_BYTES * 8);
@@ -275,23 +292,65 @@ public final class PdfOptimizer {
                 long size = Files.size(saved);
                 Admission.Ticket ticket = Admission.jvm().enter(estimate(size));
                 try {
-                    Result r;
-                    try (PDDocument doc = PdfFiles.openAsStored(saved, options.password())) {
-                        r = Rewrite.run(doc, out, options, size).result();
+                    // Rewrite into a side file first: a rewritten output that is not smaller
+                    // than the saved input must never replace it (never-bigger gate), unless
+                    // the caller asked for an unconditional rewrite or the input was repaired.
+                    Rewrite.Run run;
+                    try (PDDocument doc = PdfFiles.openAsStored(saved, options.password());
+                            OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
+                        run = Rewrite.run(doc, os, options, size);
                     }
-                    if (r.rewritten()) {
+                    Result r = run.result();
+                    if (r.rewritten() && (options.alwaysRewrite() || run.repaired() || r.outputBytes() < size)) {
+                        Files.copy(part, out);
                         return r;
                     }
                     Files.copy(saved, out);
-                    return new Result(r.inputBytes(), size, false, r.objects(), r.mergedObjects(),
-                            r.recodedStreams(), r.warnings());
+                    return new Result(size, size, false, r.objects(), r.mergedObjects(), r.recodedStreams(),
+                            r.warnings());
                 } finally {
                     ticket.close();
                 }
             });
         } finally {
             Files.deleteIfExists(saved);
+            Files.deleteIfExists(part);
         }
+    }
+
+    private static final COSName BYTE_RANGE = COSName.getPDFName("ByteRange");
+
+    /** True when any dictionary reachable from the trailer is a signature dictionary. */
+    static boolean looksSigned(PDDocument document) {
+        Set<COSBase> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<COSBase> stack = new ArrayDeque<>();
+        stack.push(document.getDocument().getTrailer());
+        while (!stack.isEmpty()) {
+            COSBase base = stack.pop();
+            if (base instanceof COSObject reference) {
+                base = reference.getObject();
+            }
+            if (base == null || !(base instanceof COSDictionary || base instanceof COSArray) || !seen.add(base)) {
+                continue;
+            }
+            if (base instanceof COSDictionary dict) {
+                if (COSName.SIG.equals(dict.getCOSName(COSName.TYPE))
+                        || COSName.DOC_TIME_STAMP.equals(dict.getCOSName(COSName.TYPE))
+                        || dict.containsKey(BYTE_RANGE)) {
+                    return true;
+                }
+                for (COSBase value : dict.getValues()) {
+                    if (value != null) {
+                        stack.push(value);
+                    }
+                }
+            } else {
+                for (COSBase entry : (COSArray) base) {
+                    stack.push(entry);
+                }
+            }
+        }
+        return false;
     }
 
     static void save(PDDocument document, Path saved, long limit) throws IOException {

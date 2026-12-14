@@ -279,11 +279,17 @@ public final class Main {
                     OfficeToPdf.Options page = page(in) ? office.htmlAssets(assets(in, a.localFiles(), a.web())) : office;
                     return new Outcome(officeToPdf(in, target, page).warnings(), List.of());
                 }
+                boolean[] signed = {false};
                 OfficeConvert.run(office.timeout(), () -> {
+                    signed[0] = SignedDocuments.isSigned(in, a.password());
                     pdfToOffice(in, target, batch.settings().writable(guard::writable));
                     return null;
                 });
-                return notes(List.of());
+                if (!signed[0]) {
+                    return notes(List.of());
+                }
+                return notes(List.of("The PDF is signed; its signature is not carried into the ."
+                        + extension(target) + " output"));
             };
         };
     }

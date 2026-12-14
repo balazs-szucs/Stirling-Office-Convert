@@ -624,17 +624,28 @@ class PdfOptimizerTest {
     }
 
     @Test
-    void theDocumentApiDoesNotRewriteSignedDocuments() throws Exception {
+    void theDocumentApiRefusesSignedDocuments() throws Exception {
         Path in = signed();
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (PDDocument d = Loader.loadPDF(in.toFile())) {
-            PdfOptimizer.Result result = PdfOptimizer.optimize(d, out, REWRITE);
-            assertFalse(result.rewritten());
-            assertTrue(result.warnings().stream().anyMatch(w -> w.contains("signed")), result.warnings().toString());
-            assertEquals(out.size(), result.outputBytes());
+            IOException thrown = assertThrows(IOException.class, () -> PdfOptimizer.optimize(d, out, REWRITE));
+            assertTrue(thrown.getMessage().contains("signed"), thrown.getMessage());
         }
-        String text = new String(out.toByteArray(), StandardCharsets.ISO_8859_1);
-        assertTrue(text.contains("0    0 1 rg"), "the content stream is not recoded");
+        assertEquals(0, out.size());
+    }
+
+    @Test
+    void aByteRangeAloneMarksTheFileSigned() throws Exception {
+        RawPdf r = RawPdf.page("", "0    0 1 rg 10 10 50 50 re f");
+        r.set(1, "<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[5 0 R]/SigFlags 3>>>>");
+        r.add("<</FT/Sig/T(Signature1)/V 6 0 R/Rect[0 0 0 0]/Subtype/Widget/Type/Annot>>");
+        r.add("<</Filter/Adobe.PPKLite/ByteRange[0 10 20 10]>>");
+        Path in = r.write(dir, "byterange-alone");
+        Path out = dir.resolve("byterange-alone-out.pdf");
+        PdfOptimizer.Result result = PdfOptimizer.optimize(in, out, REWRITE);
+        assertFalse(result.rewritten());
+        assertTrue(result.warnings().stream().anyMatch(w -> w.contains("signed")), result.warnings().toString());
+        assertArrayEquals(Files.readAllBytes(in), Files.readAllBytes(out));
     }
 
     @Test

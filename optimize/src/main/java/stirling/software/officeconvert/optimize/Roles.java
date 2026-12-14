@@ -228,8 +228,11 @@ final class Roles {
         if (res != null) {
             resourceDicts.add(res);
         }
-        if (COSName.SIG.equals(d.getCOSName(COSName.TYPE)) || d.containsKey(BYTE_RANGE)
-                && d.containsKey(COSName.CONTENTS)) {
+        // /ByteRange alone marks a signature dictionary; requiring /Type/Sig
+        // or /Contents too missed dictionaries carrying neither, and a rewrite
+        // would have invalidated them silently.
+        if (COSName.SIG.equals(d.getCOSName(COSName.TYPE))
+                || COSName.DOC_TIME_STAMP.equals(d.getCOSName(COSName.TYPE)) || d.containsKey(BYTE_RANGE)) {
             signed = true;
         }
         if (TYPE3.equals(d.getCOSName(COSName.SUBTYPE)) && d.containsKey(CHAR_PROCS)) {

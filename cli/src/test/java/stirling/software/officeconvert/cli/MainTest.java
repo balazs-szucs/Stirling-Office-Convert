@@ -563,6 +563,23 @@ class MainTest {
     }
 
     @Test
+    void signedPdfsConvertWithAWarningThatTheSignatureIsNotCarried() throws Exception {
+        Path pdf = signedPdf(dir.resolve("signed.pdf"));
+        for (String ext : List.of("txt", "docx", "html", "epub", "svg")) {
+            Path out = dir.resolve("signed." + ext);
+            Result r = run(pdf.toString(), "-o", out.toString(), "--overwrite");
+            assertEquals(0, r.code(), ext + ": " + r.err());
+            assertTrue(Files.exists(out), ext);
+            assertTrue(r.err().contains("signed") && r.err().contains("not carried into the ." + ext),
+                    ext + ": " + r.err());
+        }
+        Path plain = helloPdf(dir.resolve("plain.pdf"));
+        Result unsigned = run(plain.toString(), "-o", dir.resolve("plain.txt").toString());
+        assertEquals(0, unsigned.code(), unsigned.err());
+        assertFalse(unsigned.err().contains("signature is not carried"), unsigned.err());
+    }
+
+    @Test
     void optimizeWritesASmallerCopyBesideTheInput() throws Exception {
         Path pdf = dir.resolve("in.pdf");
         try (PDDocument d = new PDDocument()) {
@@ -825,6 +842,35 @@ class MainTest {
                 cs.showText("Hello PDF");
                 cs.endText();
             }
+            doc.save(file.toFile());
+        }
+        return file;
+    }
+
+    private static Path signedPdf(Path file) throws IOException {
+        try (PDDocument doc = new PDDocument();
+                InputStream font = PDDocument.class.getResourceAsStream(
+                        "/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {
+            PDPage page = new PDPage();
+            doc.addPage(page);
+            PDType0Font f = PDType0Font.load(doc, font);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(f, 14);
+                cs.newLineAtOffset(72, 700);
+                cs.showText("Hello PDF");
+                cs.endText();
+            }
+            var form = new org.apache.pdfbox.pdmodel.interactive.form.PDAcroForm(doc);
+            doc.getDocumentCatalog().setAcroForm(form);
+            var field = new org.apache.pdfbox.pdmodel.interactive.form.PDSignatureField(form);
+            var signature = new org.apache.pdfbox.pdmodel.interactive.digitalsignature.PDSignature();
+            signature.setFilter(org.apache.pdfbox.pdmodel.interactive.digitalsignature.PDSignature.FILTER_ADOBE_PPKLITE);
+            signature.setSubFilter(
+                    org.apache.pdfbox.pdmodel.interactive.digitalsignature.PDSignature.SUBFILTER_ADBE_PKCS7_DETACHED);
+            signature.setByteRange(new int[] {0, 10, 20, 10});
+            field.setValue(signature);
+            form.getFields().add(field);
             doc.save(file.toFile());
         }
         return file;
