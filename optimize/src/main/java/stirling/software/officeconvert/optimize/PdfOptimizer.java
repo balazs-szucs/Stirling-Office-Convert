@@ -110,6 +110,31 @@ public final class PdfOptimizer {
         }
     }
 
+    // A stream names a known filter only by a misspelling (such as /Flatedecode) and its data
+    // does not decode under the canonical filter either, so writing it out under either name
+    // would produce a PDF no strict reader can open.
+    public static final class InvalidFilter extends IOException {
+
+        private final String filter;
+
+        private final String canonicalFilter;
+
+        InvalidFilter(String filter, String canonicalFilter, String detail) {
+            super("A stream names the filter /" + filter + ", which is not a standard filter name, and its data"
+                    + " does not decode as " + canonicalFilter + " (" + detail + "), so the PDF was not optimized");
+            this.filter = filter;
+            this.canonicalFilter = canonicalFilter;
+        }
+
+        public String filter() {
+            return filter;
+        }
+
+        public String canonicalFilter() {
+            return canonicalFilter;
+        }
+    }
+
     private PdfOptimizer() {}
 
     public static Result optimize(Path in, Path out) throws IOException {

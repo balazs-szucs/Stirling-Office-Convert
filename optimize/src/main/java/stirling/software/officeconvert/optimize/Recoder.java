@@ -16,6 +16,7 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSStream;
 
 import stirling.software.officeconvert.extract.BrotliBudget;
+import stirling.software.officeconvert.extract.PdfFiles;
 
 final class Recoder {
 
@@ -91,7 +92,7 @@ final class Recoder {
             }
         }
         if (!job.chained || kind == Kind.KEEP && !filters.contains(Filters.BROTLI_DECODE)) {
-            return original(raw);
+            return job.chained ? keptOriginal(raw, filters, parms, job) : original(raw);
         }
         byte[] data = raw;
         int peeled = 0;
@@ -103,9 +104,14 @@ final class Recoder {
                 peeled++;
             }
         } catch (Filters.TooLarge e) {
+            // A misspelled filter must not fall through to the streamed spill, which would
+            // write it back verbatim; keptOriginal either canonicalizes it or refuses.
+            if (aliasPresent(filters)) {
+                return keptOriginal(raw, filters, parms, job);
+            }
             return new Plan(null, null, false);
         } catch (Filters.Undecodable e) {
-            return original(raw);
+            return keptOriginal(raw, filters, parms, job);
         }
         List<COSName> rest = filters.subList(peeled, filters.size());
         List<COSBase> restParms = parms.subList(peeled, parms.size());
@@ -180,10 +186,10 @@ final class Recoder {
         byte[] flated = rest.isEmpty() ? Deflate.best(flateInput, quick, effort) : quick;
         best = better(best, candidate(flated, flateFilters, flateParms));
         if (best.data == raw) {
-            return original(raw);
+            return keptOriginal(raw, filters, parms, job);
         }
         Map<COSName, COSBase> replace = new LinkedHashMap<>();
-        replace.put(COSName.FILTER, filterValue(best.filters));
+        replace.put(COSName.FILTER, filterValue(canonicalFilters(best.filters, raw, filters, parms, job)));
         replace.put(COSName.DECODE_PARMS, parmsValue(best.parms));
         replace.put(DL, null);
         if (tidied) {
@@ -250,6 +256,117 @@ final class Recoder {
         Map<COSName, COSBase> replace = new LinkedHashMap<>();
         replace.put(COSName.LENGTH, COSInteger.get(raw.length));
         return new Plan(raw, replace, false);
+    }
+
+    private record Aliases(List<COSName> canonical, String alias, String canonicalAlias, boolean unknown) {}
+
+    private static Aliases aliases(List<COSName> filters) {
+        List<COSName> canonical = new ArrayList<>(filters.size());
+        String alias = null;
+        String canonicalAlias = null;
+        boolean unknown = false;
+        for (COSName f : filters) {
+            COSName a = Filters.alias(f);
+            COSName c = a == null ? f : a;
+            canonical.add(c);
+            if (a != null && alias == null) {
+                alias = f.getName();
+                canonicalAlias = a.getName();
+            }
+            unknown |= !Filters.known(c);
+        }
+        return new Aliases(canonical, alias, canonicalAlias, unknown);
+    }
+
+    private static boolean aliasPresent(List<COSName> filters) {
+        return aliases(filters).alias() != null;
+    }
+
+    // The single kept-original write point: the stored bytes are written back as they are, so a
+    // misspelled filter name would be too. When a name is only a case variant of a known filter,
+    // the data must decode under the canonical chain before the name is corrected; when it does
+    // not, the optimize is refused instead of emitting a PDF strict readers cannot open. Streams
+    // with no misspelling, and streams naming a filter nobody knows, keep the stored bytes and
+    // their names exactly as before. Validation decodes up to the full limit rather than the
+    // caller's windowed one, so a refusal is never an artefact of the smaller window.
+    private static Plan keptOriginal(byte[] raw, List<COSName> filters, List<COSBase> parms, Job job)
+            throws IOException {
+        Aliases aliases = aliases(filters);
+        if (aliases.alias() == null || aliases.unknown()) {
+            return original(raw);
+        }
+        verify(raw, aliases, parms, job);
+        Map<COSName, COSBase> replace = new LinkedHashMap<>();
+        replace.put(COSName.FILTER, filterValue(aliases.canonical()));
+        replace.put(COSName.LENGTH, COSInteger.get(raw.length));
+        return new Plan(raw, replace, false);
+    }
+
+    // The filter names a recoded stream is written with, corrected the same way when the
+    // original chain held a misspelling; unchanged otherwise.
+    private static List<COSName> canonicalFilters(List<COSName> written, byte[] raw, List<COSName> filters,
+            List<COSBase> parms, Job job) throws IOException {
+        Aliases aliases = aliases(filters);
+        if (aliases.alias() == null || aliases.unknown()) {
+            return written;
+        }
+        verify(raw, aliases, parms, job);
+        List<COSName> canonical = new ArrayList<>(written.size());
+        for (COSName f : written) {
+            COSName a = Filters.alias(f);
+            canonical.add(a == null ? f : a);
+        }
+        return canonical;
+    }
+
+    private static void verify(byte[] raw, Aliases aliases, List<COSBase> parms, Job job) throws IOException {
+        List<COSName> canonical = aliases.canonical();
+        byte[] data = raw;
+        COSDictionary surrogate = null;
+        for (int i = 0; i < canonical.size(); i++) {
+            PdfFiles.stopIfInterrupted();
+            COSName f = canonical.get(i);
+            COSBase p = i < parms.size() ? resolve(parms.get(i)) : null;
+            COSDictionary pd = p instanceof COSDictionary d ? d : null;
+            try {
+                if (Filters.generalized(f)) {
+                    data = Filters.decode(f, pd, data, MAX_DECODED_BYTES, job.budget);
+                } else if (COSName.DCT_DECODE.equals(f) || COSName.DCT_DECODE_ABBREVIATION.equals(f)) {
+                    if (!Filters.jpegStream(data)) {
+                        throw new Filters.Undecodable("the DCTDecode data is not a complete JPEG stream");
+                    }
+                    break;
+                } else if (COSName.JPX_DECODE.equals(f)) {
+                    if (!Filters.jpxStream(data)) {
+                        throw new Filters.Undecodable("the JPXDecode data is not a JPEG 2000 codestream");
+                    }
+                    break;
+                } else if (COSName.CCITTFAX_DECODE.equals(f)
+                        || COSName.CCITTFAX_DECODE_ABBREVIATION.equals(f)) {
+                    if (surrogate == null) {
+                        surrogate = new COSDictionary();
+                        surrogate.setItem(COSName.FILTER, filterValue(canonical));
+                        COSBase pv = parmsValue(parms);
+                        if (pv != null) {
+                            surrogate.setItem(COSName.DECODE_PARMS, pv);
+                        }
+                        if (job.rows > 0) {
+                            surrogate.setInt(COSName.HEIGHT, job.rows);
+                        }
+                    }
+                    data = Filters.ccitt(data, surrogate, i, MAX_DECODED_BYTES);
+                } else if (COSName.JBIG2_DECODE.equals(f)) {
+                    if (!Filters.jbig2Stream(data)) {
+                        throw new Filters.Undecodable("the JBIG2Decode data is not a JBIG2 stream");
+                    }
+                    break;
+                } else {
+                    break;
+                }
+            } catch (Filters.Undecodable e) {
+                throw new PdfOptimizer.InvalidFilter(aliases.alias(), aliases.canonicalAlias(), e.getMessage());
+            }
+        }
     }
 
     private static int imageRows(COSStream s) {
