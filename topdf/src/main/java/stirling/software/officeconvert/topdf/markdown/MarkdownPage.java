@@ -110,6 +110,24 @@ public final class MarkdownPage {
         return out.toString();
     }
 
+    static Node parseDocument(String markdown) {
+        return parse(markdown);
+    }
+
+    static String bodyHtml(Node document) {
+        StringBuilder out = new StringBuilder(16 << 10);
+        RENDERER.render(document, out);
+        return out.toString();
+    }
+
+    static String firstHeadingText(Node document) {
+        return firstHeading(document);
+    }
+
+    static String markdownCss() {
+        return style();
+    }
+
     private static Node parse(String markdown) {
         try {
             return PARSER.parse(markdown);
