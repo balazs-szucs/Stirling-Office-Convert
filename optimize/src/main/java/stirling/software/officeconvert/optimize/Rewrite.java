@@ -7,13 +7,17 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -29,6 +33,7 @@ import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.cos.COSObjectKey;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 
 import stirling.software.officeconvert.extract.BrotliBudget;
 import stirling.software.officeconvert.extract.PdfFiles;
@@ -46,6 +51,12 @@ final class Rewrite {
     static final long WINDOW_DECODED_BYTES = Recoder.MAX_DECODED_BYTES / MAX_THREADS;
 
     private static final byte[] NULL = {'n', 'u', 'l', 'l'};
+
+    private static final COSName THUMB = COSName.getPDFName("Thumb");
+
+    private static final COSName OUTLINES = COSName.getPDFName("Outlines");
+
+    private static final COSName PAGE_MODE = COSName.getPDFName("PageMode");
 
     private final Index index;
 
@@ -204,7 +215,36 @@ final class Rewrite {
                 warnings.add("The PDF uses BrotliDecode, which many viewers cannot read yet; its streams were"
                         + " re-encoded with Flate");
             }
-            int objects = r.write(out, version, objectStreams, rootNode, infoNode, id instanceof COSArray a ? a : null);
+            int objects;
+            LinPlan lin = null;
+            if (options.linearize() && encryption == null && options.images() == null
+                    && !options.grayscale() && repairs.isEmpty()) {
+                try {
+                    lin = r.planLinearized(doc, rootNode, trailer);
+                } catch (IOException | RuntimeException e) {
+                    lin = null;
+                }
+                if (lin == null) {
+                    warnings.add("The PDF could not be linearized safely; it was optimized without"
+                            + " linearization");
+                }
+            } else if (options.linearize()) {
+                warnings.add(encryption != null
+                        ? "The PDF is encrypted, so it was optimized without linearization"
+                        : options.images() != null || options.grayscale()
+                                ? "Linearization was requested together with image changes, so the PDF was"
+                                        + " optimized without linearization"
+                                : "The PDF had to be repaired, so it was optimized without linearization");
+            }
+            if (lin != null) {
+                java.util.Arrays.fill(r.inline, false);
+                r.numbers = lin.numbers;
+                objects = r.writeLinearized(out, version, rootNode, infoNode,
+                        id instanceof COSArray a ? a : null, lin);
+            } else {
+                objects = r.write(out, version, objectStreams, rootNode, infoNode,
+                        id instanceof COSArray a ? a : null);
+            }
             int merged = 0;
             for (int i = 0; i < index.size(); i++) {
                 if (r.rep[i] != i && r.live[r.rep[i]] && container(index.kind(i))) {
@@ -723,6 +763,639 @@ final class Rewrite {
         return Lexical.regular(last) || last == '/';
     }
 
+    // Linearization (fast web view) categories, in precedence order. Mirrors the reference
+    // model: an object reached from several users keeps the category decided by the fold rules
+    // below, which is what makes page groups and shared entries contiguous in the output.
+    private static final int C_ROOT = 0;
+    private static final int C_OPEN = 1;
+    private static final int C_FP_SHARED = 2;
+    private static final int C_FP_PRIVATE = 3;
+    private static final int C_OP_SHARED = 4;
+    private static final int C_OP_PRIVATE = 5;
+    private static final int C_THUMB_SHARED = 6;
+    private static final int C_THUMB_PRIVATE = 7;
+    private static final int C_PAGES_OBJ = 8;
+    private static final int C_OUTLINES_OBJ = 9;
+    private static final int C_OUTLINES = 10;
+    private static final int C_OTHER = 11;
+
+    private static final class LinPlan {
+        List<Integer> part4;
+        List<Integer> part6;
+        List<List<Integer>> part7Groups;
+        List<Integer> part8;
+        List<Integer> part9;
+        List<Integer> pageReps;
+        List<List<Integer>> pageSharedIds;
+        int[] pageNobjects;
+        List<Integer> sharedReps;
+        boolean outlinesFirst;
+        int outlinesFirstRep = -1;
+        int outlinesCount;
+        int[] numbers;
+        int linNum;
+        int hintNum;
+        int sizeFirst;
+        int sizeSecond;
+        int secondEnd;
+    }
+
+    private record LinPass(long firstXref, long hintInsert, long part6End, long mainXref,
+            long mainNewline, long total) {}
+
+    private record LinValues(long fileSize, long hintOffset, long hintLength, long firstEnd,
+            long trailerNewline, long mainPrev) {}
+
+    private final class LinPlanner {
+        private final int[] linCat;
+        private final int[] linPage;
+        private final boolean[] reachedRep;
+        private final List<TreeSet<Integer>> pageReached = new ArrayList<>();
+
+        LinPlanner() {
+            int n = index.size();
+            linCat = new int[n];
+            linPage = new int[n];
+            reachedRep = new boolean[n];
+            java.util.Arrays.fill(linCat, C_OTHER);
+            java.util.Arrays.fill(linPage, -1);
+        }
+
+        private record Frame(COSBase value, boolean top, int userCat, int userPage,
+                boolean pageUser) {}
+
+        private void fold(int repId, int otherCat, int otherPage, boolean top) {
+            int cat = otherCat;
+            if (top && cat == C_OUTLINES) {
+                cat = C_OUTLINES_OBJ;
+            }
+            int thisCat = linCat[repId];
+            int thisPage = linPage[repId];
+            int min = Math.min(thisCat, cat);
+            int max = Math.max(thisCat, cat);
+            linPage[repId] = thisPage <= 0 || otherPage <= 0 ? Math.max(thisPage, otherPage)
+                    : Math.min(thisPage, otherPage);
+            int folded;
+            if (min <= C_FP_SHARED) {
+                folded = min;
+            } else if (min == C_FP_PRIVATE) {
+                folded = max == C_OP_PRIVATE || max == C_OP_SHARED ? C_FP_SHARED : C_FP_PRIVATE;
+            } else if (min == C_OP_SHARED) {
+                folded = C_OP_SHARED;
+            } else if (min == C_OP_PRIVATE) {
+                folded = max == C_OP_PRIVATE && thisPage != otherPage ? C_OP_SHARED
+                        : C_OP_PRIVATE;
+            } else if (min == C_THUMB_SHARED) {
+                folded = C_THUMB_SHARED;
+            } else if (min == C_THUMB_PRIVATE) {
+                folded = max == C_THUMB_PRIVATE && thisPage != otherPage ? C_THUMB_SHARED
+                        : C_THUMB_PRIVATE;
+            } else {
+                folded = min;
+            }
+            linCat[repId] = folded;
+        }
+
+        private void pushChildren(ArrayDeque<Frame> stack, COSBase base, Frame frame,
+                boolean isPageNode) {
+            if (base instanceof COSArray array) {
+                for (int i = array.size() - 1; i >= 0; i--) {
+                    stack.push(new Frame(array.get(i), false, frame.userCat(), frame.userPage(),
+                            frame.pageUser()));
+                }
+            } else if (base instanceof COSDictionary dict) {
+                List<Map.Entry<COSName, COSBase>> entries = new ArrayList<>(dict.entrySet());
+                for (int i = entries.size() - 1; i >= 0; i--) {
+                    Map.Entry<COSName, COSBase> e = entries.get(i);
+                    if (isPageNode && COSName.PARENT.equals(e.getKey())) {
+                        continue;
+                    }
+                    if (isPageNode && THUMB.equals(e.getKey())) {
+                        stack.push(new Frame(e.getValue(), false, C_THUMB_PRIVATE,
+                                frame.userPage(), false));
+                    } else {
+                        stack.push(new Frame(e.getValue(), false, frame.userCat(),
+                                frame.userPage(), frame.pageUser()));
+                    }
+                }
+            }
+        }
+
+        private void traverse(COSBase start, int userCat, int userPage, boolean pageUser,
+                int collectPage, Set<Integer> visited) throws IOException {
+            ArrayDeque<Frame> stack = new ArrayDeque<>();
+            stack.push(new Frame(start, true, userCat, userPage, pageUser));
+            long guard = 0;
+            while (!stack.isEmpty()) {
+                if (++guard > 50_000_000L) {
+                    throw new IllegalStateException("linearization traversal too large");
+                }
+                Frame frame = stack.pop();
+                COSBase value = frame.value();
+                if (value instanceof COSObject ref) {
+                    COSObjectKey key = ref.getKey();
+                    if (key == null) {
+                        continue;
+                    }
+                    int id = index.find(key);
+                    if (id < 0 || !visited.add(id)) {
+                        continue;
+                    }
+                    COSBase resolved = source.load(key);
+                    int hops = 0;
+                    while (resolved instanceof COSObject chained && chained.getKey() != null
+                            && ++hops < 16) {
+                        resolved = source.load(chained.getKey());
+                    }
+                    boolean isPageNode = false;
+                    if (!(resolved instanceof COSStream) && resolved instanceof COSDictionary dict) {
+                        COSName type = dict.getCOSName(COSName.TYPE);
+                        if (COSName.PAGE.equals(type)) {
+                            if (!frame.top()) {
+                                continue;
+                            }
+                            isPageNode = true;
+                        } else if (frame.pageUser() && COSName.PAGES.equals(type)) {
+                            continue;
+                        }
+                    }
+                    int repId = rep[id];
+                    fold(repId, frame.userCat(), frame.userPage(), frame.top());
+                    reachedRep[repId] = true;
+                    if (frame.pageUser() && collectPage >= 0) {
+                        pageReached.get(collectPage).add(repId);
+                    }
+                    pushChildren(stack, resolved, frame, isPageNode);
+                } else {
+                    pushChildren(stack, value, frame, false);
+                }
+            }
+        }
+
+        private COSDictionary resolveDict(COSBase value) throws IOException {
+            if (value instanceof COSDictionary dict) {
+                return dict;
+            }
+            if (value instanceof COSObject ref && ref.getKey() != null) {
+                COSBase resolved = source.load(ref.getKey());
+                return resolved instanceof COSDictionary dict ? dict : null;
+            }
+            return null;
+        }
+
+        private void inheritedResources(COSObjectKey pageKey, int userCat, int userPage,
+                int collectPage, Set<Integer> visited) throws IOException {
+            COSDictionary current = resolveDict(source.load(pageKey));
+            if (current == null) {
+                return;
+            }
+            Set<COSDictionary> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (int depth = 0; depth < 512; depth++) {
+                COSDictionary ancestor = resolveDict(current.getItem(COSName.PARENT));
+                if (ancestor == null) {
+                    return;
+                }
+                if (!seen.add(ancestor)) {
+                    return;
+                }
+                COSBase resources = ancestor.getItem(COSName.RESOURCES);
+                if (resources != null) {
+                    traverse(resources, userCat, userPage, true, collectPage, visited);
+                }
+                current = ancestor;
+            }
+            throw new IllegalStateException("page tree too deep to linearize");
+        }
+
+        private int repOf(COSBase value) throws IOException {
+            if (value instanceof COSObject ref && ref.getKey() != null) {
+                int id = index.find(ref.getKey());
+                return id < 0 ? -1 : rep[id];
+            }
+            return -1;
+        }
+
+        private List<Integer> byCategory(int cat) {
+            List<Integer> found = new ArrayList<>();
+            for (int i = 0; i < index.size(); i++) {
+                if (rep[i] == i && live[i] && container(index.kind(i)) && linCat[i] == cat) {
+                    found.add(i);
+                }
+            }
+            return found;
+        }
+
+        private static int rootKeyCategory(COSName key) {
+            if (COSName.PAGES.equals(key)) {
+                return C_PAGES_OBJ;
+            }
+            if (OUTLINES.equals(key)) {
+                return C_OUTLINES;
+            }
+            if (COSName.getPDFName("ViewerPreferences").equals(key)
+                    || PAGE_MODE.equals(key) || COSName.getPDFName("Threads").equals(key)
+                    || COSName.getPDFName("OpenAction").equals(key)
+                    || COSName.getPDFName("AcroForm").equals(key)) {
+                return C_OPEN;
+            }
+            return C_OTHER;
+        }
+
+        LinPlan plan(PDDocument doc, int rootRep, COSDictionary trailer) throws IOException {
+            List<COSObject> pageRefs = new ArrayList<>();
+            List<COSObjectKey> pageKeys = new ArrayList<>();
+            for (PDPage page : doc.getPages()) {
+                COSDictionary pageDict = page.getCOSObject();
+                if (pageDict == null || pageDict.getKey() == null) {
+                    return null;
+                }
+                pageRefs.add(new COSObject(pageDict, pageDict.getKey()));
+                pageKeys.add(pageDict.getKey());
+            }
+            int npages = pageRefs.size();
+            if (npages == 0) {
+                return null;
+            }
+            LinPlan plan = new LinPlan();
+            plan.pageReps = new ArrayList<>();
+            Set<Integer> seenPages = new HashSet<>();
+            for (COSObjectKey key : pageKeys) {
+                int id = index.find(key);
+                if (id < 0) {
+                    return null;
+                }
+                int pageRep = rep[id];
+                if (!live[pageRep] || !container(index.kind(pageRep)) || !seenPages.add(pageRep)) {
+                    return null;
+                }
+                plan.pageReps.add(pageRep);
+                pageReached.add(new TreeSet<>());
+            }
+            for (int i = 0; i < npages; i++) {
+                int cat = i == 0 ? C_FP_PRIVATE : C_OP_PRIVATE;
+                Set<Integer> visited = new HashSet<>();
+                traverse(pageRefs.get(i), cat, i, true, i, visited);
+                inheritedResources(pageKeys.get(i), cat, i, i, visited);
+            }
+            for (Map.Entry<COSName, COSBase> e : trailer.entrySet()) {
+                if (COSName.ROOT.equals(e.getKey())) {
+                    continue;
+                }
+                int cat = COSName.ENCRYPT.equals(e.getKey()) ? C_OPEN : C_OTHER;
+                traverse(e.getValue(), cat, -1, false, -1, new HashSet<>());
+            }
+            COSDictionary catalog = resolveDict(source.load(index.key(rootRep)));
+            if (catalog == null) {
+                return null;
+            }
+            for (Map.Entry<COSName, COSBase> e : catalog.entrySet()) {
+                traverse(e.getValue(), rootKeyCategory(e.getKey()), -1, false, -1,
+                        new HashSet<>());
+            }
+            fold(rootRep, C_ROOT, -1, true);
+            reachedRep[rootRep] = true;
+            for (int i = 0; i < index.size(); i++) {
+                if (reachedRep[i] && live[i] && !container(index.kind(i))) {
+                    return null;
+                }
+            }
+            boolean[] placed = new boolean[index.size()];
+            java.util.function.Consumer<List<Integer>> mark = list -> {
+                for (int r : list) {
+                    placed[r] = true;
+                }
+            };
+            plan.part4 = new ArrayList<>();
+            plan.part4.add(rootRep);
+            for (int r : byCategory(C_OPEN)) {
+                if (r != rootRep) {
+                    plan.part4.add(r);
+                }
+            }
+            if (linCat[rootRep] != C_ROOT || linCat[plan.pageReps.get(0)] != C_FP_PRIVATE) {
+                return null;
+            }
+            plan.outlinesFirst = COSName.getPDFName("UseOutlines")
+                    .equals(catalog.getCOSName(PAGE_MODE)) && catalog.containsKey(OUTLINES);
+            plan.part6 = new ArrayList<>();
+            plan.part6.add(plan.pageReps.get(0));
+            for (int r : byCategory(C_FP_PRIVATE)) {
+                if (r != plan.pageReps.get(0)) {
+                    plan.part6.add(r);
+                }
+            }
+            plan.part6.addAll(byCategory(C_FP_SHARED));
+            // The outline hint table is required whenever outline objects exist, wherever they
+            // are placed (part 6 for /UseOutlines, part 9 otherwise); only the placement differs.
+            List<Integer> outlinesObj = byCategory(C_OUTLINES_OBJ);
+            List<Integer> outlines = byCategory(C_OUTLINES);
+            if (!outlinesObj.isEmpty()) {
+                plan.outlinesFirstRep = outlinesObj.get(0);
+            } else if (!outlines.isEmpty()) {
+                plan.outlinesFirstRep = outlines.get(0);
+            }
+            plan.outlinesCount = outlinesObj.size() + outlines.size();
+            if (plan.outlinesFirst) {
+                plan.part6.addAll(outlinesObj);
+                plan.part6.addAll(outlines);
+            }
+            plan.part7Groups = new ArrayList<>();
+            for (int i = 1; i < npages; i++) {
+                int pageRep = plan.pageReps.get(i);
+                if (linCat[pageRep] != C_OP_PRIVATE || linPage[pageRep] != i) {
+                    return null;
+                }
+                List<Integer> group = new ArrayList<>();
+                group.add(pageRep);
+                for (int r = 0; r < index.size(); r++) {
+                    if (rep[r] == r && live[r] && container(index.kind(r))
+                            && linCat[r] == C_OP_PRIVATE && linPage[r] == i && r != pageRep) {
+                        group.add(r);
+                    }
+                }
+                plan.part7Groups.add(group);
+            }
+            plan.part8 = byCategory(C_OP_SHARED);
+            plan.part9 = new ArrayList<>(byCategory(C_PAGES_OBJ));
+            for (int i = 0; i < npages; i++) {
+                COSDictionary pageDict = resolveDict(source.load(pageKeys.get(i)));
+                int thumbRep = pageDict == null ? -1 : repOf(pageDict.getItem(THUMB));
+                if (thumbRep >= 0 && linCat[thumbRep] == C_THUMB_PRIVATE
+                        && linPage[thumbRep] == i) {
+                    plan.part9.add(thumbRep);
+                    for (int r : byCategory(C_THUMB_PRIVATE)) {
+                        if (linPage[r] == i && r != thumbRep) {
+                            plan.part9.add(r);
+                        }
+                    }
+                }
+            }
+            plan.part9.addAll(byCategory(C_THUMB_SHARED));
+            if (!plan.outlinesFirst) {
+                plan.part9.addAll(outlinesObj);
+                plan.part9.addAll(outlines);
+            }
+            plan.part9.addAll(byCategory(C_OTHER));
+            mark.accept(plan.part4);
+            mark.accept(plan.part6);
+            for (List<Integer> group : plan.part7Groups) {
+                mark.accept(group);
+            }
+            mark.accept(plan.part8);
+            mark.accept(plan.part9);
+            List<Integer> tail = new ArrayList<>();
+            int liveContainers = 0;
+            for (int i = 0; i < index.size(); i++) {
+                if (rep[i] == i && live[i] && container(index.kind(i))) {
+                    liveContainers++;
+                    if (!placed[i]) {
+                        if (linCat[i] != C_OTHER) {
+                            return null;
+                        }
+                        tail.add(i);
+                    }
+                }
+            }
+            Set<Integer> placedOnce = new HashSet<>();
+            int placedCount = 0;
+            List<List<Integer>> allParts = new ArrayList<>();
+            allParts.add(plan.part4);
+            allParts.add(plan.part6);
+            allParts.addAll(plan.part7Groups);
+            allParts.add(plan.part8);
+            allParts.add(plan.part9);
+            allParts.add(tail);
+            for (List<Integer> part : allParts) {
+                for (int r : part) {
+                    if (!placedOnce.add(r)) {
+                        return null;
+                    }
+                    placedCount++;
+                }
+            }
+            if (placedCount != liveContainers) {
+                return null;
+            }
+            plan.part9.addAll(tail);
+            plan.sharedReps = new ArrayList<>(plan.part6);
+            plan.sharedReps.addAll(plan.part8);
+            int[] sharedIndex = new int[index.size()];
+            java.util.Arrays.fill(sharedIndex, -1);
+            for (int i = 0; i < plan.sharedReps.size(); i++) {
+                sharedIndex[plan.sharedReps.get(i)] = i;
+            }
+            plan.pageSharedIds = new ArrayList<>();
+            plan.pageSharedIds.add(List.of());
+            for (int i = 1; i < npages; i++) {
+                List<Integer> ids = new ArrayList<>();
+                for (int r : pageReached.get(i)) {
+                    if (linCat[r] == C_FP_SHARED || linCat[r] == C_OP_SHARED) {
+                        if (sharedIndex[r] < 0) {
+                            return null;
+                        }
+                        ids.add(sharedIndex[r]);
+                    }
+                }
+                plan.pageSharedIds.add(ids);
+            }
+            plan.pageNobjects = new int[npages];
+            plan.pageNobjects[0] = plan.part6.size();
+            for (int i = 1; i < npages; i++) {
+                plan.pageNobjects[i] = plan.part7Groups.get(i - 1).size();
+            }
+            plan.numbers = new int[index.size()];
+            int next = 1;
+            for (List<Integer> group : plan.part7Groups) {
+                for (int r : group) {
+                    plan.numbers[r] = next++;
+                }
+            }
+            for (int r : plan.part8) {
+                plan.numbers[r] = next++;
+            }
+            for (int r : plan.part9) {
+                plan.numbers[r] = next++;
+            }
+            plan.secondEnd = next - 1;
+            plan.sizeSecond = next;
+            plan.linNum = next++;
+            for (int r : plan.part4) {
+                plan.numbers[r] = next++;
+            }
+            plan.hintNum = next++;
+            for (int r : plan.part6) {
+                plan.numbers[r] = next++;
+            }
+            plan.sizeFirst = next;
+            return plan;
+        }
+    }
+
+    private LinPlan planLinearized(PDDocument doc, int rootRep, COSDictionary trailer)
+            throws IOException {
+        return new LinPlanner().plan(doc, rootRep, trailer);
+    }
+
+    private static String pad(long value) {
+        return pad(value, 20);
+    }
+
+    private static String pad(long value, int width) {
+        String digits = Long.toString(value);
+        return digits.length() >= width ? digits : "0".repeat(width - digits.length()) + digits;
+    }
+
+    private HintTable.Built hintFor(LinPlan plan, long[] offsets, long[] lengths) throws IOException {
+        int npages = plan.pageReps.size();
+        List<HintTable.PageHint> pages = new ArrayList<>();
+        for (int i = 0; i < npages; i++) {
+            int firstNum = plan.numbers[plan.pageReps.get(i)];
+            int count = plan.pageNobjects[i];
+            long length = 0;
+            for (int k = 0; k < count; k++) {
+                int num = firstNum + k;
+                if (num < 1 || num >= lengths.length || lengths[num] == 0) {
+                    throw new IOException("linearization page group is not contiguous");
+                }
+                length += lengths[num];
+            }
+            pages.add(new HintTable.PageHint(count, length,
+                    i == 0 ? List.of() : plan.pageSharedIds.get(i)));
+        }
+        List<Long> sharedLengths = new ArrayList<>();
+        for (int r : plan.sharedReps) {
+            long len = lengths[plan.numbers[r]];
+            if (len == 0) {
+                throw new IOException("linearization shared object has no written length");
+            }
+            sharedLengths.add(len);
+        }
+        int firstSharedObj = plan.part8.isEmpty() ? 0 : plan.numbers[plan.part8.get(0)];
+        long firstSharedOffset = plan.part8.isEmpty() ? 0 : offsets[firstSharedObj];
+        HintTable.Generic outline = null;
+        if (plan.outlinesCount > 0 && plan.outlinesFirstRep >= 0) {
+            int firstNum = plan.numbers[plan.outlinesFirstRep];
+            long groupLength = 0;
+            for (int k = 0; k < plan.outlinesCount; k++) {
+                int num = firstNum + k;
+                if (num < 1 || num >= lengths.length || lengths[num] == 0) {
+                    throw new IOException("linearization outlines group is not contiguous");
+                }
+                groupLength += lengths[num];
+            }
+            outline = new HintTable.Generic(firstNum, offsets[firstNum], plan.outlinesCount,
+                    groupLength);
+        }
+        return HintTable.build(pages, offsets[plan.numbers[plan.pageReps.get(0)]],
+                sharedLengths, firstSharedObj, firstSharedOffset, plan.part6.size(), outline);
+    }
+
+    private byte[] hintObject(int number, HintTable.Built built) throws IOException {
+        byte[] compressed = Deflate.best(built.content(),
+                options.effort() == PdfOptimizer.Effort.MAX ? PdfOptimizer.Effort.MAX
+                        : PdfOptimizer.Effort.FAST);
+        Bytes b = new Bytes(compressed.length + 160);
+        b.ascii(number + " 0 obj\n<< /Filter /FlateDecode /S " + built.sharedOffset()
+                + (built.outlineOffset() >= 0 ? " /O " + built.outlineOffset() : "")
+                + " /Length " + compressed.length + " >>stream\n");
+        b.write(compressed);
+        b.ascii("\nendstream\nendobj\n");
+        return b.toByteArray();
+    }
+
+    private void xrefSection(CountingOutput out, int first, int last, boolean pass1,
+            LinPlan plan, long[] pass1Offsets, long hintInsert, long hintLength)
+            throws IOException {
+        out.ascii("xref\n" + first + " " + (last - first + 1) + "\n");
+        for (int num = first; num <= last; num++) {
+            long offset = 0;
+            if (!pass1) {
+                if (num == plan.hintNum) {
+                    offset = hintInsert;
+                } else {
+                    offset = pass1Offsets[num];
+                    if (offset >= hintInsert) {
+                        offset += hintLength;
+                    }
+                }
+            }
+            out.ascii(pad(offset, 10) + " 00000 n\r\n");
+        }
+    }
+
+    private LinPass linPass(CountingOutput out, float version, int root, int info, String idPart,
+            LinPlan plan, LinValues values, byte[] hintObject, long[] offsets, long[] lengths,
+            long[] pass1Offsets) throws IOException {
+        boolean pass1 = values == null;
+        out.ascii(versionHeader(Math.max(version, 1.4f)));
+        out.write(new byte[] {'%', (byte) 0xE2, (byte) 0xE3, (byte) 0xCF, (byte) 0xD3, '\n'});
+        String linDict = "<< /Linearized 1 /L " + pad(pass1 ? 0 : values.fileSize())
+                + " /H [ " + pad(pass1 ? 0 : values.hintOffset()) + " "
+                + pad(pass1 ? 0 : values.hintLength()) + " ] /O "
+                + pad(pass1 ? 0 : plan.numbers[plan.pageReps.get(0)]) + " /E "
+                + pad(pass1 ? 0 : values.firstEnd()) + " /N " + pad(plan.pageReps.size())
+                + " /T " + pad(pass1 ? 0 : values.trailerNewline()) + " >>";
+        offsets[plan.linNum] = out.position();
+        out.ascii(plan.linNum + " 0 obj\n" + linDict + "\nendobj\n");
+        long firstXref = out.position();
+        xrefSection(out, plan.linNum, plan.sizeFirst - 1, pass1, plan, pass1Offsets,
+                pass1 ? 0 : values.hintOffset(), pass1 ? 0 : values.hintLength());
+        out.ascii("trailer\n<<" + trailerHead(plan.sizeFirst, root, info, 0) + "/Prev "
+                + pad(pass1 ? 0 : values.mainPrev()) + idPart + " >>\nstartxref\n0\n%%EOF\n");
+        writePlain(out, plan.part4, offsets, lengths);
+        long hintInsert = out.position();
+        if (!pass1) {
+            offsets[plan.hintNum] = out.position();
+            out.write(hintObject);
+        }
+        writePlain(out, plan.part6, offsets, lengths);
+        long part6End = out.position();
+        for (List<Integer> group : plan.part7Groups) {
+            writePlain(out, group, offsets, lengths);
+        }
+        writePlain(out, plan.part8, offsets, lengths);
+        writePlain(out, plan.part9, offsets, lengths);
+        long mainXref = out.position();
+        String head = "xref\n0 " + plan.sizeSecond + "\n";
+        long mainNewline = mainXref + head.length() - 1;
+        out.ascii(head);
+        out.ascii("0000000000 65535 f\r\n");
+        for (int num = 1; num <= plan.secondEnd; num++) {
+            out.ascii(pass1 ? "0000000000 00000 n\r\n" : pad(offsets[num], 10) + " 00000 n\r\n");
+        }
+        out.ascii("trailer\n<< /Size " + plan.sizeSecond + idPart + " >>\n");
+        out.ascii("startxref\n" + firstXref + "\n%%EOF\n");
+        return new LinPass(firstXref, hintInsert, part6End, mainXref, mainNewline,
+                out.position());
+    }
+
+    private int writeLinearized(CountingOutput out, float version, int root, int info,
+            COSArray id, LinPlan plan) throws IOException {
+        Bytes trailerIdBytes = trailerId(id);
+        String idPart = trailerIdBytes.size() > 0 ? "/ID"
+                + new String(trailerIdBytes.toByteArray(),
+                        java.nio.charset.StandardCharsets.ISO_8859_1) : "";
+        long[] offsets = new long[plan.sizeFirst];
+        long[] lengths = new long[plan.sizeFirst];
+        LinPass first = linPass(new CountingOutput(OutputStream.nullOutputStream()), version,
+                root, info, idPart, plan, null, null, offsets, lengths, null);
+        HintTable.Built built = hintFor(plan, offsets, lengths);
+        byte[] hintObject = hintObject(plan.hintNum, built);
+        long hintLength = hintObject.length;
+        LinValues values = new LinValues(first.total() + hintLength, first.hintInsert(),
+                hintLength, first.part6End() + hintLength, first.mainNewline() + hintLength,
+                first.mainXref() + hintLength);
+        long[] offsets2 = new long[plan.sizeFirst];
+        LinPass second = linPass(out, version, root, info, idPart, plan, values, hintObject,
+                offsets2, null, offsets);
+        if (second.total() != values.fileSize()) {
+            throw new IOException("linearized output size mismatch: expected " + values.fileSize()
+                    + " but wrote " + second.total());
+        }
+        out.flush();
+        return plan.sizeFirst - 1;
+    }
+
     private int write(CountingOutput out, float version, boolean objectStreams, int root, int info, COSArray id)
             throws IOException {
         int n = index.size();
@@ -752,7 +1425,7 @@ final class Rewrite {
         int[] indexIn = new int[size];
         out.ascii(versionHeader(version));
         out.write(new byte[] {'%', (byte) 0xE2, (byte) 0xE3, (byte) 0xCF, (byte) 0xD3, '\n'});
-        writePlain(out, plain, offsets);
+        writePlain(out, plain, offsets, null);
         writeObjectStreams(out, packed, containers, firstContainer, offsets, containerOf, indexIn);
         if (encryption != null) {
             writeEncryptDict(out, encryptNumber, offsets);
@@ -780,7 +1453,8 @@ final class Rewrite {
         return next;
     }
 
-    private void writePlain(CountingOutput out, List<Integer> plain, long[] offsets) throws IOException {
+    private void writePlain(CountingOutput out, List<Integer> plain, long[] offsets, long[] lengths)
+            throws IOException {
         Bytes b = new Bytes(1 << 16);
         int written = 0;
         for (int i : plain) {
@@ -788,7 +1462,8 @@ final class Rewrite {
                 PdfFiles.stopIfInterrupted();
             }
             int number = numbers[i];
-            offsets[number] = out.position();
+            long objStart = out.position();
+            offsets[number] = objStart;
             b.reset();
             b.ascii(number + " 0 obj\n");
             emit(i, b, number, 0);
@@ -823,6 +1498,9 @@ final class Rewrite {
             } else {
                 b.ascii("\nendobj\n");
                 b.writeTo(out);
+            }
+            if (lengths != null) {
+                lengths[number] = out.position() - objStart;
             }
         }
     }

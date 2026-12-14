@@ -46,7 +46,7 @@ public final class PdfOptimizer {
     }
 
     public record Options(String password, Duration timeout, Effort effort, boolean keepPrivateData,
-            boolean alwaysRewrite, Images images, boolean grayscale) {
+            boolean alwaysRewrite, Images images, boolean grayscale, boolean linearize) {
 
         public Options {
             Objects.requireNonNull(timeout, "timeout");
@@ -57,42 +57,48 @@ public final class PdfOptimizer {
         }
 
         public static Options defaults() {
-            return new Options(null, Duration.ofMinutes(5), Effort.DEFAULT, false, false, null, false);
+            return new Options(null, Duration.ofMinutes(5), Effort.DEFAULT, false, false, null, false, false);
         }
 
         public Options password(String secret) {
-            return new Options(secret, timeout, effort, keepPrivateData, alwaysRewrite, images, grayscale);
+            return new Options(secret, timeout, effort, keepPrivateData, alwaysRewrite, images, grayscale, linearize);
         }
 
         public Options timeout(Duration limit) {
-            return new Options(password, limit, effort, keepPrivateData, alwaysRewrite, images, grayscale);
+            return new Options(password, limit, effort, keepPrivateData, alwaysRewrite, images, grayscale, linearize);
         }
 
         public Options effort(Effort level) {
-            return new Options(password, timeout, level, keepPrivateData, alwaysRewrite, images, grayscale);
+            return new Options(password, timeout, level, keepPrivateData, alwaysRewrite, images, grayscale, linearize);
         }
 
         public Options keepPrivateData(boolean keep) {
-            return new Options(password, timeout, effort, keep, alwaysRewrite, images, grayscale);
+            return new Options(password, timeout, effort, keep, alwaysRewrite, images, grayscale, linearize);
         }
 
         public Options alwaysRewrite(boolean always) {
-            return new Options(password, timeout, effort, keepPrivateData, always, images, grayscale);
+            return new Options(password, timeout, effort, keepPrivateData, always, images, grayscale, linearize);
         }
 
         public Options grayscale(boolean gray) {
-            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, images, gray);
+            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, images, gray, linearize);
+        }
+
+        /** Write fast-web-view (linearized) output when rewriting; see {@code Rewrite}. */
+        public Options linearize(boolean lin) {
+            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, images,
+                    grayscale, lin);
         }
 
         public Options images(Images lossy) {
-            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, lossy, grayscale);
+            return new Options(password, timeout, effort, keepPrivateData, alwaysRewrite, lossy, grayscale, linearize);
         }
 
         @Override
         public String toString() {
             return "Options[password=" + (password == null ? "none" : "given") + ", timeout=" + timeout + ", effort="
                     + effort + ", keepPrivateData=" + keepPrivateData + ", alwaysRewrite=" + alwaysRewrite
-                    + ", images=" + images + ", grayscale=" + grayscale + "]";
+                    + ", images=" + images + ", grayscale=" + grayscale + ", linearize=" + linearize + "]";
         }
     }
 
