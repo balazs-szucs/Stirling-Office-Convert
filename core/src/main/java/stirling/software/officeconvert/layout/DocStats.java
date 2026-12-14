@@ -64,11 +64,11 @@ public final class DocStats {
             stop++;
         }
         String tail = next.substring(0, stop);
-        if (head.indexOf('-') >= 0 || tail.indexOf('-') > 0 && tail.indexOf('-') < tail.length() - 1) {
+        if (bar(head) >= 0 || bar(tail) > 0 && bar(tail) < tail.length() - 1) {
             return true;
         }
-        String h = head.toLowerCase(Locale.ROOT);
-        String t = tail.toLowerCase(Locale.ROOT);
+        String h = head.toLowerCase(Locale.ROOT).replace('\u00AD', '-').replace('\u2010', '-');
+        String t = tail.toLowerCase(Locale.ROOT).replace('\u00AD', '-').replace('\u2010', '-');
         return compounds.contains(h + "-" + t) || h.length() >= PART && t.length() >= PART && words.contains(h)
                 && words.contains(t) && !words.contains(h + t);
     }
@@ -82,7 +82,7 @@ public final class DocStats {
         while (b > a && !Character.isLetterOrDigit(text.charAt(b - 1))) {
             b--;
         }
-        String w = text.substring(a, b).toLowerCase(Locale.ROOT);
+        String w = text.substring(a, b).toLowerCase(Locale.ROOT).replace('\u00AD', '-').replace('\u2010', '-');
         if (w.indexOf('-') > 0) {
             if (compounds.size() < MAX_WORDS) {
                 compounds.add(w);
@@ -93,7 +93,21 @@ public final class DocStats {
     }
 
     private static boolean wordChar(char c) {
-        return Character.isLetterOrDigit(c) || c == '-';
+        return Character.isLetterOrDigit(c) || c == '-' || c == '\u00AD' || c == '\u2010';
+    }
+
+    private static int bar(String s) {
+        int i = s.indexOf('-');
+        int shy = s.indexOf('\u00AD');
+        int hyp = s.indexOf('\u2010');
+        int best = i;
+        if (shy >= 0 && (best < 0 || shy < best)) {
+            best = shy;
+        }
+        if (hyp >= 0 && (best < 0 || hyp < best)) {
+            best = hyp;
+        }
+        return best;
     }
 
     private static final int MAX_WORDS = 200_000;
@@ -177,7 +191,8 @@ public final class DocStats {
                 wrappedLines++;
                 String last = a.words.getLast().text;
                 String next = b.words.getFirst().text;
-                if (last.length() > 2 && last.endsWith("-") && Character.isLetter(last.charAt(last.length() - 2))
+                if (last.length() > 2 && (last.endsWith("-") || last.endsWith("\u00AD") || last.endsWith("\u2010"))
+                        && Character.isLetter(last.charAt(last.length() - 2))
                         && Character.isLowerCase(next.charAt(0))) {
                     hyphenatedLines++;
                 }

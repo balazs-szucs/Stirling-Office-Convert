@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import stirling.software.officeconvert.extract.Glyph;
+import stirling.software.officeconvert.layout.DocStats;
 import stirling.software.officeconvert.layout.Line;
 import stirling.software.officeconvert.layout.LogicalOrder;
 import stirling.software.officeconvert.layout.ParaDraft;
@@ -25,6 +26,10 @@ record CellText(
     static final CellText EMPTY = new CellText("", 0, false, false, false, false, -1, false, 0, 0);
 
     static CellText of(List<ParaDraft> paras, boolean dropHyphens) {
+        return of(paras, dropHyphens, null);
+    }
+
+    static CellText of(List<ParaDraft> paras, boolean dropHyphens, DocStats stats) {
         if (paras.isEmpty()) {
             return EMPTY;
         }
@@ -44,7 +49,7 @@ record CellText(
             if (!sb.isEmpty()) {
                 sb.append('\n');
             }
-            appendParagraph(sb, p, dropHyphens);
+            appendParagraph(sb, p, dropHyphens, stats);
             for (Line l : p.lines) {
                 width += l.right - l.x + (width > 0 ? l.size * 0.28f : 0);
                 for (Word w : l.words) {
@@ -73,7 +78,7 @@ record CellText(
                 strike * 2 > chars, rgb == 0 ? -1 : rgb & 0xFFFFFF, scripted, width, lines);
     }
 
-    private static void appendParagraph(StringBuilder sb, ParaDraft p, boolean dropHyphens) {
+    private static void appendParagraph(StringBuilder sb, ParaDraft p, boolean dropHyphens, DocStats stats) {
         int rtlLines = 0;
         for (Line line : p.lines) {
             rtlLines += LogicalOrder.rtlBase(line) ? 1 : 0;
@@ -82,6 +87,9 @@ record CellText(
         for (int i = 0; i < p.lines.size(); i++) {
             Line line = p.lines.get(i);
             String text = LogicalText.of(line, 0, rtl);
+            if (dropHyphens) {
+                text = visibleHyphens(text);
+            }
             if (!rtl) {
                 text = ScriptMarks.mark(line, text);
             }
@@ -93,30 +101,53 @@ record CellText(
                 if (p.hardBreaks.get(i)) {
                     sb.append('\n');
                 } else {
-                    join(sb, text, dropHyphens);
+                    join(sb, text, dropHyphens, stats);
                 }
             }
             sb.append(text);
         }
     }
 
-    private static void join(StringBuilder sb, String next, boolean dropHyphens) {
+    private static void join(StringBuilder sb, String next, boolean dropHyphens, DocStats stats) {
         if (sb.isEmpty() || next.isEmpty()) {
             return;
         }
         char last = sb.charAt(sb.length() - 1);
         char first = next.charAt(0);
         boolean hyphen = last == '-' || last == '\u00AD' || last == '‐';
-        if (hyphen && Character.isLowerCase(first)) {
+        boolean compound = stats != null && stats.keepsHyphen(sb, next);
+        if (hyphen && Character.isLowerCase(first) && !compound) {
             if (dropHyphens || last == '\u00AD') {
                 sb.setLength(sb.length() - 1);
             }
             return;
         }
-        if (hyphen || isCjk(last) && isCjk(first) || last == '\n') {
+        if (hyphen) {
+            if (last == '\u00AD') {
+                // Visible hyphen (compound break or uppercase/digit continuation);
+                // dropping it would fuse the parts (SmithJones, 20142015).
+                sb.setCharAt(sb.length() - 1, '-');
+            }
+            return;
+        }
+        if (isCjk(last) && isCjk(first) || last == '\n') {
             return;
         }
         sb.append(' ');
+    }
+
+    private static String visibleHyphens(String text) {
+        if (text.indexOf('\u00AD') < 0) {
+            return text;
+        }
+        StringBuilder sb = new StringBuilder(text);
+        for (int i = 1; i + 1 < text.length(); i++) {
+            if (text.charAt(i) == '\u00AD' && Character.isLetterOrDigit(text.charAt(i - 1))
+                    && Character.isLetterOrDigit(text.charAt(i + 1))) {
+                sb.setCharAt(i, '-');
+            }
+        }
+        return sb.toString();
     }
 
     private static String bullet(String marker) {

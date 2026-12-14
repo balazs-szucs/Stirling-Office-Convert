@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import stirling.software.officeconvert.layout.DocStats;
 import stirling.software.officeconvert.layout.PageLayout;
 import stirling.software.officeconvert.layout.ParaDraft;
 import stirling.software.officeconvert.table.TableDetection;
@@ -14,7 +15,8 @@ final class TableSplit {
 
     private TableSplit() {}
 
-    static List<Object> parts(PageLayout.TableItem item, boolean dropHyphens, boolean headingsInTables) {
+    static List<Object> parts(PageLayout.TableItem item, boolean dropHyphens, boolean headingsInTables,
+            DocStats stats) {
         TableDetection.Found t = item.table();
         if (item.rowEdges().length != t.rows() + 1) {
             return List.of(item);
@@ -23,7 +25,7 @@ final class TableSplit {
         float[] size = new float[n];
         List<Float> sizes = new ArrayList<>();
         for (int i = 0; i < n; i++) {
-            CellText ct = CellText.of(item.cellParas().get(i), dropHyphens);
+            CellText ct = CellText.of(item.cellParas().get(i), dropHyphens, stats);
             size[i] = ct.text().isEmpty() ? 0 : ct.size();
             if (size[i] > 0) {
                 sizes.add(size[i]);

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import stirling.software.officeconvert.extract.PageGraphics.Rule;
+import stirling.software.officeconvert.layout.DocStats;
 import stirling.software.officeconvert.layout.PageLayout;
 import stirling.software.officeconvert.model.Table;
 import stirling.software.officeconvert.sheet.CellStyle.Border;
@@ -120,9 +121,9 @@ final class TableGrid {
     }
 
     static TableGrid of(PageLayout.TableItem item, List<Rule> rules, Conventions document, Conventions[] prior,
-            boolean typed, boolean dropHyphens) {
+            boolean typed, boolean dropHyphens, DocStats stats) {
         TableDetection.Found t = item.table();
-        Split split = split(place(item, dropHyphens), t.colEdges(), t.cols());
+        Split split = split(place(item, dropHyphens, stats), t.colEdges(), t.cols());
         List<Raw> raw = new ArrayList<>(split.raws());
         List<CellText> above = new ArrayList<>();
         int prose = proseRows(raw, t.rows());
@@ -184,7 +185,7 @@ final class TableGrid {
         return new TableGrid(rows, cols, anchors, widths, heights, header, t, columnConventions, above);
     }
 
-    private static List<Raw> place(PageLayout.TableItem item, boolean dropHyphens) {
+    private static List<Raw> place(PageLayout.TableItem item, boolean dropHyphens, DocStats stats) {
         TableDetection.Found t = item.table();
         boolean[][] taken = new boolean[t.rows()][t.cols()];
         List<Raw> out = new ArrayList<>();
@@ -195,7 +196,7 @@ final class TableGrid {
             if (r < 0 || k < 0 || r >= t.rows() || k >= t.cols()) {
                 continue;
             }
-            CellText text = CellText.of(item.cellParas().get(i), dropHyphens);
+            CellText text = CellText.of(item.cellParas().get(i), dropHyphens, stats);
             if (taken[r][k]) {
                 absorb(out, r, k, text);
                 continue;

@@ -63,40 +63,41 @@ final class PageItems {
         for (Block b : PageBlocks.of(layout, taken)) {
             switch (b) {
                 case PageBlocks.Grid g -> {
-                    for (Object part : TableSplit.parts(restored.getOrDefault(g.item(), g.item()), dropHyphens, tablesOnly)) {
+                    for (Object part : TableSplit.parts(restored.getOrDefault(g.item(), g.item()), dropHyphens,
+                            tablesOnly, stats)) {
                         if (part instanceof ParaDraft heading) {
-                            items.add(para(heading, dropHyphens, false));
+                            items.add(para(heading, dropHyphens, false, stats));
                             continue;
                         }
                         TableGrid grid = TableGrid.of((PageLayout.TableItem) part, layout.page().graphics().rules(),
-                                document, prior, typed, dropHyphens);
+                                document, prior, typed, dropHyphens, stats);
                         if (grid != null) {
                             items.add(grid);
                         } else {
                             PageLayout.TableItem table = (PageLayout.TableItem) part;
                             Box box = new Box(table.x(), table.top(), table.right(), table.bottom());
                             for (ParaDraft p : captions(FigureText.lines(box, segments, strict, claimed))) {
-                                items.add(para(p, dropHyphens, false));
+                                items.add(para(p, dropHyphens, false, stats));
                             }
                         }
                     }
                 }
                 case PageBlocks.Text t -> {
-                    CellText ct = CellText.of(List.of(t.para()), dropHyphens);
+                    CellText ct = CellText.of(List.of(t.para()), dropHyphens, stats);
                     if (!ct.text().isEmpty() || !t.prefix().isEmpty()) {
                         items.add(new Para(t, ct, false));
                     }
                 }
                 case PageBlocks.Figure f -> {
                     for (ParaDraft p : captions(FigureText.lines(f.box(), segments, strict, claimed))) {
-                        items.add(para(p, dropHyphens, true));
+                        items.add(para(p, dropHyphens, true, stats));
                     }
                 }
             }
         }
         if (tablesOnly) {
             items = ValueLines.keep(items, taken, item -> TableGrid.of(item, layout.page().graphics().rules(), document,
-                    prior, typed, dropHyphens));
+                    prior, typed, dropHyphens, stats));
         }
         return new Prepared(items, takenRunning);
     }
@@ -168,8 +169,8 @@ final class PageItems {
         return line.words.get(end - 1).right;
     }
 
-    private static Para para(ParaDraft p, boolean dropHyphens, boolean figure) {
-        return new Para(new PageBlocks.Text(p, ""), CellText.of(List.of(p), dropHyphens), figure);
+    private static Para para(ParaDraft p, boolean dropHyphens, boolean figure, DocStats stats) {
+        return new Para(new PageBlocks.Text(p, ""), CellText.of(List.of(p), dropHyphens, stats), figure);
     }
 
     private static boolean tabular(ParaDraft p) {

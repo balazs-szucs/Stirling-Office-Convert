@@ -1,6 +1,8 @@
 package stirling.software.officeconvert.build;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -47,5 +49,33 @@ class LineEndHyphenTest {
     @Test
     void aSyllableBreakStillJoinsTheWord() {
         assertEquals("sequence trans­duction models", joined("sequence trans-", "duction models"));
+    }
+
+    @Test
+    void aSyllableSoftHyphenBreakJoinsTheWord() {
+        assertEquals("sequence trans­duction models", joined("sequence trans­", "duction models"));
+    }
+
+    @Test
+    void aSoftHyphenBeforeACapitalStaysVisible() {
+        assertEquals("the Smith-Jones family", joined("the Smith­", "Jones family"));
+    }
+
+    @Test
+    void aSoftHyphenBeforeADigitStaysVisible() {
+        assertEquals("the 2014-2015 season", joined("the 2014­", "2015 season"));
+    }
+
+    @Test
+    void aMidLineSoftHyphenInAHyphenatingDocumentIsVisible() {
+        assertEquals("the well-known pair", joined("the well­known pair"));
+    }
+
+    @Test
+    void softHyphenCompoundsAreKeptLikeHyphenCompounds() {
+        DocStats stats = new DocStats();
+        assertTrue(stats.keepsHyphen("the English­", "to­German task"));
+        assertTrue(stats.keepsHyphen("a new state­of­the­", "art"));
+        assertFalse(stats.keepsHyphen("sequence trans­", "duction"));
     }
 }

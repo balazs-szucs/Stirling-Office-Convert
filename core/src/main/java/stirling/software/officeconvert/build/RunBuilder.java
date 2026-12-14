@@ -141,6 +141,12 @@ final class RunBuilder {
             }
         }
 
+        void replaceLastChar(char c) {
+            if (!text.isEmpty()) {
+                text.setCharAt(text.length() - 1, c);
+            }
+        }
+
         char lastChar() {
             return text.isEmpty() ? 0 : text.charAt(text.length() - 1);
         }
@@ -586,12 +592,20 @@ final class RunBuilder {
             } else if (li > 0 && sink.style != null) {
                 Glyph first = line.words.getFirst().first();
                 boolean softHyphen = sink.lastChar() == '­';
-                if (sink.endsWithHyphen() && (softHyphen || dropHyphens && !compound(sink.text, line.words.getFirst().text))
-                        && Character.isLowerCase(first.text.charAt(0))) {
-                    sink.dropLastChar();
-                    sink.softHyphen();
-                } else if (!sink.endsWithHyphen() && (!(unspaced(sink.lastCodePoint()) && unspaced(first.text.codePointAt(0)))
-                        && sink.lastCodePoint() != ETHIOPIC_WORDSPACE || phraseBreak(lines, li))) {
+                if (sink.endsWithHyphen()) {
+                    boolean syllable = Character.isLowerCase(first.text.charAt(0))
+                            && !compound(sink.text, line.words.getFirst().text)
+                            && (softHyphen || dropHyphens);
+                    if (syllable) {
+                        sink.dropLastChar();
+                        sink.softHyphen();
+                    } else if (softHyphen) {
+                        // Visible hyphen: compound break or uppercase/digit continuation.
+                        // An invisible soft hyphen here would fuse the parts (SmithJones, 20142015).
+                        sink.replaceLastChar('-');
+                    }
+                } else if (!(unspaced(sink.lastCodePoint()) && unspaced(first.text.codePointAt(0)))
+                        && sink.lastCodePoint() != ETHIOPIC_WORDSPACE || phraseBreak(lines, li)) {
                     sink.space();
                 }
             }
@@ -656,12 +670,40 @@ final class RunBuilder {
                             continue;
                         }
                     }
-                    sink.append(g.text, styled(g, hostSize), g.link);
+                    sink.append(visibleHyphens(w, gi), styled(g, hostSize), g.link);
                 }
             }
         }
         sink.flush();
         squeeze = 0f;
+    }
+
+    // In hyphenating documents a drawn soft-hyphen glyph flanked by word characters is
+    // inked hyphen glyph (TeX-class ToUnicode maps the hyphen glyph to U+00AD), not a
+    // discretionary: show it. Discretionaries chosen at a break never reach this loop.
+    private String visibleHyphens(Word w, int gi) {
+        Glyph g = w.glyphs.get(gi);
+        String t = g.text;
+        if (!dropHyphens || t.indexOf('\u00AD') < 0) {
+            return t;
+        }
+        StringBuilder sb = null;
+        for (int i = 0; i < t.length(); i++) {
+            if (t.charAt(i) != '\u00AD') {
+                continue;
+            }
+            String before = i > 0 ? null : gi > 0 ? w.glyphs.get(gi - 1).text : "";
+            String after = i + 1 < t.length() ? null : gi + 1 < w.glyphs.size() ? w.glyphs.get(gi + 1).text : "";
+            char prev = i > 0 ? t.charAt(i - 1) : before.isEmpty() ? 0 : before.charAt(before.length() - 1);
+            char next = i + 1 < t.length() ? t.charAt(i + 1) : after.isEmpty() ? 0 : after.charAt(0);
+            if (Character.isLetterOrDigit(prev) && Character.isLetterOrDigit(next)) {
+                if (sb == null) {
+                    sb = new StringBuilder(t);
+                }
+                sb.setCharAt(i, '-');
+            }
+        }
+        return sb == null ? t : sb.toString();
     }
 
     private static final float SQUEEZE_MARGIN = 0.5f;
