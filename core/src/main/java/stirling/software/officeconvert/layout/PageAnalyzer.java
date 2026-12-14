@@ -38,6 +38,7 @@ public final class PageAnalyzer {
     private final boolean forms;
     private final boolean tabLeaders;
     private final boolean boxColumns;
+    private final ScanRegions.Workspace scanWorkspace = new ScanRegions.Workspace();
     private int noteCounter;
 
     private record Notes(List<PageLayout.Note> notes, List<ParaDraft> continuation) {}
@@ -244,7 +245,7 @@ public final class PageAnalyzer {
         if (ocr) {
             ImageDraw scan = fullPageImage(page, gfx.images());
             if (scan != null) {
-                figures.addAll(ScanRegions.find(scan, segments, page.width(), page.height()));
+                figures.addAll(ScanRegions.find(scan, segments, page.width(), page.height(), scanWorkspace));
             }
         }
 
