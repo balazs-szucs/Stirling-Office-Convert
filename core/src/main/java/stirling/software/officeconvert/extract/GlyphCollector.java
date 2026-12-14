@@ -28,6 +28,7 @@ import org.apache.pdfbox.contentstream.operator.state.Concatenate;
 import org.apache.pdfbox.contentstream.operator.state.Restore;
 import org.apache.pdfbox.contentstream.operator.state.Save;
 import org.apache.pdfbox.contentstream.operator.state.SetGraphicsStateParameters;
+import org.apache.pdfbox.contentstream.operator.state.SetLineWidth;
 import org.apache.pdfbox.contentstream.operator.state.SetMatrix;
 import org.apache.pdfbox.contentstream.operator.text.BeginText;
 import org.apache.pdfbox.contentstream.operator.text.EndText;
@@ -212,6 +213,9 @@ final class GlyphCollector extends PDFStreamEngine {
         addOperator(new SetTextLeading(this));
         addOperator(new SetMatrix(this));
         addOperator(new SetTextRenderingMode(this));
+        // Without this the line width stays at the 1.0 default and
+        // strokeIsVisible() cannot tell an invisible stroke from a faux-bold one.
+        addOperator(new SetLineWidth(this));
         addOperator(new SetTextRise(this));
         addOperator(new SetWordSpacing(this));
         addOperator(new SetTextHorizontalScaling(this));

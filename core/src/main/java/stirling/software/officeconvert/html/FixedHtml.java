@@ -30,11 +30,13 @@ import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingColorSpace;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingDeviceCMYKColor;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingDeviceGrayColor;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingDeviceRGBColor;
+import org.apache.pdfbox.contentstream.operator.state.SetLineWidth;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
+import org.apache.pdfbox.pdmodel.graphics.state.PDGraphicsState;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.action.PDAction;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
@@ -356,13 +358,14 @@ public final class FixedHtml {
         return true;
     }
 
-    private record Look(int rgb, boolean invisible) {}
+    private record Look(int rgb, boolean invisible, boolean fauxBold, boolean fauxItalic) {}
 
     private static List<Span> spans(PDDocument doc, int index, int rotation) throws IOException {
         List<Span> spans = new ArrayList<>();
         Map<TextPosition, Look> looks = new IdentityHashMap<>();
         PDFTextStripper stripper = new PDFTextStripper() {
             {
+                addOperator(new SetLineWidth(this));
                 addOperator(new SetNonStrokingColorSpace(this));
                 addOperator(new SetNonStrokingColor(this));
                 addOperator(new SetNonStrokingColorN(this));
@@ -375,16 +378,23 @@ public final class FixedHtml {
             protected void processTextPosition(TextPosition text) {
                 int rgb = 0;
                 boolean invisible = false;
+                boolean fauxBold = false;
+                boolean fauxItalic = false;
                 try {
                     var state = getGraphicsState();
-                    invisible = state.getTextState().getRenderingMode() == RenderingMode.NEITHER
+                    RenderingMode mode = state.getTextState().getRenderingMode();
+                    invisible = mode == RenderingMode.NEITHER
                             || unmapped(text.getFont(), text.getCharacterCodes());
+                    fauxBold = mode == RenderingMode.FILL_STROKE && strokeIsVisible(state, text);
+                    fauxItalic = isSheared(text);
                     var color = state.getNonStrokingColor();
                     rgb = PdfColours.toRgb(color, 0);
                 } catch (IOException | RuntimeException ignored) {
                     rgb = 0;
+                    fauxBold = false;
+                    fauxItalic = false;
                 }
-                looks.put(text, new Look(rgb, invisible));
+                looks.put(text, new Look(rgb, invisible, fauxBold, fauxItalic));
                 super.processTextPosition(text);
             }
 
@@ -420,15 +430,17 @@ public final class FixedHtml {
                     size = fontSize;
                 }
                 float width = end.getXDirAdj() + end.getWidthDirAdj() - first.getXDirAdj();
-                Look look = looks.getOrDefault(first, new Look(0, false));
+                Look look = looks.getOrDefault(first, new Look(0, false, false, false));
                 String font = first.getFont() == null ? "" : fontName(first.getFont());
                 String lower = font.toLowerCase(Locale.ROOT);
                 boolean bold = lower.contains("bold") || lower.contains("black") || lower.contains("heavy")
                         || first.getFont() != null && first.getFont().getFontDescriptor() != null
-                                && first.getFont().getFontDescriptor().isForceBold();
+                                && first.getFont().getFontDescriptor().isForceBold()
+                        || look.fauxBold();
                 boolean italic = lower.contains("italic") || lower.contains("oblique")
                         || first.getFont() != null && first.getFont().getFontDescriptor() != null
-                                && first.getFont().getFontDescriptor().isItalic();
+                                && first.getFont().getFontDescriptor().isItalic()
+                        || look.fauxItalic();
                 spans.add(new Span(text, first.getX(), first.getY(), size, width, angle(first, rotation),
                         look.invisible() ? -1 : look.rgb(), font, bold, italic, first.getFont()));
             }
@@ -458,6 +470,28 @@ public final class FixedHtml {
             }
         }
         return true;
+    }
+
+    // Same synthetic-style rules as the main glyph path (GlyphCollector):
+    // visible fill+stroke counts as faux bold; a sheared text matrix as faux italic.
+    private static boolean strokeIsVisible(PDGraphicsState gs, TextPosition text) {
+        float size = text.getFontSizeInPt();
+        if (size < 1f) {
+            size = Math.max(1f, text.getHeightDir() / 0.7f);
+        }
+        Matrix ctm = gs.getCurrentTransformationMatrix();
+        float lw = gs.getLineWidth() * (float) Math.sqrt(Math.abs(
+                ctm.getScaleX() * ctm.getScaleY() - ctm.getShearX() * ctm.getShearY()));
+        return lw > size * 0.005f;
+    }
+
+    private static boolean isSheared(TextPosition tp) {
+        if (Math.round(tp.getDir()) != 0) {
+            return false;
+        }
+        Matrix tm = tp.getTextMatrix();
+        float d = tm.getScaleY();
+        return d > 0 && Math.abs(tm.getShearY()) < 0.01f * d && Math.abs(tm.getShearX() / d) > 0.12f;
     }
 
     private static float angle(TextPosition text, int rotation) {
