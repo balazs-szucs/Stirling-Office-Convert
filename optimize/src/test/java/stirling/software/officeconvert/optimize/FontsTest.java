@@ -41,6 +41,9 @@ import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.encoding.WinAnsiEncoding;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationText;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
 import org.apache.pdfbox.pdmodel.interactive.form.PDAcroForm;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
@@ -86,11 +89,23 @@ class FontsTest {
     }
 
     private static TrueTypeFont program(PDFontDescriptor fd) throws Exception {
-        byte[] data;
-        try (InputStream in = fd.getFontFile2().createInputStream()) {
-            data = in.readAllBytes();
-        }
+        byte[] data = programBytes(fd);
         return new TTFParser(true).parse(new RandomAccessReadBuffer(data));
+    }
+
+    private static byte[] programBytes(PDFontDescriptor fd) throws Exception {
+        var file = fd.getFontFile2() != null ? fd.getFontFile2() : fd.getFontFile3();
+        try (InputStream in = file.createInputStream()) {
+            return in.readAllBytes();
+        }
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder out = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            out.append(String.format("%02X", b & 0xFF));
+        }
+        return out.toString();
     }
 
     private static boolean outlined(TrueTypeFont font, int gid) throws Exception {
@@ -211,6 +226,247 @@ class FontsTest {
                 }
                 assertFalse(outlined(kept, kept.getUnicodeCmapLookup().getGlyphId('Z')));
             }
+        }
+    }
+
+    @Test
+    void anOpenTypeGlyfFontFile3KeepsOnlyTheGlyphsItShows() throws Exception {
+        openTypeGlyf(true);
+    }
+
+    @Test
+    void anOpenTypeGlyfFontFile2KeepsOnlyTheGlyphsItShows() throws Exception {
+        openTypeGlyf(false);
+    }
+
+    private void openTypeGlyf(boolean file3) throws Exception {
+        byte[] otto = liberation();
+        otto[0] = 'O';
+        otto[1] = 'T';
+        otto[2] = 'T';
+        otto[3] = 'O';
+        Path in = dir.resolve(file3 ? "otto3.pdf" : "otto2.pdf");
+        try (PDDocument d = new PDDocument()) {
+            PDPage page = page(d);
+            PDType0Font font = PDType0Font.load(d, new ByteArrayInputStream(file3 ? liberation() : otto), false);
+            if (file3) {
+                COSStream file = d.getDocument().createCOSStream();
+                try (OutputStream o = file.createOutputStream(COSName.FLATE_DECODE)) {
+                    o.write(otto);
+                }
+                file.setItem(COSName.SUBTYPE, COSName.getPDFName("OpenType"));
+                file.setInt(COSName.LENGTH1, otto.length);
+                COSDictionary fd = font.getDescendantFont().getFontDescriptor().getCOSObject();
+                fd.removeItem(COSName.FONT_FILE2);
+                fd.setItem(COSName.FONT_FILE3, file);
+            }
+            show(d, page, font, "Hello");
+            d.save(in.toFile());
+        }
+        Path out = optimized(in);
+        assertTrue(Files.size(out) * 2 < Files.size(in), Files.size(out) + " vs " + Files.size(in));
+        try (PDDocument d = Loader.loadPDF(out.toFile())) {
+            PDType0Font font = (PDType0Font) onlyFont(d);
+            assertEquals("Hello", new PDFTextStripper().getText(d).strip());
+            PDFontDescriptor fd = font.getDescendantFont().getFontDescriptor();
+            byte[] kept = programBytes(fd);
+            assertEquals("OTTO", new String(kept, 0, 4, StandardCharsets.ISO_8859_1));
+            assertTrue(kept.length * 2 < liberation().length, kept.length + " vs " + liberation().length);
+            try (TrueTypeFont subset = new TTFParser(true).parse(new RandomAccessReadBuffer(kept));
+                    TrueTypeFont whole = new TTFParser().parse(new RandomAccessReadBuffer(liberation()))) {
+                assertTrue(outlined(subset, whole.getUnicodeCmapLookup().getGlyphId('H')));
+                assertFalse(outlined(subset, whole.getUnicodeCmapLookup().getGlyphId('Z')));
+            }
+        }
+    }
+
+    @Test
+    void anAlreadySubsetTaggedFontIsSubsetLikeOthers() throws Exception {
+        Path in = dir.resolve("tagged.pdf");
+        try (PDDocument d = new PDDocument()) {
+            PDPage page = page(d);
+            PDTrueTypeFont font = PDTrueTypeFont.load(d, new ByteArrayInputStream(liberation()),
+                    WinAnsiEncoding.INSTANCE);
+            font.getCOSObject().setName(COSName.BASE_FONT, "ABCDEF+LiberationSans");
+            font.getFontDescriptor().getCOSObject().setName(COSName.FONT_NAME, "ABCDEF+LiberationSans");
+            show(d, page, font, "Hi");
+            d.save(in.toFile());
+        }
+        Path out = optimized(in);
+        try (PDDocument d = Loader.loadPDF(out.toFile())) {
+            PDTrueTypeFont font = (PDTrueTypeFont) onlyFont(d);
+            assertEquals("Hi", new PDFTextStripper().getText(d).strip());
+            try (TrueTypeFont kept = program(font.getFontDescriptor());
+                    TrueTypeFont whole = new TTFParser().parse(new RandomAccessReadBuffer(liberation()))) {
+                assertTrue(outlined(kept, whole.getUnicodeCmapLookup().getGlyphId('H')));
+                assertFalse(outlined(kept, whole.getUnicodeCmapLookup().getGlyphId('Z')),
+                        "a tagged font is subset to the glyphs it shows, like any other font");
+            }
+        }
+    }
+
+    @Test
+    void tjArrayGlyphsAreCountedAndAMissingGlyphKeepsNotdef() throws Exception {
+        Path in = dir.resolve("tj.pdf");
+        try (PDDocument d = new PDDocument()) {
+            PDPage page = page(d);
+            PDType0Font font = PDType0Font.load(d, new ByteArrayInputStream(liberation()), false);
+            PDResources res = new PDResources();
+            COSName name = res.add(font);
+            page.setResources(res);
+            COSStream content = d.getDocument().createCOSStream();
+            String raw = "BT /" + name.getName() + " 12 Tf 20 200 Td [<" + hex(font.encode("He")) + "> -120 <"
+                    + hex(font.encode("llo")) + "> 10 <FFFF> 0 <" + hex(font.encode("Z")) + ">] TJ ET";
+            try (OutputStream o = content.createOutputStream(COSName.FLATE_DECODE)) {
+                o.write(raw.getBytes(StandardCharsets.ISO_8859_1));
+            }
+            page.getCOSObject().setItem(COSName.CONTENTS, content);
+            d.save(in.toFile());
+        }
+        String before;
+        try (PDDocument d = Loader.loadPDF(in.toFile())) {
+            before = new PDFTextStripper().getText(d).strip();
+        }
+        Path out = optimized(in);
+        assertTrue(Files.size(out) * 2 < Files.size(in), Files.size(out) + " vs " + Files.size(in));
+        try (PDDocument d = Loader.loadPDF(out.toFile())) {
+            assertEquals(before, new PDFTextStripper().getText(d).strip());
+            PDType0Font font = (PDType0Font) onlyFont(d);
+            try (TrueTypeFont kept = program(font.getDescendantFont().getFontDescriptor());
+                    TrueTypeFont whole = new TTFParser().parse(new RandomAccessReadBuffer(liberation()))) {
+                assertTrue(outlined(kept, 0));
+                assertTrue(outlined(kept, whole.getUnicodeCmapLookup().getGlyphId('H')));
+                assertTrue(outlined(kept, whole.getUnicodeCmapLookup().getGlyphId('Z')));
+                assertFalse(outlined(kept, whole.getUnicodeCmapLookup().getGlyphId('Q')));
+            }
+        }
+    }
+
+    @Test
+    void anAnnotationAppearanceGlyphIsKept() throws Exception {
+        Path in = dir.resolve("annot.pdf");
+        try (PDDocument d = new PDDocument()) {
+            PDPage page = page(d);
+            PDType0Font font = PDType0Font.load(d, new ByteArrayInputStream(liberation()), false);
+            show(d, page, font, "Hello");
+            PDFormXObject form = new PDFormXObject(d);
+            form.setBBox(new PDRectangle(0, 0, 200, 200));
+            PDResources res = new PDResources();
+            res.put(COSName.getPDFName("F1"), font);
+            form.setResources(res);
+            try (OutputStream o = form.getContentStream().createOutputStream()) {
+                o.write(("BT /F1 12 Tf 20 100 Td <" + hex(font.encode("Zebra")) + "> Tj ET")
+                        .getBytes(StandardCharsets.ISO_8859_1));
+            }
+            PDAnnotationText annot = new PDAnnotationText(new COSDictionary());
+            PDAppearanceDictionary appearance = new PDAppearanceDictionary();
+            appearance.setNormalAppearance(new PDAppearanceStream(form.getCOSObject()));
+            annot.setAppearance(appearance);
+            annot.setRectangle(new PDRectangle(10, 10, 110, 110));
+            page.getAnnotations().add(annot);
+            d.save(in.toFile());
+        }
+        Path out = optimized(in);
+        assertTrue(Files.size(out) * 2 < Files.size(in), Files.size(out) + " vs " + Files.size(in));
+        try (PDDocument d = Loader.loadPDF(out.toFile())) {
+            assertEquals("Hello", new PDFTextStripper().getText(d).strip());
+            PDType0Font font = (PDType0Font) onlyFont(d);
+            try (TrueTypeFont kept = program(font.getDescendantFont().getFontDescriptor());
+                    TrueTypeFont whole = new TTFParser().parse(new RandomAccessReadBuffer(liberation()))) {
+                assertTrue(outlined(kept, whole.getUnicodeCmapLookup().getGlyphId('Z')));
+                assertFalse(outlined(kept, whole.getUnicodeCmapLookup().getGlyphId('Q')));
+            }
+        }
+    }
+
+    @Test
+    void aType3CharProcGlyphIsKept() throws Exception {
+        Path in = dir.resolve("type3.pdf");
+        try (PDDocument d = new PDDocument()) {
+            PDPage page = page(d);
+            PDType0Font nested = PDType0Font.load(d, new ByteArrayInputStream(liberation()), false);
+            COSStream proc = d.getDocument().createCOSStream();
+            try (OutputStream o = proc.createOutputStream(COSName.FLATE_DECODE)) {
+                o.write(("600 0 0 -10 900 770 d1 BT /F1 12 Tf 0 0 Td <" + hex(nested.encode("Z")) + "> Tj ET")
+                        .getBytes(StandardCharsets.ISO_8859_1));
+            }
+            COSDictionary type3 = new COSDictionary();
+            type3.setItem(COSName.TYPE, COSName.FONT);
+            type3.setItem(COSName.SUBTYPE, COSName.getPDFName("Type3"));
+            type3.setName(COSName.NAME, "T3");
+            type3.setItem(COSName.FONT_BBOX, new PDRectangle(0, -10, 900, 770).getCOSArray());
+            COSArray matrix = new COSArray();
+            for (String v : new String[] {"0.001", "0", "0", "0.001", "0", "0"}) {
+                matrix.add(new org.apache.pdfbox.cos.COSFloat(v));
+            }
+            type3.setItem(COSName.FONT_MATRIX, matrix);
+            COSDictionary procs = new COSDictionary();
+            procs.setItem(COSName.getPDFName("A"), proc);
+            type3.setItem(COSName.getPDFName("CharProcs"), procs);
+            COSArray widths = new COSArray();
+            for (int i = 0; i < 256; i++) {
+                widths.add(COSInteger.get(600));
+            }
+            type3.setItem(COSName.WIDTHS, widths);
+            type3.setInt(COSName.FIRST_CHAR, 0);
+            type3.setInt(COSName.LAST_CHAR, 255);
+            type3.setItem(COSName.ENCODING, COSName.WIN_ANSI_ENCODING);
+            COSDictionary nestedFonts = new COSDictionary();
+            nestedFonts.setItem(COSName.getPDFName("F1"), nested.getCOSObject());
+            COSDictionary nestedRes = new COSDictionary();
+            nestedRes.setItem(COSName.FONT, nestedFonts);
+            type3.setItem(COSName.RESOURCES, nestedRes);
+            PDResources res = new PDResources();
+            res.put(COSName.getPDFName("FN"), nested);
+            res.put(COSName.getPDFName("FT"),
+                    org.apache.pdfbox.pdmodel.font.PDFontFactory.createFont(type3));
+            page.setResources(res);
+            COSStream content = d.getDocument().createCOSStream();
+            String raw = "BT /FN 12 Tf 20 200 Td <" + hex(nested.encode("Hello"))
+                    + "> Tj ET BT /FT 12 Tf 20 150 Td (A) Tj ET";
+            try (OutputStream o = content.createOutputStream(COSName.FLATE_DECODE)) {
+                o.write(raw.getBytes(StandardCharsets.ISO_8859_1));
+            }
+            page.getCOSObject().setItem(COSName.CONTENTS, content);
+            d.save(in.toFile());
+        }
+        String before;
+        try (PDDocument d = Loader.loadPDF(in.toFile())) {
+            before = new PDFTextStripper().getText(d).strip();
+        }
+        Path out = optimized(in);
+        assertTrue(Files.size(out) * 2 < Files.size(in), Files.size(out) + " vs " + Files.size(in));
+        try (PDDocument d = Loader.loadPDF(out.toFile())) {
+            assertEquals(before, new PDFTextStripper().getText(d).strip());
+            PDType0Font font = (PDType0Font) d.getPage(0).getResources().getFont(COSName.getPDFName("FN"));
+            try (TrueTypeFont kept = program(font.getDescendantFont().getFontDescriptor());
+                    TrueTypeFont whole = new TTFParser().parse(new RandomAccessReadBuffer(liberation()))) {
+                assertTrue(outlined(kept, whole.getUnicodeCmapLookup().getGlyphId('H')));
+                assertTrue(outlined(kept, whole.getUnicodeCmapLookup().getGlyphId('Z')));
+                assertFalse(outlined(kept, whole.getUnicodeCmapLookup().getGlyphId('Q')));
+            }
+        }
+    }
+
+    @Test
+    void theSynthOptSubsetTrioInputOptimizesToItsOutputText() throws Exception {
+        Path in = dir.resolve("trio-in.pdf");
+        try (InputStream resource = getClass().getResourceAsStream("/synth/opt-subset/input.pdf")) {
+            assertNotNull(resource);
+            Files.copy(resource, in);
+        }
+        String before;
+        long programBefore = -1;
+        try (PDDocument d = Loader.loadPDF(in.toFile())) {
+            before = new PDFTextStripper().getText(d).strip();
+            programBefore = programBytes(((PDType0Font) onlyFont(d)).getDescendantFont().getFontDescriptor()).length;
+        }
+        Path out = optimized(in);
+        try (PDDocument d = Loader.loadPDF(out.toFile())) {
+            assertEquals(before, new PDFTextStripper().getText(d).strip());
+            long programAfter =
+                    programBytes(((PDType0Font) onlyFont(d)).getDescendantFont().getFontDescriptor()).length;
+            assertTrue(programAfter * 2 < programBefore, programAfter + " vs " + programBefore);
         }
     }
 

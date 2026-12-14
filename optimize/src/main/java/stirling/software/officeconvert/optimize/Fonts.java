@@ -395,6 +395,9 @@ final class Fonts {
         if (key == null || index.kind(program) != Index.STREAM) {
             return null;
         }
+        // An ABCDEF+ subset tag in the font name is not a reason to bail out: tagged fonts are
+        // subset like any other (the used-glyph accounting below decides what stays). Only
+        // colour and variable fonts are refused, in Sfnt.
         return new Chain(program, key, step.at(), chain);
     }
 
@@ -482,7 +485,20 @@ final class Fonts {
                 return out == null ? null : new Shrunk(out, false, new int[] {out.length});
             };
         } else if (COSName.FONT_FILE3.equals(p.key)) {
-            program = cff(p, fonts, data, stream.getCOSName(COSName.SUBTYPE));
+            COSName subtype = stream.getCOSName(COSName.SUBTYPE);
+            if (COSName.getPDFName("OpenType").equals(subtype)) {
+                BitSet keep = new BitSet();
+                Boolean simple = trueType(p, fonts, keep);
+                if (simple == null) {
+                    return null;
+                }
+                program = () -> {
+                    byte[] out = Sfnt.subset(data, keep, simple);
+                    return out == null ? null : new Shrunk(out, false, new int[] {out.length});
+                };
+            } else {
+                program = cff(p, fonts, data, subtype);
+            }
         } else {
             program = type1(p, fonts, data, stream, effort);
         }

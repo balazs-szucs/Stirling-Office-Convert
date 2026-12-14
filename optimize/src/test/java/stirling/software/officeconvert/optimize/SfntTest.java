@@ -181,6 +181,45 @@ class SfntTest {
     }
 
     @Test
+    void anOpenTypeGlyfFontIsSubsetWithItsVersionKept() throws Exception {
+        byte[] otto = liberation();
+        ottoTag(otto);
+        BitSet used = new BitSet();
+        try (TrueTypeFont whole = new TTFParser().parse(new RandomAccessReadBuffer(liberation()))) {
+            used.set(whole.getUnicodeCmapLookup().getGlyphId('H'));
+        }
+        byte[] subset = Sfnt.subset(otto, used, true);
+        assertNotNull(subset);
+        assertEquals("OTTO", new String(subset, 0, 4, StandardCharsets.ISO_8859_1));
+        assertTrue(subset.length * 2 < otto.length, subset.length + " vs " + otto.length);
+    }
+
+    @Test
+    void aColourFontTagIsNotSubset() throws Exception {
+        byte[] font = liberation();
+        ByteBuffer b = ByteBuffer.wrap(font);
+        for (int i = 0; i < (b.getShort(4) & 0xFFFF); i++) {
+            int r = 12 + 16 * i;
+            if (new String(font, r, 4, StandardCharsets.ISO_8859_1).equals("name")) {
+                font[r] = 'C';
+                font[r + 1] = 'O';
+                font[r + 2] = 'L';
+                font[r + 3] = 'R';
+            }
+        }
+        BitSet used = new BitSet();
+        used.set(43);
+        assertNull(Sfnt.subset(font, used, true));
+    }
+
+    private static void ottoTag(byte[] font) {
+        font[0] = 'O';
+        font[1] = 'T';
+        font[2] = 'T';
+        font[3] = 'O';
+    }
+
+    @Test
     void aSubsetRefusesLocaOffsetsThatRunBackwards() {
         int glyphs = 32_766;
         ByteBuffer loca = ByteBuffer.allocate((glyphs + 1) * 2);

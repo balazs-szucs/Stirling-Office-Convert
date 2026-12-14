@@ -31,6 +31,11 @@ final class Sfnt {
 
     private static final int TRUE = 0x74727565;
 
+    private static final int OTTO = 0x4F54544F;
+
+    private static final Set<String> UNSETTABLE = Set.of("COLR", "CPAL", "CBDT", "CBLC", "sbix", "SVG ", "fvar",
+            "gvar");
+
     private static final int MIN_SAVING = 256;
 
     private record Table(String tag, int offset, int length) {}
@@ -98,7 +103,8 @@ final class Sfnt {
 
     static byte[] subset(byte[] font, BitSet used, boolean simple) {
         List<Table> tables = tables(font);
-        if (tables == null || !glyphsInside(font, tables)) {
+        if (tables == null || !glyphsInside(font, tables)
+                || tables.stream().anyMatch(t -> UNSETTABLE.contains(t.tag))) {
             return null;
         }
         Table head = find(tables, "head");
@@ -192,7 +198,7 @@ final class Sfnt {
         ByteBuffer b = ByteBuffer.wrap(font);
         int version = b.getInt(0);
         int n = b.getShort(4) & 0xFFFF;
-        if (version != 0x00010000 && version != TRUE || n == 0 || 12L + 16L * n > font.length) {
+        if (version != 0x00010000 && version != TRUE && version != OTTO || n == 0 || 12L + 16L * n > font.length) {
             return null;
         }
         List<Table> whole = new ArrayList<>();
@@ -350,7 +356,7 @@ final class Sfnt {
         }
         ByteBuffer b = ByteBuffer.wrap(font);
         int version = b.getInt(0);
-        if (version != 0x00010000 && version != TRUE) {
+        if (version != 0x00010000 && version != TRUE && version != OTTO) {
             return null;
         }
         int n = b.getShort(4) & 0xFFFF;
