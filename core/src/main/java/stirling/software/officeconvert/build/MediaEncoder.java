@@ -108,6 +108,10 @@ final class MediaEncoder {
     }
 
     Encoded image(ImageDraw draw) throws InterruptedIOException {
+        return image(draw, 0xFFFFFF);
+    }
+
+    Encoded image(ImageDraw draw, int backdropRgb) throws InterruptedIOException {
         try {
             PDImage image = draw.image();
             if (draw.stencilRgb() < 0 && image instanceof PDImageXObject x && opacity(draw) == 255
@@ -128,7 +132,8 @@ final class MediaEncoder {
                     return null;
                 }
                 BufferedImage st = fitted.getStencilImage(new Color(draw.stencilRgb() | opacity(draw) << 24, true));
-                return png(lossless ? st : limit(st));
+                return png(backdropRgb != 0xFFFFFF ? onBackdrop(lossless ? st : limit(st), backdropRgb)
+                        : lossless ? st : limit(st));
             }
             int subsampling = subsampling(draw, lossless);
             BufferedImage bi = subsampling > 1 ? fitted.getImage(null, subsampling) : fitted.getImage();
@@ -136,6 +141,9 @@ final class MediaEncoder {
                 return null;
             }
             bi = faded(lossless ? bi : limit(bi), opacity(draw));
+            if (backdropRgb != 0xFFFFFF) {
+                bi = onBackdrop(bi, backdropRgb);
+            }
             boolean alpha = bi.getColorModel().hasAlpha();
             if (!lossless && !alpha && (long) bi.getWidth() * bi.getHeight() >= JPEG_MIN_PIXELS && isPhoto(image)) {
                 return jpeg(bi, 0.9f);
@@ -442,6 +450,23 @@ final class MediaEncoder {
 
     private static int opacity(ImageDraw draw) {
         return Math.clamp(Math.round(draw.alpha() * 255), 0, 255);
+    }
+
+    // Compose transparency over the colour the PDF painted under this picture.
+    private static BufferedImage onBackdrop(BufferedImage bi, int backdropRgb) {
+        if (!bi.getColorModel().hasAlpha()) {
+            return bi;
+        }
+        BufferedImage out = new BufferedImage(bi.getWidth(), bi.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = out.createGraphics();
+        try {
+            g.setColor(new Color(backdropRgb));
+            g.fillRect(0, 0, bi.getWidth(), bi.getHeight());
+            g.drawImage(bi, 0, 0, null);
+        } finally {
+            g.dispose();
+        }
+        return out;
     }
 
     private static BufferedImage faded(BufferedImage bi, int opacity) {
