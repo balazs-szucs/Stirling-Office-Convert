@@ -1,8 +1,13 @@
 package stirling.software.officeconvert.markdown;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -41,11 +46,54 @@ final class MarkdownBlocks {
     private float codeIndent = Float.NaN;
     private float codeChar = 6f;
     private final List<Integer> footnotes = new ArrayList<>();
-    private boolean lastList;
+    private int lastListNumId;
     private boolean first = true;
+    // Normalized outline title -> levels in document order. Each entry is
+    // consumed by the first paragraph that matches it, so a repeated running
+    // head with the same text is not promoted again.
+    private final Map<String, Deque<Integer>> outlineHeadings = new HashMap<>();
 
     MarkdownBlocks(Pictures pictures) {
+        this(pictures, List.of());
+    }
+
+    MarkdownBlocks(Pictures pictures, List<MarkdownWriter.OutlineHeading> headings) {
         this.pictures = pictures;
+        for (MarkdownWriter.OutlineHeading h : headings) {
+            if (h == null || h.title() == null) {
+                continue;
+            }
+            String key = normalizeTitle(h.title());
+            if (!key.isEmpty()) {
+                int level = Math.max(1, Math.min(6, h.level()));
+                outlineHeadings.computeIfAbsent(key, k -> new ArrayDeque<>()).addLast(level);
+            }
+        }
+    }
+
+    private int outlineLevel(Paragraph p) {
+        if (outlineHeadings.isEmpty()) {
+            return 0;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Inline in : p.inlines) {
+            if (in instanceof Inline.Text t) {
+                sb.append(t.text());
+            } else if (in instanceof Inline.Break || in instanceof Inline.Tab) {
+                sb.append(' ');
+            }
+        }
+        String key = normalizeTitle(sb.toString());
+        if (key.isEmpty() || key.length() > 200) {
+            return 0;
+        }
+        Deque<Integer> levels = outlineHeadings.get(key);
+        return levels == null || levels.isEmpty() ? 0 : levels.pollFirst();
+    }
+
+    static String normalizeTitle(String s) {
+        String t = s.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        return t.endsWith(".") ? t.substring(0, t.length() - 1).stripTrailing() : t;
     }
 
     void bodyFont(String font) {
@@ -72,13 +120,17 @@ final class MarkdownBlocks {
         floats(sb, before);
         flush(sb);
         int heading = heading(p.style);
+        if (heading == 0 && p.list == null) {
+            heading = outlineLevel(p);
+        }
         String indent = p.list == null ? "" : "    ".repeat(Math.max(0, Math.min(8, p.list.level())));
         String text = inline(p, heading > 0 ? " " : "  \n" + indent + (p.list == null ? "" : "  "), false, heading > 0);
         if (!text.isBlank()) {
             if (heading > 0) {
                 block(sb, "#".repeat(heading) + " " + keepClosingHash(text.strip()), false);
             } else if (p.list != null) {
-                block(sb, indent + MARK + "L" + p.list.numId() + ":" + p.list.level() + MARK + " " + startSafe(text.strip()), true);
+                block(sb, indent + MARK + "L" + p.list.numId() + ":" + p.list.level() + MARK + " " + startSafe(text.strip()),
+                        p.list.numId(), p.list.level());
             } else {
                 block(sb, startSafe(text.strip()), false);
             }
@@ -99,33 +151,63 @@ final class MarkdownBlocks {
         if (columns == 0 || t.rows.isEmpty()) {
             return;
         }
-        StringBuilder out = new StringBuilder();
+        int headers = 0;
+        while (headers < t.rows.size() && t.rows.get(headers).header) {
+            headers++;
+        }
+        List<List<String>> expanded = new ArrayList<>();
         for (int r = 0; r < t.rows.size(); r++) {
-            Table.Row row = t.rows.get(r);
-            List<String> cells = new ArrayList<>();
-            for (Table.Cell c : row.cells) {
-                cells.add(c.vMerge == 2 ? "" : cell(c, r == 0));
-                for (int s = 1; s < c.gridSpan; s++) {
-                    cells.add("");
+            List<String> cells = rowCells(t.rows.get(r), r < headers, columns);
+            expanded.add(cells);
+        }
+        StringBuilder out = new StringBuilder();
+        if (headers > 0) {
+            List<String> merged = new ArrayList<>();
+            for (int c = 0; c < columns; c++) {
+                List<String> parts = new ArrayList<>();
+                for (int r = 0; r < headers; r++) {
+                    String text = expanded.get(r).get(c);
+                    if (!text.isEmpty()) {
+                        parts.add(text);
+                    }
                 }
+                merged.add(String.join("<br>", parts));
             }
-            while (cells.size() < columns) {
-                cells.add("");
-            }
-            out.append('|');
-            for (String c : cells) {
-                out.append(' ').append(c.isEmpty() ? " " : c).append(" |");
-            }
-            out.append('\n');
-            if (r == 0) {
-                out.append('|');
-                for (int i = 0; i < columns; i++) {
-                    out.append(" --- |");
-                }
-                out.append('\n');
-            }
+            appendRow(out, merged);
+        } else {
+            appendRow(out, new ArrayList<>(java.util.Collections.nCopies(columns, "")));
+        }
+        out.append('|');
+        for (int i = 0; i < columns; i++) {
+            out.append(" --- |");
+        }
+        out.append('\n');
+        for (int r = headers; r < expanded.size(); r++) {
+            appendRow(out, expanded.get(r));
         }
         block(sb, out.toString().stripTrailing(), false);
+    }
+
+    private List<String> rowCells(Table.Row row, boolean header, int columns) throws IOException {
+        List<String> cells = new ArrayList<>();
+        for (Table.Cell c : row.cells) {
+            cells.add(c.vMerge == 2 ? "" : cell(c, header));
+            for (int s = 1; s < c.gridSpan; s++) {
+                cells.add("");
+            }
+        }
+        while (cells.size() < columns) {
+            cells.add("");
+        }
+        return cells;
+    }
+
+    private static void appendRow(StringBuilder out, List<String> cells) {
+        out.append('|');
+        for (String c : cells) {
+            out.append(' ').append(c.isEmpty() ? " " : c).append(" |");
+        }
+        out.append('\n');
     }
 
     private String cell(Table.Cell c, boolean header) throws IOException {
@@ -192,12 +274,17 @@ final class MarkdownBlocks {
     }
 
     private void block(StringBuilder sb, String text, boolean list) {
+        block(sb, text, list ? 1 : 0, list ? 0 : -1);
+    }
+
+    private void block(StringBuilder sb, String text, int numId, int level) {
         if (!first) {
-            sb.append(list && lastList ? "\n" : "\n\n");
+            boolean separate = numId > 0 && level == 0 && lastListNumId > 0 && numId != lastListNumId;
+            sb.append(numId > 0 && lastListNumId > 0 && !separate ? "\n" : "\n\n");
         }
         sb.append(text);
         first = false;
-        lastList = list;
+        lastListNumId = numId;
     }
 
     private String inline(Paragraph p, String lineBreak, boolean inTable, boolean plainWeight) throws IOException {
@@ -279,7 +366,7 @@ final class MarkdownBlocks {
                 }
             }
         }
-        if (href != null && !href.startsWith("#")) {
+        if (href != null) {
             body = "[" + body + "](" + href.replace("(", "%28").replace(")", "%29").replace(" ", "%20") + ")";
         }
         sb.append(lead > 0 ? " " : "").append(body).append(trail < text.length() ? " " : "");
@@ -444,8 +531,9 @@ final class MarkdownBlocks {
         }
         int colon = key.indexOf(':');
         try {
-            String label = labels.next(Integer.parseInt(key.substring(1, colon)), Integer.parseInt(key.substring(colon + 1)))
-                    .strip();
+            int numId = Integer.parseInt(key.substring(1, colon));
+            int level = Integer.parseInt(key.substring(colon + 1));
+            String label = labels.next(numId, level).strip();
             if (label.isEmpty() || label.equals(BULLET) || label.chars().allMatch(c -> c >= 0xE000 && c <= 0xF8FF)
                     || label.length() == 1 && (!Character.isLetterOrDigit(label.charAt(0)) || label.equals("o"))) {
                 return "-";
@@ -456,9 +544,25 @@ final class MarkdownBlocks {
             if (label.matches("\\d{1,9}")) {
                 return label + ".";
             }
+            String format = labels.format(numId, level);
+            if (format != null && !format.equals("bullet") && !format.equals("none") && orderedLabel(label)) {
+                return Math.max(1, labels.value(numId, level)) + ".";
+            }
             return "- " + escape(label);
         } catch (RuntimeException e) {
             return "-";
         }
+    }
+
+    private static boolean orderedLabel(String label) {
+        String core = label;
+        if (core.length() >= 2 && (core.startsWith("(") && core.endsWith(")")
+                || core.startsWith("[") && core.endsWith("]"))) {
+            core = core.substring(1, core.length() - 1);
+        }
+        if (core.endsWith(".") || core.endsWith(")")) {
+            core = core.substring(0, core.length() - 1);
+        }
+        return core.matches("\\d+(\\.\\d+)*") || core.matches("[A-Za-z]{1,7}");
     }
 }

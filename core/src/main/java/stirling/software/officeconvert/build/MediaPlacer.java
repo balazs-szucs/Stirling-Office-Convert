@@ -101,6 +101,7 @@ final class MediaPlacer {
             pic.paintOrder = order == Integer.MAX_VALUE ? -1 : order;
             pic.rotation = d.quarterTurns() * 90;
             pic.flipH = d.flipH();
+            pic.description = d.alt();
             if (d.quarterTurns() == 0 && !d.flipH()) {
                 pic.cropLeft = clamp((d.clipX() - d.x()) / fullW);
                 pic.cropRight = clamp((d.right() - d.clipRight()) / fullW);

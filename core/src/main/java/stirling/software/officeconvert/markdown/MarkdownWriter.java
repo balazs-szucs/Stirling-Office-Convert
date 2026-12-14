@@ -42,6 +42,11 @@ public final class MarkdownWriter implements DocSink, Closeable {
 
     public static final String PACKAGE_DOCUMENT = "document.md";
 
+    // One PDF outline (bookmark) entry: its title and 1-based nesting level.
+    // A body paragraph whose text matches a title is written as a heading at
+    // that level; font-size inference never sees outline-only headings.
+    public record OutlineHeading(String title, int level) {}
+
     private final OutputStream out;
     private final Layout layout;
     private final MediaStore media;
@@ -52,10 +57,15 @@ public final class MarkdownWriter implements DocSink, Closeable {
     private ZipOutputStream zip;
 
     public MarkdownWriter(OutputStream target, Pictures pictures, Layout layout) {
+        this(target, pictures, layout, List.of());
+    }
+
+    public MarkdownWriter(OutputStream target, Pictures pictures, Layout layout,
+            List<OutlineHeading> outlineHeadings) {
         this.out = new KeepOpen(target);
         this.layout = layout;
         this.media = new MediaStore(pictures);
-        this.blocks = new MarkdownBlocks(this::uri);
+        this.blocks = new MarkdownBlocks(this::uri, outlineHeadings);
     }
 
     @Override

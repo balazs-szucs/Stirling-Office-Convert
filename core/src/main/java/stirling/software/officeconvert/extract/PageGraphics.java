@@ -104,7 +104,30 @@ public record PageGraphics(
             boolean flipV,
             boolean skewed,
             int stencilRgb,
-            float alpha) {}
+            float alpha,
+            // Alternative text the PDF carries for this draw (marked-content or structure
+            // Figure /Alt, else /ActualText); empty when the source gives the picture none.
+            String alt) {
+
+        public ImageDraw {
+            alt = alt == null ? "" : alt;
+        }
+
+        public ImageDraw(float x, float top, float right, float bottom, float clipX, float clipTop, float clipRight,
+                float clipBottom, PDImage image, COSBase key, int quarterTurns, boolean flipH, boolean flipV,
+                boolean skewed, int stencilRgb, float alpha) {
+            this(x, top, right, bottom, clipX, clipTop, clipRight, clipBottom, image, key, quarterTurns, flipH, flipV,
+                    skewed, stencilRgb, alpha, "");
+        }
+
+        public float visibleWidth() {
+            return clipRight - clipX;
+        }
+
+        public float visibleHeight() {
+            return clipBottom - clipTop;
+        }
+    }
 
     public record VectorMark(
             float x,

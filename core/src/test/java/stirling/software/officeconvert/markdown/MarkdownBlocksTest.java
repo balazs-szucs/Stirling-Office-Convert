@@ -67,10 +67,42 @@ class MarkdownBlocksTest {
         assertEquals("&amp;copy; \\*x\\* a\\|b &lt;i>", MarkdownBlocks.escape("&copy; *x* a|b <i>"));
     }
 
+    private static Table tableOf(String[][] rows, int headers) {
+        Table t = new Table();
+        for (int r = 0; r < rows.length; r++) {
+            Table.Row row = new Table.Row();
+            row.header = r < headers;
+            for (String text : rows[r]) {
+                Table.Cell cell = new Table.Cell();
+                cell.paragraphs.add(paragraph(text, PLAIN));
+                row.cells.add(cell);
+            }
+            t.rows.add(row);
+        }
+        return t;
+    }
+
+    @Test
+    void aTableWithoutAHeaderKeepsEveryRowAsData() throws IOException {
+        Table t = tableOf(new String[][] {{"North", "1,200"}, {"South", "950"}}, 0);
+        StringBuilder sb = new StringBuilder();
+        new MarkdownBlocks(null).table(sb, t);
+        assertEquals("|   |   |\n| --- | --- |\n| North | 1,200 |\n| South | 950 |", sb.toString());
+    }
+
+    @Test
+    void twoHeaderRowsMergeIntoOneHeaderRow() throws IOException {
+        Table t = tableOf(new String[][] {{"Region", "Sales"}, {"Code", "Amount"}, {"North", "1,200"}}, 2);
+        StringBuilder sb = new StringBuilder();
+        new MarkdownBlocks(null).table(sb, t);
+        assertEquals("| Region<br>Code | Sales<br>Amount |\n| --- | --- |\n| North | 1,200 |", sb.toString());
+    }
+
     @Test
     void codeSpansOutlastTheirBackticksAndPipes() throws IOException {
         Table t = new Table();
         Table.Row row = new Table.Row();
+        row.header = true;
         for (String text : new String[] {"c", "p|q ``x`` y"}) {
             Table.Cell cell = new Table.Cell();
             Paragraph p = new Paragraph();
@@ -124,6 +156,34 @@ class MarkdownBlocksTest {
         Paragraph p = paragraph("# of items", PLAIN);
         p.list = new Paragraph.ListRef(1, 0);
         assertEquals(MarkdownBlocks.MARK + "L1:0" + MarkdownBlocks.MARK + " \\# of items", write(p));
+    }
+
+    @Test
+    void outlineHeadingPromotesOnlyTheFirstMatchingParagraph() throws IOException {
+        MarkdownBlocks blocks = new MarkdownBlocks(null,
+                java.util.List.of(new MarkdownWriter.OutlineHeading("Repeated Running Head", 2)));
+        StringBuilder sb = new StringBuilder();
+        blocks.paragraph(sb, paragraph("Repeated Running Head", PLAIN));
+        blocks.paragraph(sb, paragraph("Repeated Running Head", PLAIN));
+        assertEquals("## Repeated Running Head\n\nRepeated Running Head", sb.toString());
+    }
+
+    @Test
+    void multiParagraphCellsJoinWithBr() throws IOException {
+        Table t = new Table();
+        Table.Row row = new Table.Row();
+        row.header = true;
+        Table.Cell first = new Table.Cell();
+        first.paragraphs.add(paragraph("head", PLAIN));
+        Table.Cell second = new Table.Cell();
+        second.paragraphs.add(paragraph("line one", PLAIN));
+        second.paragraphs.add(paragraph("line|two", PLAIN));
+        row.cells.add(first);
+        row.cells.add(second);
+        t.rows.add(row);
+        StringBuilder sb = new StringBuilder();
+        new MarkdownBlocks(null).table(sb, t);
+        assertEquals("| head | line one<br>line\\|two |\n| --- | --- |", sb.toString());
     }
 
     @Test

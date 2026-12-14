@@ -76,6 +76,16 @@ public final class PageReader {
 
     private NamedDestinations namedDestinations;
 
+    private Map<COSDictionary, Map<Integer, String>> figureAlts;
+
+    // Structure-tree alternative text by page and MCID, read once for the document
+    private Map<COSDictionary, Map<Integer, String>> figureAlts() {
+        if (figureAlts == null) {
+            figureAlts = FigureAlts.read(document);
+        }
+        return figureAlts;
+    }
+
     public static final float MAX_PAGE_SIDE = 1584f;
 
     static final int MAX_LINKS = 5_000;
@@ -143,7 +153,7 @@ public final class PageReader {
         glyphs = dedupe(ShadowText.drop(Clusters.join(glyphs)));
         PageGraphics graphics =
                 withGraphics
-                        ? GraphicsCollector.read(page, toDisplay, width, height, parsed, layers, slantAsArt)
+                        ? GraphicsCollector.read(page, toDisplay, width, height, parsed, layers, slantAsArt, figureAlts())
                         : new PageGraphics(List.of(), List.of(), List.of(), List.of());
         List<PageData.Link> links = withGraphics ? links(page, toDisplay, width, height) : List.of();
         return new PageData(
@@ -172,7 +182,8 @@ public final class PageReader {
         PDPage page = document.getPage(glyphsOnly.index());
         AffineTransform toDisplay = displayTransform(page.getCropBox(), glyphsOnly.direction());
         PageGraphics graphics =
-                GraphicsCollector.read(page, toDisplay, glyphsOnly.width(), glyphsOnly.height(), parsed, layers, slantAsArt);
+                GraphicsCollector.read(page, toDisplay, glyphsOnly.width(), glyphsOnly.height(), parsed, layers, slantAsArt,
+                figureAlts());
         return new PageData(
                 glyphsOnly.index(),
                 glyphsOnly.width(),
