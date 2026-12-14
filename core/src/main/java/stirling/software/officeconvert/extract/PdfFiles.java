@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.apache.pdfbox.cos.COSDocument;
 import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessRead;
@@ -27,6 +29,8 @@ import stirling.software.officeconvert.jpx.JpxImageIO;
 import stirling.software.officeconvert.memory.Admission;
 
 public final class PdfFiles {
+
+    private static final Log LOG = LogFactory.getLog(PdfFiles.class);
 
     public static final long MAX_INPUT_BYTES = 1L << 30;
 
@@ -182,11 +186,21 @@ public final class PdfFiles {
             }
         }
         if (tolerant) {
+            boolean tree;
             try {
-                repairPageTree(doc);
+                tree = repairPageTree(doc);
             } catch (RuntimeException e) {
                 doc.close();
                 throw new IOException("The PDF could not be opened: " + e.getMessage(), e);
+            }
+            Repairs found = repairs(doc);
+            if (found.salvaged() != null) {
+                Salvage.Rebuilt salvaged = found.salvaged();
+                Warnings.leftOut(LOG, "The PDF was damaged past its own repair data; its page tree was rebuilt from the "
+                        + salvaged.pages() + " pages found in the file" + (salvaged.unpacked() > 0 ? ", and "
+                                + salvaged.unpacked() + " objects were read back out of its object streams" : ""));
+            } else if (tree || found.pageTree()) {
+                Warnings.note(LOG, "The PDF's page tree was not well formed; it was rebuilt before conversion");
             }
         }
         return doc;

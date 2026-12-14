@@ -24,6 +24,7 @@ import stirling.software.officeconvert.PdfToPptx;
 import stirling.software.officeconvert.PdfToXlsx;
 import stirling.software.officeconvert.RuntimeModules;
 import stirling.software.officeconvert.UnsupportedFormatException;
+import stirling.software.officeconvert.extract.Warnings;
 import stirling.software.officeconvert.lineart.LineArt;
 import stirling.software.officeconvert.optimize.PdfOptimizer;
 import stirling.software.officeconvert.pdfa.PdfToPdfA;
@@ -279,11 +280,13 @@ public final class Main {
                     OfficeToPdf.Options page = page(in) ? office.htmlAssets(assets(in, a.localFiles(), a.web())) : office;
                     return new Outcome(officeToPdf(in, target, page).warnings(), List.of());
                 }
-                OfficeConvert.run(office.timeout(), () -> {
-                    pdfToOffice(in, target, batch.settings().writable(guard::writable));
-                    return null;
-                });
-                return notes(List.of());
+                try (Warnings.Sink sink = Warnings.open()) {
+                    OfficeConvert.run(office.timeout(), () -> {
+                        pdfToOffice(in, target, batch.settings().writable(guard::writable));
+                        return null;
+                    });
+                    return new Outcome(sink.messages(), List.of());
+                }
             };
         };
     }

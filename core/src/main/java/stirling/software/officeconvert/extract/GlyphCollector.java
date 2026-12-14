@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.extract;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
@@ -18,7 +19,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.zip.DataFormatException;
+import java.util.zip.Inflater;
 
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.apache.pdfbox.contentstream.PDFStreamEngine;
 import org.apache.pdfbox.contentstream.operator.DrawObject;
 import org.apache.pdfbox.contentstream.operator.markedcontent.BeginMarkedContentSequence;
@@ -58,9 +63,12 @@ import org.apache.pdfbox.contentstream.operator.color.SetStrokingColorSpace;
 import org.apache.pdfbox.contentstream.operator.color.SetStrokingDeviceCMYKColor;
 import org.apache.pdfbox.contentstream.operator.color.SetStrokingDeviceGrayColor;
 import org.apache.pdfbox.contentstream.operator.color.SetStrokingDeviceRGBColor;
+import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSObject;
+import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
@@ -83,6 +91,8 @@ import org.apache.pdfbox.util.Matrix;
 import org.apache.pdfbox.util.Vector;
 
 final class GlyphCollector extends PDFStreamEngine {
+
+    private static final Log LOG = LogFactory.getLog(GlyphCollector.class);
 
     private static final int MAX_PAGE_GLYPHS = 200_000;
 
@@ -252,6 +262,11 @@ final class GlyphCollector extends PDFStreamEngine {
         collector.nextIndex = first;
         collector.currentPageNo = 1;
         for (PDPage page : doc.getPages()) {
+            if (collector.currentPageNo >= collector.startPage && collector.currentPageNo <= collector.endPage
+                    && contentsMissing(page)) {
+                Warnings.leftOut(LOG, "Page " + collector.currentPageNo
+                        + ": its contents are missing from the PDF, so the page comes out blank");
+            }
             if (page.hasContents() || Annotations.any(page)) {
                 collector.processPage(page);
             }
@@ -368,14 +383,111 @@ final class GlyphCollector extends PDFStreamEngine {
             hiddenContent.reset();
             annotationSeq = seq;
             Annotations.show(this, page, layers);
+            boolean silent = current.isEmpty();
             endPage(page);
             page.removePageResourceFromCache();
+            // The strict inflate check runs only when decoding signalled damage: a page that
+            // decoded without raising yet produced no glyphs at all (lenient decoders hand back
+            // junk or a prefix silently). Healthy pages with text never re-inflate their streams;
+            // a stream that truncated after producing some glyphs without raising stays a
+            // documented residual, as does damage in non-Flate or multi-filter chains.
+            if (silent && flateDamaged(page)) {
+                Warnings.leftOut(LOG, "Page " + currentPageNo + ": a damaged content stream stopped being read partway; "
+                        + "only the content before the damage was converted");
+            }
         } catch (IOException e) {
             if (!inPage) {
                 throw e;
             }
             BrokenOperators.brokenStream(e);
+            Warnings.leftOut(LOG, "Page " + currentPageNo + ": a damaged content stream stopped being read partway; "
+                    + "only the content before the damage was converted", e);
             endPage(page);
+        }
+    }
+
+    /** The streams a page's Contents resolves to; an entry pointing at an object that is not in the file gives none. */
+    private static List<COSStream> contentStreams(PDPage page) {
+        COSBase item = page.getCOSObject().getItem(COSName.CONTENTS);
+        List<COSStream> out = new ArrayList<>();
+        if (item == null) {
+            return out;
+        }
+        if (item instanceof COSObject ref) {
+            item = ref.getObject();
+        }
+        if (item instanceof COSArray array) {
+            for (int i = 0; i < array.size(); i++) {
+                if (array.getObject(i) instanceof COSStream stream) {
+                    out.add(stream);
+                }
+            }
+        } else if (item instanceof COSStream stream) {
+            out.add(stream);
+        }
+        return out;
+    }
+
+    /** A Contents entry that is there but resolves to no stream: the object it points to is not in the file. */
+    private static boolean contentsMissing(PDPage page) {
+        COSBase item = page.getCOSObject().getItem(COSName.CONTENTS);
+        if (item == null || !contentStreams(page).isEmpty()) {
+            return false;
+        }
+        if (item instanceof COSObject ref) {
+            item = ref.getObject();
+        }
+        return !(item instanceof COSArray array && array.size() == 0);
+    }
+
+    /**
+     * A single-filter FlateDecode content stream that does not inflate to its end. Decoders are lenient here: they
+     * hand back whatever junk or prefix the damaged bytes happen to form and raise nothing, so the page would come
+     * out blank or short with no sign that the PDF, not the conversion, lost the rest.
+     */
+    // Counts strict trial inflates run by flateDamaged; tests use the delta to prove healthy pages never pay one.
+    static final java.util.concurrent.atomic.AtomicLong FLATE_CHECKS = new java.util.concurrent.atomic.AtomicLong();
+
+    private static boolean flateDamaged(PDPage page) throws IOException {
+        for (COSStream stream : contentStreams(page)) {
+            COSBase filter = stream.getDictionaryObject(COSName.FILTER);
+            if (!(filter instanceof COSName name)
+                    || !(COSName.FLATE_DECODE.equals(name) || "Fl".equals(name.getName()))) {
+                continue;
+            }
+            byte[] raw;
+            try (InputStream in = stream.createRawInputStream()) {
+                raw = in.readAllBytes();
+            }
+            if (raw.length == 0 || raw.length > (64L << 20)) {
+                continue;
+            }
+            FLATE_CHECKS.incrementAndGet();
+            if (!inflatesCleanly(raw, false) && !inflatesCleanly(raw, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean inflatesCleanly(byte[] raw, boolean nowrap) {
+        Inflater inflater = new Inflater(nowrap);
+        inflater.setInput(raw);
+        try {
+            byte[] buffer = new byte[8192];
+            long total = 0;
+            while (!inflater.finished()) {
+                int got = inflater.inflate(buffer);
+                total += got;
+                if (got == 0 || total > StreamGuard.MAX_DECODED) {
+                    return inflater.finished() || total > StreamGuard.MAX_DECODED;
+                }
+            }
+            return true;
+        } catch (DataFormatException damaged) {
+            return false;
+        } finally {
+            inflater.end();
         }
     }
 
