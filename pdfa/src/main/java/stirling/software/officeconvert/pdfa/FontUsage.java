@@ -46,7 +46,19 @@ final class FontUsage {
 
     private final Map<COSDictionary, Set<Integer>> silent = new IdentityHashMap<>();
 
+    private final Set<COSDictionary> shown = Collections.newSetFromMap(new IdentityHashMap<>());
+
     FontUsage() {}
+
+    /** Records a font that was current at a show operator, whatever shape its operand had (honest-claim audit). */
+    void markUsed(COSDictionary font) {
+        shown.add(font);
+    }
+
+    /** Fonts current at a show operator, including operands {@link #scan} could not read codes from. */
+    Set<COSDictionary> shownFonts() {
+        return shown;
+    }
 
     Map<COSDictionary, Set<Integer>> silent() {
         return silent;
@@ -96,6 +108,12 @@ final class FontUsage {
                 case "Tf" -> {
                     if (i - start >= 2 && tokens.get(i - 2) instanceof COSName fn) {
                         font = font(resources, fn);
+                        if (font != null) {
+                            // veraPDF 6.2.11.4.1-1: a Tf-selected font must be embedded even
+                            // when no glyph is ever shown with it, so register the selection
+                            // itself, not only the codes a show operator prints.
+                            codes.computeIfAbsent(font, k -> new TreeSet<>());
+                        }
                     }
                 }
                 case "gs" -> {
@@ -109,15 +127,17 @@ final class FontUsage {
                 case "Tj", "'", "\"" -> {
                     if (i - start >= 1 && tokens.get(i - 1) instanceof COSString s) {
                         show(font, owner, s.getBytes());
+                    } else if (i - start >= 1 && tokens.get(i - 1) instanceof COSArray a) {
+                        // Lenient readers (and veraPDF) show the string elements of an array given to Tj,
+                        // so their codes are shown glyphs: record them like TJ elements. Without this the
+                        // Tf-registered font carried no codes, so its widths were neither subset nor synced
+                        // (stacked G5+G2 interaction on the malformed-show fixture class).
+                        showArray(font, owner, a);
                     }
                 }
                 case "TJ" -> {
                     if (i - start >= 1 && tokens.get(i - 1) instanceof COSArray a) {
-                        for (int k = 0; k < a.size(); k++) {
-                            if (a.getObject(k) instanceof COSString s) {
-                                show(font, owner, s.getBytes());
-                            }
-                        }
+                        showArray(font, owner, a);
                     }
                 }
                 case "Do" -> {
@@ -139,6 +159,14 @@ final class FontUsage {
     }
 
     private static final COSDictionary NONE = new COSDictionary();
+
+    private void showArray(COSDictionary font, COSDictionary owner, COSArray a) {
+        for (int k = 0; k < a.size(); k++) {
+            if (a.getObject(k) instanceof COSString s) {
+                show(font, owner, s.getBytes());
+            }
+        }
+    }
 
     private void show(COSDictionary font, COSDictionary owner, byte[] bytes) {
         if (font != null) {

@@ -92,9 +92,10 @@ final class SpotColours {
         boolean renamed = false;
         boolean shared = false;
         for (Map.Entry<String, List<COSArray>> e : separations.entrySet()) {
-            if ("All".equals(e.getKey()) || "None".equals(e.getKey())) {
-                continue;
-            }
+            // veraPDF rule 6.2.4.4-2 also covers the registration colourants /All and /None:
+            // every Separation array with the same name must carry the same alternate space and
+            // tint transform, so divergent /All or /None definitions are renamed exactly like
+            // any other spot colour (the rename preserves each array's own colour mapping).
             List<COSArray> list = e.getValue();
             COSArray first = list.stream().filter(a -> !inColorants.contains(a)).findFirst().orElse(list.get(0));
             canonical.put(e.getKey(), first);
