@@ -11,6 +11,7 @@ import java.util.Iterator;
 import java.util.Locale;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
@@ -58,6 +59,74 @@ final class ImageShaping {
         boolean jpeg = !lossless && "image/jpeg".equals(pic.media.contentType()) && !img.getColorModel().hasAlpha();
         byte[] out = jpeg ? jpeg(img) : png(img);
         return new Result(out, jpeg ? "jpeg" : "png", img.getWidth(), img.getHeight());
+    }
+
+    // Passing a raw lossless-mode picture through used to need no decode; do not decode past this many pixels
+    private static final long MAX_DECODE_PIXELS = 32_000_000L;
+
+    /** Downscales to fit inside the target size, preserving aspect; null when it cannot or need not shrink. */
+    static Result downscale(byte[] bytes, String contentType, int targetW, int targetH, boolean lossless)
+            throws IOException {
+        if (targetW < 1 || targetH < 1 || "image/gif".equals(contentType) || "image/svg+xml".equals(contentType)) {
+            return null;
+        }
+        BufferedImage img = decode(bytes);
+        if (img == null || img.getWidth() <= targetW && img.getHeight() <= targetH) {
+            return null;
+        }
+        double scale = Math.min((double) targetW / img.getWidth(), (double) targetH / img.getHeight());
+        int w = Math.max(1, (int) Math.round(img.getWidth() * scale));
+        int h = Math.max(1, (int) Math.round(img.getHeight() * scale));
+        BufferedImage cur = img;
+        while (cur.getWidth() > w || cur.getHeight() > h) {
+            int nw = cur.getWidth() > w ? Math.max(w, cur.getWidth() / 2) : cur.getWidth();
+            int nh = cur.getHeight() > h ? Math.max(h, cur.getHeight() / 2) : cur.getHeight();
+            if (nw == cur.getWidth() && nh == cur.getHeight()) {
+                break;
+            }
+            cur = resize(cur, nw, nh);
+        }
+        boolean jpeg = !lossless && "image/jpeg".equals(contentType) && !cur.getColorModel().hasAlpha();
+        byte[] out = jpeg ? jpeg(cur) : png(cur);
+        return new Result(out, jpeg ? "jpeg" : "png", cur.getWidth(), cur.getHeight());
+    }
+
+    private static BufferedImage decode(byte[] bytes) throws IOException {
+        var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes));
+        Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+        if (!readers.hasNext()) {
+            input.close();
+            return null;
+        }
+        ImageReader reader = readers.next();
+        try {
+            reader.setInput(input);
+            if ((long) reader.getWidth(0) * reader.getHeight(0) > MAX_DECODE_PIXELS) {
+                return null;
+            }
+            return reader.read(0);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        } finally {
+            reader.dispose();
+            input.close();
+        }
+    }
+
+    private static BufferedImage resize(BufferedImage src, int w, int h) {
+        boolean alpha = src.getColorModel().hasAlpha();
+        boolean grey = src.getType() == BufferedImage.TYPE_BYTE_GRAY;
+        int type = alpha ? BufferedImage.TYPE_INT_ARGB : grey ? BufferedImage.TYPE_BYTE_GRAY : BufferedImage.TYPE_INT_RGB;
+        BufferedImage out = new BufferedImage(w, h, type);
+        Graphics2D g = out.createGraphics();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            g.drawImage(src, 0, 0, w, h, null);
+        } finally {
+            g.dispose();
+        }
+        return out;
     }
 
     private static BufferedImage crop(BufferedImage img, Picture pic) {

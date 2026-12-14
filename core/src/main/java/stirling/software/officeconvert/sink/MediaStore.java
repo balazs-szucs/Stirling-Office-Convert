@@ -14,6 +14,12 @@ public final class MediaStore implements Closeable {
 
     private static final long MEMORY_LIMIT = 4L * 1024 * 1024;
 
+    // EPUB display extent: twice the 96 css pixels per inch, so a picture keeps ~2x its display size
+    private static final double DISPLAY_DPI = 192.0;
+
+    // Only shrink when the pixels far exceed that extent; nearer sizes keep their original bytes
+    private static final double FAR_EXCEEDS = 1.5;
+
     private final Map<Object, Picture.MediaRef> byKey = new HashMap<>();
     private final Map<String, Object> data = new HashMap<>();
     private final List<Picture.MediaRef> order = new ArrayList<>();
@@ -21,13 +27,19 @@ public final class MediaStore implements Closeable {
     private long memoryBytes;
     private final SpillFile spill = new SpillFile("office-convert-media");
     private final boolean lossless;
+    private final boolean fitToDisplay;
 
     public MediaStore() {
         this(Pictures.COMPACT);
     }
 
     public MediaStore(Pictures pictures) {
+        this(pictures, false);
+    }
+
+    public MediaStore(Pictures pictures, boolean fitToDisplay) {
         this.lossless = pictures == Pictures.LOSSLESS;
+        this.fitToDisplay = fitToDisplay;
     }
 
     public Picture.MediaRef get(Object key) {
@@ -71,18 +83,58 @@ public final class MediaStore implements Closeable {
     }
 
     public Picture.MediaRef shaped(Picture pic) throws IOException {
-        if (!ImageShaping.needed(pic)) {
+        boolean shape = ImageShaping.needed(pic);
+        int[] target = fitToDisplay ? displayTarget(pic) : null;
+        if (!shape && target == null) {
             return pic.media;
         }
-        String key = ImageShaping.key(pic);
+        String key = ImageShaping.key(pic) + (target == null ? "" : "|" + target[0] + "x" + target[1]);
         Picture.MediaRef done = shaped.get(key);
         if (done != null) {
             return done;
         }
-        ImageShaping.Result r = ImageShaping.apply(bytes(pic.media), pic, lossless);
-        Picture.MediaRef ref = r == null ? pic.media : store(r.bytes(), r.ext(), r.width(), r.height());
+        byte[] base = bytes(pic.media);
+        int width = pic.media.pixelWidth();
+        int height = pic.media.pixelHeight();
+        String type = pic.media.contentType();
+        boolean shapedResult = false;
+        if (shape) {
+            ImageShaping.Result r = ImageShaping.apply(base, pic, lossless);
+            if (r != null) {
+                base = r.bytes();
+                width = r.width();
+                height = r.height();
+                type = "jpeg".equals(r.ext()) ? "image/jpeg" : "image/png";
+                shapedResult = true;
+            }
+        }
+        Picture.MediaRef ref = null;
+        if (target != null && width > 0 && height > 0
+                && (width > FAR_EXCEEDS * target[0] || height > FAR_EXCEEDS * target[1])) {
+            ImageShaping.Result r = ImageShaping.downscale(base, type, target[0], target[1], lossless);
+            // A lossless re-encode (PNG) of a downscaled picture can come out larger than the
+            // original bytes; only keep the resized result when it actually shrinks the payload.
+            if (r != null && r.bytes().length < base.length) {
+                ref = store(r.bytes(), r.ext(), r.width(), r.height());
+            }
+        }
+        if (ref == null && shapedResult) {
+            ref = store(base, "image/jpeg".equals(type) ? "jpeg" : "png", width, height);
+        }
+        if (ref == null) {
+            ref = pic.media;
+        }
         shaped.put(key, ref);
         return ref;
+    }
+
+    private static int[] displayTarget(Picture pic) {
+        if (!(pic.width > 0) || !(pic.height > 0)) {
+            return null;
+        }
+        int w = (int) Math.round(pic.width * DISPLAY_DPI / 72.0);
+        int h = (int) Math.round(pic.height * DISPLAY_DPI / 72.0);
+        return w < 1 || h < 1 ? null : new int[] {w, h};
     }
 
     @Override

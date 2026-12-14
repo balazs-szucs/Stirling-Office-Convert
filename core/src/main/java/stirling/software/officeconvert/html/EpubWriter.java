@@ -118,7 +118,8 @@ public final class EpubWriter implements DocSink, Closeable {
 
     public EpubWriter(OutputStream target, Pictures pictures, Book book) {
         this.zip = new FixedTimeZip(new KeepOpen(target), StandardCharsets.UTF_8);
-        this.media = new MediaStore(pictures);
+        // EPUB lane only: shrink pictures that far exceed their display extent (office lanes keep full size)
+        this.media = new MediaStore(pictures, true);
         this.blocks = new HtmlBlocks(media);
         this.cover = book.cover();
         this.language = book.language();
