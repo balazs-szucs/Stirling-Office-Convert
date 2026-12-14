@@ -170,6 +170,15 @@ final class Rewrite {
                     r.removals = Cleanup.withoutBeads(r.removals, roles);
                 }
                 r.removals = Cleanup.withoutDeadDestinations(r.removals, roles, index, source, root);
+                Cleanup.OrphanPrune pruned = Cleanup.withoutOrphanAcroFormFields(r.removals, roles.pageObjects(),
+                        index, source, root);
+                r.removals = pruned.removals();
+                if (pruned.droppedFields() > 0) {
+                    warnings.add("Dropped " + pruned.droppedFields()
+                            + (pruned.droppedFields() == 1 ? " orphan AcroForm field"
+                                    : " orphan AcroForm fields")
+                            + " that no page annotates");
+                }
             } finally {
                 source.keepContainers(false);
             }
