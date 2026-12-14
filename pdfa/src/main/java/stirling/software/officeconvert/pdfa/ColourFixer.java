@@ -3,6 +3,7 @@ package stirling.software.officeconvert.pdfa;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -14,6 +15,7 @@ import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSStream;
+import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.pdmodel.PDDocument;
 
 import stirling.software.officeconvert.extract.StrictFilters;
@@ -29,6 +31,10 @@ final class ColourFixer {
     private static final COSName DEST_OUTPUT_PROFILE_REF = COSName.getPDFName("DestOutputProfileRef");
 
     private static final COSName GTS_PDFA1 = COSName.getPDFName("GTS_PDFA1");
+
+    private static final COSName IDENTIFIER = COSName.getPDFName("OutputConditionIdentifier");
+
+    private static final COSName REGISTRY = COSName.getPDFName("RegistryName");
 
     private final PDDocument doc;
 
@@ -110,6 +116,15 @@ final class ColourFixer {
             if (!keepable(intents, components)) {
                 n.owner().removeItem(COSName.OUTPUT_INTENTS);
                 dropped = true;
+            } else {
+                for (int i = 0; i < intents.size(); i++) {
+                    COSDictionary oi = ContentGraph.dict(intents.getObject(i));
+                    oi.setItem(COSName.S, GTS_PDFA1);
+                    oi.setItem(COSName.TYPE, COSName.getPDFName("OutputIntent"));
+                    if (oi.getDictionaryObject(DEST_OUTPUT_PROFILE) instanceof COSStream p) {
+                        p.setInt(COSName.N, components);
+                    }
+                }
             }
         }
         if (dropped) {
@@ -130,15 +145,22 @@ final class ColourFixer {
             }
             oi.removeItem(DEST_OUTPUT_PROFILE_REF);
             if (!(oi.getDictionaryObject(DEST_OUTPUT_PROFILE) instanceof COSStream p)) {
-                continue;
+                return false;
             }
             if (shared != null && shared != p) {
                 return false;
             }
             shared = p;
-            IccProfiles.Header h = IccProfiles.header(read(p));
+            byte[] data = read(p);
+            IccProfiles.Header h = IccProfiles.header(data);
             if (h == null || !valid(h) || !output(h) || !intentSpace(h)
-                    || IccProfiles.components(h.colourSpace()) != components || !StrictFilters.decodable(p)) {
+                    || IccProfiles.components(h.colourSpace()) != components || !StrictFilters.decodable(p)
+                    || (h.size() != data.length && !IccProfiles.fits(data))) {
+                return false;
+            }
+            try {
+                correctDeclaredLength(p, data, h);
+            } catch (IOException ignored) {
                 return false;
             }
         }
@@ -227,11 +249,14 @@ final class ColourFixer {
                 if (oi == null || !(oi.getDictionaryObject(DEST_OUTPUT_PROFILE) instanceof COSStream p)) {
                     continue;
                 }
-                IccProfiles.Header h = IccProfiles.header(read(p));
-                if (h != null && valid(h) && output(h) && intentSpace(h) && StrictFilters.decodable(p)) {
+                byte[] data = read(p);
+                IccProfiles.Header h = IccProfiles.header(data);
+                if (h != null && valid(h) && output(h) && intentSpace(h) && StrictFilters.decodable(p)
+                        && (h.size() == data.length || IccProfiles.fits(data))) {
                     keep = oi;
                     components = IccProfiles.components(h.colourSpace());
                     p.setInt(COSName.N, components);
+                    correctDeclaredLength(p, data, h);
                 }
             }
         }
@@ -257,9 +282,8 @@ final class ColourFixer {
             keep = own;
         }
         keep.setItem(COSName.S, GTS_PDFA1);
-        if (keep.getDictionaryObject(COSName.getPDFName("OutputConditionIdentifier")) == null) {
-            keep.setString(COSName.getPDFName("OutputConditionIdentifier"), "Custom");
-        }
+        keep.setItem(COSName.TYPE, COSName.getPDFName("OutputIntent"));
+        repairIdentifier(keep, components);
         COSArray out = new COSArray();
         out.add(keep);
         if (level.part() == 4 && intents != null) {
@@ -278,8 +302,31 @@ final class ColourFixer {
         return components;
     }
 
+    private void repairIdentifier(COSDictionary keep, int components) {
+        COSBase idObj = keep.getDictionaryObject(IDENTIFIER);
+        String id = idObj instanceof COSString s ? s.getString() : null;
+        boolean bad = id == null || id.isEmpty()
+                || IccProfiles.SRGB_ID.equals(id) && components != 3;
+        if (bad) {
+            keep.setString(IDENTIFIER, "Custom");
+            keep.removeItem(REGISTRY);
+            keep.removeItem(COSName.INFO);
+            return;
+        }
+        if ("Custom".equals(id)) {
+            keep.removeItem(REGISTRY);
+        } else if (keep.getDictionaryObject(REGISTRY) != null
+                && !(keep.getDictionaryObject(REGISTRY) instanceof COSString)) {
+            keep.removeItem(REGISTRY);
+        }
+        if (keep.getDictionaryObject(COSName.INFO) != null
+                && !(keep.getDictionaryObject(COSName.INFO) instanceof COSString)) {
+            keep.removeItem(COSName.INFO);
+        }
+    }
+
     private boolean valid(IccProfiles.Header h) {
-        if (h.major() < 2 || h.major() > 4 || level.part() == 1 && h.major() >= 4) {
+        if (h.major() < 2 || h.major() > 4 || level.part() == 1 && h.major() > 2) {
             return false;
         }
         String c = h.deviceClass();
@@ -315,12 +362,20 @@ final class ColourFixer {
         IccProfiles.Header h = IccProfiles.header(data);
         int n = s.getInt(COSName.N, -1);
         boolean ok = h != null && valid(h) && IccProfiles.components(h.colourSpace()) == n
-                && !"Lab ".equals(h.colourSpace()) && !"XYZ ".equals(h.colourSpace()) && StrictFilters.decodable(s);
+                && !"Lab ".equals(h.colourSpace()) && !"XYZ ".equals(h.colourSpace()) && StrictFilters.decodable(s)
+                && (h.size() == data.length || IccProfiles.fits(data));
         if (ok) {
+            correctDeclaredLength(s, data, h);
             return;
         }
         if (n < 0 && h != null) {
             n = IccProfiles.components(h.colourSpace());
+        }
+        if (n < 0) {
+            n = alternateComponents(s.getDictionaryObject(COSName.ALTERNATE));
+            if (n < 0) {
+                n = 3;
+            }
         }
         byte[] replacement = switch (n) {
             case 1 -> IccProfiles.gray();
@@ -343,6 +398,43 @@ final class ColourFixer {
         report.warn(h != null && ("Lab ".equals(h.colourSpace()) || "XYZ ".equals(h.colourSpace()))
                 ? "Replaced a Lab or XYZ ICC colour profile, which PDF/A does not accept, with sRGB, so its colours change"
                 : "Replaced an ICC colour profile that PDF/A does not accept");
+    }
+
+    /**
+     * Rewrites a profile whose 128-byte header declares a size other than the
+     * stream length (ExifTool: "Bad length ICC_Profile"). The declared size is
+     * redundant with the stream length, so a profile whose tag table fits
+     * inside the bytes it has is corrected in place; one whose tags point
+     * outside them is truncated, not mislabelled, and is left to the callers'
+     * replacement paths above.
+     */
+    private void correctDeclaredLength(COSStream s, byte[] data, IccProfiles.Header h) throws IOException {
+        if (h == null || data == null || h.size() == data.length || data.length >= (16 << 20)
+                || !IccProfiles.fits(data)) {
+            return;
+        }
+        byte[] patched = data.clone();
+        ByteBuffer.wrap(patched).putInt(0, data.length);
+        s.removeItem(COSName.FILTER);
+        s.removeItem(COSName.DECODE_PARMS);
+        try (OutputStream out = s.createOutputStream(COSName.FLATE_DECODE)) {
+            out.write(patched);
+        }
+        report.warn("Corrected the declared length of an ICC colour profile to match its stream length");
+    }
+
+    private static int alternateComponents(COSBase alt) {
+        if (alt instanceof COSArray a && a.size() >= 2 && COSName.ICCBASED.equals(a.getObject(0))
+                && a.getObject(1) instanceof COSStream nested) {
+            int nestedN = nested.getInt(COSName.N, -1);
+            return nestedN == 1 || nestedN == 3 || nestedN == 4 ? nestedN : -1;
+        }
+        COSBase first = alt instanceof COSArray a ? (a.size() > 0 ? a.getObject(0) : null) : alt;
+        if (first instanceof COSName name) {
+            return COSName.DEVICEGRAY.equals(name) ? 1 : COSName.DEVICERGB.equals(name) ? 3
+                    : COSName.DEVICECMYK.equals(name) ? 4 : -1;
+        }
+        return -1;
     }
 
     static byte[] read(COSStream s) {

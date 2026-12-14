@@ -64,6 +64,32 @@ final class IccProfiles {
                 new String(p, 16, 4, StandardCharsets.US_ASCII));
     }
 
+    /**
+     * Whether every tag-table entry points inside the profile bytes. A profile
+     * whose declared size disagrees with the stream length can still be
+     * corrected to the actual length when this holds; when it does not, the
+     * profile is truncated rather than merely mislabelled.
+     */
+    static boolean fits(byte[] p) {
+        if (p == null || p.length < 132) {
+            return false;
+        }
+        ByteBuffer b = ByteBuffer.wrap(p);
+        long count = Integer.toUnsignedLong(b.getInt(128));
+        if (count == 0 || 132L + 12L * count > p.length) {
+            return false;
+        }
+        for (long i = 0; i < count; i++) {
+            int at = (int) (132L + 12L * i);
+            long offset = Integer.toUnsignedLong(b.getInt(at + 4));
+            long size = Integer.toUnsignedLong(b.getInt(at + 8));
+            if (offset > p.length || size > p.length - offset) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     static int components(String colourSpace) {
         return switch (colourSpace) {
             case "GRAY" -> 1;
