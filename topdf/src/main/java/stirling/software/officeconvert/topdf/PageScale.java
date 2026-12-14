@@ -49,9 +49,22 @@ final class PageScale {
                 try (PDPageContentStream after = new PDPageContentStream(doc, page, AppendMode.APPEND, false)) {
                     after.restoreGraphicsState();
                 }
+                // Every box is scaled before any is set: PDFBox clips TrimBox/BleedBox/CropBox reads to the
+                // media box currently on the page, so reading them after setting the shrunk media would
+                // shrink them twice. Key presence is tested because the getters fall back to the media box.
                 PDRectangle box = scaled(page.getMediaBox(), zoom);
+                PDRectangle trim = page.getCOSObject().containsKey(COSName.TRIM_BOX)
+                        ? scaled(page.getTrimBox(), zoom) : null;
+                PDRectangle bleed = page.getCOSObject().containsKey(COSName.BLEED_BOX)
+                        ? scaled(page.getBleedBox(), zoom) : null;
                 page.setMediaBox(box);
                 page.setCropBox(box);
+                if (trim != null) {
+                    page.setTrimBox(trim);
+                }
+                if (bleed != null) {
+                    page.setBleedBox(bleed);
+                }
                 for (PDAnnotation a : page.getAnnotations()) {
                     a.setRectangle(scaled(a.getRectangle(), zoom));
                     if (a instanceof PDAnnotationWidget) {

@@ -144,6 +144,12 @@ public final class PdfOutput implements Closeable {
         checkWritable();
         PageSize size = new PageSize(width, height);
         PDPage page = new PDPage(new PDRectangle(size.width(), size.height()));
+        // Print preflight (PitStop / Acrobat PDF/X profiles) checks the page boxes explicitly; a MediaBox alone
+        // reads as missing CropBox/TrimBox/BleedBox even though viewers fall back to it. We draw and clip to the
+        // media, so all four boxes start out equal to it, as separate rectangles a later scale can move apart.
+        page.setCropBox(new PDRectangle(size.width(), size.height()));
+        page.setTrimBox(new PDRectangle(size.width(), size.height()));
+        page.setBleedBox(new PDRectangle(size.width(), size.height()));
         document.addPage(page);
         PdfCanvas canvas = new PdfCanvas(this, page, document.getNumberOfPages() - 1);
         open.add(canvas);
