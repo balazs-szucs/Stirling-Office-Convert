@@ -67,7 +67,7 @@ final class FlattenRenderer extends GuardedRenderer {
         private final Set<COSStream> masks = Collections.newSetFromMap(new IdentityHashMap<>());
 
         Drawer(PageDrawerParameters parameters) throws IOException {
-            super(parameters, "flattening transparency");
+            super(parameters, "flattening transparency", document);
         }
 
         @Override

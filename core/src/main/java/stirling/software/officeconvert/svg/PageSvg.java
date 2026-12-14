@@ -1748,7 +1748,8 @@ final class PageSvg extends PDFGraphicsStreamEngine {
             if (++n > 10_000) {
                 break;
             }
-            if (a instanceof PDAnnotationPopup || a.isHidden() || a.isNoView() || a.isInvisible()) {
+            if (a instanceof PDAnnotationPopup || a.isHidden() || a.isNoView() || a.isInvisible()
+                    || hidden.hidden(a)) {
                 continue;
             }
             try {

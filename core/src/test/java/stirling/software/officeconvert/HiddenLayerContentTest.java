@@ -1,13 +1,18 @@
 package stirling.software.officeconvert;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -26,7 +31,16 @@ import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.graphics.optionalcontent.PDOptionalContentGroup;
 import org.apache.pdfbox.pdmodel.graphics.optionalcontent.PDOptionalContentProperties;
+import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
+import org.apache.pdfbox.rendering.ImageType;
 import org.junit.jupiter.api.Test;
+
+import stirling.software.officeconvert.extract.GuardedRenderer;
+import stirling.software.officeconvert.extract.PageData;
+import stirling.software.officeconvert.extract.PageReader;
+import stirling.software.officeconvert.extract.PdfFiles;
+import stirling.software.officeconvert.html.FixedHtml;
 
 class HiddenLayerContentTest {
 
@@ -203,6 +217,152 @@ class HiddenLayerContentTest {
             assertTrue(text.contains(SHOWN), text);
             assertFalse(text.contains("Secret"), text);
         }
+    }
+
+    @Test
+    void aViewStateOnDoesNotBringBackALayerThatIsOff() throws IOException {
+        try (PDDocument doc = layered(false, "ON")) {
+            doc.getPage(0).setContents(stream(doc, "BT /F1 12 Tf 72 700 Td (" + SHOWN + ") Tj ET "
+                    + "/OC /L1 BDC BT /F1 12 Tf 72 650 Td (" + HIDDEN + ") Tj ET EMC"));
+            String text = text(doc);
+            assertTrue(text.contains(SHOWN), text);
+            assertFalse(text.contains("Secret"), text);
+        }
+    }
+
+    @Test
+    void aViewStateOffWithoutAnAutoSettingStaysVisibleInTextAndInThePicture() throws IOException {
+        try (PDDocument doc = layered(true, null)) {
+            usage(doc, "OFF", null);
+            doc.getPage(0).setContents(stream(doc, "BT /F1 12 Tf 72 700 Td (" + SHOWN + ") Tj ET "
+                    + "/OC /L1 BDC 1 0 0 rg 60 610 100 30 re f 0 g BT /F1 12 Tf 72 660 Td (" + HIDDEN
+                    + ") Tj ET EMC 0 0.6 0 rg 300 610 100 30 re f"));
+            String text = text(doc);
+            assertTrue(text.contains(SHOWN), text);
+            assertTrue(text.contains(HIDDEN), text);
+            BufferedImage img = new GuardedRenderer(doc, "a test").draw(0, 1f, ImageType.RGB);
+            assertEquals(0xff0000, img.getRGB(110, 792 - 625) & 0xffffff, "the layer rectangle is painted");
+            assertEquals(0x009900, img.getRGB(350, 792 - 625) & 0xffffff, "the visible rectangle is painted");
+        }
+    }
+
+    @Test
+    void aPrintIntentConfigUsesThePrintState() throws IOException {
+        assertFalse(printStateText("Print").contains("Secret"));
+        assertTrue(printStateText("View").contains(HIDDEN));
+    }
+
+    private static String printStateText(String intent) throws IOException {
+        try (PDDocument doc = layered(true, "ON")) {
+            usage(doc, "ON", "OFF");
+            doc.getDocumentCatalog().getOCProperties().getCOSObject().getCOSDictionary(COSName.D)
+                    .setName(COSName.getPDFName("Intent"), intent);
+            doc.getPage(0).setContents(stream(doc, "BT /F1 12 Tf 72 700 Td (" + SHOWN + ") Tj ET "
+                    + "/OC /L1 BDC BT /F1 12 Tf 72 650 Td (" + HIDDEN + ") Tj ET EMC"));
+            return text(doc);
+        }
+    }
+
+    @Test
+    void aLinkInALayerThatIsOffStaysOutOfTheLinkList() throws IOException {
+        try (PDDocument doc = layered(false, null)) {
+            doc.getPage(0).setContents(stream(doc, "BT /F1 12 Tf 72 700 Td (" + SHOWN + ") Tj ET"));
+            PDAnnotationLink hiddenLink = link("https://hidden.example/x", 72, 690);
+            hiddenLink.getCOSObject().setItem(COSName.OC, group(doc).getCOSObject());
+            doc.getPage(0).getAnnotations().add(hiddenLink);
+            doc.getPage(0).getAnnotations().add(link("https://visible.example/x", 300, 690));
+            List<PageData> pages = new java.util.ArrayList<>();
+            new PageReader(doc).read(0, 0, true, pages::add);
+            List<String> uris = pages.get(0).links().stream().map(PageData.Link::uri).toList();
+            assertEquals(List.of("https://visible.example/x"), uris);
+        }
+    }
+
+    private static PDAnnotationLink link(String uri, float x, float y) {
+        PDAnnotationLink link = new PDAnnotationLink();
+        link.setRectangle(new PDRectangle(x, y, x + 100, y + 20));
+        PDActionURI action = new PDActionURI();
+        action.setURI(uri);
+        link.setAction(action);
+        return link;
+    }
+
+    @Test
+    void synthHiddenLayerIntentConversionHonoursEveryPath() throws Exception {
+        Path dir = Files.createTempDirectory("fd94");
+        Path input = dir.resolve("input.pdf");
+        try (OutputStream out = Files.newOutputStream(input);
+                var in = HiddenLayerContentTest.class.getResourceAsStream(
+                        "/synth/hidden-layer-intent/input.pdf")) {
+            in.transferTo(out);
+        }
+        String expected;
+        try (var in = HiddenLayerContentTest.class.getResourceAsStream(
+                "/synth/hidden-layer-intent/output.txt")) {
+            expected = new String(in.readAllBytes(), StandardCharsets.UTF_8).strip();
+        }
+        assertEquals(expected, textOf(input).strip());
+        String svg = svgOf(input);
+        assertFalse(svg.contains("Hidden marked"), svg);
+        assertFalse(svg.contains("hidden.example"), svg);
+        assertFalse(svg.contains("#ff0000"), svg);
+        assertTrue(svg.contains("visible.example"), svg);
+        assertTrue(svg.contains("#0000ff"), svg);
+        Path html = dir.resolve("page.html");
+        PdfToHtml.convertFixed(input, html, FixedHtml.Options.defaults());
+        String fixed = Files.readString(html, StandardCharsets.UTF_8);
+        assertFalse(fixed.contains("Hidden marked"), fixed);
+        assertFalse(fixed.contains("hidden.example"), fixed);
+        assertTrue(fixed.contains("Visible words stay in the output"), fixed);
+        assertTrue(fixed.contains("visible.example"), fixed);
+        String docxAll;
+        try (PDDocument doc = PdfFiles.open(input, null)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            PdfToDocx.convert(doc, out, PdfToDocx.Options.defaults());
+            docxAll = zipAll(out.toByteArray());
+        }
+        assertFalse(docxAll.contains("Hidden marked"), docxAll);
+        assertFalse(docxAll.contains("hidden.example"), docxAll);
+        assertTrue(docxAll.contains("Visible words"), docxAll);
+    }
+
+    private static String textOf(Path pdf) throws IOException {
+        try (PDDocument doc = PdfFiles.open(pdf, null)) {
+            return text(doc);
+        }
+    }
+
+    private static String svgOf(Path pdf) throws IOException {
+        Path svg = Files.createTempFile("fd94", ".svg");
+        PdfToSvg.convert(pdf, svg, PdfToSvg.Options.defaults());
+        String text = Files.readString(svg, StandardCharsets.UTF_8);
+        Files.deleteIfExists(svg);
+        return text;
+    }
+
+    private static String zipAll(byte[] zip) throws IOException {
+        StringBuilder all = new StringBuilder();
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip))) {
+            for (ZipEntry e; (e = in.getNextEntry()) != null;) {
+                all.append(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        return all.toString();
+    }
+
+    private static void usage(PDDocument doc, String view, String print) {
+        COSDictionary usage = new COSDictionary();
+        if (view != null) {
+            COSDictionary viewDict = new COSDictionary();
+            viewDict.setName(COSName.getPDFName("ViewState"), view);
+            usage.setItem(COSName.getPDFName("View"), viewDict);
+        }
+        if (print != null) {
+            COSDictionary printDict = new COSDictionary();
+            printDict.setName(COSName.getPDFName("PrintState"), print);
+            usage.setItem(COSName.getPDFName("Print"), printDict);
+        }
+        group(doc).getCOSObject().setItem(COSName.getPDFName("Usage"), usage);
     }
 
     @Test

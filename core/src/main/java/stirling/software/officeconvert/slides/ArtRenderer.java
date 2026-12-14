@@ -50,6 +50,7 @@ final class ArtRenderer extends PDFRenderer {
         super(document);
         setSubsamplingAllowed(true);
         hidden = HiddenContent.of(document);
+        setDefaultDestination(hidden.destination());
     }
 
     BufferedImage render(PDPage page, int pageIndex, AffineTransform toDisplay, Box box, float scale, IntPredicate keep,
@@ -122,7 +123,7 @@ final class ArtRenderer extends PDFRenderer {
         private int nested;
 
         Drawer(PageDrawerParameters parameters) throws IOException {
-            super(parameters, "drawing slide art", tokens);
+            super(parameters, "drawing slide art", tokens, document);
         }
 
         @Override

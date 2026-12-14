@@ -1,0 +1,114 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [4 0 R 5 0 R 6 0 R 7 0 R] /D << /OFF [4 0 R] /ON [5 0 R 6 0 R 7 0 R] /Order [4 0 R 5 0 R 6 0 R 7 0 R] >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [20 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /OCG /Name (Hidden) >>
+endobj
+5 0 obj
+<< /Type /OCG /Name (Shown) >>
+endobj
+6 0 obj
+<< /Type /OCG /Name (ViewOff) /Usage << /View << /ViewState /OFF >> >> >>
+endobj
+7 0 obj
+<< /Type /OCG /Name (PrintOff) /Usage << /Print << /PrintState /OFF >> >> >>
+endobj
+8 0 obj
+<< /Length 49 /Type /XObject /Subtype /Form /BBox [0 0 612 792] /OC 4 0 R /Resources << /Font << /F1 3 0 R >> >>>>
+stream
+BT /F1 16 Tf 72 600 Td (Hidden form words) Tj ET
+
+endstream
+endobj
+9 0 obj
+<< /Length 24 /Type /XObject /Subtype /Form /BBox [0 0 100 50]>>
+stream
+1 0 0 rg 0 0 100 50 re f
+endstream
+endobj
+10 0 obj
+<< /Length 24 /Type /XObject /Subtype /Form /BBox [0 0 100 50]>>
+stream
+0 0 1 rg 0 0 100 50 re f
+endstream
+endobj
+20 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 21 0 R /Resources << /Font << /F1 3 0 R >> /XObject << /FmHid 8 0 R >> /Properties << /L1 4 0 R /L2 5 0 R /L3 6 0 R /L4 7 0 R >> >> /Annots [30 0 R 31 0 R 32 0 R 33 0 R] >>
+endobj
+21 0 obj
+<< /Length 296 >>
+stream
+BT /F1 16 Tf 72 740 Td (Visible words stay in the output) Tj ET
+/OC /L1 BDC
+BT /F1 16 Tf 72 700 Td (Hidden marked words) Tj ET
+EMC
+/OC /L3 BDC
+BT /F1 16 Tf 72 660 Td (View off words stay hidden) Tj ET
+EMC
+/OC /L4 BDC
+BT /F1 16 Tf 72 620 Td (Print off words stay visible here) Tj ET
+EMC
+/FmHid Do
+
+endstream
+endobj
+30 0 obj
+<< /Type /Annot /Subtype /Square /Rect [72 300 172 350] /C [1 0 0] /OC 4 0 R /AP << /N 9 0 R >> >>
+endobj
+31 0 obj
+<< /Type /Annot /Subtype /Square /Rect [430 300 530 350] /C [0 0 1] /AP << /N 10 0 R >> >>
+endobj
+32 0 obj
+<< /Type /Annot /Subtype /Link /Rect [72 250 300 270] /OC 4 0 R /A << /S /URI /URI (https://hidden.example/trio) >> >>
+endobj
+33 0 obj
+<< /Type /Annot /Subtype /Link /Rect [430 250 600 270] /A << /S /URI /URI (https://visible.example/trio) >> >>
+endobj
+xref
+0 34
+0000000000 65535 f 
+0000000009 00000 n 
+0000000189 00000 n 
+0000000247 00000 n 
+0000000344 00000 n 
+0000000391 00000 n 
+0000000437 00000 n 
+0000000526 00000 n 
+0000000618 00000 n 
+0000000815 00000 n 
+0000000937 00000 n 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000001060 00000 n 
+0000001312 00000 n 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000001660 00000 n 
+0000001775 00000 n 
+0000001882 00000 n 
+0000002017 00000 n 
+trailer
+<< /Size 34 /Root 1 0 R >>
+startxref
+2144
+%%EOF

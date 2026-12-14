@@ -26,6 +26,7 @@ import stirling.software.officeconvert.extract.SkewedText;
 import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.extract.GuardedRenderer;
+import stirling.software.officeconvert.extract.HiddenContent;
 import stirling.software.officeconvert.extract.PageTokens;
 import stirling.software.officeconvert.extract.RgbGroup;
 
@@ -50,6 +51,7 @@ final class FigureRenderer extends PDFRenderer {
         super(document);
         this.text = text && !paper;
         this.paper = paper;
+        setDefaultDestination(HiddenContent.of(document).destination());
     }
 
     private boolean slanted;
@@ -67,7 +69,7 @@ final class FigureRenderer extends PDFRenderer {
     @Override
     protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
         Rectangle2D target = span;
-        return new GuardedRenderer.Drawer(parameters, "rendering a figure", tokens) {
+        return new GuardedRenderer.Drawer(parameters, "rendering a figure", tokens, document) {
             private boolean painting;
             private int masks;
 

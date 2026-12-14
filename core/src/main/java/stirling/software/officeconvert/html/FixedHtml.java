@@ -24,17 +24,20 @@ import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 
+import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingColor;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingColorN;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingColorSpace;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingDeviceCMYKColor;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingDeviceGrayColor;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingDeviceRGBColor;
+import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
+import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.action.PDAction;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
@@ -50,6 +53,7 @@ import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.build.RgbPixels;
 import stirling.software.officeconvert.extract.GuardedRenderer;
+import stirling.software.officeconvert.extract.HiddenContent;
 import stirling.software.officeconvert.extract.PdfColours;
 import stirling.software.officeconvert.memory.Admission;
 import stirling.software.officeconvert.sink.KeepOpen;
@@ -226,7 +230,7 @@ public final class FixedHtml {
             span(text, s, live, live && s.rgb() >= 0 ? fonts.family(s.pdFont(), faces) : null);
         }
         text.append("</svg>\n");
-        links(text, page, box, rotation, width, height);
+        links(text, page, box, rotation, width, height, HiddenContent.of(doc));
         StringBuilder sb = new StringBuilder(512);
         String size = "s" + Math.round(width * 10) + "x" + Math.round(height * 10);
         if (sizes.add(size)) {
@@ -356,11 +360,12 @@ public final class FixedHtml {
         return true;
     }
 
-    private record Look(int rgb, boolean invisible) {}
+    private record Look(int rgb, boolean invisible, boolean layerHidden) {}
 
     private static List<Span> spans(PDDocument doc, int index, int rotation) throws IOException {
         List<Span> spans = new ArrayList<>();
         Map<TextPosition, Look> looks = new IdentityHashMap<>();
+        HiddenContent layerHidden = HiddenContent.of(doc);
         PDFTextStripper stripper = new PDFTextStripper() {
             {
                 addOperator(new SetNonStrokingColorSpace(this));
@@ -369,6 +374,25 @@ public final class FixedHtml {
                 addOperator(new SetNonStrokingDeviceGrayColor(this));
                 addOperator(new SetNonStrokingDeviceRGBColor(this));
                 addOperator(new SetNonStrokingDeviceCMYKColor(this));
+            }
+
+            @Override
+            protected void processOperator(Operator operator, List<COSBase> operands) throws IOException {
+                layerHidden.painted(operator, operands, getResources());
+                super.processOperator(operator, operands);
+            }
+
+            @Override
+            public void showForm(PDFormXObject form) throws IOException {
+                if (layerHidden.hidden(form)) {
+                    return;
+                }
+                int saved = layerHidden.depth();
+                try {
+                    super.showForm(form);
+                } finally {
+                    layerHidden.restore(saved);
+                }
             }
 
             @Override
@@ -384,7 +408,7 @@ public final class FixedHtml {
                 } catch (IOException | RuntimeException ignored) {
                     rgb = 0;
                 }
-                looks.put(text, new Look(rgb, invisible));
+                looks.put(text, new Look(rgb, invisible, layerHidden.active()));
                 super.processTextPosition(text);
             }
 
@@ -403,13 +427,16 @@ public final class FixedHtml {
                 }
             }
 
-            private boolean hidden(TextPosition position) {
+            private int hidden(TextPosition position) {
                 Look look = looks.get(position);
-                return look != null && look.invisible();
+                if (look != null && look.layerHidden()) {
+                    return 1;
+                }
+                return look != null && look.invisible() ? 2 : 0;
             }
 
             private void add(String text, List<TextPosition> positions) {
-                if (text.isBlank()) {
+                if (text.isBlank() || hidden(positions.get(0)) == 1) {
                     return;
                 }
                 TextPosition first = positions.get(0);
@@ -420,7 +447,7 @@ public final class FixedHtml {
                     size = fontSize;
                 }
                 float width = end.getXDirAdj() + end.getWidthDirAdj() - first.getXDirAdj();
-                Look look = looks.getOrDefault(first, new Look(0, false));
+                Look look = looks.getOrDefault(first, new Look(0, false, false));
                 String font = first.getFont() == null ? "" : fontName(first.getFont());
                 String lower = font.toLowerCase(Locale.ROOT);
                 boolean bold = lower.contains("bold") || lower.contains("black") || lower.contains("heavy")
@@ -527,10 +554,10 @@ public final class FixedHtml {
         return t.contains(".") ? t.replaceAll("0+$", "").replaceAll("\\.$", "") : t;
     }
 
-    private static void links(StringBuilder sb, PDPage page, PDRectangle box, int rotation, float width, float height)
-            throws IOException {
+    private static void links(StringBuilder sb, PDPage page, PDRectangle box, int rotation, float width,
+            float height, HiddenContent layers) throws IOException {
         for (PDAnnotation a : page.getAnnotations()) {
-            if (!(a instanceof PDAnnotationLink link)) {
+            if (!(a instanceof PDAnnotationLink link) || layers.hidden(a)) {
                 continue;
             }
             PDAction action = link.getAction();
@@ -594,7 +621,7 @@ public final class FixedHtml {
 
         @Override
         protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
-            return new GuardedRenderer.Drawer(parameters, PASS) {
+            return new GuardedRenderer.Drawer(parameters, PASS, document) {
                 @Override
                 protected void showFontGlyph(Matrix matrix, PDFont font, int code, Vector displacement)
                         throws IOException {

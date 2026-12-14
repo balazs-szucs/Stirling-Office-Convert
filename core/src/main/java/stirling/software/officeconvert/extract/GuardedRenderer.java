@@ -21,6 +21,7 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
+import org.apache.pdfbox.pdmodel.graphics.PDXObject;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
@@ -29,9 +30,10 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.rendering.ImageType;
-import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.rendering.PageDrawer;
 import org.apache.pdfbox.rendering.PageDrawerParameters;
+import org.apache.pdfbox.rendering.PDFRenderer;
+import org.apache.pdfbox.rendering.RenderDestination;
 import org.apache.pdfbox.util.Matrix;
 import org.apache.pdfbox.util.Vector;
 
@@ -44,11 +46,24 @@ public class GuardedRenderer extends PDFRenderer {
     public static final int MAX_TYPE3_DEPTH = 8;
 
     private final String pass;
+    private final RenderDestination destination;
 
     public GuardedRenderer(PDDocument document, String pass) throws IOException {
         super(document);
         FontGuard.check(document);
         this.pass = pass;
+        this.destination = HiddenContent.of(document).destination();
+    }
+
+    @Override
+    public BufferedImage renderImage(int pageIndex, float scale, ImageType imageType) throws IOException {
+        return renderImage(pageIndex, scale, imageType, destination);
+    }
+
+    @Override
+    public void renderPageToGraphics(int pageIndex, Graphics2D graphics, float scaleX, float scaleY)
+            throws IOException {
+        renderPageToGraphics(pageIndex, graphics, scaleX, scaleY, destination);
     }
 
     public BufferedImage draw(int page, float scale, ImageType type) throws IOException {
@@ -65,7 +80,7 @@ public class GuardedRenderer extends PDFRenderer {
 
     @Override
     protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
-        return new Drawer(parameters, pass);
+        return new Drawer(parameters, pass, document);
     }
 
     public static class Drawer extends PageDrawer {
@@ -76,7 +91,13 @@ public class GuardedRenderer extends PDFRenderer {
 
         private static final Set<String> PAINTS = Set.of("sh", "f", "F", "f*", "B", "B*", "b", "b*", "S", "s");
 
+        private static final Set<String> TEXT = Set.of("Tj", "TJ", "'", "\"");
+
+        private static final Set<String> MARKED = Set.of("BDC", "BMC", "EMC");
+
         private final OperatorBudget budget;
+        private final HiddenContent hidden;
+        private final boolean ocAware;
         private int annotations;
         private int type3;
         private int patterns;
@@ -86,26 +107,38 @@ public class GuardedRenderer extends PDFRenderer {
         private Object[] replay;
 
         public Drawer(PageDrawerParameters parameters, String pass) throws IOException {
-            this(parameters, pass, OperatorBudget.MAX_FORMS, null);
+            this(parameters, pass, OperatorBudget.MAX_FORMS, null, null);
+        }
+
+        public Drawer(PageDrawerParameters parameters, String pass, PDDocument document) throws IOException {
+            this(parameters, pass, OperatorBudget.MAX_FORMS, null, document);
         }
 
         public Drawer(PageDrawerParameters parameters, String pass, PageTokens pageTokens) throws IOException {
-            this(parameters, pass, OperatorBudget.MAX_FORMS, pageTokens);
+            this(parameters, pass, OperatorBudget.MAX_FORMS, pageTokens, null);
+        }
+
+        public Drawer(PageDrawerParameters parameters, String pass, PageTokens pageTokens, PDDocument document)
+                throws IOException {
+            this(parameters, pass, OperatorBudget.MAX_FORMS, pageTokens, document);
         }
 
         Drawer(PageDrawerParameters parameters, String pass, int maxForms) throws IOException {
-            this(parameters, pass, maxForms, null);
+            this(parameters, pass, maxForms, null, null);
         }
 
-        private Drawer(PageDrawerParameters parameters, String pass, int maxForms, PageTokens pageTokens)
-                throws IOException {
+        private Drawer(PageDrawerParameters parameters, String pass, int maxForms, PageTokens pageTokens,
+                PDDocument document) throws IOException {
             super(parameters);
             budget = new OperatorBudget(pass, maxForms);
             this.pageTokens = pageTokens;
+            hidden = HiddenContent.of(document);
+            ocAware = document != null;
         }
 
         @Override
         public void processPage(PDPage page) throws IOException {
+            hidden.reset();
             Object[] tokens = null;
             if (pageTokens != null && page.hasContents()) {
                 try {
@@ -174,16 +207,23 @@ public class GuardedRenderer extends PDFRenderer {
                 replayPage();
                 return;
             }
+            Operator painted = hidden.painted(operator, operands, getResources());
+            if (painted == null || hidden.active() && TEXT.contains(operator.getName())) {
+                return;
+            }
             if (!budget.run(operator)) {
                 left = true;
                 return;
             }
-            if (!PAINTS.contains(operator.getName())) {
+            if (ocAware && MARKED.contains(operator.getName())) {
+                return;
+            }
+            if (!PAINTS.contains(operator.getName()) && painted == operator) {
                 super.processOperator(operator, operands);
                 return;
             }
             try {
-                super.processOperator(operator, operands);
+                super.processOperator(painted, painted == operator ? operands : List.of());
             } catch (RuntimeException e) {
                 getLinePath().reset();
                 left = true;
@@ -192,24 +232,53 @@ public class GuardedRenderer extends PDFRenderer {
 
         @Override
         public void showForm(PDFormXObject form) throws IOException {
-            if (budget.form()) {
-                super.showForm(form);
-            } else {
+            if (hidden.hidden(form)) {
+                return;
+            }
+            if (!budget.form()) {
                 left = true;
+                return;
+            }
+            int saved = hidden.depth();
+            try {
+                super.showForm(form);
+            } finally {
+                hidden.restore(saved);
             }
         }
 
         @Override
         public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
-            if (budget.form()) {
-                super.showTransparencyGroup(form);
-            } else {
+            if (hidden.hidden(form)) {
+                return;
+            }
+            if (!budget.form()) {
                 left = true;
+                return;
+            }
+            int saved = hidden.depth();
+            try {
+                super.showTransparencyGroup(form);
+            } finally {
+                hidden.restore(saved);
+            }
+        }
+
+        @Override
+        protected void processSoftMask(PDTransparencyGroup group) throws IOException {
+            int saved = hidden.depth();
+            try {
+                super.processSoftMask(group);
+            } finally {
+                hidden.restore(saved);
             }
         }
 
         @Override
         public void drawImage(PDImage pdImage) throws IOException {
+            if (pdImage instanceof PDXObject x && hidden.hidden(x)) {
+                return;
+            }
             if (pdImage instanceof PDImageXObject x && !StrictFilters.decodable(x.getCOSObject())) {
                 return;
             }
@@ -223,10 +292,18 @@ public class GuardedRenderer extends PDFRenderer {
 
         @Override
         public void showAnnotation(PDAnnotation annotation) throws IOException {
-            if (++annotations <= MAX_ANNOTATIONS) {
-                super.showAnnotation(annotation);
-            } else {
+            if (hidden.hidden(annotation)) {
+                return;
+            }
+            if (++annotations > MAX_ANNOTATIONS) {
                 left = true;
+                return;
+            }
+            int saved = hidden.depth();
+            try {
+                super.showAnnotation(annotation);
+            } finally {
+                hidden.restore(saved);
             }
         }
 
@@ -279,9 +356,11 @@ public class GuardedRenderer extends PDFRenderer {
                 return;
             }
             type3++;
+            int saved = hidden.depth();
             try {
                 super.showType3Glyph(textRenderingMatrix, font, code, displacement);
             } finally {
+                hidden.restore(saved);
                 type3--;
             }
         }

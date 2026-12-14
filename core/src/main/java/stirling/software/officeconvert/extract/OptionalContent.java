@@ -1,7 +1,8 @@
 package stirling.software.officeconvert.extract;
 
+import java.util.Collections;
 import java.util.IdentityHashMap;
-import java.util.Map;
+import java.util.Set;
 
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
@@ -11,6 +12,7 @@ import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.graphics.optionalcontent.PDOptionalContentGroup;
 import org.apache.pdfbox.pdmodel.graphics.optionalcontent.PDOptionalContentProperties;
+import org.apache.pdfbox.rendering.RenderDestination;
 
 final class OptionalContent {
 
@@ -22,23 +24,106 @@ final class OptionalContent {
     private static final COSName AND = COSName.getPDFName("And");
     private static final COSName OR = COSName.getPDFName("Or");
     private static final COSName NOT = COSName.getPDFName("Not");
+    private static final COSName INTENT = COSName.getPDFName("Intent");
+    private static final COSName USAGE = COSName.getPDFName("Usage");
+    private static final COSName VIEW = COSName.getPDFName("View");
+    private static final COSName PRINT = COSName.getPDFName("Print");
+    private static final COSName VIEW_STATE = COSName.getPDFName("ViewState");
+    private static final COSName PRINT_STATE = COSName.getPDFName("PrintState");
     private static final COSName AS = COSName.getPDFName("AS");
     private static final COSName EVENT = COSName.getPDFName("Event");
     private static final COSName CATEGORY = COSName.getPDFName("Category");
-    private static final COSName USAGE = COSName.getPDFName("Usage");
-    private static final COSName VIEW = COSName.getPDFName("View");
-    private static final COSName VIEW_STATE = COSName.getPDFName("ViewState");
     private static final COSName OFF = COSName.getPDFName("OFF");
     private static final int MAX_GROUPS = 256;
     private static final int MAX_DEPTH = 16;
     private static final int MAX_OPERANDS = 4096;
 
     private final PDOptionalContentProperties properties;
-    private final Map<COSDictionary, Boolean> viewStates;
+    private final boolean printIntent;
+    private final Set<COSDictionary> asViewGroups;
 
     private OptionalContent(PDOptionalContentProperties properties) {
         this.properties = properties;
-        this.viewStates = properties == null ? Map.of() : viewStates(properties);
+        this.printIntent = printIntent(properties);
+        this.asViewGroups = properties == null ? Set.of() : asViewGroups(properties);
+    }
+
+    // Groups a View auto-setting lists: only these groups take their Usage
+    // ViewState into account (the gate the default config on main applies).
+    private static Set<COSDictionary> asViewGroups(PDOptionalContentProperties properties) {
+        Set<COSDictionary> groups = Collections.newSetFromMap(new IdentityHashMap<>());
+        try {
+            if (!(resolve(properties.getCOSObject().getDictionaryObject(COSName.D))
+                            instanceof COSDictionary config)
+                    || !(resolve(config.getDictionaryObject(AS)) instanceof COSArray auto)) {
+                return groups;
+            }
+            for (int i = 0; i < Math.min(auto.size(), MAX_GROUPS); i++) {
+                if (resolve(auto.get(i)) instanceof COSDictionary entry && VIEW.equals(entry.getCOSName(EVENT))
+                        && names(entry.getDictionaryObject(CATEGORY), VIEW)
+                        && resolve(entry.getDictionaryObject(COSName.OCGS)) instanceof COSArray listed) {
+                    for (int g = 0; g < Math.min(listed.size(), MAX_GROUPS); g++) {
+                        if (resolve(listed.get(g)) instanceof COSDictionary group
+                                && resolve(group.getDictionaryObject(USAGE)) instanceof COSDictionary usage
+                                && resolve(usage.getDictionaryObject(VIEW)) instanceof COSDictionary view
+                                && view.getCOSName(VIEW_STATE) != null) {
+                            groups.add(group);
+                        }
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            groups.clear();
+        }
+        return groups;
+    }
+
+    private static boolean names(COSBase value, COSName wanted) {
+        COSBase v = resolve(value);
+        if (v instanceof COSName name) {
+            return wanted.equals(name);
+        }
+        if (v instanceof COSArray list) {
+            for (int i = 0; i < Math.min(list.size(), MAX_GROUPS); i++) {
+                if (wanted.equals(resolve(list.get(i)))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    RenderDestination destination() {
+        return printIntent ? RenderDestination.PRINT : RenderDestination.VIEW;
+    }
+
+    private static boolean printIntent(PDOptionalContentProperties properties) {
+        try {
+            if (properties == null
+                    || !(resolve(properties.getCOSObject().getDictionaryObject(COSName.D))
+                            instanceof COSDictionary config)) {
+                return false;
+            }
+            COSBase intent = resolve(config.getDictionaryObject(INTENT));
+            if (intent instanceof COSName name) {
+                return PRINT.equals(name);
+            }
+            if (intent instanceof COSArray names) {
+                boolean print = false;
+                boolean view = false;
+                for (int i = 0; i < Math.min(names.size(), MAX_GROUPS); i++) {
+                    COSBase item = resolve(names.get(i));
+                    if (item instanceof COSName name) {
+                        print |= PRINT.equals(name);
+                        view |= VIEW.equals(name);
+                    }
+                }
+                return print && !view;
+            }
+        } catch (RuntimeException e) {
+            return false;
+        }
+        return false;
     }
 
     static OptionalContent of(PDDocument document) {
@@ -135,53 +220,25 @@ final class OptionalContent {
     }
 
     private boolean off(COSDictionary group) {
-        Boolean on = viewStates.get(group);
-        if (on != null) {
-            return !on;
+        if (!properties.isGroupEnabled(new PDOptionalContentGroup(group))) {
+            return true;
         }
-        return !properties.isGroupEnabled(new PDOptionalContentGroup(group));
+        // A ViewState of OFF hides the group only when an auto-setting lists it;
+        // the print usage state is not gated this way.
+        if (!printIntent && !asViewGroups.contains(group)) {
+            return false;
+        }
+        COSName state = usageState(group);
+        return state != null && OFF.equals(state);
     }
 
-    private static Map<COSDictionary, Boolean> viewStates(PDOptionalContentProperties properties) {
-        Map<COSDictionary, Boolean> states = new IdentityHashMap<>();
-        try {
-            if (!(resolve(properties.getCOSObject().getDictionaryObject(COSName.D)) instanceof COSDictionary config)
-                    || !(resolve(config.getDictionaryObject(AS)) instanceof COSArray auto)) {
-                return states;
-            }
-            for (int i = 0; i < Math.min(auto.size(), MAX_GROUPS); i++) {
-                if (resolve(auto.get(i)) instanceof COSDictionary entry && VIEW.equals(entry.getCOSName(EVENT))
-                        && names(entry.getDictionaryObject(CATEGORY), VIEW)
-                        && resolve(entry.getDictionaryObject(COSName.OCGS)) instanceof COSArray groups) {
-                    for (int g = 0; g < Math.min(groups.size(), MAX_GROUPS); g++) {
-                        if (resolve(groups.get(g)) instanceof COSDictionary group
-                                && resolve(group.getDictionaryObject(USAGE)) instanceof COSDictionary usage
-                                && resolve(usage.getDictionaryObject(VIEW)) instanceof COSDictionary view
-                                && view.getCOSName(VIEW_STATE) != null) {
-                            states.put(group, !OFF.equals(view.getCOSName(VIEW_STATE)));
-                        }
-                    }
-                }
-            }
-        } catch (RuntimeException e) {
-            states.clear();
+    private COSName usageState(COSDictionary group) {
+        if (!(resolve(group.getDictionaryObject(USAGE)) instanceof COSDictionary usage)
+                || !(resolve(usage.getDictionaryObject(printIntent ? PRINT : VIEW))
+                        instanceof COSDictionary state)) {
+            return null;
         }
-        return states;
-    }
-
-    private static boolean names(COSBase value, COSName wanted) {
-        COSBase v = resolve(value);
-        if (v instanceof COSName name) {
-            return wanted.equals(name);
-        }
-        if (v instanceof COSArray list) {
-            for (int i = 0; i < Math.min(list.size(), MAX_GROUPS); i++) {
-                if (wanted.equals(resolve(list.get(i)))) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return state.getCOSName(printIntent ? PRINT_STATE : VIEW_STATE);
     }
 
     private static COSBase resolve(COSBase base) {

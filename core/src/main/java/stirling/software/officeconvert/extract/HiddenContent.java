@@ -11,6 +11,8 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
+import org.apache.pdfbox.rendering.RenderDestination;
 
 public final class HiddenContent {
 
@@ -52,6 +54,18 @@ public final class HiddenContent {
         return depth > 0;
     }
 
+    public int depth() {
+        return depth;
+    }
+
+    public void restore(int depth) {
+        this.depth = depth;
+    }
+
+    public RenderDestination destination() {
+        return layers.destination();
+    }
+
     void operator(String name, List<COSBase> operands, PDResources resources) {
         switch (name) {
             case OperatorName.BEGIN_MARKED_CONTENT_SEQ -> {
@@ -78,6 +92,11 @@ public final class HiddenContent {
 
     public boolean hidden(PDXObject object) {
         return object != null && layers.hidden(object.getCOSObject().getDictionaryObject(COSName.OC));
+    }
+
+    public boolean hidden(PDAnnotation annotation) {
+        return annotation != null
+                && layers.hidden(annotation.getCOSObject().getDictionaryObject(COSName.OC));
     }
 
     private static COSBase properties(COSBase operand, PDResources resources) {
