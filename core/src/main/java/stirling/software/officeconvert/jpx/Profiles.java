@@ -15,6 +15,10 @@ final class Profiles {
 
     private static final String CMYK = "/org/apache/pdfbox/resources/icc/CGATS001Compat-v2-micro.icc";
 
+    // The one static colour space kept here is the built-in CMYK profile above: it is the same
+    // constant bytes for every document, not document data. Parsed spaces for document profiles
+    // are deliberately not cached across calls (no static cross-document cache); each caller
+    // parses the bytes it was given. Per-document sharing lives in IccSpaces, keyed by document.
     private static volatile ColorSpace cmyk;
 
     private Profiles() {}
@@ -23,6 +27,10 @@ final class Profiles {
         if (data.length < 132 || data.length > 1 << 24) {
             return null;
         }
+        return parse(data);
+    }
+
+    private static ColorSpace parse(byte[] data) {
         try {
             ICC_Profile profile = ICC_Profile.getInstance(data);
             ColorSpace cs = new ICC_ColorSpace(profile);

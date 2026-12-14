@@ -62,6 +62,7 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.util.Matrix;
 
 import stirling.software.officeconvert.extract.BrotliBudget;
+import stirling.software.officeconvert.extract.IccSpaces;
 import stirling.software.officeconvert.extract.ImageBudget;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.jpx.JpxDecoder;
@@ -109,6 +110,8 @@ final class Downsample {
 
     private final boolean gray;
 
+    private final PDDocument doc;
+
     private final Fresh fresh;
 
     private final BrotliBudget budget;
@@ -123,16 +126,17 @@ final class Downsample {
 
     private int colourKeyed;
 
-    private Downsample(PdfOptimizer.Images settings, boolean gray, Fresh fresh, BrotliBudget budget) {
+    private Downsample(PdfOptimizer.Images settings, boolean gray, PDDocument doc, Fresh fresh, BrotliBudget budget) {
         this.settings = settings;
         this.gray = gray;
+        this.doc = doc;
         this.fresh = fresh;
         this.budget = budget;
     }
 
     static Applied apply(PDDocument doc, PdfOptimizer.Images settings, boolean gray, Set<COSStream> more,
             Fresh fresh) throws IOException {
-        Downsample run = new Downsample(settings, gray, fresh, BrotliBudget.of(doc));
+        Downsample run = new Downsample(settings, gray, doc, fresh, BrotliBudget.of(doc));
         Map<COSObjectKey, Double> needed = new LinkedHashMap<>();
         Map<COSObjectKey, COSStream> streams = new HashMap<>();
         if (settings != null) {
@@ -280,7 +284,9 @@ final class Downsample {
         try (OutputStream out = plain.createRawOutputStream()) {
             out.write(data);
         }
-        return new PDImageXObject(new PDStream(plain), null);
+        PDImageXObject image = new PDImageXObject(new PDStream(plain), IccSpaces.resources(doc));
+        IccSpaces.prepare(doc, plain.getDictionaryObject(COSName.COLORSPACE));
+        return image;
     }
 
     private record Encoded(byte[] data, COSName filter, COSDictionary parms, int bitsPerComponent, int width,
@@ -289,7 +295,8 @@ final class Downsample {
     private enum Output { GRAY, RGB, SRGB_PALETTE, SOURCE }
 
     private boolean rewrite(COSStream stream, double inchesPerPixel) throws IOException {
-        PDImageXObject image = new PDImageXObject(new PDStream(stream), null);
+        PDImageXObject image = new PDImageXObject(new PDStream(stream), IccSpaces.resources(doc));
+        IccSpaces.prepare(doc, stream.getDictionaryObject(COSName.COLORSPACE));
         if (image.isStencil()) {
             return false;
         }
@@ -533,7 +540,8 @@ final class Downsample {
             stream.setItem(COSName.SMASK, done);
             return;
         }
-        PDImageXObject maskImage = new PDImageXObject(new PDStream(mask), null);
+        PDImageXObject maskImage = new PDImageXObject(new PDStream(mask), IccSpaces.resources(doc));
+        IccSpaces.prepare(doc, mask.getDictionaryObject(COSName.COLORSPACE));
         if (maskImage.getWidth() <= width || maskImage.getHeight() <= height
                 || (long) maskImage.getWidth() * maskImage.getHeight() * 4 > Recoder.MAX_DECODED_BYTES) {
             return;

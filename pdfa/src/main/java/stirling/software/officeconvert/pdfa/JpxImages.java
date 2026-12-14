@@ -25,6 +25,7 @@ import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.image.JPEGFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 
+import stirling.software.officeconvert.extract.IccSpaces;
 import stirling.software.officeconvert.jpx.JpxDecoder;
 import stirling.software.officeconvert.jpx.JpxEncoder;
 import stirling.software.officeconvert.jpx.JpxImage;
@@ -119,8 +120,7 @@ final class JpxImages {
             maskPlanes = level.part() > 1 ? raw.alphaPlanes() : null;
         } else {
             BufferedImage alpha = alpha(decoded);
-            BufferedImage opaque = alpha != null ? colours(decoded)
-                    : new PDImageXObject(new PDStream(s), null).getOpaqueImage();
+            BufferedImage opaque = alpha != null ? colours(decoded) : opaque(s);
             BufferedImage img = plain(opaque);
             boolean photographic = Transparency.photographic(img);
             PDImageXObject x = photographic ? JPEGFactory.createFromImage(doc, img, 0.92f)
@@ -164,6 +164,12 @@ final class JpxImages {
             s.setItem(COSName.SMASK, mask.getCOSObject());
         }
         report.warn("Converted JPEG 2000 images, which " + level.label() + " does not allow as they were");
+    }
+
+    private BufferedImage opaque(COSStream s) throws IOException {
+        PDImageXObject image = new PDImageXObject(new PDStream(s), IccSpaces.resources(doc));
+        IccSpaces.prepare(doc, s.getDictionaryObject(COSName.COLORSPACE));
+        return image.getOpaqueImage();
     }
 
     private record Copy(byte[][] parts, int[][] sizes, int colours) {

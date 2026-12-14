@@ -560,10 +560,16 @@ public final class JpxEncoder {
         return new BufferedImage(cm, img.copyData(null), cm.isAlphaPremultiplied(), null);
     }
 
+    // No static cache: the check is a pure function of the bytes given, computed per call so no
+    // result (or profile) is ever shared across documents.
     static boolean restrictedIcc(byte[] icc) {
         if (icc.length < 20) {
             return false;
         }
+        return restricted(icc);
+    }
+
+    private static boolean restricted(byte[] icc) {
         int space = (icc[16] & 0xFF) << 24 | (icc[17] & 0xFF) << 16 | (icc[18] & 0xFF) << 8 | icc[19] & 0xFF;
         if (space != ICC_Profile.icSigGrayData && space != ICC_Profile.icSigRgbData) {
             return false;

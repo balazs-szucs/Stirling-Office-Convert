@@ -37,6 +37,7 @@ import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.PDInlineImage;
 
+import stirling.software.officeconvert.extract.IccSpaces;
 import stirling.software.officeconvert.extract.ImageBudget;
 import stirling.software.officeconvert.extract.PdfFiles;
 
@@ -714,7 +715,8 @@ final class TransferBaking {
         BufferedImage opaque;
         BufferedImage masked = null;
         try {
-            PDImageXObject img = new PDImageXObject(new PDStream(s), null);
+            PDImageXObject img = new PDImageXObject(new PDStream(s), IccSpaces.resources(doc));
+            IccSpaces.prepare(doc, s.getDictionaryObject(COSName.COLORSPACE));
             if (!ImageBudget.affordable(img)) {
                 lost = true;
                 return null;

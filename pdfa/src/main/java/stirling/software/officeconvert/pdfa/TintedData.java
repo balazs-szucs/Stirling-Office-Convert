@@ -22,6 +22,8 @@ import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
 
+import stirling.software.officeconvert.extract.IccSpaces;
+
 final class TintedData {
 
     private static final int SAMPLES_1D = 512;
@@ -30,7 +32,7 @@ final class TintedData {
 
     private TintedData() {}
 
-    static boolean image(COSStream s, Tint t) throws IOException {
+    static boolean image(PDDocument doc, COSStream s, Tint t) throws IOException {
         int w = s.getInt(COSName.WIDTH);
         int h = s.getInt(COSName.HEIGHT);
         int bpc = s.getInt(COSName.BITS_PER_COMPONENT);
@@ -41,7 +43,7 @@ final class TintedData {
         if (rawSamples(s) && (bpc == 1 || bpc == 2 || bpc == 4 || bpc == 8 || bpc == 16)) {
             out = samples(s, t, w, h, bpc);
         } else {
-            return rgb(s, w, h);
+            return rgb(doc, s, w, h);
         }
         if (out == null) {
             return false;
@@ -125,10 +127,12 @@ final class TintedData {
         return b;
     }
 
-    private static boolean rgb(COSStream s, int w, int h) throws IOException {
+    private static boolean rgb(PDDocument doc, COSStream s, int w, int h) throws IOException {
         BufferedImage im;
         try {
-            im = new PDImageXObject(new PDStream(s), null).getImage();
+            PDImageXObject image = new PDImageXObject(new PDStream(s), IccSpaces.resources(doc));
+            IccSpaces.prepare(doc, s.getDictionaryObject(COSName.COLORSPACE));
+            im = image.getImage();
         } catch (IOException | RuntimeException e) {
             return false;
         }

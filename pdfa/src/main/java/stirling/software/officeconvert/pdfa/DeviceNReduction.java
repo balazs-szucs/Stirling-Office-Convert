@@ -117,7 +117,7 @@ final class DeviceNReduction {
     private void replace(COSBase b) throws IOException {
         if (b instanceof COSStream s && COSName.IMAGE.equals(s.getCOSName(COSName.SUBTYPE))) {
             Tint t = tint(s.getDictionaryObject(COSName.COLORSPACE));
-            if (t != null && !TintedData.image(s, t)) {
+            if (t != null && !TintedData.image(doc, s, t)) {
                 lost = true;
             }
             return;
