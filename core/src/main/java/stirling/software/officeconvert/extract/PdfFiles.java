@@ -183,7 +183,11 @@ public final class PdfFiles {
         }
         if (tolerant) {
             try {
+                // Page-tree repair first: the descendant probe enumerates pages through
+                // PDDocument.getPages(), and reading that tree before it is rebuilt would
+                // cache the broken page list in the document.
                 repairPageTree(doc);
+                DescendantFontRepair.run(doc);
             } catch (RuntimeException e) {
                 doc.close();
                 throw new IOException("The PDF could not be opened: " + e.getMessage(), e);
