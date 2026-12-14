@@ -6,12 +6,15 @@ import java.awt.Shape;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.io.InterruptedIOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.apache.fontbox.FontBoxFont;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSBase;
@@ -38,6 +41,8 @@ import org.apache.pdfbox.util.Vector;
 import stirling.software.officeconvert.memory.Admission;
 
 public class GuardedRenderer extends PDFRenderer {
+
+    private static final Log LOG = LogFactory.getLog(GuardedRenderer.class);
 
     public static final int MAX_ANNOTATIONS = 10_000;
 
@@ -215,7 +220,14 @@ public class GuardedRenderer extends PDFRenderer {
             }
             PDImage fitted = ImageBudget.fitted(pdImage);
             if (fitted != null) {
-                super.drawImage(fitted);
+                try {
+                    super.drawImage(fitted);
+                } catch (InterruptedIOException e) {
+                    throw e;
+                } catch (IOException | RuntimeException e) {
+                    left = true;
+                    Warnings.leftOut(LOG, "An image could not be decoded and was left out", e);
+                }
             } else {
                 left = true;
             }

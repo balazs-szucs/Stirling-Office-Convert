@@ -72,14 +72,20 @@ final class SyntheticCodestream {
     }
 
     byte[] tile() {
+        return tile(1);
+    }
+
+    byte[] tile(int bodyBytes) {
         u16(0xFF90);
         u16(10);
         u16(0);
-        u32(15);
+        u32(14 + bodyBytes);
         u8(0);
         u8(1);
         u16(0xFF93);
-        u8(0);
+        for (int i = 0; i < bodyBytes; i++) {
+            u8(0);
+        }
         u16(0xFFD9);
         return out.toByteArray();
     }

@@ -28,6 +28,9 @@ public final class JpxDecoder {
         Rectangle region = options.region();
         for (int t = 0; t < cs.tiles.length; t++) {
             if (wanted(cs.siz, t, region)) {
+                if (!cs.tiles[t].present()) {
+                    throw new JpxException("JPEG 2000 tile " + t + " is missing");
+                }
                 decoder.decode(t);
             }
         }

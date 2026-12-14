@@ -56,15 +56,11 @@ final class Codestream {
                 throw new JpxException("Invalid JPEG 2000 tile-part header");
             }
             MarkerSet markers = new MarkerSet();
-            try {
-                HeaderParser.read(b, siz.components(), markers, false);
-            } catch (JpxException e) {
-                break;
-            }
+            HeaderParser.read(b, siz.components(), markers, false);
             int bodyStart = b.pos();
             int bodyEnd = psot == 0 ? streamEnd(data, bodyStart, end) : (int) Math.min(sot + psot, end);
             if (bodyEnd < bodyStart) {
-                break;
+                throw new JpxException("Invalid JPEG 2000 tile-part header");
             }
             byte[] chunk = ppm == null ? null : part < ppm.size() ? ppm.get(part) : new byte[0];
             tiles[index].add(markers, bodyStart, bodyEnd, chunk);

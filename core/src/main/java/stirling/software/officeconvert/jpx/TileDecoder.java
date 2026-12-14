@@ -109,12 +109,18 @@ final class TileDecoder {
         if (!ts.present()) {
             return new Parsed(comps, cod, new byte[0]);
         }
+        if (cod.mct() && comps.length >= 3 && !sameSize(comps)) {
+            throw new JpxException("JPEG 2000 colour transform needs equal component sizes");
+        }
         byte[][] holder = new byte[1][];
         int[] range = ts.body(cs.data, holder);
         PacketReader reader = new PacketReader(comps, holder[0], range[0], range[1],
                 ts.separateHeaders() ? ts.headers() : null, cod.sop(), cod.eph());
         List<Poc> pocs = tile.pocs.isEmpty() ? main.pocs : tile.pocs;
         Progression.run(comps, siz, rect, cod.layers(), cod.order(), pocs, reader);
+        if (reader.incomplete()) {
+            throw new JpxException("JPEG 2000 tile data is truncated");
+        }
         return new Parsed(comps, cod, holder[0]);
     }
 

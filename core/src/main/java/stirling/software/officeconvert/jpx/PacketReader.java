@@ -34,6 +34,8 @@ final class PacketReader implements Progression.Visitor {
 
     private int pending;
 
+    private boolean incomplete;
+
     PacketReader(TileComponent[] comps, byte[] body, int start, int end, byte[] headers, boolean sop, boolean eph) {
         this.comps = comps;
         this.body = body;
@@ -49,6 +51,10 @@ final class PacketReader implements Progression.Visitor {
 
     int position() {
         return pos;
+    }
+
+    boolean incomplete() {
+        return incomplete;
     }
 
     @Override
@@ -78,6 +84,7 @@ final class PacketReader implements Progression.Visitor {
             }
             bits.align();
         } catch (JpxException e) {
+            incomplete = true;
             for (int i = 0; i < pending; i++) {
                 if (pendingSegments[i] != null) {
                     pendingSegments[i].passes -= pendingCounts[i];
@@ -102,6 +109,7 @@ final class PacketReader implements Progression.Visitor {
             }
             pos += len;
             if (truncated) {
+                incomplete = true;
                 return false;
             }
         }

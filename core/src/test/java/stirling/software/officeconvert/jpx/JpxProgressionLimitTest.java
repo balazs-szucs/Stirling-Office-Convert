@@ -38,7 +38,7 @@ class JpxProgressionLimitTest {
     @Test
     void repeatedPositionalChangesOverManyPrecinctsFinishQuickly() {
         byte[] data = SyntheticCodestream.grey(1024, 1024).coding(Progression.LRCP, 1, 0, true)
-                .progressionChanges(3000, 0, 0, Progression.PCRL).tile();
+                .progressionChanges(3000, 0, 0, Progression.PCRL).tile(0);
         assertTimeoutPreemptively(Duration.ofSeconds(10), () -> JpxDecoder.decode(data));
     }
 }
