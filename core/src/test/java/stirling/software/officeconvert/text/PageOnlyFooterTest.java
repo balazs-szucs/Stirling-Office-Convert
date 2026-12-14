@@ -36,4 +36,18 @@ class PageOnlyFooterTest {
         assertEquals("", running("Page "));
         assertEquals("", running("- p. "));
     }
+
+    @Test
+    void theWordPageInRunningContentIsNotStripped() {
+        assertEquals("Turn to page one of the appendix\n", running("Turn to page one of the appendix"));
+        assertEquals("Turn to page one of the appendix\n", running("Turn to page one of the appendix\tPage  of"));
+    }
+
+    @Test
+    void onlyTheBarePageStubSegmentOfANumberedLineIsDropped() {
+        assertEquals("Quarterly Report confidential\n",
+                running("Quarterly Report confidential\tPage  of"));
+        assertEquals("Quarterly Report confidential\n",
+                running("Page  of\tQuarterly Report confidential"));
+    }
 }

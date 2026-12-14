@@ -37,6 +37,7 @@ public final class TextWriter implements DocSink, Closeable {
     private final Map<Integer, List<Paragraph>> notes = new TreeMap<>();
     private final Map<Integer, String> referenced = new LinkedHashMap<>();
     private List<Paragraph> footer = List.of();
+    private List<Paragraph> pendingHeader;
     private boolean started;
 
     public TextWriter(OutputStream target) {
@@ -59,13 +60,26 @@ public final class TextWriter implements DocSink, Closeable {
     }
 
     @Override
+    public boolean keepsVisualLines() {
+        return true;
+    }
+
+    @Override
     public void begin(StyleSheet styles, HeaderFooterSet running) {
         if (running == null) {
             return;
         }
         try {
             StringBuilder sb = new StringBuilder();
-            for (Paragraph p : running.header()) {
+            List<Paragraph> header = running.header();
+            List<Paragraph> first = running.firstHeader();
+            boolean firstKnown = !first.isEmpty() || !running.firstFooter().isEmpty() || running.titlePage();
+            if (!header.isEmpty() && firstKnown && !rendered(first).equals(rendered(header))) {
+                pendingHeader = header;
+            } else {
+                first = header;
+            }
+            for (Paragraph p : first) {
                 blocks.running(sb, p);
             }
             if (!sb.isEmpty()) {
@@ -84,6 +98,9 @@ public final class TextWriter implements DocSink, Closeable {
         if (block instanceof Paragraph p && Links.pageOf(p.bookmark) > 0 && started) {
             notes(sb, false);
         }
+        if (pendingHeader != null && block instanceof Paragraph p && Links.pageOf(p.bookmark) > 1) {
+            flushHeader(sb);
+        }
         List<Integer> refs = new ArrayList<>();
         if (block instanceof Paragraph p) {
             blocks.paragraph(sb, p, refs);
@@ -100,6 +117,25 @@ public final class TextWriter implements DocSink, Closeable {
     @Override
     public void footnote(int id, List<Paragraph> paragraphs) {
         notes.put(id, paragraphs);
+    }
+
+    private String rendered(List<Paragraph> paras) {
+        StringBuilder sb = new StringBuilder();
+        for (Paragraph p : paras) {
+            blocks.running(sb, p);
+        }
+        return sb.toString();
+    }
+
+    private void flushHeader(StringBuilder sb) {
+        if (started) {
+            sb.append('\n');
+        }
+        for (Paragraph p : pendingHeader) {
+            blocks.running(sb, p);
+        }
+        pendingHeader = null;
+        blocks.separate();
     }
 
     private void notes(StringBuilder sb, boolean all) {
@@ -129,6 +165,9 @@ public final class TextWriter implements DocSink, Closeable {
     public void finish(Section last, HeaderFooterSet running, Numbering numbering, StyleSheet styles, String title,
             String author) throws IOException {
         StringBuilder sb = new StringBuilder();
+        if (pendingHeader != null) {
+            flushHeader(sb);
+        }
         notes(sb, true);
         StringBuilder foot = new StringBuilder();
         for (Paragraph p : footer) {

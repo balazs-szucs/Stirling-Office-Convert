@@ -21,6 +21,10 @@ public interface DocSink {
         return true;
     }
 
+    default boolean keepsVisualLines() {
+        return false;
+    }
+
     void begin(StyleSheet styles, HeaderFooterSet running);
 
     void block(Block block) throws IOException;
