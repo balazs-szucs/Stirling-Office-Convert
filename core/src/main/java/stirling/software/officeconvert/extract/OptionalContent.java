@@ -9,7 +9,6 @@ import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.graphics.optionalcontent.PDOptionalContentGroup;
 import org.apache.pdfbox.pdmodel.graphics.optionalcontent.PDOptionalContentProperties;
 
 final class OptionalContent {
@@ -34,11 +33,23 @@ final class OptionalContent {
     private static final int MAX_OPERANDS = 4096;
 
     private final PDOptionalContentProperties properties;
+    private final COSDictionary config;
     private final Map<COSDictionary, Boolean> viewStates;
 
     private OptionalContent(PDOptionalContentProperties properties) {
         this.properties = properties;
+        this.config = properties == null ? null : defaultConfig(properties);
         this.viewStates = properties == null ? Map.of() : viewStates(properties);
+    }
+
+    private static COSDictionary defaultConfig(PDOptionalContentProperties properties) {
+        try {
+            return resolve(properties.getCOSObject().getDictionaryObject(COSName.D)) instanceof COSDictionary config
+                    ? config
+                    : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     static OptionalContent of(PDDocument document) {
@@ -68,6 +79,10 @@ final class OptionalContent {
             return expression(expression, 0, new int[] {MAX_OPERANDS});
         }
         COSBase groups = resolve(ocmd.getDictionaryObject(COSName.OCGS));
+        if (groups == null) {
+            // No membership list at all: nothing restricts this content.
+            return true;
+        }
         int on = 0;
         int off = 0;
         if (groups instanceof COSDictionary group) {
@@ -88,6 +103,7 @@ final class OptionalContent {
             }
         }
         if (on + off == 0) {
+            // An empty or all-null membership list has no effect (ISO 32000 8.11.2.2).
             return true;
         }
         COSName policy = ocmd.getCOSName(COSName.P);
@@ -139,7 +155,36 @@ final class OptionalContent {
         if (on != null) {
             return !on;
         }
-        return !properties.isGroupEnabled(new PDOptionalContentGroup(group));
+        return !enabled(group);
+    }
+
+    // Default-config state, applied in spec order: BaseState first (anything but /OFF
+    // starts on, including /Unchanged), then /ON, then /OFF -- so a group listed in both
+    // /ON and /OFF is off. PDFBox checks /ON first and leaves the group on.
+    private boolean enabled(COSDictionary group) {
+        if (config == null) {
+            return true;
+        }
+        boolean on = !OFF.equals(config.getCOSName(COSName.BASE_STATE));
+        if (lists(config.getDictionaryObject(COSName.ON), group)) {
+            on = true;
+        }
+        if (lists(config.getDictionaryObject(COSName.OFF), group)) {
+            on = false;
+        }
+        return on;
+    }
+
+    private static boolean lists(COSBase value, COSDictionary group) {
+        if (!(resolve(value) instanceof COSArray list)) {
+            return false;
+        }
+        for (int i = 0; i < list.size(); i++) {
+            if (resolve(list.get(i)) == group) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Map<COSDictionary, Boolean> viewStates(PDOptionalContentProperties properties) {
@@ -157,8 +202,10 @@ final class OptionalContent {
                         if (resolve(groups.get(g)) instanceof COSDictionary group
                                 && resolve(group.getDictionaryObject(USAGE)) instanceof COSDictionary usage
                                 && resolve(usage.getDictionaryObject(VIEW)) instanceof COSDictionary view
-                                && view.getCOSName(VIEW_STATE) != null) {
-                            states.put(group, !OFF.equals(view.getCOSName(VIEW_STATE)));
+                                && OFF.equals(view.getCOSName(VIEW_STATE))) {
+                            // Only an /OFF ViewState overrides the default config: an /ON
+                            // ViewState never resurrects a group the config turns off.
+                            states.put(group, Boolean.FALSE);
                         }
                     }
                 }

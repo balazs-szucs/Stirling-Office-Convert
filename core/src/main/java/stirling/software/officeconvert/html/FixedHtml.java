@@ -30,6 +30,7 @@ import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingColorSpace;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingDeviceCMYKColor;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingDeviceGrayColor;
 import org.apache.pdfbox.contentstream.operator.color.SetNonStrokingDeviceRGBColor;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
@@ -50,6 +51,7 @@ import org.apache.pdfbox.util.Vector;
 
 import stirling.software.officeconvert.build.RgbPixels;
 import stirling.software.officeconvert.extract.GuardedRenderer;
+import stirling.software.officeconvert.extract.HiddenContent;
 import stirling.software.officeconvert.extract.PdfColours;
 import stirling.software.officeconvert.memory.Admission;
 import stirling.software.officeconvert.sink.KeepOpen;
@@ -157,6 +159,7 @@ public final class FixedHtml {
         Writer w = new OutputStreamWriter(out, StandardCharsets.UTF_8);
         w.write(head(doc, options));
         GuardedRenderer renderer = options.text() == Text.LIVE ? new WithoutText(doc) : new GuardedRenderer(doc, PASS);
+        HiddenContent layers = HiddenContent.of(doc);
         renderer.setSubsamplingAllowed(true);
         Fonts fonts = new Fonts(options.text() == Text.LIVE ? options.fonts() : null);
         Set<String> sizes = new HashSet<>();
@@ -164,7 +167,7 @@ public final class FixedHtml {
             if (Thread.currentThread().isInterrupted()) {
                 throw new IOException("The conversion was stopped");
             }
-            page(doc, renderer, i, options, w, out, fonts, sizes);
+            page(doc, renderer, i, options, w, out, fonts, sizes, layers);
         }
         w.write("</body>\n</html>\n");
         w.flush();
@@ -209,7 +212,7 @@ public final class FixedHtml {
     }
 
     private static void page(PDDocument doc, GuardedRenderer renderer, int index, Options options, Writer w,
-            OutputStream out, Fonts fonts, Set<String> sizes) throws IOException {
+            OutputStream out, Fonts fonts, Set<String> sizes, HiddenContent layers) throws IOException {
         PDPage page = doc.getPage(index);
         PDRectangle box = page.getCropBox();
         int rotation = ((page.getRotation() % 360) + 360) % 360;
@@ -226,7 +229,7 @@ public final class FixedHtml {
             span(text, s, live, live && s.rgb() >= 0 ? fonts.family(s.pdFont(), faces) : null);
         }
         text.append("</svg>\n");
-        links(text, page, box, rotation, width, height);
+        links(text, page, box, rotation, width, height, layers);
         StringBuilder sb = new StringBuilder(512);
         String size = "s" + Math.round(width * 10) + "x" + Math.round(height * 10);
         if (sizes.add(size)) {
@@ -527,10 +530,11 @@ public final class FixedHtml {
         return t.contains(".") ? t.replaceAll("0+$", "").replaceAll("\\.$", "") : t;
     }
 
-    private static void links(StringBuilder sb, PDPage page, PDRectangle box, int rotation, float width, float height)
-            throws IOException {
+    private static void links(StringBuilder sb, PDPage page, PDRectangle box, int rotation, float width, float height,
+            HiddenContent layers) throws IOException {
         for (PDAnnotation a : page.getAnnotations()) {
-            if (!(a instanceof PDAnnotationLink link)) {
+            if (!(a instanceof PDAnnotationLink link)
+                    || layers.hidden(a.getCOSObject().getDictionaryObject(COSName.OC))) {
                 continue;
             }
             PDAction action = link.getAction();
@@ -594,7 +598,7 @@ public final class FixedHtml {
 
         @Override
         protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
-            return new GuardedRenderer.Drawer(parameters, PASS) {
+            return new GuardedRenderer.Drawer(parameters, PASS, document) {
                 @Override
                 protected void showFontGlyph(Matrix matrix, PDFont font, int code, Vector displacement)
                         throws IOException {

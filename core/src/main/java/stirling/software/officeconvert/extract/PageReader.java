@@ -472,7 +472,8 @@ public final class PageReader {
             if (++seen % 4096 == 0) {
                 PdfFiles.stopIfInterrupted();
             }
-            if (!(a instanceof PDAnnotationLink link) || link.getRectangle() == null) {
+            if (!(a instanceof PDAnnotationLink link) || link.getRectangle() == null
+                    || layers.hidden(a.getCOSObject().getDictionaryObject(COSName.OC))) {
                 continue;
             }
             String uri = null;

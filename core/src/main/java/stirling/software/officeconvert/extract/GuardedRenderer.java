@@ -16,6 +16,7 @@ import org.apache.fontbox.FontBoxFont;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.font.PDFont;
@@ -28,6 +29,7 @@ import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.rendering.PageDrawer;
@@ -65,7 +67,7 @@ public class GuardedRenderer extends PDFRenderer {
 
     @Override
     protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
-        return new Drawer(parameters, pass);
+        return new Drawer(parameters, pass, document);
     }
 
     public static class Drawer extends PageDrawer {
@@ -76,7 +78,12 @@ public class GuardedRenderer extends PDFRenderer {
 
         private static final Set<String> PAINTS = Set.of("sh", "f", "F", "f*", "B", "B*", "b", "b*", "S", "s");
 
+        private static final Set<String> SHOW_TEXT = Set.of("Tj", "TJ", "'", "\"");
+
+        private static final Operator END_PATH = Operator.getOperator("n");
+
         private final OperatorBudget budget;
+        private final HiddenContent hidden;
         private int annotations;
         private int type3;
         private int patterns;
@@ -86,22 +93,43 @@ public class GuardedRenderer extends PDFRenderer {
         private Object[] replay;
 
         public Drawer(PageDrawerParameters parameters, String pass) throws IOException {
-            this(parameters, pass, OperatorBudget.MAX_FORMS, null);
+            this(parameters, pass, OperatorBudget.MAX_FORMS, null, null);
+        }
+
+        public Drawer(PageDrawerParameters parameters, String pass, PDDocument document) throws IOException {
+            this(parameters, pass, OperatorBudget.MAX_FORMS, null, document);
         }
 
         public Drawer(PageDrawerParameters parameters, String pass, PageTokens pageTokens) throws IOException {
-            this(parameters, pass, OperatorBudget.MAX_FORMS, pageTokens);
+            this(parameters, pass, OperatorBudget.MAX_FORMS, pageTokens, null);
+        }
+
+        public Drawer(PageDrawerParameters parameters, String pass, PageTokens pageTokens, PDDocument document)
+                throws IOException {
+            this(parameters, pass, OperatorBudget.MAX_FORMS, pageTokens, document);
         }
 
         Drawer(PageDrawerParameters parameters, String pass, int maxForms) throws IOException {
-            this(parameters, pass, maxForms, null);
+            this(parameters, pass, maxForms, null, null);
         }
 
-        private Drawer(PageDrawerParameters parameters, String pass, int maxForms, PageTokens pageTokens)
-                throws IOException {
+        private Drawer(PageDrawerParameters parameters, String pass, int maxForms, PageTokens pageTokens,
+                PDDocument document) throws IOException {
             super(parameters);
             budget = new OperatorBudget(pass, maxForms);
+            hidden = HiddenContent.of(document);
             this.pageTokens = pageTokens;
+        }
+
+        // A nested stream (form, appearance, pattern, Type 3) is its own marked-content
+        // scope: sequences it leaves open end with it, so later page content keeps the
+        // visibility it had before the stream started.
+        private void restoreHidden(int mark) {
+            int excess = hidden.depth() - mark;
+            hidden.restore(mark);
+            for (int i = 0; i < excess; i++) {
+                endMarkedContentSequence();
+            }
         }
 
         @Override
@@ -161,10 +189,12 @@ public class GuardedRenderer extends PDFRenderer {
                 return super.getPaint(color);
             }
             patterns++;
+            int layerDepth = hidden.depth();
             try {
                 return super.getPaint(color);
             } finally {
                 patterns--;
+                restoreHidden(layerDepth);
             }
         }
 
@@ -172,6 +202,21 @@ public class GuardedRenderer extends PDFRenderer {
         protected void processOperator(Operator operator, List<COSBase> operands) throws IOException {
             if (replays(operator)) {
                 replayPage();
+                return;
+            }
+            hidden.operator(operator.getName(), operands, getResources());
+            if (hidden.active()) {
+                String name = operator.getName();
+                if (PAINTS.contains(name)) {
+                    if (!"sh".equals(name)) {
+                        super.processOperator(END_PATH, List.of());
+                    }
+                    return;
+                }
+                if (SHOW_TEXT.contains(name) || "Do".equals(name) || "BI".equals(name)) {
+                    return;
+                }
+            } else if ("Do".equals(operator.getName()) && xobjectHidden(operands)) {
                 return;
             }
             if (!budget.run(operator)) {
@@ -190,10 +235,26 @@ public class GuardedRenderer extends PDFRenderer {
             }
         }
 
+        private boolean xobjectHidden(List<COSBase> operands) {
+            try {
+                if (operands.isEmpty() || !(operands.get(0) instanceof COSName name) || getResources() == null) {
+                    return false;
+                }
+                return hidden.hidden(getResources().getXObject(name));
+            } catch (IOException | RuntimeException e) {
+                return false;
+            }
+        }
+
         @Override
         public void showForm(PDFormXObject form) throws IOException {
             if (budget.form()) {
-                super.showForm(form);
+                int layerDepth = hidden.depth();
+                try {
+                    super.showForm(form);
+                } finally {
+                    restoreHidden(layerDepth);
+                }
             } else {
                 left = true;
             }
@@ -202,9 +263,24 @@ public class GuardedRenderer extends PDFRenderer {
         @Override
         public void showTransparencyGroup(PDTransparencyGroup form) throws IOException {
             if (budget.form()) {
-                super.showTransparencyGroup(form);
+                int layerDepth = hidden.depth();
+                try {
+                    super.showTransparencyGroup(form);
+                } finally {
+                    restoreHidden(layerDepth);
+                }
             } else {
                 left = true;
+            }
+        }
+
+        @Override
+        protected void processAnnotation(PDAnnotation annotation, PDAppearanceStream appearance) throws IOException {
+            int layerDepth = hidden.depth();
+            try {
+                super.processAnnotation(annotation, appearance);
+            } finally {
+                restoreHidden(layerDepth);
             }
         }
 
@@ -223,6 +299,9 @@ public class GuardedRenderer extends PDFRenderer {
 
         @Override
         public void showAnnotation(PDAnnotation annotation) throws IOException {
+            if (hidden.hidden(annotation.getCOSObject().getDictionaryObject(COSName.OC))) {
+                return;
+            }
             if (++annotations <= MAX_ANNOTATIONS) {
                 super.showAnnotation(annotation);
             } else {
@@ -279,10 +358,12 @@ public class GuardedRenderer extends PDFRenderer {
                 return;
             }
             type3++;
+            int layerDepth = hidden.depth();
             try {
                 super.showType3Glyph(textRenderingMatrix, font, code, displacement);
             } finally {
                 type3--;
+                restoreHidden(layerDepth);
             }
         }
     }

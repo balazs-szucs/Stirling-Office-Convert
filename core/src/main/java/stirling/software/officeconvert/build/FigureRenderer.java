@@ -67,7 +67,7 @@ final class FigureRenderer extends PDFRenderer {
     @Override
     protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
         Rectangle2D target = span;
-        return new GuardedRenderer.Drawer(parameters, "rendering a figure", tokens) {
+        return new GuardedRenderer.Drawer(parameters, "rendering a figure", tokens, document) {
             private boolean painting;
             private int masks;
 

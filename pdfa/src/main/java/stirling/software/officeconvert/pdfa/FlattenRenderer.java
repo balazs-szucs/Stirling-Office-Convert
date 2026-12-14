@@ -55,7 +55,7 @@ final class FlattenRenderer extends GuardedRenderer {
 
     @Override
     protected PageDrawer createPageDrawer(PageDrawerParameters parameters) throws IOException {
-        drawer = new Drawer(parameters);
+        drawer = new Drawer(parameters, document);
         return drawer;
     }
 
@@ -66,8 +66,8 @@ final class FlattenRenderer extends GuardedRenderer {
         // A form may be both a group and the soft mask applied to it, which is not a loop.
         private final Set<COSStream> masks = Collections.newSetFromMap(new IdentityHashMap<>());
 
-        Drawer(PageDrawerParameters parameters) throws IOException {
-            super(parameters, "flattening transparency");
+        Drawer(PageDrawerParameters parameters, PDDocument document) throws IOException {
+            super(parameters, "flattening transparency", document);
         }
 
         @Override

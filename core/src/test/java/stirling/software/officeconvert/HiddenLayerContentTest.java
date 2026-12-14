@@ -8,6 +8,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -26,7 +28,14 @@ import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.graphics.optionalcontent.PDOptionalContentGroup;
 import org.apache.pdfbox.pdmodel.graphics.optionalcontent.PDOptionalContentProperties;
+import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
+import org.apache.pdfbox.rendering.ImageType;
 import org.junit.jupiter.api.Test;
+
+import stirling.software.officeconvert.extract.GuardedRenderer;
+import stirling.software.officeconvert.extract.PageData;
+import stirling.software.officeconvert.extract.PageReader;
 
 class HiddenLayerContentTest {
 
@@ -203,6 +212,120 @@ class HiddenLayerContentTest {
             assertTrue(text.contains(SHOWN), text);
             assertFalse(text.contains("Secret"), text);
         }
+    }
+
+    @Test
+    void aGroupInBothOnAndOffListsIsOff() throws IOException {
+        try (PDDocument doc = layered(true, null)) {
+            COSArray off = new COSArray();
+            off.add(group(doc).getCOSObject());
+            defaultConfig(doc).setItem(COSName.getPDFName("OFF"), off);
+            doc.getPage(0).setContents(stream(doc, "BT /F1 12 Tf 72 700 Td (" + SHOWN + ") Tj ET "
+                    + "/OC /L1 BDC BT /F1 12 Tf 72 650 Td (" + HIDDEN + ") Tj ET EMC"));
+            String text = text(doc);
+            assertTrue(text.contains(SHOWN), text);
+            assertFalse(text.contains("Secret"), text);
+            assertTrue(darkBand(doc, 650) < 5, "hidden band painted in raster");
+        }
+    }
+
+    @Test
+    void aViewStateOnDoesNotTurnOnAGroupTheDefaultConfigTurnsOff() throws IOException {
+        try (PDDocument doc = layered(false, "ON")) {
+            doc.getPage(0).setContents(stream(doc, "BT /F1 12 Tf 72 700 Td (" + SHOWN + ") Tj ET "
+                    + "/OC /L1 BDC BT /F1 12 Tf 72 650 Td (" + HIDDEN + ") Tj ET EMC"));
+            String text = text(doc);
+            assertTrue(text.contains(SHOWN), text);
+            assertFalse(text.contains("Secret"), text);
+            assertTrue(darkBand(doc, 650) < 5, "hidden band painted in raster");
+        }
+    }
+
+    @Test
+    void aGroupTheDefaultConfigDoesNotListStaysOn() throws IOException {
+        try (PDDocument doc = layered(true, null)) {
+            defaultConfig(doc).removeItem(COSName.getPDFName("ON"));
+            doc.getPage(0).setContents(stream(doc,
+                    "/OC /L1 BDC BT /F1 12 Tf 72 650 Td (" + HIDDEN + ") Tj ET EMC"));
+            assertTrue(text(doc).contains(HIDDEN));
+        }
+    }
+
+    @Test
+    void anEmptyAnyOnMembershipShowsItsContent() throws IOException {
+        try (PDDocument doc = layered(true, null)) {
+            COSArray empty = new COSArray();
+            COSDictionary ocmd = new COSDictionary();
+            ocmd.setItem(COSName.TYPE, COSName.getPDFName("OCMD"));
+            ocmd.setItem(COSName.OCGS, empty);
+            ocmd.setName(COSName.getPDFName("P"), "AnyOn");
+            properties(doc).setItem(COSName.getPDFName("M1"), ocmd);
+            doc.getPage(0).setContents(stream(doc, "BT /F1 12 Tf 72 700 Td (" + SHOWN + ") Tj ET "
+                    + "/OC /M1 BDC BT /F1 12 Tf 72 650 Td (" + HIDDEN + ") Tj ET EMC"));
+            String text = text(doc);
+            assertTrue(text.contains(SHOWN), text);
+            assertTrue(text.contains(HIDDEN), text);
+        }
+    }
+
+    @Test
+    void anAllNullAnyOnMembershipShowsItsContent() throws IOException {
+        try (PDDocument doc = layered(true, null)) {
+            COSArray nulls = new COSArray();
+            nulls.add(org.apache.pdfbox.cos.COSNull.NULL);
+            COSDictionary ocmd = new COSDictionary();
+            ocmd.setItem(COSName.TYPE, COSName.getPDFName("OCMD"));
+            ocmd.setItem(COSName.OCGS, nulls);
+            ocmd.setName(COSName.getPDFName("P"), "AnyOn");
+            properties(doc).setItem(COSName.getPDFName("M1"), ocmd);
+            doc.getPage(0).setContents(stream(doc, "/OC /M1 BDC BT /F1 12 Tf 72 650 Td (" + HIDDEN + ") Tj ET EMC"));
+            assertTrue(text(doc).contains(HIDDEN));
+        }
+    }
+
+    @Test
+    void aLinkOnALayerThatIsOffIsLeftOut() throws IOException {
+        try (PDDocument doc = layered(false, null)) {
+            PDAnnotationLink hiddenLink = link("https://hidden.example/oclink", 72, 250);
+            hiddenLink.getCOSObject().setItem(COSName.OC, group(doc).getCOSObject());
+            PDAnnotationLink shownLink = link("https://visible.example/oclink", 430, 250);
+            COSArray annots = new COSArray();
+            annots.add(hiddenLink.getCOSObject());
+            annots.add(shownLink.getCOSObject());
+            doc.getPage(0).getCOSObject().setItem(COSName.ANNOTS, annots);
+            List<PageData> pages = new ArrayList<>();
+            new PageReader(doc).read(0, 0, true, pages::add);
+            List<String> uris = pages.get(0).links().stream().map(PageData.Link::uri).toList();
+            assertTrue(uris.contains("https://visible.example/oclink"), uris.toString());
+            assertFalse(uris.contains("https://hidden.example/oclink"), uris.toString());
+        }
+    }
+
+    private static PDAnnotationLink link(String uri, float x, float y) {
+        PDAnnotationLink link = new PDAnnotationLink();
+        link.setRectangle(new PDRectangle(x, y, x + 100, y + 20));
+        PDActionURI action = new PDActionURI();
+        action.setURI(uri);
+        link.setAction(action);
+        return link;
+    }
+
+    private static COSDictionary defaultConfig(PDDocument doc) {
+        return doc.getDocumentCatalog().getOCProperties().getCOSObject().getCOSDictionary(COSName.D);
+    }
+
+    private static int darkBand(PDDocument doc, int pdfY) throws IOException {
+        java.awt.image.BufferedImage img = new GuardedRenderer(doc, "test").draw(0, 1f, ImageType.RGB);
+        int dark = 0;
+        for (int y = 792 - pdfY - 18; y < 792 - pdfY + 6; y++) {
+            for (int x = 60; x < 500; x++) {
+                int v = img.getRGB(x, y);
+                if ((v >> 16 & 255) < 128 && (v >> 8 & 255) < 128 && (v & 255) < 128) {
+                    dark++;
+                }
+            }
+        }
+        return dark;
     }
 
     @Test
