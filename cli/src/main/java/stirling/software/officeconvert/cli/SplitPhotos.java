@@ -70,7 +70,7 @@ final class SplitPhotos {
                 protectInputs(inputs, bases, output);
             }
         } catch (Usage | IllegalArgumentException e) {
-            System.err.println("office-convert " + COMMAND + ": " + e.getMessage());
+            System.err.println("office-convert " + COMMAND + ": " + Main.oneLine(String.valueOf(e.getMessage())));
             System.err.println("Run office-convert " + COMMAND + " --help for the options.");
             return 2;
         }
@@ -86,23 +86,26 @@ final class SplitPhotos {
                 List<Path> photos = PhotoSplitter.split(in, dir, bases.get(i), options);
                 long ms = (System.nanoTime() - start) / 1_000_000;
                 if (photos.isEmpty()) {
-                    System.err.println("FAIL " + in + ": no photos found");
+                    System.err.println("FAIL " + Main.oneLine(in.toString()) + ": no photos found");
                     failures++;
                 } else if (!quiet) {
-                    System.out.printf("OK %s -> %d photo%s in %s (%d ms)%n", in, photos.size(), photos.size() == 1 ? "" : "s",
-                            dir, ms);
+                    System.out.printf("OK %s -> %d photo%s in %s (%d ms)%n", Main.oneLine(in.toString()), photos.size(),
+                            photos.size() == 1 ? "" : "s", Main.oneLine(dir.toString()), ms);
                 }
             } catch (FileAlreadyExistsException e) {
-                System.err.println("SKIP " + in + ": " + e.getFile() + " exists; --overwrite replaces it");
+                System.err.println("SKIP " + Main.oneLine(in.toString()) + ": " + Main.oneLine(String.valueOf(e.getFile()))
+                        + " exists; --overwrite replaces it");
                 failures++;
             } catch (NoSuchFileException e) {
-                System.err.println("FAIL " + in + ": no such file");
+                System.err.println("FAIL " + Main.oneLine(in.toString()) + ": no such file");
                 failures++;
             } catch (IOException | RuntimeException e) {
-                System.err.println("FAIL " + in + ": " + (e.getMessage() == null ? e.toString() : e.getMessage()));
+                System.err.println("FAIL " + Main.oneLine(in.toString()) + ": "
+                        + Main.oneLine(e.getMessage() == null ? e.toString() : e.getMessage()));
                 failures++;
             } catch (OutOfMemoryError e) {
-                System.err.println("FAIL " + in + ": out of memory (" + e.getMessage() + ")");
+                System.err.println("FAIL " + Main.oneLine(in.toString()) + ": out of memory (" + Main.oneLine(String.valueOf(e.getMessage()))
+                        + ")");
                 failures++;
             }
         }
