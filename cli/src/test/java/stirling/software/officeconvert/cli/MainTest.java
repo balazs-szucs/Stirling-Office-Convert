@@ -3,6 +3,8 @@ package stirling.software.officeconvert.cli;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -18,7 +20,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -776,6 +782,94 @@ class MainTest {
         guard.wrote(pdf);
         assertTrue(guard.refusal(pdf, dir.resolve("c.docx")).contains("written by this run"));
         assertTrue(guard.refusal(word, pdf).contains("is an input"));
+    }
+
+    @Test
+    void aHeldClaimRefusesASecondRunWithoutOverwrite() throws Exception {
+        Path target = dir.resolve("claimed.docx");
+        Guard first = new Guard(List.of(), false);
+        Guard second = new Guard(List.of(), false);
+        try (Guard.Claim held = first.claim(target)) {
+            assertNotNull(held);
+            assertNull(second.claim(target), "a second claim on a held output must be refused at once");
+        }
+        try (Guard.Claim after = second.claim(target)) {
+            assertNotNull(after, "the claim is free again once its holder closes it");
+        }
+    }
+
+    @Test
+    void claimLockLivesInPerUserFolderAndIsRemovedOnClose() throws Exception {
+        Path target = dir.resolve("cleanup.docx");
+        String user = System.getProperty("user.name", "user").replaceAll("[^A-Za-z0-9._-]", "_");
+        if (user.isBlank()) {
+            user = "user";
+        }
+        Path folder = Path.of(System.getProperty("java.io.tmpdir"), "office-convert-" + user);
+        try (Guard.Claim held = new Guard(List.of(), false).claim(target)) {
+            assertNotNull(held);
+            assertTrue(Files.isDirectory(folder), "per-user lock folder created: " + folder);
+            try (var stream = Files.list(folder)) {
+                assertTrue(stream.anyMatch(p -> p.getFileName().toString().endsWith(".lock")),
+                        "a lock file exists while the claim is held");
+            }
+        }
+        try (var stream = Files.list(folder)) {
+            assertTrue(stream.noneMatch(p -> p.getFileName().toString().endsWith(".lock")),
+                    "the lock file is removed when the claim closes");
+        }
+    }
+
+    @Test
+    void anOverwriteClaimWaitsForTheHolder() throws Exception {
+        Path target = dir.resolve("waited.docx");
+        Guard first = new Guard(List.of(), true);
+        Guard second = new Guard(List.of(), true);
+        AtomicBoolean acquired = new AtomicBoolean();
+        AtomicReference<Exception> failure = new AtomicReference<>();
+        CountDownLatch entered = new CountDownLatch(1);
+        Thread waiter = new Thread(() -> {
+            entered.countDown();
+            try (Guard.Claim claim = second.claim(target)) {
+                acquired.set(claim != null);
+            } catch (Exception e) {
+                failure.set(e);
+            }
+        });
+        try (Guard.Claim held = first.claim(target)) {
+            assertNotNull(held);
+            waiter.start();
+            assertTrue(entered.await(10, TimeUnit.SECONDS));
+            waiter.join(300);
+            assertTrue(waiter.isAlive(), "an --overwrite run waits for the holder instead of writing alongside it");
+        }
+        waiter.join(10_000);
+        assertFalse(waiter.isAlive());
+        assertNull(failure.get(), String.valueOf(failure.get()));
+        assertTrue(acquired.get());
+    }
+
+    @Test
+    void anOutputAppearingUnderAClaimIsLeftAloneUnlessOverwriting() throws Exception {
+        Path target = Files.writeString(dir.resolve("appeared.docx"), "written by the other run");
+        assertTrue(new Guard(List.of(), false).existingOutput(target).contains("--overwrite"));
+        assertNull(new Guard(List.of(), true).existingOutput(target));
+    }
+
+    @Test
+    void aRunSkipsAnOutputAnotherProcessIsWriting() throws Exception {
+        Path pdf = helloPdf(dir.resolve("busy.pdf"));
+        Path txt = dir.resolve("busy.txt");
+        try (Guard.Claim held = new Guard(List.of(pdf), false).claim(txt)) {
+            assertNotNull(held);
+            Result refused = run(pdf.toString(), "-o", txt.toString());
+            assertEquals(1, refused.code(), refused.err());
+            assertTrue(refused.err().contains("being written by another office-convert process"), refused.err());
+            assertFalse(Files.exists(txt));
+        }
+        Result after = run(pdf.toString(), "-o", txt.toString(), "-q");
+        assertEquals(0, after.code(), after.err());
+        assertTrue(Files.readString(txt).contains("Hello PDF"));
     }
 
     private static Path minimalXlsx(Path file) throws IOException {

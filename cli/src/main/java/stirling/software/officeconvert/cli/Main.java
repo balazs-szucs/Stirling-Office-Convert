@@ -332,32 +332,50 @@ public final class Main {
     private static boolean convertOne(Path in, Path target, Conversion conversion, Guard guard, boolean quiet) {
         resetPeaks();
         long start = System.nanoTime();
+        Guard.Claim claim;
         try {
-            if (target.getParent() != null) {
-                Files.createDirectories(target.getParent());
-            }
-            Outcome outcome = conversion.convert(in, target);
-            guard.wrote(target);
-            long ms = (System.nanoTime() - start) / 1_000_000;
-            if (!quiet) {
-                Runtime rt = Runtime.getRuntime();
-                long usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
-                System.out.printf("OK %s -> %s (%d ms, heap %d MB, peak %d MB)%n", in, target, ms, usedMb, peakMb());
-                for (String w : outcome.warnings()) {
-                    System.err.println("warning: " + in.getFileName() + ": " + oneLine(w));
-                }
-                for (String w : outcome.notes()) {
-                    System.err.println("note: " + in.getFileName() + ": " + oneLine(w));
-                }
-            }
-            return true;
+            claim = guard.claim(target);
         } catch (IOException e) {
             System.err.println("FAIL " + in + ": " + oneLine(describe(e)));
-        } catch (RuntimeException | OutOfMemoryError e) {
-            System.err.println("FAIL " + in + ": unexpected " + e);
-            e.printStackTrace();
+            return false;
         }
-        return false;
+        if (claim == null) {
+            System.err.println("SKIP " + in + ": " + target + " is being written by another office-convert process");
+            return false;
+        }
+        try (claim) {
+            String existing = guard.existingOutput(target);
+            if (existing != null) {
+                System.err.println("SKIP " + in + ": " + oneLine(existing));
+                return false;
+            }
+            try {
+                if (target.getParent() != null) {
+                    Files.createDirectories(target.getParent());
+                }
+                Outcome outcome = conversion.convert(in, target);
+                guard.wrote(target);
+                long ms = (System.nanoTime() - start) / 1_000_000;
+                if (!quiet) {
+                    Runtime rt = Runtime.getRuntime();
+                    long usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024);
+                    System.out.printf("OK %s -> %s (%d ms, heap %d MB, peak %d MB)%n", in, target, ms, usedMb, peakMb());
+                    for (String w : outcome.warnings()) {
+                        System.err.println("warning: " + in.getFileName() + ": " + oneLine(w));
+                    }
+                    for (String w : outcome.notes()) {
+                        System.err.println("note: " + in.getFileName() + ": " + oneLine(w));
+                    }
+                }
+                return true;
+            } catch (IOException e) {
+                System.err.println("FAIL " + in + ": " + oneLine(describe(e)));
+            } catch (RuntimeException | OutOfMemoryError e) {
+                System.err.println("FAIL " + in + ": unexpected " + e);
+                e.printStackTrace();
+            }
+            return false;
+        }
     }
 
     private static void resetPeaks() {
@@ -423,23 +441,41 @@ public final class Main {
             System.err.println("SKIP " + url + ": " + target + " exists; --overwrite replaces it");
             return 1;
         }
-        long start = System.nanoTime();
+        Guard guard = new Guard(List.of(), overwrite);
+        Guard.Claim claim;
         try {
-            if (target.getParent() != null) {
-                Files.createDirectories(target.getParent());
-            }
-            PoiXml.raiseProcessLimits();
-            OfficeToPdf.Result result = OfficeToPdf.convertUrl(url, target, office, web);
-            if (!quiet) {
-                System.out.printf("OK %s -> %s (%d ms)%n", url, target, (System.nanoTime() - start) / 1_000_000);
-                for (String w : result.warnings()) {
-                    System.err.println("warning: " + oneLine(w));
-                }
-            }
-            return 0;
+            claim = guard.claim(target);
         } catch (IOException e) {
             System.err.println("FAIL " + url + ": " + oneLine(describe(e)));
             return 1;
+        }
+        if (claim == null) {
+            System.err.println("SKIP " + url + ": " + target + " is being written by another office-convert process");
+            return 1;
+        }
+        long start = System.nanoTime();
+        try (claim) {
+            if (guard.existingOutput(target) != null) {
+                System.err.println("SKIP " + url + ": " + target + " exists; --overwrite replaces it");
+                return 1;
+            }
+            try {
+                if (target.getParent() != null) {
+                    Files.createDirectories(target.getParent());
+                }
+                PoiXml.raiseProcessLimits();
+                OfficeToPdf.Result result = OfficeToPdf.convertUrl(url, target, office, web);
+                if (!quiet) {
+                    System.out.printf("OK %s -> %s (%d ms)%n", url, target, (System.nanoTime() - start) / 1_000_000);
+                    for (String w : result.warnings()) {
+                        System.err.println("warning: " + oneLine(w));
+                    }
+                }
+                return 0;
+            } catch (IOException e) {
+                System.err.println("FAIL " + url + ": " + oneLine(describe(e)));
+                return 1;
+            }
         }
     }
 
