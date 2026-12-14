@@ -31,6 +31,7 @@ public final class PdfToText {
     }
 
     private static PdfToDocx.Options textOptions(PdfToDocx.Options o) {
-        return new PdfToDocx.Options(o.firstPage(), o.lastPage(), o.tables(), FIGURE_DPI, o.password(), o.pictureFallback());
+        return new PdfToDocx.Options(o.firstPage(), o.lastPage(), o.tables(), FIGURE_DPI, o.password(),
+                o.pictureFallback(), o.pictures(), o.carryEmbeddedFiles());
     }
 }

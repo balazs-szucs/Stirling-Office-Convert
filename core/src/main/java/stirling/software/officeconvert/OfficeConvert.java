@@ -94,7 +94,7 @@ public final class OfficeConvert {
 
     public record Settings(int firstPage, int lastPage, String password, boolean tables, boolean pictureFallback,
             float figureDpi, PdfToXlsx.Sheets sheets, Duration timeout, Pictures pictures, EbookOptions ebook,
-            PdfToXlsx.CsvFiles csvFiles, PdfToXlsx.TableFilter tableFilter) {
+            PdfToXlsx.CsvFiles csvFiles, PdfToXlsx.TableFilter tableFilter, boolean carryEmbeddedFiles) {
 
         public Settings(int firstPage, int lastPage, String password, boolean tables, boolean pictureFallback,
                 float figureDpi, PdfToXlsx.Sheets sheets, Duration timeout) {
@@ -117,7 +117,7 @@ public final class OfficeConvert {
                 float figureDpi, PdfToXlsx.Sheets sheets, Duration timeout, Pictures pictures, EbookOptions ebook,
                 PdfToXlsx.CsvFiles csvFiles) {
             this(firstPage, lastPage, password, tables, pictureFallback, figureDpi, sheets, timeout, pictures, ebook,
-                    csvFiles, PdfToXlsx.TableFilter.BALANCED);
+                    csvFiles, PdfToXlsx.TableFilter.BALANCED, false);
         }
 
         public Settings {
@@ -143,63 +143,69 @@ public final class OfficeConvert {
 
         public static Settings defaults() {
             return new Settings(0, 0, null, true, false, 150f, PdfToXlsx.Sheets.PAGE, DEFAULT_TIMEOUT, Pictures.COMPACT,
-                    EbookOptions.defaults(), PdfToXlsx.CsvFiles.SINGLE, PdfToXlsx.TableFilter.BALANCED);
+                    EbookOptions.defaults(), PdfToXlsx.CsvFiles.SINGLE, PdfToXlsx.TableFilter.BALANCED, false);
         }
 
         public Settings pages(int first, int last) {
             return new Settings(first, last, password, tables, pictureFallback, figureDpi, sheets, timeout, pictures,
-                    ebook, csvFiles, tableFilter);
+                    ebook, csvFiles, tableFilter, carryEmbeddedFiles);
         }
 
         public Settings password(String password) {
             return new Settings(firstPage, lastPage, password, tables, pictureFallback, figureDpi, sheets, timeout,
-                    pictures, ebook, csvFiles, tableFilter);
+                    pictures, ebook, csvFiles, tableFilter, carryEmbeddedFiles);
         }
 
         public Settings tables(boolean detect) {
             return new Settings(firstPage, lastPage, password, detect, pictureFallback, figureDpi, sheets, timeout,
-                    pictures, ebook, csvFiles, tableFilter);
+                    pictures, ebook, csvFiles, tableFilter, carryEmbeddedFiles);
         }
 
         public Settings pictureFallback(boolean on) {
             return new Settings(firstPage, lastPage, password, tables, on, figureDpi, sheets, timeout, pictures, ebook,
-                    csvFiles, tableFilter);
+                    csvFiles, tableFilter, carryEmbeddedFiles);
         }
 
         public Settings figureDpi(float dpi) {
             return new Settings(firstPage, lastPage, password, tables, pictureFallback, dpi, sheets, timeout, pictures,
-                    ebook, csvFiles, tableFilter);
+                    ebook, csvFiles, tableFilter, carryEmbeddedFiles);
         }
 
         public Settings sheets(PdfToXlsx.Sheets how) {
             return new Settings(firstPage, lastPage, password, tables, pictureFallback, figureDpi, how, timeout, pictures,
-                    ebook, csvFiles, tableFilter);
+                    ebook, csvFiles, tableFilter, carryEmbeddedFiles);
         }
 
         public Settings timeout(Duration limit) {
             return new Settings(firstPage, lastPage, password, tables, pictureFallback, figureDpi, sheets, limit, pictures,
-                    ebook, csvFiles, tableFilter);
+                    ebook, csvFiles, tableFilter, carryEmbeddedFiles);
         }
 
         public Settings pictures(Pictures how) {
             return new Settings(firstPage, lastPage, password, tables, pictureFallback, figureDpi, sheets, timeout, how,
-                    ebook, csvFiles, tableFilter);
+                    ebook, csvFiles, tableFilter, carryEmbeddedFiles);
         }
 
         public Settings ebook(EbookOptions how) {
             return new Settings(firstPage, lastPage, password, tables, pictureFallback, figureDpi, sheets, timeout,
-                    pictures, how, csvFiles, tableFilter);
+                    pictures, how, csvFiles, tableFilter, carryEmbeddedFiles);
         }
 
         /** Only CSV output reads it: {@code PER_TABLE} makes the CSV a zip with one file per table. */
         public Settings csvFiles(PdfToXlsx.CsvFiles how) {
             return new Settings(firstPage, lastPage, password, tables, pictureFallback, figureDpi, sheets, timeout,
-                    pictures, ebook, how, tableFilter);
+                    pictures, ebook, how, tableFilter, carryEmbeddedFiles);
         }
 
         public Settings tableFilter(PdfToXlsx.TableFilter how) {
             return new Settings(firstPage, lastPage, password, tables, pictureFallback, figureDpi, sheets, timeout,
-                    pictures, ebook, csvFiles, how);
+                    pictures, ebook, csvFiles, how, carryEmbeddedFiles);
+        }
+
+        /** Carry embedded-file payloads into document output (off by default: they are listed, not carried). */
+        public Settings carryEmbeddedFiles(boolean on) {
+            return new Settings(firstPage, lastPage, password, tables, pictureFallback, figureDpi, sheets, timeout,
+                    pictures, ebook, csvFiles, tableFilter, on);
         }
 
         @Override
@@ -207,11 +213,12 @@ public final class OfficeConvert {
             return "Settings[pages=" + firstPage + "-" + lastPage + ", password=" + (password == null ? "none" : "***")
                     + ", tables=" + tables + ", pictureFallback=" + pictureFallback + ", figureDpi=" + figureDpi
                     + ", sheets=" + sheets + ", timeout=" + timeout + ", pictures=" + pictures + ", ebook=" + ebook
-                    + ", csvFiles=" + csvFiles + ", tableFilter=" + tableFilter + "]";
+                    + ", csvFiles=" + csvFiles + ", tableFilter=" + tableFilter + ", carryEmbeddedFiles=" + carryEmbeddedFiles + "]";
         }
 
         PdfToDocx.Options document() {
-            return new PdfToDocx.Options(firstPage, lastPage, tables, figureDpi, password, pictureFallback, pictures);
+            return new PdfToDocx.Options(firstPage, lastPage, tables, figureDpi, password, pictureFallback, pictures,
+                    carryEmbeddedFiles);
         }
 
         PdfToPptx.Options slides() {

@@ -53,7 +53,8 @@ record Args(
         PdfOptimizer.Images images,
         boolean grayscale,
         boolean quiet,
-        boolean overwrite) {
+        boolean overwrite,
+        boolean carryEmbeddedFiles) {
 
     static final float DEFAULT_IMAGE_QUALITY = 0.75f;
 
@@ -99,6 +100,7 @@ record Args(
         Float imageQuality = null;
         boolean grayscale = false;
         boolean attachFiles = false;
+        boolean carryEmbeddedFiles = false;
         OfficeToPdf.MailAttachments attachLimits = OfficeToPdf.MailAttachments.defaults();
         for (int i = 0; i < args.length; i++) {
             String a = args[i];
@@ -180,6 +182,7 @@ record Args(
                 case "--toc" -> office = office.tableOfContents(true);
                 case "--page-numbers" -> office = office.pageNumbers(true);
                 case "--attach-files" -> attachFiles = true;
+                case "--carry-embedded-files" -> carryEmbeddedFiles = true;
                 case "--attachment-limit" -> attachLimits = attachmentLimit(value(args, ++i, a), a);
                 case "--zoom" -> {
                     float zoom = number(value(args, ++i, a), a);
@@ -225,7 +228,8 @@ record Args(
         office = office.fonts(fonts).password(password);
         return new Args(List.copyOf(inputs), List.copyOf(urls), output, format, formatGiven, first, last, pagesGiven, tables,
                 pictureFallback, dpi, password, pictures, sheets, tableFilter, ebook, office, fonts, web, localFiles, Set.copyOf(rewrites),
-                pdfaLevel, lineArt, lineArtTuned, effort, keepPrivateData, images, grayscale, quiet, overwrite);
+                pdfaLevel, lineArt, lineArtTuned, effort, keepPrivateData, images, grayscale, quiet, overwrite,
+                carryEmbeddedFiles);
     }
 
     static int[] pages(String s) throws Usage {

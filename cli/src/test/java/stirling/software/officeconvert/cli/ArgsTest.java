@@ -115,6 +115,12 @@ class ArgsTest {
     }
 
     @Test
+    void carryingEmbeddedFilesIsOptInOffByDefault() throws Usage {
+        assertFalse(Args.parse(new String[] {"in.pdf"}).carryEmbeddedFiles());
+        assertTrue(Args.parse(new String[] {"in.pdf", "--carry-embedded-files"}).carryEmbeddedFiles());
+    }
+
+    @Test
     void pagesAndPicturesAreRead() throws Usage {
         Args a = Args.parse(new String[] {"in.pdf", "--pages", "2-", "--pictures", " LossLess "});
         assertEquals(2, a.first());

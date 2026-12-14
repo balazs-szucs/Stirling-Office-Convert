@@ -21,6 +21,7 @@ import stirling.software.officeconvert.build.DocSink;
 import stirling.software.officeconvert.html.PdfWebFonts;
 import stirling.software.officeconvert.model.Block;
 import stirling.software.officeconvert.model.ColumnCarriers;
+import stirling.software.officeconvert.model.EmbeddedFile;
 import stirling.software.officeconvert.model.Numbering;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.Picture;
@@ -48,6 +49,7 @@ public final class DocxWriter implements DocSink, Closeable {
     private final Writer out;
     private final Map<Object, Picture.MediaRef> mediaByKey = new HashMap<>();
     private final List<Object[]> mediaFiles = new ArrayList<>();
+    private final List<EmbeddedFile> embedded = new ArrayList<>();
     private final PartContext ctx = new PartContext();
     private BodyXml body;
     private long mediaBytes;
@@ -138,6 +140,37 @@ public final class DocxWriter implements DocSink, Closeable {
     }
 
     @Override
+    public void attachment(EmbeddedFile file) {
+        if (file.data() != null) {
+            embedded.add(file);
+        }
+    }
+
+    /** Zip-safe part name for one embedded file, uniquified against the parts already taken. */
+    private String embedPart(EmbeddedFile file, java.util.Set<String> taken) {
+        StringBuilder safe = new StringBuilder();
+        for (int i = 0; i < file.name().length(); i++) {
+            char c = file.name().charAt(i);
+            safe.append(c < 0x20 || c == 0x7F || "\\/:*?\"<>|".indexOf(c) >= 0 ? '_' : c);
+        }
+        String base = safe.toString().strip();
+        while (base.startsWith(".")) {
+            base = base.substring(1);
+        }
+        if (base.isEmpty()) {
+            base = "embeddedFile";
+        }
+        String name = base;
+        int n = 2;
+        while (!taken.add(name)) {
+            int dot = base.lastIndexOf('.');
+            name = dot > 0 ? base.substring(0, dot) + "-" + n++ + base.substring(dot)
+                    : base + "-" + n++;
+        }
+        return name;
+    }
+
+    @Override
     public void block(Block block) throws IOException {
         columnCarriers.block(block);
     }
@@ -194,8 +227,19 @@ public final class DocxWriter implements DocSink, Closeable {
         for (Object[] m : mediaFiles) {
             ZipParts.picture(zip, "word/media/" + m[0], m[1] instanceof byte[] b ? b : spill.read((SpillFile.Block) m[1]));
         }
-        entry("word/_rels/document.xml.rels", PackageParts.documentRels(hasNumbering, hasFootnotes(), partRels, ctx));
-        entry("[Content_Types].xml", PackageParts.contentTypes(hasNumbering, hasFootnotes(), partRels, !embeds.isEmpty()));
+        java.util.Set<String> takenParts = new java.util.HashSet<>();
+        List<String[]> embedParts = new ArrayList<>();
+        for (EmbeddedFile file : embedded) {
+            String part = embedPart(file, takenParts);
+            zip.putNextEntry(new ZipEntry("word/embeddings/" + part));
+            zip.write(file.data());
+            zip.closeEntry();
+            embedParts.add(new String[] {"rIdEmb" + embedParts.size(), part, file.contentType()});
+        }
+        entry("word/_rels/document.xml.rels",
+                PackageParts.documentRels(hasNumbering, hasFootnotes(), partRels, ctx, embedParts));
+        entry("[Content_Types].xml",
+                PackageParts.contentTypes(hasNumbering, hasFootnotes(), partRels, !embeds.isEmpty(), embedParts));
         entry("_rels/.rels",
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                         + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"

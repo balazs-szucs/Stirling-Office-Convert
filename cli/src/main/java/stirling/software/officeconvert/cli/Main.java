@@ -160,7 +160,7 @@ public final class Main {
 
     private static OutputFormat.Settings settings(Args a) {
         PdfToDocx.Options document = new PdfToDocx.Options(a.first(), a.last(), a.tables(), a.dpi(), a.password(),
-                a.pictureFallback(), a.pictures());
+                a.pictureFallback(), a.pictures()).withEmbeddedFiles(a.carryEmbeddedFiles());
         PdfToPptx.Options slides = new PdfToPptx.Options(a.first(), a.last(), a.tables(), a.dpi(), a.password(),
                 a.pictureFallback(), a.pictures());
         PdfToXlsx.Options books = PdfToXlsx.Options.defaults().withPages(a.first(), a.last()).withTables(a.tables())
@@ -524,7 +524,7 @@ public final class Main {
                 "Usage: office-convert <in.pdf|dir>... [-o out.docx|dir] [--format ext] [--sheets page|table|single]"
                         + " [--table-filter strict|balanced|lenient] [--pages a-b] [--no-tables] [--dpi n]"
                         + " [--password p] [--picture-fallback]"
-                        + " [--pictures compact|lossless] [--no-chapters] [--device tablet|kindle] [--overwrite] [-q]"
+                        + " [--pictures compact|lossless] [--no-chapters] [--device tablet|kindle] [--carry-embedded-files] [--overwrite] [-q]"
                         + System.lineSeparator()
                         + "       office-convert <in.docx|in.pptx|in.xlsx|in.doc|in.rtf|in.xls|in.ppt|in.odt|in.ods|in.odp|in.txt|in.csv|in.html|in.json|dir>..."
                         + " [-o out.pdf|dir] [--format pdf] [--password p]"
@@ -569,7 +569,8 @@ public final class Main {
                         + " contents with page numbers and links after the document and --page-numbers numbers the pages at"
                         + " their foot; --zoom (0.1 to 8) scales an HTML page as a browser's zoom does; --attach-files adds an e-mail's"
                         + " attachments to the PDF as embedded files, copied unopened, each up to 10 MB and 100 MB in all unless"
-                        + " --attachment-limit sets them; every font the PDF uses is embedded."
+                        + " --attachment-limit sets them; every font the PDF uses is embedded. --carry-embedded-files carries a"
+                        + " PDF's own embedded files into the output too (each up to 32 MB, 64 MB in all); without it they are listed but their bytes stay behind."
                         + System.lineSeparator()
                         + "A URL is fetched, with the pictures, style sheets and fonts it links, only with --allow-network:"
                         + " http and https only, never a loopback, private, link-local or reserved address unless"

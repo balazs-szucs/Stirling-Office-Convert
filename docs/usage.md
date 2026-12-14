@@ -21,7 +21,9 @@ java -jar cli/build/libs/stirling-office-convert-cli.jar report.docx slides.pptx
 
 CLI options for PDF input: `--pages a-b`, `--no-tables`, `--dpi n` (vector figures), `--password p`,
 `--picture-fallback`, `--pictures compact|lossless` (see Pictures below), `--timeout s` (default 300, 0 = none),
-`--overwrite`, `-q`.
+`--carry-embedded-files` (carry a PDF's embedded files into the output, each up to 32 MB and 64 MB in all;
+without it they are listed by name, type and size but their bytes are not copied; library: `Settings.carryEmbeddedFiles(true)`,
+`PdfToDocx.Options.withEmbeddedFiles(true)`), `--overwrite`, `-q`.
 For Word, PowerPoint and Excel input (`.docx .docm .dotx .dotm .pptx .pptm .ppsx .ppsm .potx .potm .xlsx .xlsm
 .xltx .xltm .xlsb`, Word 6.0 to 2003 `.doc .dot`, Excel 2.0 to 2003 `.xls .xlt`, PowerPoint 97-2003 `.ppt .pps .pot`,
 `.rtf`, Word 2003 XML, XML Spreadsheet 2003 and Flat OPC `.xml`, Visio 2013 and later `.vsdx .vsdm .vssx .vstx`,

@@ -20,6 +20,7 @@ import java.util.zip.ZipOutputStream;
 import stirling.software.officeconvert.Pictures;
 import stirling.software.officeconvert.build.DocSink;
 import stirling.software.officeconvert.model.Block;
+import stirling.software.officeconvert.model.EmbeddedFile;
 import stirling.software.officeconvert.model.Numbering;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.Picture;
@@ -49,6 +50,7 @@ public final class MarkdownWriter implements DocSink, Closeable {
     private final SpillBuffer body = new SpillBuffer();
     private final Map<Integer, List<Paragraph>> notes = new TreeMap<>();
     private final Map<String, String> files = new HashMap<>();
+    private final List<EmbeddedFile> embeddedFiles = new ArrayList<>();
     private ZipOutputStream zip;
 
     public MarkdownWriter(OutputStream target, Pictures pictures, Layout layout) {
@@ -92,6 +94,45 @@ public final class MarkdownWriter implements DocSink, Closeable {
         notes.put(id, paragraphs);
     }
 
+    @Override
+    public void attachment(EmbeddedFile file) {
+        embeddedFiles.add(file);
+    }
+
+    @Override
+    public boolean listsAttachments() {
+        return false;
+    }
+
+    private String attachmentTarget(EmbeddedFile file, java.util.Set<String> taken) throws IOException {
+        if (layout == Layout.SINGLE_FILE) {
+            return "data:" + file.contentType() + ";base64," + Base64.getEncoder().encodeToString(file.data());
+        }
+        StringBuilder safe = new StringBuilder();
+        for (int i = 0; i < file.name().length(); i++) {
+            char c = file.name().charAt(i);
+            safe.append(c < 0x20 || c == 0x7F || "\\/:*?\"<>|".indexOf(c) >= 0 ? '_' : c);
+        }
+        String base = safe.toString().strip();
+        while (base.startsWith(".")) {
+            base = base.substring(1);
+        }
+        if (base.isEmpty()) {
+            base = "attachment";
+        }
+        String name = base;
+        int n = 2;
+        while (!taken.add(name)) {
+            int dot = base.lastIndexOf('.');
+            name = dot > 0 ? base.substring(0, dot) + "-" + n++ + base.substring(dot) : base + "-" + n++;
+        }
+        String path = "attachments/" + name;
+        zip().putNextEntry(new ZipEntry(path));
+        zip().write(file.data());
+        zip().closeEntry();
+        return path;
+    }
+
     private String uri(Picture pic) throws IOException {
         Picture.MediaRef ref = media.shaped(pic);
         if (ref == null) {
@@ -133,6 +174,20 @@ public final class MarkdownWriter implements DocSink, Closeable {
             List<Paragraph> note = notes.get(id);
             if (note != null) {
                 blocks.note(sb, id, note);
+            }
+        }
+        if (!embeddedFiles.isEmpty()) {
+            java.util.Set<String> taken = new java.util.HashSet<>();
+            sb.append("\nAttached files:\n\n");
+            for (EmbeddedFile file : embeddedFiles) {
+                sb.append("- ");
+                if (file.data() != null) {
+                    String label = file.name().replace("\\", "\\\\").replace("]", "\\]").replace("[", "\\[");
+                    sb.append('[').append(label).append("](").append(attachmentTarget(file, taken)).append(')');
+                    sb.append(file.detail().substring(file.name().length())).append('\n');
+                } else {
+                    sb.append(file.detail()).append('\n');
+                }
             }
         }
         body.append(sb);

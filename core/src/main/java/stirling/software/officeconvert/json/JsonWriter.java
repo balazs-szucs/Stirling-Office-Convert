@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,7 @@ import java.util.TreeMap;
 import stirling.software.officeconvert.Pictures;
 import stirling.software.officeconvert.build.DocSink;
 import stirling.software.officeconvert.model.Block;
+import stirling.software.officeconvert.model.EmbeddedFile;
 import stirling.software.officeconvert.model.Numbering;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.Picture;
@@ -34,6 +36,7 @@ public final class JsonWriter implements DocSink, Closeable {
     private final MediaStore media;
     private final Map<Integer, List<Paragraph>> notes = new TreeMap<>();
     private HeaderFooterSet running;
+    private final List<EmbeddedFile> embeddedFiles = new ArrayList<>();
     private boolean first = true;
 
     public JsonWriter(OutputStream target, Pictures pictures) throws IOException {
@@ -72,6 +75,16 @@ public final class JsonWriter implements DocSink, Closeable {
     @Override
     public void footnote(int id, List<Paragraph> paragraphs) {
         notes.put(id, paragraphs);
+    }
+
+    @Override
+    public void attachment(EmbeddedFile file) {
+        embeddedFiles.add(file);
+    }
+
+    @Override
+    public boolean listsAttachments() {
+        return false;
     }
 
     @Override
@@ -125,7 +138,39 @@ public final class JsonWriter implements DocSink, Closeable {
             out.write("\"}");
             firstMedia = false;
         }
-        out.write("]}");
+        if (!embeddedFiles.isEmpty()) {
+            out.write("],\"attachments\":[");
+            boolean firstFile = true;
+            for (EmbeddedFile file : embeddedFiles) {
+                StringBuilder f = new StringBuilder(firstFile ? "" : ",");
+                Json.string(f.append("{\"name\":"), file.name());
+                Json.string(f.append(",\"contentType\":"), file.contentType());
+                f.append(",\"size\":").append(file.data() != null ? file.data().length : file.size());
+                if (file.relationship() != null && !file.relationship().isBlank()) {
+                    Json.string(f.append(",\"relationship\":"), file.relationship());
+                }
+                if (file.tooLarge()) {
+                    f.append(",\"tooLarge\":true");
+                }
+                if (file.withheld()) {
+                    f.append(",\"carried\":false");
+                }
+                f.append(",\"data\":");
+                out.write(f.toString());
+                if (file.data() == null) {
+                    out.write("null");
+                } else {
+                    out.write('"');
+                    out.write(Base64.getEncoder().encodeToString(file.data()));
+                    out.write('"');
+                }
+                out.write('}');
+                firstFile = false;
+            }
+            out.write("]}");
+        } else {
+            out.write("]}");
+        }
         out.flush();
     }
 

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.List;
 
 import stirling.software.officeconvert.model.Block;
+import stirling.software.officeconvert.model.EmbeddedFile;
 import stirling.software.officeconvert.model.Numbering;
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.Picture.MediaRef;
@@ -18,6 +19,16 @@ public interface DocSink {
     MediaRef media(Object key);
 
     default boolean showsPictures() {
+        return true;
+    }
+
+    /** One embedded file of the source PDF, handed over before {@link #finish} so the sink can carry its bytes in
+     * the output package. The default drops the bytes; the builder still lists the file as text. */
+    default void attachment(EmbeddedFile file) {}
+
+    /** Whether the builder lists embedded files as closing paragraphs. Sinks that render their own attachments
+     * section (with the bytes) return false. */
+    default boolean listsAttachments() {
         return true;
     }
 

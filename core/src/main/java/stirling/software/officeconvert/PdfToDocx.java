@@ -22,6 +22,7 @@ import stirling.software.officeconvert.build.DocSink;
 import stirling.software.officeconvert.build.DocumentBuilder;
 import stirling.software.officeconvert.docx.DocxWriter;
 import stirling.software.officeconvert.html.PdfWebFonts;
+import stirling.software.officeconvert.extract.EmbeddedFiles;
 import stirling.software.officeconvert.extract.PageData;
 import stirling.software.officeconvert.extract.PageReader;
 import stirling.software.officeconvert.extract.PageSamples;
@@ -48,7 +49,7 @@ public final class PdfToDocx {
     private static final int CACHE_BUDGET = 60_000;
 
     public record Options(int firstPage, int lastPage, boolean tables, float figureDpi, String password,
-            boolean pictureFallback, Pictures pictures) {
+            boolean pictureFallback, Pictures pictures, boolean carryEmbeddedFiles) {
 
         public Options(int firstPage, int lastPage, boolean tables, float figureDpi, String password) {
             this(firstPage, lastPage, tables, figureDpi, password, false);
@@ -59,8 +60,13 @@ public final class PdfToDocx {
             this(firstPage, lastPage, tables, figureDpi, password, pictureFallback, Pictures.COMPACT);
         }
 
+        public Options(int firstPage, int lastPage, boolean tables, float figureDpi, String password,
+                boolean pictureFallback, Pictures pictures) {
+            this(firstPage, lastPage, tables, figureDpi, password, pictureFallback, pictures, false);
+        }
+
         public static Options defaults() {
-            return new Options(0, 0, true, 150f, null, false, Pictures.COMPACT);
+            return new Options(0, 0, true, 150f, null, false, Pictures.COMPACT, false);
         }
 
         public Options {
@@ -77,18 +83,24 @@ public final class PdfToDocx {
         }
 
         public Options withPictureFallback(boolean on) {
-            return new Options(firstPage, lastPage, tables, figureDpi, password, on, pictures);
+            return new Options(firstPage, lastPage, tables, figureDpi, password, on, pictures, carryEmbeddedFiles);
         }
 
         public Options withPictures(Pictures how) {
-            return new Options(firstPage, lastPage, tables, figureDpi, password, pictureFallback, how);
+            return new Options(firstPage, lastPage, tables, figureDpi, password, pictureFallback, how,
+                    carryEmbeddedFiles);
+        }
+
+        /** Carry the PDF's embedded-file payloads into the output (off by default: they are only listed). */
+        public Options withEmbeddedFiles(boolean carry) {
+            return new Options(firstPage, lastPage, tables, figureDpi, password, pictureFallback, pictures, carry);
         }
 
         @Override
         public String toString() {
             return "Options[pages=" + firstPage + "-" + lastPage + ", tables=" + tables + ", figureDpi=" + figureDpi
                     + ", password=" + (password == null ? "none" : "***") + ", pictureFallback=" + pictureFallback
-                    + ", pictures=" + pictures + "]";
+                    + ", pictures=" + pictures + ", carryEmbeddedFiles=" + carryEmbeddedFiles + "]";
         }
     }
 
@@ -210,8 +222,8 @@ public final class PdfToDocx {
 
         try (W writer = format.open(out)) {
             boolean hyphenated = autoHyphenated(doc) || stats.autoHyphenated();
-            DocumentBuilder builder =
-                    new DocumentBuilder(doc, stats, writer, options.figureDpi(), hyphenated, options.pictures());
+            DocumentBuilder builder = new DocumentBuilder(doc, stats, writer, options.figureDpi(), hyphenated,
+                    options.pictures(), EmbeddedFiles.of(doc, first, last, options.carryEmbeddedFiles()));
             PageAnalyzer analyzer = new PageAnalyzer(stats, options.tables(), true, true);
             PageReader.PageConsumer consume = page -> {
                 stopIfInterrupted();

@@ -1,6 +1,7 @@
 package stirling.software.officeconvert.docx;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -97,7 +98,8 @@ final class PackageParts {
                 + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + sb + "</Relationships>";
     }
 
-    static String documentRels(boolean numbering, boolean footnotes, Map<String, String> partRels, PartContext ctx) {
+    static String documentRels(boolean numbering, boolean footnotes, Map<String, String> partRels, PartContext ctx,
+            List<String[]> embeds) {
         StringBuilder sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                 + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
                 + "<Relationship Id=\"rId1\" Type=\"" + REL + "styles\" Target=\"styles.xml\"/>"
@@ -122,15 +124,20 @@ final class PackageParts {
             sb.append("<Relationship Id=\"").append(e.getValue()).append("\" Type=\"").append(REL)
                     .append("hyperlink\" Target=\"").append(Xml.esc(e.getKey())).append("\" TargetMode=\"External\"/>");
         }
+        for (String[] embed : embeds) {
+            sb.append("<Relationship Id=\"").append(embed[0]).append("\" Type=\"").append(REL)
+                    .append("oleObject\" Target=\"embeddings/").append(Xml.esc(embed[1])).append("\"/>");
+        }
         sb.append("</Relationships>");
         return sb.toString();
     }
 
     static String contentTypes(boolean numbering, boolean footnotes, Map<String, String> partRels) {
-        return contentTypes(numbering, footnotes, partRels, false);
+        return contentTypes(numbering, footnotes, partRels, false, List.of());
     }
 
-    static String contentTypes(boolean numbering, boolean footnotes, Map<String, String> partRels, boolean fonts) {
+    static String contentTypes(boolean numbering, boolean footnotes, Map<String, String> partRels, boolean fonts,
+            List<String[]> embeds) {
         StringBuilder sb = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
                 + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
                 + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
@@ -154,6 +161,10 @@ final class PackageParts {
             String[] kn = v.split("\\|");
             sb.append("<Override PartName=\"/word/").append(kn[1]).append("\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.")
                     .append(kn[0]).append("+xml\"/>");
+        }
+        for (String[] embed : embeds) {
+            sb.append("<Override PartName=\"/word/embeddings/").append(Xml.esc(embed[1]))
+                    .append("\" ContentType=\"").append(Xml.esc(embed[2])).append("\"/>");
         }
         sb.append("</Types>");
         return sb.toString();

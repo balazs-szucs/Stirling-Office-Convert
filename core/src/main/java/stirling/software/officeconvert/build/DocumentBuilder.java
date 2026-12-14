@@ -21,6 +21,7 @@ import stirling.software.officeconvert.layout.PageLayout;
 import stirling.software.officeconvert.layout.ParaDraft;
 import stirling.software.officeconvert.layout.Polls;
 import stirling.software.officeconvert.model.Block;
+import stirling.software.officeconvert.model.EmbeddedFile;
 import stirling.software.officeconvert.model.Inline;
 import stirling.software.officeconvert.model.Numbering;
 import stirling.software.officeconvert.model.Paragraph.Align;
@@ -37,6 +38,7 @@ public final class DocumentBuilder {
     private final PDDocument document;
     private final DocStats stats;
     private final DocSink sink;
+    private final List<EmbeddedFile> attachments;
     private final StyleSheet styles;
     private final Numbering numbering = new Numbering();
     private final RunBuilder runs;
@@ -90,9 +92,15 @@ public final class DocumentBuilder {
 
     public DocumentBuilder(PDDocument document, DocStats stats, DocSink sink, float figureDpi, boolean dropHyphens,
             Pictures pictures) {
+        this(document, stats, sink, figureDpi, dropHyphens, pictures, List.of());
+    }
+
+    public DocumentBuilder(PDDocument document, DocStats stats, DocSink sink, float figureDpi, boolean dropHyphens,
+            Pictures pictures, List<EmbeddedFile> attachments) {
         this.document = document;
         this.stats = stats;
         this.sink = sink;
+        this.attachments = attachments == null ? List.of() : List.copyOf(attachments);
         this.runs = new RunBuilder(dropHyphens, stats);
         runs.icons(new IconPictures(sink));
         RunStyle normal =
@@ -841,12 +849,43 @@ public final class DocumentBuilder {
         if (pending == null || pending instanceof Table) {
             emit(hairline(1));
         }
+        attachments();
         release();
         if (pending != null) {
             sink.block(pending);
             pending = null;
         }
         sink.finish(section, null, numbering, styles, title, author);
+    }
+
+    private void attachments() throws IOException {
+        if (attachments.isEmpty()) {
+            return;
+        }
+        for (EmbeddedFile file : attachments) {
+            sink.attachment(file);
+        }
+        if (sink.listsAttachments()) {
+            emit(attachmentLine("Attached files:", true));
+            for (EmbeddedFile file : attachments) {
+                emit(attachmentLine(file.detail(), false));
+            }
+        }
+    }
+
+    private Paragraph attachmentLine(String text, boolean heading) {
+        Paragraph p = new Paragraph();
+        RunStyle style = styles.normal;
+        p.markStyle = style;
+        p.spaceBefore = heading ? stats.bodySize : 0;
+        p.inlines.add(new Inline.Text(text, heading ? bold(style) : style, null, -1));
+        return p;
+    }
+
+    private static RunStyle bold(RunStyle style) {
+        return new RunStyle(style.font(), style.size(), true, style.italic(), style.underline(), style.strike(),
+                style.rgb(), style.highlight(), style.vertAlign(), style.symbol(), style.spacing(), style.scale(),
+                style.smallCaps(), style.border(), style.lineHeight(), style.math());
     }
 
     private void flushCarry() throws IOException {

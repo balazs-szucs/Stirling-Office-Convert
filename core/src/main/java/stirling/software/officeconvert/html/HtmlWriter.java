@@ -19,6 +19,7 @@ import java.util.TreeMap;
 import stirling.software.officeconvert.Pictures;
 import stirling.software.officeconvert.build.DocSink;
 import stirling.software.officeconvert.model.Block;
+import stirling.software.officeconvert.model.EmbeddedFile;
 import stirling.software.officeconvert.model.Inline;
 import stirling.software.officeconvert.model.Numbering;
 import stirling.software.officeconvert.model.Paragraph;
@@ -45,6 +46,7 @@ public final class HtmlWriter implements DocSink, Closeable {
     private final HtmlBlocks blocks;
     private final SpillBuffer body = new SpillBuffer();
     private final Map<Integer, List<Paragraph>> notes = new TreeMap<>();
+    private final List<EmbeddedFile> embeddedFiles = new ArrayList<>();
     private HeaderFooterSet running;
     private final List<Section> sections = new ArrayList<>();
     private final ArrayDeque<Paragraph.ListRef> lists = new ArrayDeque<>();
@@ -205,6 +207,39 @@ public final class HtmlWriter implements DocSink, Closeable {
     }
 
     @Override
+    public void attachment(EmbeddedFile file) {
+        embeddedFiles.add(file);
+    }
+
+    @Override
+    public boolean listsAttachments() {
+        return false;
+    }
+
+    private void attachments(StringBuilder tail) {
+        if (embeddedFiles.isEmpty()) {
+            return;
+        }
+        tail.append("<section class=\"attachments\">\n<h2>Attached files</h2>\n<ul>\n");
+        for (EmbeddedFile file : embeddedFiles) {
+            tail.append("<li>");
+            if (file.data() != null) {
+                tail.append("<a href=\"data:").append(file.contentType()).append(";base64,")
+                        .append(java.util.Base64.getEncoder().encodeToString(file.data())).append("\" download=\"");
+                HtmlText.escape(tail, file.name());
+                tail.append("\">");
+                HtmlText.escape(tail, file.name());
+                tail.append("</a>");
+                HtmlText.escape(tail, file.detail().substring(file.name().length()));
+            } else {
+                HtmlText.escape(tail, file.detail());
+            }
+            tail.append("</li>\n");
+        }
+        tail.append("</ul>\n</section>\n");
+    }
+
+    @Override
     public void finish(Section last, HeaderFooterSet runningSet, Numbering numbering, StyleSheet styles, String title,
             String author) throws IOException {
         blocks.styles(styles);
@@ -228,6 +263,7 @@ public final class HtmlWriter implements DocSink, Closeable {
             }
             tail.append("</section>\n");
         }
+        attachments(tail);
         HeaderFooterSet hf = running != null ? running : runningSet;
         if (hf != null) {
             running(tail, "footer", hf.footer());
