@@ -222,10 +222,33 @@ public final class PdfOptimizer {
                     Files.deleteIfExists(emptyRepair);
                 }
             }
+            Rewrite.Run r;
             try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
-                Rewrite.Run r = Rewrite.run(open, os, options, size);
-                return repaired(r, salvaged, notes);
+                r = Rewrite.run(open, os, options, size);
             }
+            if (r.failedStreams() > 0 && salvaged == null && !open.isEncrypted()
+                    && open.getNumberOfPages() > 0) {
+                // The rewrite kept at least one stream as stored because it could not be decoded
+                // (e.g. a text-mode writer expanded every '\n' to "\r\n" inside the binary stream
+                // data, in a file the length-driven line-ending restore above declined). Only now
+                // does the text-mode reversal run, as a second rewrite from the salvaged bytes;
+                // healthy documents never pay for it. Salvage reverses the expansion only when it
+                // demonstrably makes more streams decodable.
+                Path textModeRepair = Files.createTempFile(folder, ".salvage-", ".part");
+                try {
+                    Salvage.Rebuilt recovered = Salvage.rebuild(source, textModeRepair);
+                    if (recovered != null && recovered.deexpanded()) {
+                        try (PDDocument recoveredDoc = PdfFiles.openAsStored(textModeRepair, options.password());
+                                OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
+                            Rewrite.Run fixed = Rewrite.run(recoveredDoc, os, options, size);
+                            return repaired(fixed, recovered, notes);
+                        }
+                    }
+                } finally {
+                    Files.deleteIfExists(textModeRepair);
+                }
+            }
+            return repaired(r, salvaged, notes);
         }
     }
 
@@ -249,12 +272,20 @@ public final class PdfOptimizer {
         List<String> warnings = new ArrayList<>(notes);
         warnings.addAll(result.warnings());
         if (salvaged != null) {
-            warnings.add("The PDF was damaged past its own repair data; its page tree was rebuilt from the "
-                    + salvaged.pages() + " pages found in the file" + (salvaged.unpacked() > 0 ? ", and "
-                            + salvaged.unpacked() + " objects were read back out of its object streams" : ""));
+            String unpacked = salvaged.unpacked() > 0 ? ", and " + salvaged.unpacked()
+                    + " objects were read back out of its object streams" : "";
+            if (salvaged.deexpanded()) {
+                warnings.add("The PDF was written in text mode, which expanded line endings inside its "
+                        + "binary streams and invalidated its cross-reference table; the expansion was "
+                        + "reversed and its page tree was rebuilt from the " + salvaged.pages()
+                        + " pages found in the file" + unpacked);
+            } else {
+                warnings.add("The PDF was damaged past its own repair data; its page tree was rebuilt from the "
+                        + salvaged.pages() + " pages found in the file" + unpacked);
+            }
         }
         return new Rewrite.Run(new Result(result.inputBytes(), result.outputBytes(), true, result.objects(),
-                result.mergedObjects(), result.recodedStreams(), warnings), true);
+                result.mergedObjects(), result.recodedStreams(), warnings), true, run.failedStreams());
     }
 
     public static Result optimize(PDDocument document, OutputStream out, Options options) throws IOException {

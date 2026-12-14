@@ -48,7 +48,7 @@ public final class Salvage {
 
     private static final int MAX_UNPACKED = 64 << 20;
 
-    public record Rebuilt(int pages, int unpacked) {}
+    public record Rebuilt(int pages, int unpacked, boolean deexpanded) {}
 
     private Salvage() {}
 
@@ -85,6 +85,12 @@ public final class Salvage {
         String text = new String(data, StandardCharsets.ISO_8859_1);
         if (text.contains("/Encrypt")) {
             return null;
+        }
+        byte[] repairedData = maybeDeexpandTextMode(data);
+        boolean deexpanded = repairedData != data;
+        if (deexpanded) {
+            data = repairedData;
+            text = new String(data, StandardCharsets.ISO_8859_1);
         }
         Map<Integer, Integer> generations = new java.util.HashMap<>();
         TreeMap<Integer, Integer> offsets = objects(data, generations);
@@ -172,7 +178,127 @@ public final class Salvage {
             os.write(added.toString().getBytes(StandardCharsets.ISO_8859_1));
             os.write(table.toString().getBytes(StandardCharsets.ISO_8859_1));
         }
-        return new Rebuilt(pages.size(), packed.size());
+        return new Rebuilt(pages.size(), packed.size(), deexpanded);
+    }
+
+    // Some old writers (document-management exports) produced the whole file in
+    // text mode: every '\n' became "\r\n", including inside binary streams, and
+    // offsets were recorded for the unexpanded bytes. Undoing the expansion
+    // ("\r\n" -> '\n') is the exact inverse, but it would corrupt streams that
+    // legitimately contain "\r\n", so the de-expanded candidate is used only
+    // when strictly more Flate streams inflate successfully from it than from
+    // the original bytes.
+    private static byte[] maybeDeexpandTextMode(byte[] data) throws IOException {
+        if (indexOf(data, "\r\n", 0, data.length) < 0) {
+            return data;
+        }
+        byte[] candidate = deexpand(data);
+        if (candidate.length == data.length) {
+            return data;
+        }
+        int[] original = flateTrial(data);
+        if (original[0] == 0) {
+            return data;
+        }
+        int[] expanded = flateTrial(candidate);
+        return expanded[1] > original[1] ? candidate : data;
+    }
+
+    private static byte[] deexpand(byte[] data) throws IOException {
+        byte[] out = new byte[data.length];
+        int w = 0;
+        for (int i = 0; i < data.length; i++) {
+            if ((i & 0xFFFFF) == 0) {
+                PdfFiles.stopIfInterrupted();
+            }
+            if (data[i] == '\r' && i + 1 < data.length && data[i + 1] == '\n') {
+                continue;
+            }
+            out[w++] = data[i];
+        }
+        return w == out.length ? out : java.util.Arrays.copyOf(out, w);
+    }
+
+    /** Returns {streams tried, streams that inflated cleanly} for Flate streams. */
+    private static int[] flateTrial(byte[] data) throws IOException {
+        int tried = 0;
+        int ok = 0;
+        int i = 0;
+        while (true) {
+            i = indexOf(data, "stream", i, data.length);
+            if (i < 0) {
+                break;
+            }
+            PdfFiles.stopIfInterrupted();
+            int after = i + 6;
+            boolean endstream = i >= 3 && data[i - 3] == 'e' && data[i - 2] == 'n' && data[i - 1] == 'd';
+            if (endstream || after >= data.length || data[after] != '\n' && data[after] != '\r') {
+                i = after;
+                continue;
+            }
+            int headStart = Math.max(0, i - 4096);
+            int flate = indexOf(data, "/FlateDecode", headStart, data.length);
+            if (flate < 0 || flate > i) {
+                i = after;
+                continue;
+            }
+            int start = after;
+            if (data[start] == '\r' && start + 1 < data.length && data[start + 1] == '\n') {
+                start += 2;
+            } else {
+                start++;
+            }
+            int end = indexOf(data, "endstream", start, data.length);
+            if (end < 0) {
+                break;
+            }
+            int sliceEnd = end;
+            if (sliceEnd > start && data[sliceEnd - 1] == '\n') {
+                sliceEnd--;
+                if (sliceEnd > start && data[sliceEnd - 1] == '\r') {
+                    sliceEnd--;
+                }
+            } else if (sliceEnd > start && data[sliceEnd - 1] == '\r') {
+                sliceEnd--;
+            }
+            if (sliceEnd - start <= (16 << 20)) {
+                tried++;
+                if (inflatesCleanly(java.util.Arrays.copyOfRange(data, start, sliceEnd))) {
+                    ok++;
+                }
+            }
+            i = end + 9;
+        }
+        return new int[] {tried, ok};
+    }
+
+    private static boolean inflatesCleanly(byte[] raw) {
+        return inflatesCleanly(raw, false) || inflatesCleanly(raw, true);
+    }
+
+    private static boolean inflatesCleanly(byte[] raw, boolean rawDeflate) {
+        java.util.zip.Inflater inflater = new java.util.zip.Inflater(rawDeflate);
+        inflater.setInput(raw);
+        byte[] buffer = new byte[1 << 16];
+        long total;
+        try {
+            total = 0;
+            while (!inflater.finished()) {
+                int got = inflater.inflate(buffer);
+                if (got == 0) {
+                    return inflater.finished();
+                }
+                total += got;
+                if (total > (32L << 20)) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (java.util.zip.DataFormatException e) {
+            return false;
+        } finally {
+            inflater.end();
+        }
     }
 
     private static void scan(byte[] data, String text, TreeMap<Integer, Integer> offsets, Map<Integer, String> bodies,

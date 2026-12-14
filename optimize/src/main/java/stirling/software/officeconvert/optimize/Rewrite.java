@@ -87,6 +87,8 @@ final class Rewrite {
 
     private int oversized;
 
+    private int failedStreams;
+
     private int brotli;
 
     private BrotliBudget brotliBudget;
@@ -100,7 +102,8 @@ final class Rewrite {
                 : Set.of(Cleanup.PIECE_INFO));
     }
 
-    record Run(PdfOptimizer.Result result, boolean repaired) {}
+    // failedStreams: streams kept as stored because a filter in their chain could not be decoded.
+    record Run(PdfOptimizer.Result result, boolean repaired, int failedStreams) {}
 
     static Run run(PDDocument doc, OutputStream os, PdfOptimizer.Options options, long inputBytes)
             throws IOException {
@@ -127,7 +130,7 @@ final class Rewrite {
             if (roles.signed) {
                 return new Run(new PdfOptimizer.Result(inputBytes, 0, false, 0, 0, 0,
                         List.of("The PDF is signed; it was left unchanged because rewriting it would invalidate its"
-                                + " signatures")), false);
+                                + " signatures")), false, 0);
             }
             if (index.kind(root) != Index.DICT) {
                 throw new IOException("The PDF has no document catalog");
@@ -212,7 +215,7 @@ final class Rewrite {
                 }
             }
             return new Run(new PdfOptimizer.Result(inputBytes, out.position(), true, objects, merged, r.recoded,
-                    warnings), !repairs.isEmpty() || brotli);
+                    warnings), !repairs.isEmpty() || brotli, r.failedStreams);
         }
     }
 
@@ -501,6 +504,9 @@ final class Rewrite {
     }
 
     private void store(int i, COSStream s, Recoder.Plan p, MessageDigest sha) throws IOException {
+        if (p.undecodable()) {
+            failedStreams++;
+        }
         if (p.data() == null) {
             if (!large(i, s, index.has(i, Index.IMAGE) ? Recoder.Kind.IMAGE : Recoder.Kind.OTHER, sha)) {
                 oversized++;

@@ -34,7 +34,9 @@ final class Recoder {
         CONTENT, PAGE_CONTENT, IMAGE, KEEP, TRUETYPE, OTHER
     }
 
-    record Plan(byte[] data, Map<COSName, COSBase> replace, boolean recoded) {}
+    // undecodable: a generalized filter in the chain could not be decoded, so the raw bytes are
+    // kept as stored; the caller reports these as failed streams instead of silently keeping them.
+    record Plan(byte[] data, Map<COSName, COSBase> replace, boolean recoded, boolean undecodable) {}
 
     private record Candidate(byte[] data, List<COSName> filters, List<COSBase> parms, long cost) {}
 
@@ -87,7 +89,7 @@ final class Recoder {
                 Map<COSName, COSBase> replace = new LinkedHashMap<>();
                 replace.put(DL, null);
                 replace.put(COSName.LENGTH, COSInteger.get(trimmed.length));
-                return new Plan(trimmed, replace, true);
+                return new Plan(trimmed, replace, true, false);
             }
         }
         if (!job.chained || kind == Kind.KEEP && !filters.contains(Filters.BROTLI_DECODE)) {
@@ -103,9 +105,9 @@ final class Recoder {
                 peeled++;
             }
         } catch (Filters.TooLarge e) {
-            return new Plan(null, null, false);
+            return new Plan(null, null, false, false);
         } catch (Filters.Undecodable e) {
-            return original(raw);
+            return original(raw, true);
         }
         List<COSName> rest = filters.subList(peeled, filters.size());
         List<COSBase> restParms = parms.subList(peeled, parms.size());
@@ -190,7 +192,7 @@ final class Recoder {
             replace.put(LENGTH1, COSInteger.get(decodedLength));
         }
         replace.put(COSName.LENGTH, COSInteger.get(best.data.length));
-        return new Plan(best.data, replace, true);
+        return new Plan(best.data, replace, true, false);
     }
 
     // Same bytes as readNBytes(limit), but one buffer sized from the declared length instead of 16 KB chunks
@@ -247,9 +249,13 @@ final class Recoder {
     }
 
     private static Plan original(byte[] raw) {
+        return original(raw, false);
+    }
+
+    private static Plan original(byte[] raw, boolean undecodable) {
         Map<COSName, COSBase> replace = new LinkedHashMap<>();
         replace.put(COSName.LENGTH, COSInteger.get(raw.length));
-        return new Plan(raw, replace, false);
+        return new Plan(raw, replace, false, undecodable);
     }
 
     private static int imageRows(COSStream s) {
