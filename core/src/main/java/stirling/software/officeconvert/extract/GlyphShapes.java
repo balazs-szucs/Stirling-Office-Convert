@@ -5,11 +5,15 @@ import java.awt.geom.GeneralPath;
 import java.awt.geom.Rectangle2D;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 
 import org.apache.fontbox.cmap.CMapParser;
 import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.io.RandomAccessRead;
@@ -22,6 +26,11 @@ import org.apache.pdfbox.pdmodel.font.encoding.Encoding;
 import org.apache.pdfbox.pdmodel.font.encoding.GlyphList;
 
 final class GlyphShapes {
+
+    // Letter-to-code results per font dictionary (sentinel -1 = no code):
+    // resolving a letter re-parses the ToUnicode CMap on every call.
+    private static final Map<COSDictionary, Map<String, Integer>> CODE_FOR =
+            Collections.synchronizedMap(new WeakHashMap<>());
 
     private static final double SERIF_REACH = 0.06;
 
@@ -229,6 +238,24 @@ final class GlyphShapes {
     }
 
     private static Integer codeFor(PDFont font, String letter) {
+        COSDictionary dict = font.getCOSObject();
+        synchronized (CODE_FOR) {
+            Map<String, Integer> byLetter = CODE_FOR.get(dict);
+            if (byLetter != null) {
+                Integer cached = byLetter.get(letter);
+                if (cached != null) {
+                    return cached < 0 ? null : cached;
+                }
+            }
+        }
+        Integer code = codeForUncached(font, letter);
+        synchronized (CODE_FOR) {
+            CODE_FOR.computeIfAbsent(dict, k -> new HashMap<>()).put(letter, code == null ? -1 : code);
+        }
+        return code;
+    }
+
+    private static Integer codeForUncached(PDFont font, String letter) {
         COSStream toUnicode = font.getCOSObject().getCOSStream(COSName.TO_UNICODE);
         Integer mapped = toUnicode == null ? null : mappedCode(toUnicode, letter);
         if (mapped != null) {

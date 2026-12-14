@@ -4,6 +4,7 @@ import java.awt.geom.Point2D;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -39,7 +40,11 @@ final class TextPositions {
 
     final UnmappedGlyphs unmapped;
     private final Map<COSDictionary, Float> fontHeights = new WeakHashMap<>();
+    private final Map<COSDictionary, Float> spaceWidths = new WeakHashMap<>();
     private final Map<COSDictionary, String[]> builtInEncodings = new WeakHashMap<>();
+    // ToUnicode/ligature results per code (null values cached): a pure function
+    // of the font dictionary and code, repeated for every glyph run.
+    private final Map<COSDictionary, Map<Integer, String>> mappedTexts = new WeakHashMap<>();
     private int pageRotation;
     private PDRectangle pageSize;
     private Matrix translateMatrix;
@@ -105,26 +110,11 @@ final class TextPositions {
         if (font instanceof PDType3Font) {
             glyphToText = font.getFontMatrix().getScaleX();
         }
-        float spaceWidthText = 0;
-        try {
-            spaceWidthText = font.getSpaceWidth() * glyphToText;
-        } catch (Exception e) {
-            LOG.warn(e, e);
-        }
-        if (Float.compare(spaceWidthText, 0) == 0) {
-            spaceWidthText = font.getAverageFontWidth() * glyphToText;
-            spaceWidthText *= 0.8f;
-        }
-        if (Float.compare(spaceWidthText, 0) == 0) {
-            spaceWidthText = 1.0f;
-        }
+        float spaceWidthText = spaceWidthText(font, glyphToText);
         float spaceWidthDisplay = spaceWidthText * trm.getScalingFactorX();
         String unicode = builtInText(font, code);
         if (unicode == null) {
-            unicode = font.toUnicode(code, GLYPHS);
-        }
-        if (unicode == null) {
-            unicode = LigatureNames.text(font, code, GLYPHS);
+            unicode = mappedText(font, code);
         }
         if (unicode == null) {
             unicode = unmapped.text(font, code, trm);
@@ -164,8 +154,48 @@ final class TextPositions {
     }
 
     boolean mapped(PDFont font, int code) {
-        return builtInText(font, code) != null || font.toUnicode(code, GLYPHS) != null
-                || LigatureNames.text(font, code, GLYPHS) != null;
+        return builtInText(font, code) != null || mappedText(font, code) != null;
+    }
+
+    private float spaceWidthText(PDFont font, float glyphToText) {
+        COSDictionary key = font.getCOSObject();
+        Float cached = spaceWidths.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        float spaceWidthText = 0;
+        try {
+            spaceWidthText = font.getSpaceWidth() * glyphToText;
+        } catch (Exception e) {
+            LOG.warn(e, e);
+        }
+        if (Float.compare(spaceWidthText, 0) == 0) {
+            spaceWidthText = font.getAverageFontWidth() * glyphToText;
+            spaceWidthText *= 0.8f;
+        }
+        if (Float.compare(spaceWidthText, 0) == 0) {
+            spaceWidthText = 1.0f;
+        }
+        spaceWidths.put(key, spaceWidthText);
+        return spaceWidthText;
+    }
+
+    private String mappedText(PDFont font, int code) {
+        COSDictionary key = font.getCOSObject();
+        Map<Integer, String> byCode = mappedTexts.get(key);
+        if (byCode != null && byCode.containsKey(code)) {
+            return byCode.get(code);
+        }
+        String unicode = font.toUnicode(code, GLYPHS);
+        if (unicode == null) {
+            unicode = LigatureNames.text(font, code, GLYPHS);
+        }
+        if (byCode == null) {
+            byCode = new HashMap<>();
+            mappedTexts.put(key, byCode);
+        }
+        byCode.put(code, unicode);
+        return unicode;
     }
 
     private static boolean boundedAffine(Matrix matrix) {

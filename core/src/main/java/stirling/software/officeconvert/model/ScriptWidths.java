@@ -7,6 +7,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -22,6 +23,18 @@ public final class ScriptWidths {
     private static final int ZWJ = 0x200D;
 
     private static final int JOINED = 0x110000;
+
+    // Bounded memoisation of whole-string widths (repeated words/runs).
+    private static final int MAX_CACHED = 8192;
+
+    private static final int MAX_CACHED_LENGTH = 1024;
+
+    private static final Map<String, Float> CACHE = new LinkedHashMap<>(1024, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Float> eldest) {
+            return size() > MAX_CACHED;
+        }
+    };
 
     private ScriptWidths() {}
 
@@ -46,6 +59,26 @@ public final class ScriptWidths {
     }
 
     public static float width(String text, Character.UnicodeScript script, boolean bold) {
+        String key = null;
+        if (text.length() <= MAX_CACHED_LENGTH) {
+            key = script + "|" + (bold ? 1 : 0) + "|" + text;
+            synchronized (CACHE) {
+                Float hit = CACHE.get(key);
+                if (hit != null) {
+                    return hit;
+                }
+            }
+        }
+        float result = widthUncached(text, script, bold);
+        if (key != null) {
+            synchronized (CACHE) {
+                CACHE.put(key, result);
+            }
+        }
+        return result;
+    }
+
+    private static float widthUncached(String text, Character.UnicodeScript script, boolean bold) {
         Map<Integer, Short> w = bold && WIDTHS.containsKey(script + "|1") ? WIDTHS.get(script + "|1") : WIDTHS.get(script + "|0");
         if (w == null) {
             return Float.NaN;

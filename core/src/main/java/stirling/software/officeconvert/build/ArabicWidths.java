@@ -6,6 +6,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -23,6 +24,19 @@ final class ArabicWidths {
 
     private static final List<Map<Integer, short[]>> TABLES = load();
 
+    // Bounded memoisation of summed advances per logical string (size applied
+    // after the lookup, as in width()).
+    private static final int MAX_CACHED = 8192;
+
+    private static final int MAX_CACHED_LENGTH = 1024;
+
+    private static final Map<String, Float> CACHE = new LinkedHashMap<>(1024, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Float> eldest) {
+            return size() > MAX_CACHED;
+        }
+    };
+
     private ArabicWidths() {}
 
     static float space(boolean bold, float size) {
@@ -30,6 +44,31 @@ final class ArabicWidths {
     }
 
     static float width(String logical, boolean bold, float size) {
+        float total = total(logical, bold);
+        return total / 1000f * size;
+    }
+
+    private static float total(String logical, boolean bold) {
+        String key = null;
+        if (logical.length() <= MAX_CACHED_LENGTH) {
+            key = (bold ? "1|" : "0|") + logical;
+            synchronized (CACHE) {
+                Float hit = CACHE.get(key);
+                if (hit != null) {
+                    return hit;
+                }
+            }
+        }
+        float total = totalUncached(logical, bold);
+        if (key != null) {
+            synchronized (CACHE) {
+                CACHE.put(key, total);
+            }
+        }
+        return total;
+    }
+
+    private static float totalUncached(String logical, boolean bold) {
         Map<Integer, short[]> table = TABLES.get(bold ? 1 : 0);
         if (table.isEmpty()) {
             return Float.NaN;
@@ -65,7 +104,7 @@ final class ArabicWidths {
             int form = joinPrev && joinNext ? MEDI : joinPrev ? FINA : joinNext ? INIT : ISOL;
             total += w[form] != NONE ? w[form] : w[ISOL];
         }
-        return total / 1000f * size;
+        return total;
     }
 
     private static int ligature(int cp) {
