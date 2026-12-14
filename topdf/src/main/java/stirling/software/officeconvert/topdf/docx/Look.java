@@ -21,6 +21,12 @@ record Look(TextStyle style, float ascent, float descent, float leading, float r
 
     static Look of(FontFace face, RunProps rp, float nominal, Inline.Link link, Color fallbackColor,
             CloudFonts.Emulation cloud) {
+        return of(face, rp, nominal, link, fallbackColor, cloud, false);
+    }
+
+    // A browser's normal line height is the font's own (hhea/win) height; Word adds its East Asian extra on top
+    static Look of(FontFace face, RunProps rp, float nominal, Inline.Link link, Color fallbackColor,
+            CloudFonts.Emulation cloud, boolean web) {
         float size = nominal;
         float rise = rp.position == null ? 0 : rp.position;
         String va = rp.vertAlign;
@@ -60,6 +66,7 @@ record Look(TextStyle style, float ascent, float descent, float leading, float r
         } else if (winAsc + winDesc <= 0) {
             winAsc = m.hheaAscender();
             winDesc = -m.hheaDescender();
+            gap = Math.max(0, m.hheaLineGap());
         }
         float ascent = winAsc * nominal / upm;
         float descent = winDesc * nominal / upm;
@@ -69,11 +76,10 @@ record Look(TextStyle style, float ascent, float descent, float leading, float r
             descent = cloud.vertical()[1] * nominal;
             leading = 0;
         }
-        if (eastAsianFont(face) && !Fonts.withEastAsianExtra(cloud)) {
+        if (!web && eastAsianFont(face) && !Fonts.withEastAsianExtra(cloud)) {
             float extra = EAST_ASIAN_EXTRA * (ascent + descent);
             ascent += extra;
             descent += extra;
-            leading = 0;
         }
         if (!script && rise != 0) {
             ascent = Math.max(0, ascent + rise);

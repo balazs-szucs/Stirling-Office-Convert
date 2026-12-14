@@ -107,6 +107,25 @@ public final class TestFonts {
         }
     }
 
+    // hhea/typo ascent and descent against different window ascent and descent, as Songti and its kin declare them
+    public static byte[] withSplitLineMetrics(byte[] ttf, int hheaAscent, int hheaDescent, int winAscent,
+            int winDescent) {
+        try (TrueTypeFont font = new TTFParser().parse(new RandomAccessReadBuffer(ttf))) {
+            byte[] out = ttf.clone();
+            ByteBuffer b = ByteBuffer.wrap(out);
+            int hhea = (int) font.getTableMap().get("hhea").getOffset();
+            int os2 = (int) font.getTableMap().get("OS/2").getOffset();
+            b.putShort(hhea + 4, (short) hheaAscent).putShort(hhea + 6, (short) -hheaDescent)
+                    .putShort(hhea + 8, (short) 0);
+            b.putShort(os2 + 68, (short) hheaAscent).putShort(os2 + 70, (short) -hheaDescent)
+                    .putShort(os2 + 72, (short) 0);
+            b.putShort(os2 + 74, (short) winAscent).putShort(os2 + 76, (short) winDescent);
+            return out;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private static byte[] cmap(TreeMap<Integer, Integer> map) {
         int segments = map.size() + 1;
         ByteBuffer b = ByteBuffer.allocate(12 + 16 + 8 * segments);

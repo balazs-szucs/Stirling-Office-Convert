@@ -91,7 +91,8 @@ final class Glyphs {
         } else {
             height = metrics.hheaLineHeight(size);
         }
-        return face.eastAsian() ? height * 1.15f : height;
+        // A browser's normal line height is the font's own height, for East Asian fonts too: no extra
+        return height;
     }
 
     static float drawn(int cp, float size, String family, boolean bold, boolean italic) {

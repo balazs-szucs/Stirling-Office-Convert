@@ -493,7 +493,8 @@ final class ParaItems {
     private Look emojiLine(RunProps rp, FontFace face, Inline.Link link, float nominal, ColorEmoji colour) {
         float[] vertical = web() && colour != null ? new float[] {colour.ascent(), colour.descent()}
                 : ColorEmoji.officeLine();
-        return Look.of(face, rp, nominal, link, null, new CloudFonts.Emulation(face, 100, vertical, null, null));
+        return Look.of(face, rp, nominal, link, null, new CloudFonts.Emulation(face, 100, vertical, null, null),
+                web());
     }
 
     private boolean web() {
@@ -503,7 +504,7 @@ final class ParaItems {
     private Look look(RunProps rp, FontFace face, Inline.Link link, float nominal) {
         Color bg = rp.shadingColor() != null ? rp.shadingColor() : rp.highlightColor();
         Color fallback = bg != null ? (Colors.dark(bg) ? Color.WHITE : Color.BLACK) : fallbackColor();
-        Look look = Look.of(face, rp, nominal, link, fallback, ctx.fonts.emulation(face));
+        Look look = Look.of(face, rp, nominal, link, fallback, ctx.fonts.emulation(face), web());
         return web() ? look.pixelRounded() : look;
     }
 
@@ -526,7 +527,7 @@ final class ParaItems {
         }
         Color bg = rp.shadingColor() != null ? rp.shadingColor() : rp.highlightColor();
         Color fallback = bg != null ? (Colors.dark(bg) ? Color.WHITE : Color.BLACK) : fallbackColor();
-        Look look = Look.of(f, rp, nominal, link, fallback, own);
+        Look look = Look.of(f, rp, nominal, link, fallback, own, web());
         if (web()) {
             look = look.pixelRounded();
         }

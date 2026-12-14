@@ -1451,6 +1451,35 @@ class HtmlLayoutTest {
         }
     }
 
+    // SplitCjk: hhea 1536/512 is a 1.0 em line, window 1024/256 sums to 0.625 em with 0.375 em external leading
+    private OfficeToPdf.Options splitCjkFonts() throws IOException {
+        Path fonts = Files.createDirectories(dir.resolve("splitcjk"));
+        Files.write(fonts.resolve("SplitCjk.ttf"), TestFonts.withSplitLineMetrics(
+                TestFonts.withEastAsianGlyphs("SplitCjk"), 1536, 512, 1024, 256));
+        return OfficeToPdf.Options.defaults().fonts(FontSet.builder().directory(fonts).systemFonts(false).build());
+    }
+
+    @Test
+    void aSplitCjkFontKeepsItsOwnLineHeightInHtml() throws IOException {
+        Laid l = lay("<p style=\"font-family:SplitCjk;font-size:40px;width:300px\">"
+                + "xxxx<br>yyyy<br>zzzz</p>", splitCjkFonts());
+        assertEquals(30f, l.word("yyyy").top() - l.word("xxxx").top(), 0.6f, l.words().toString());
+        assertEquals(30f, l.word("zzzz").top() - l.word("yyyy").top(), 0.6f, l.words().toString());
+    }
+
+    @Test
+    void htmlLineHeightOfASplitCjkFontIsItsOwnHeight() throws IOException {
+        Path fonts = Files.createDirectories(dir.resolve("splitcjk-glyphs"));
+        Files.write(fonts.resolve("SplitCjk.ttf"), TestFonts.withSplitLineMetrics(
+                TestFonts.withEastAsianGlyphs("SplitCjk"), 1536, 512, 1024, 256));
+        Glyphs.fonts(stirling.software.officeconvert.topdf.font.FontLibrary.of(List.of(fonts)));
+        try {
+            assertEquals(20f, Glyphs.lineHeight(20f, "SplitCjk", false, false), 0.01f);
+        } finally {
+            Glyphs.clearFonts();
+        }
+    }
+
     @Test
     void fontSizesBetweenHalfPointsKeepTheirSize() throws IOException {
         Laid l = lay("<p style=\"font-family:TestSans;font-size:9.35pt\">exactsizeexactsize</p>"
