@@ -124,19 +124,55 @@ final class Source {
         }
     }
 
+    private Map<COSObjectKey, Long> recoveredCache;
+
     @SuppressWarnings("unchecked")
     private Map<COSObjectKey, Long> recovered() {
+        if (recoveredCache != null) {
+            return recoveredCache;
+        }
+        Map<COSObjectKey, Long> found = Map.of();
         BruteForceParser brute = bruteForce();
-        if (brute == null) {
-            return Map.of();
+        if (brute != null) {
+            try {
+                Field field = BruteForceParser.class.getDeclaredField("bfSearchCOSObjectKeyOffsets");
+                field.setAccessible(true);
+                found = (Map<COSObjectKey, Long>) field.get(brute);
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                found = Map.of();
+            }
         }
-        try {
-            Field field = BruteForceParser.class.getDeclaredField("bfSearchCOSObjectKeyOffsets");
-            field.setAccessible(true);
-            return (Map<COSObjectKey, Long>) field.get(brute);
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            return Map.of();
+        recoveredCache = found;
+        return found;
+    }
+
+    /**
+     * True when a rewrite would index this object: it is in the cross-reference table, or it is a packed object
+     * the parser's scan found and {@link #recover} would add. A top-level object the scan found but recovery does
+     * not add (its offset is not packed) does not count, matching what a rewrite can actually reach.
+     */
+    boolean indexable(COSObjectKey key) {
+        if (exists(key)) {
+            return true;
         }
+        Long offset = recovered().get(key);
+        if (offset == null || offset >= 0) {
+            return false;
+        }
+        for (COSObjectKey present : xref.keySet()) {
+            if (present.getNumber() == key.getNumber()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * True when the parser's scan found this object in the file even though the rewrite index does not contain
+     * it: a scan rebuild can recover it, unlike a reference to an object that is nowhere in the file.
+     */
+    boolean scanned(COSObjectKey key) {
+        return !exists(key) && recovered().get(key) != null;
     }
 
     List<COSObjectKey> recover(List<COSObjectKey> missing, Visitor visitor) throws IOException {

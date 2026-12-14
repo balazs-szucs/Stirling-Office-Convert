@@ -9,12 +9,22 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNull;
 import org.apache.pdfbox.cos.COSObject;
+import org.apache.pdfbox.cos.COSObjectKey;
 import org.apache.pdfbox.pdmodel.PDDocument;
 
 import stirling.software.officeconvert.extract.PdfFiles;
@@ -222,11 +232,169 @@ public final class PdfOptimizer {
                     Files.deleteIfExists(emptyRepair);
                 }
             }
+            if (salvaged == null && !open.isEncrypted() && pageTreeOutsideXref(open)) {
+                Path pageRepair = Files.createTempFile(folder, ".salvage-", ".part");
+                try {
+                    Salvage.Rebuilt recovered = Salvage.rebuild(source, pageRepair);
+                    if (recovered == null) {
+                        throw new IOException("The PDF page tree refers to page objects that are "
+                                + "missing from its cross-reference table, and no pages could be "
+                                + "recovered by scanning the file");
+                    }
+                    try (PDDocument recoveredDoc = PdfFiles.openAsStored(pageRepair, options.password());
+                            OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
+                        Rewrite.Run r = Rewrite.run(recoveredDoc, os, options, size);
+                        return repaired(r, recovered, notes);
+                    }
+                } finally {
+                    Files.deleteIfExists(pageRepair);
+                }
+            }
             try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
                 Rewrite.Run r = Rewrite.run(open, os, options, size);
                 return repaired(r, salvaged, notes);
             }
         }
+    }
+
+    /**
+     * True when a page-tree node or kid is referenced but has no entry in the cross-reference table the rewriter
+     * indexes ({@link Source#keys()}). Such references would otherwise be rewritten as null kids, silently
+     * dropping the page, even though the parser can still find the object by scanning.
+     */
+    private static boolean pageTreeOutsideXref(PDDocument doc) {
+        try {
+            COSDictionary catalog = doc.getDocumentCatalog().getCOSObject();
+            if (catalog == null) {
+                return false;
+            }
+            Source source = new Source(doc.getDocument());
+            ArrayDeque<COSBase> work = new ArrayDeque<>();
+            Set<COSObjectKey> seenRefs = new HashSet<>();
+            Set<COSBase> seenDicts = Collections.newSetFromMap(new IdentityHashMap<>());
+            COSBase pages = catalog.getItem(COSName.PAGES);
+            if (pages == null) {
+                return false;
+            }
+            work.add(pages);
+            Set<COSObjectKey> checkedRefs = new HashSet<>();
+            Set<COSBase> seenContent = Collections.newSetFromMap(new IdentityHashMap<>());
+            boolean root = true;
+            while (!work.isEmpty()) {
+                COSBase node = work.poll();
+                boolean isRoot = root;
+                root = false;
+                COSDictionary dict;
+                if (node instanceof COSObject ref) {
+                    COSObjectKey key = ref.getKey();
+                    if (key == null) {
+                        return true;
+                    }
+                    if (!source.indexable(key)) {
+                        // A scan-found object the rewrite cannot index needs a rebuild, as does a kid whose
+                        // generation no index entry can match. A generation-0 reference to an object nowhere
+                        // in the file is left to PageTree repair, which reattaches the orphaned real page
+                        // instead of rebuilding the whole tree by scan.
+                        if (!source.scanned(key) && key.getGeneration() == 0) {
+                            continue;
+                        }
+                        return true;
+                    }
+                    if (!seenRefs.add(key)) {
+                        continue;
+                    }
+                    if (!(ref.getObject() instanceof COSDictionary resolved)) {
+                        // Indexed but null or mistyped: PageTree repair sizes a blank page or reattaches the
+                        // real one, so a scan rebuild must not pre-empt it.
+                        continue;
+                    }
+                    dict = resolved;
+                } else if (node instanceof COSDictionary direct) {
+                    dict = direct;
+                } else {
+                    return true;
+                }
+                if (!seenDicts.add(dict)) {
+                    continue;
+                }
+                COSBase kids = dict.getItem(COSName.KIDS);
+                if (kids == null) {
+                    if (isRoot) {
+                        return true;
+                    }
+                    if (pageContentOutsideXref(dict, source, checkedRefs, seenContent)) {
+                        return true;
+                    }
+                    continue;
+                }
+                if (!(kids instanceof COSArray array)) {
+                    return true;
+                }
+                for (COSBase kid : array) {
+                    if (!(kid instanceof COSObject) && !(kid instanceof COSDictionary)) {
+                        return true;
+                    }
+                    work.add(kid);
+                }
+            }
+            return false;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * True when a reference reachable from a leaf page's {@code /Contents} or {@code /Resources} has no entry in
+     * the cross-reference table the rewriter indexes. The page kid itself may already have been healed into that
+     * table by the parser's scan fallback while its contents were not, so the kid check alone would miss it and
+     * the page would be rewritten with null contents.
+     */
+    private static boolean pageContentOutsideXref(COSDictionary page, Source source,
+            Set<COSObjectKey> checkedRefs, Set<COSBase> seen) {
+        ArrayDeque<COSBase> work = new ArrayDeque<>();
+        COSBase contents = page.getItem(COSName.CONTENTS);
+        COSBase resources = page.getItem(COSName.RESOURCES);
+        if (contents != null) {
+            work.add(contents);
+        }
+        if (resources != null) {
+            work.add(resources);
+        }
+        while (!work.isEmpty()) {
+            COSBase node = work.poll();
+            if (node instanceof COSObject ref) {
+                COSObjectKey key = ref.getKey();
+                if (key == null || !source.indexable(key)) {
+                    return true;
+                }
+                if (!checkedRefs.add(key)) {
+                    continue;
+                }
+                COSBase resolved;
+                try {
+                    resolved = ref.getObject();
+                } catch (RuntimeException e) {
+                    return true;
+                }
+                if (resolved == null || resolved instanceof COSNull) {
+                    return true;
+                }
+                work.add(resolved);
+            } else if (node instanceof COSDictionary dict) {
+                if (seen.add(dict)) {
+                    for (var entry : dict.entrySet()) {
+                        work.add(entry.getValue());
+                    }
+                }
+            } else if (node instanceof COSArray array) {
+                if (seen.add(array)) {
+                    for (COSBase value : array) {
+                        work.add(value);
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     static int check(Path pdf, String password, int pages) throws IOException {
