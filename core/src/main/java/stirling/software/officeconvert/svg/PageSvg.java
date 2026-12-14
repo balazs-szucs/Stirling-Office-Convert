@@ -155,6 +155,13 @@ final class PageSvg extends PDFGraphicsStreamEngine {
         this.out = new Out(new StringBuilder(1 << 14), toSvg, new Rectangle2D.Double(0, 0, width, height), 1, 2);
     }
 
+    static AffineTransform toSvg(PDRectangle box, int rotation, float userUnit) {
+        AffineTransform t = new AffineTransform();
+        t.concatenate(new AffineTransform(userUnit, 0, 0, userUnit, 0, 0));
+        t.concatenate(toSvg(box, rotation));
+        return t;
+    }
+
     static AffineTransform toSvg(PDRectangle box, int rotation) {
         AffineTransform t = new AffineTransform();
         float w = box.getWidth();

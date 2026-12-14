@@ -215,7 +215,8 @@ public final class PdfToDocx {
             PageAnalyzer analyzer = new PageAnalyzer(stats, options.tables(), true, true);
             PageReader.PageConsumer consume = page -> {
                 stopIfInterrupted();
-                var toDisplay = PageReader.displayTransform(reader.cropBox(page.index()), page.direction());
+                var toDisplay = PageReader.displayTransform(reader.cropBox(page.index()), page.direction(),
+                        reader.userUnit(page.index()));
                 PageLayout layout;
                 try {
                     layout = analyzer.analyze(page);
@@ -233,7 +234,7 @@ public final class PdfToDocx {
             };
             PageReader.PageConsumer unreadable =
                     fallback ? page -> builder.page(FallbackPage.of(page), PageReader.displayTransform(
-                            reader.cropBox(page.index()), 0)) : null;
+                            reader.cropBox(page.index()), 0, reader.userUnit(page.index()))) : null;
             if (cacheAll) {
                 for (int i = first; i <= last; i++) {
                     PageData cached = cache.remove(i);

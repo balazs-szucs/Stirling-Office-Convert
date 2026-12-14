@@ -57,6 +57,17 @@ final class PageSize {
                 }
                 continue;
             }
+            boolean numeric = true;
+            for (int i = 0; i < a.size(); i++) {
+                if (!(a.getObject(i) instanceof COSNumber)) {
+                    numeric = false;
+                    break;
+                }
+            }
+            if (!numeric && OPTIONAL.contains(box)) {
+                page.removeItem(box);
+                continue;
+            }
             if (a.toList().stream().noneMatch(v -> v instanceof COSObject)) {
                 continue;
             }

@@ -12,6 +12,7 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 
 import stirling.software.officeconvert.extract.HiddenContent;
+import stirling.software.officeconvert.extract.PageBoxes;
 import stirling.software.officeconvert.extract.PdfFiles;
 import stirling.software.officeconvert.html.FixedHtml;
 import stirling.software.officeconvert.memory.Admission;
@@ -34,13 +35,14 @@ public final class SvgPages {
         PdfFiles.stopIfInterrupted();
         PDPage page = doc.getPage(index);
         PDRectangle box = page.getCropBox();
+        float unit = PageBoxes.userUnit(page);
         int rotation = ((page.getRotation() % 360) + 360) % 360;
         boolean turned = rotation == 90 || rotation == 270;
-        float w = turned ? box.getHeight() : box.getWidth();
-        float h = turned ? box.getWidth() : box.getHeight();
+        float w = (turned ? box.getHeight() : box.getWidth()) * unit;
+        float h = (turned ? box.getWidth() : box.getHeight()) * unit;
         hidden.reset();
         fonts.clearUsed();
-        PageSvg svg = new PageSvg(doc, page, fonts, hidden, w, h, PageSvg.toSvg(box, rotation));
+        PageSvg svg = new PageSvg(doc, page, fonts, hidden, w, h, PageSvg.toSvg(box, rotation, unit));
         Writer w2 = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8), 1 << 16);
         try (Admission.Ticket _ = Admission.jvm().enter(96L << 20)) {
             svg.write(page, w2);

@@ -408,7 +408,7 @@ final class PageTree {
     }
 
     private static COSBase usable(COSName key, COSBase value) {
-        if (COSName.MEDIA_BOX.equals(key)) {
+        if (COSName.MEDIA_BOX.equals(key) || COSName.CROP_BOX.equals(key)) {
             return box(value);
         }
         if (COSName.RESOURCES.equals(key)) {
@@ -436,6 +436,14 @@ final class PageTree {
         if (box(own) == null && (own != null || above[1] == null)) {
             COSArray crop = box(d.getDictionaryObject(COSName.CROP_BOX));
             edit(page).setItem(COSName.MEDIA_BOX, crop != null ? copy(crop) : letter());
+            boxes++;
+        }
+        COSBase ownCrop = d.getDictionaryObject(COSName.CROP_BOX);
+        if (ownCrop != null && box(ownCrop) == null) {
+            edit(page).removeItem(COSName.CROP_BOX);
+            if (above[2] != null) {
+                edit(page).setItem(COSName.CROP_BOX, copy(above[2]));
+            }
             boxes++;
         }
         if (d.getItem(COSName.RESOURCES) == null && above[0] == null) {

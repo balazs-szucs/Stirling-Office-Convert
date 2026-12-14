@@ -1,0 +1,186 @@
+%PDF-1.3
+%¿÷¢þ
+%QDF-1.0
+
+%% Original object ID: 1 0
+1 0 obj
+<<
+  /Pages 2 0 R
+  /Type /Catalog
+>>
+endobj
+
+%% Original object ID: 2 0
+2 0 obj
+<<
+  /Count 3
+  /Kids [
+    3 0 R
+    4 0 R
+    5 0 R
+  ]
+  /Type /Pages
+>>
+endobj
+
+%% Page 1
+%% Original object ID: 3 0
+3 0 obj
+<<
+  /Contents 6 0 R
+  /CropBox [
+    50
+    50
+    350
+    450
+  ]
+  /MediaBox [
+    0
+    0
+    400
+    500
+  ]
+  /Parent 2 0 R
+  /Resources <<
+    /Font <<
+      /F1 8 0 R
+    >>
+  >>
+  /Type /Page
+  /UserUnit 2
+>>
+endobj
+
+%% Page 2
+%% Original object ID: 4 0
+4 0 obj
+<<
+  /Contents 9 0 R
+  /CropBox [
+    100
+    100
+    1124
+    1484
+  ]
+  /MediaBox [
+    0
+    0
+    1224
+    1584
+  ]
+  /Parent 2 0 R
+  /Resources <<
+    /Font <<
+      /F1 8 0 R
+    >>
+  >>
+  /Rotate 270
+  /Type /Page
+  /UserUnit 0.5
+>>
+endobj
+
+%% Page 3
+%% Original object ID: 5 0
+5 0 obj
+<<
+  /Contents 11 0 R
+  /MediaBox [
+    0
+    0
+    408
+    528
+  ]
+  /Parent 2 0 R
+  /Resources <<
+    /Font <<
+      /F1 8 0 R
+    >>
+  >>
+  /Type /Page
+  /UserUnit 1.5
+>>
+endobj
+
+%% Contents for page 1
+%% Original object ID: 6 0
+6 0 obj
+<<
+  /Length 7 0 R
+>>
+stream
+1 0 0 rg 60 60 50 30 re f
+BT /F1 16 Tf 1 0 0 1 100 400 Tm (UU2 CROP PAGE) Tj ET
+BT /F1 12 Tf 1 0 0 1 10 10 Tm (OUTSIDE CROP) Tj ET
+endstream
+endobj
+
+7 0 obj
+131
+endobj
+
+%% Original object ID: 7 0
+8 0 obj
+<<
+  /BaseFont /Helvetica
+  /Encoding /WinAnsiEncoding
+  /Subtype /Type1
+  /Type /Font
+>>
+endobj
+
+%% Contents for page 2
+%% Original object ID: 8 0
+9 0 obj
+<<
+  /Length 10 0 R
+>>
+stream
+BT /F1 24 Tf 1 0 0 1 200 1400 Tm (UU05 ROT270 PAGE) Tj ET
+BT /F1 12 Tf 1 0 0 1 10 10 Tm (OUTSIDE CROP) Tj ET
+endstream
+endobj
+
+10 0 obj
+109
+endobj
+
+%% Contents for page 3
+%% Original object ID: 9 0
+11 0 obj
+<<
+  /Length 12 0 R
+>>
+stream
+0 0 1 rg 0 0 408 20 re f
+BT /F1 16 Tf 1 0 0 1 48 460 Tm (UU15 FRACTIONAL PAGE) Tj ET
+endstream
+endobj
+
+12 0 obj
+85
+endobj
+
+xref
+0 13
+0000000000 65535 f 
+0000000052 00000 n 
+0000000133 00000 n 
+0000000262 00000 n 
+0000000533 00000 n 
+0000000826 00000 n 
+0000001066 00000 n 
+0000001252 00000 n 
+0000001299 00000 n 
+0000001455 00000 n 
+0000001620 00000 n 
+0000001691 00000 n 
+0000001833 00000 n 
+trailer <<
+  /Root 1 0 R
+  /Size 13
+  /ID [<30fd59c6d2cc354d683a3059173aeb8b><36d508a3598e90fd2e8fd65ed00e9b56>]
+>>
+startxref
+1853
+%%EOF

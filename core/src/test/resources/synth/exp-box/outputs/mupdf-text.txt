@@ -1,0 +1,14 @@
+PRINT SHOP PAGE 1
+
+CropBox is the page: 612 x 792 pt
+
+TrimBox (576..756) is marked, not imposed
+
+LIVE MATTER
+
+
+BANNER PAGE 2 - UserUnit 2.0
+
+MediaBox 1000x250 units displays as 2000x500 pt
+
+

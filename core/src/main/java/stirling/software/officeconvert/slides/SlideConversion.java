@@ -22,6 +22,7 @@ import org.apache.pdfbox.pdmodel.PDDocumentInformation;
 import stirling.software.officeconvert.PdfToPptx;
 import stirling.software.officeconvert.extract.Glyph;
 import stirling.software.officeconvert.extract.HiddenContent;
+import stirling.software.officeconvert.extract.PageBoxes;
 import stirling.software.officeconvert.extract.PageData;
 import stirling.software.officeconvert.extract.PageReader;
 import stirling.software.officeconvert.extract.PageSamples;
@@ -161,7 +162,8 @@ public final class SlideConversion {
         PageFit fit = PageFit.of(read, size[0], size[1]);
         PageData page = fit.apply(read, size[0], size[1]);
         AffineTransform toDisplay = fit.toSlide(PageReader.displayTransform(
-                doc.getPage(page.index()).getCropBox(), page.direction()));
+                doc.getPage(page.index()).getCropBox(), page.direction(),
+                PageBoxes.userUnit(doc.getPage(page.index()))));
         PaintOrder paint = PaintOrder.read(doc.getPage(page.index()), toDisplay, page.width(), page.height(),
                 HiddenContent.of(doc));
         SlantedText.Split slanted = SlantedText.split(unmasked(page, paint), paint);
@@ -198,7 +200,8 @@ public final class SlideConversion {
     private static Slide pictureSlide(PageData read, PDDocument doc, SlideBuilder builder, float[] size) throws IOException {
         PageFit fit = PageFit.of(read, size[0], size[1]);
         PageData page = fit.apply(read, size[0], size[1]);
-        AffineTransform toDisplay = fit.toSlide(PageReader.displayTransform(doc.getPage(page.index()).getCropBox(), 0));
+        AffineTransform toDisplay = fit.toSlide(PageReader.displayTransform(doc.getPage(page.index()).getCropBox(), 0,
+                PageBoxes.userUnit(doc.getPage(page.index()))));
         PaintOrder paint = PaintOrder.read(doc.getPage(page.index()), toDisplay, page.width(), page.height(),
                 HiddenContent.of(doc));
         return builder.build(FallbackPage.of(page), toDisplay, paint, List.of());
@@ -228,9 +231,10 @@ public final class SlideConversion {
             h = (best & 0xFFFFFFFFL) / 4f;
         } else {
             var box = doc.getPage(first).getCropBox();
+            float unit = PageBoxes.userUnit(doc.getPage(first));
             boolean turned = Math.floorMod(doc.getPage(first).getRotation(), 180) == 90;
-            w = turned ? box.getHeight() : box.getWidth();
-            h = turned ? box.getWidth() : box.getHeight();
+            w = (turned ? box.getHeight() : box.getWidth()) * unit;
+            h = (turned ? box.getWidth() : box.getHeight()) * unit;
         }
         return new float[] {Math.clamp(w, MIN_SIDE, MAX_SIDE), Math.clamp(h, MIN_SIDE, MAX_SIDE)};
     }
