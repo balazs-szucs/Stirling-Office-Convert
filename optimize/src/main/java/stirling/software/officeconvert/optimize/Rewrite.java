@@ -132,7 +132,11 @@ final class Rewrite {
             if (index.kind(root) != Index.DICT) {
                 throw new IOException("The PDF has no document catalog");
             }
-            if ((options.images() != null || options.grayscale()) && encryption == null) {
+            // Downsample also carries the lossless exact-palette conversion
+            // (active only when no lossy image settings are given). In that
+            // mode it scans resource dictionaries only and decodes nothing
+            // whose dictionary fails the palette gates.
+            if (encryption == null) {
                 r.lossy(doc, order, warnings);
             } else if (options.images() != null || options.grayscale()) {
                 warnings.add("The PDF is encrypted, so its images and colours were kept as they are");

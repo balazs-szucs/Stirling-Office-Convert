@@ -135,7 +135,16 @@ final class Downsample {
         Downsample run = new Downsample(settings, gray, fresh, BrotliBudget.of(doc));
         Map<COSObjectKey, Double> needed = new LinkedHashMap<>();
         Map<COSObjectKey, COSStream> streams = new HashMap<>();
-        if (settings != null) {
+        if (settings == null && !gray) {
+            // Lossless mode: no content-stream walk and no placement
+            // geometry, scan resource dictionaries only, and let
+            // rewrite() gate each candidate before any pixel decode.
+            for (COSStream image : paletteCandidates(doc)) {
+                if (image.getKey() != null && streams.putIfAbsent(image.getKey(), image) == null) {
+                    needed.put(image.getKey(), Double.POSITIVE_INFINITY);
+                }
+            }
+        } else {
             Placements placements = placements(doc);
             needed.putAll(placements.needed);
             streams.putAll(placements.streams);
@@ -189,6 +198,44 @@ final class Downsample {
             }
         }
         return engine;
+    }
+
+    // Image XObjects reachable from page/form resources, without decoding
+    // any content stream. Lossless palette candidates are found here;
+    // rewrite() applies the dictionary gates before decoding pixels.
+    private static List<COSStream> paletteCandidates(PDDocument doc) throws IOException {
+        List<COSStream> images = new ArrayList<>();
+        Set<COSStream> seenImages = new HashSet<>();
+        Set<COSStream> seenForms = new HashSet<>();
+        for (PDPage page : doc.getPages()) {
+            PdfFiles.stopIfInterrupted();
+            try {
+                collectImages(page.getResources(), seenForms, seenImages, images);
+            } catch (IOException | RuntimeException e) {
+                if (e instanceof java.io.InterruptedIOException interrupted) {
+                    throw interrupted;
+                }
+            }
+        }
+        return images;
+    }
+
+    private static void collectImages(PDResources resources, Set<COSStream> seenForms, Set<COSStream> seenImages,
+            List<COSStream> images) throws IOException {
+        if (resources == null) {
+            return;
+        }
+        for (COSName name : resources.getXObjectNames()) {
+            PDXObject xobject = resources.getXObject(name);
+            if (xobject instanceof PDImageXObject image) {
+                if (seenImages.add(image.getCOSObject())) {
+                    images.add(image.getCOSObject());
+                }
+            } else if (xobject instanceof PDFormXObject form && seenForms.add(form.getCOSObject())) {
+                PDResources formResources = form.getResources();
+                collectImages(formResources == null ? resources : formResources, seenForms, seenImages, images);
+            }
+        }
     }
 
     private static final class Placements extends PDFStreamEngine {
@@ -286,7 +333,7 @@ final class Downsample {
     private record Encoded(byte[] data, COSName filter, COSDictionary parms, int bitsPerComponent, int width,
             int height, Output space, int[] palette) {}
 
-    private enum Output { GRAY, RGB, SRGB_PALETTE, SOURCE }
+    private enum Output { GRAY, RGB, SRGB_PALETTE, DEVICE_PALETTE, SOURCE }
 
     private boolean rewrite(COSStream stream, double inchesPerPixel) throws IOException {
         PDImageXObject image = new PDImageXObject(new PDStream(stream), null);
@@ -308,7 +355,23 @@ final class Downsample {
             return false;
         }
         boolean plainSamples = image.getBitsPerComponent() >= 8 && (components == 1 || components == 3 || components == 4);
-        if (!toGray && (settings == null || pixels < MIN_PIXELS || colourKey || !special && !plainSamples)) {
+        // Lossless mode (no image settings, no grayscale): only the exact
+        // palette conversion below may run. It is pixel-exact, keeps the
+        // DeviceRGB interpretation (no ICC profile is introduced), and is
+        // adopted only when it beats the current stream by the usual margin.
+        boolean losslessOnly = settings == null && !gray;
+        if (losslessOnly) {
+            // Dictionary-only gates, all before any pixel decode: lossy-
+            // encoded photos (DCT/JPX) are already compact, virtually never
+            // hold at most 256 colours, and their decode is renderer-defined.
+            if (special || !"DeviceRGB".equals(family) || components != 3
+                    || image.getBitsPerComponent() != 8 || pixels < MIN_PIXELS
+                    || colourKey || stream.containsKey(COSName.DECODE) || stream.containsKey(COSName.SMASK)
+                    || stream.containsKey(COSName.MASK)
+                    || hasFilter(stream, COSName.DCT_DECODE) || hasFilter(stream, COSName.JPX_DECODE)) {
+                return false;
+            }
+        } else if (!toGray && (settings == null || pixels < MIN_PIXELS || colourKey || !special && !plainSamples)) {
             return false;
         }
 
@@ -337,18 +400,23 @@ final class Downsample {
             return false;
         }
         boolean lossySource = hasFilter(stream, COSName.DCT_DECODE) || hasFilter(stream, COSName.JPX_DECODE);
-        boolean manyColours = colours(decoded) >= MIN_COLOURS_FOR_JPEG;
-        if (!lossySource && !resample && !gray && !manyColours) {
+        boolean manyColours = !losslessOnly && colours(decoded) >= MIN_COLOURS_FOR_JPEG;
+        if (!losslessOnly && !lossySource && !resample && !gray && !manyColours) {
             return false;
         }
 
         int width = Math.max(1, (int) Math.round(image.getWidth() * scale));
         int height = Math.max(1, (int) Math.round(image.getHeight() * scale));
         boolean grayOut = gray || (special ? neutral(decoded) : components == 1);
-        Resized resized = resize(decoded, width, height, grayOut);
-        boolean photographic = lossySource
-                || manyColours && (survivesJpeg(resized.image) || resample && survivesJpeg(rawGrayToRgb(decoded)));
-        if (!photographic && !resample && !gray) {
+        // Lossless mode never resamples: the decoded pixels are used as they
+        // are, so an exact palette of them reproduces the image bit for bit.
+        Resized resized = losslessOnly ? new Resized(decoded, null) : resize(decoded, width, height, grayOut);
+        if (losslessOnly && Palette.exact(resized.image) == null) {
+            return false;
+        }
+        boolean photographic = !losslessOnly && (lossySource
+                || manyColours && (survivesJpeg(resized.image) || resample && survivesJpeg(rawGrayToRgb(decoded))));
+        if (!photographic && !resample && !gray && !losslessOnly) {
             return false;
         }
         float quality = settings == null ? GRAY_QUALITY : settings.quality();
@@ -368,12 +436,17 @@ final class Downsample {
                         grayOut ? Output.GRAY : Output.RGB, null));
             }
             if (resample && !manyColours) {
-                lossless(resized.image, grayOut, false, options);
+                lossless(resized.image, grayOut, false, options, Output.SRGB_PALETTE);
             }
         } else {
-            lossless(resized.image, grayOut, resample, options);
+            // A DeviceRGB source keeps its interpretation with a DeviceRGB
+            // palette (no ICC profile to pay for); other sources normalize
+            // to sRGB as before.
+            Output paletteSpace = losslessOnly || "DeviceRGB".equals(family)
+                    ? Output.DEVICE_PALETTE : Output.SRGB_PALETTE;
+            lossless(resized.image, grayOut, resample, options, paletteSpace);
             if (resized.halved != null) {
-                lossless(resized.halved, grayOut, true, options);
+                lossless(resized.halved, grayOut, true, options, paletteSpace);
             }
         }
         int sourceBits = image.getBitsPerComponent();
@@ -382,6 +455,15 @@ final class Downsample {
             Encoded own = sourcePalette((PDIndexed) colorSpace, sourceBits, resized.image);
             if (own != null) {
                 options.add(own);
+            }
+        }
+        if (losslessOnly) {
+            // Lossless mode accepts only the palette candidate: the plain RGB candidate would
+            // win on cost for some images and rewrite DeviceRGB as an sRGB ICCBased space,
+            // changing the colour interpretation for no lossless benefit.
+            options.removeIf(option -> option.space != Output.DEVICE_PALETTE);
+            if (options.isEmpty()) {
+                return false;
             }
         }
         Encoded best = options.getFirst();
@@ -417,12 +499,14 @@ final class Downsample {
             case GRAY -> COSName.DEVICEGRAY;
             case RGB -> srgb();
             case SRGB_PALETTE -> indexedSrgb(best.palette);
+            case DEVICE_PALETTE -> indexedDevice(best.palette);
             case SOURCE -> stream.getDictionaryObject(COSName.COLORSPACE);
         });
         return true;
     }
 
-    private static void lossless(BufferedImage image, boolean grayOut, boolean quantise, List<Encoded> options) {
+    private static void lossless(BufferedImage image, boolean grayOut, boolean quantise, List<Encoded> options,
+            Output paletteSpace) {
         int width = image.getWidth();
         int height = image.getHeight();
         options.add(flate(samples(image), grayOut ? 1 : 3, 8, width, height, grayOut ? Output.GRAY : Output.RGB, null));
@@ -441,7 +525,7 @@ final class Downsample {
                 return;
             }
             byte[] packed = Palette.pack(indices, width, height, bits);
-            options.add(flate(packed, 1, bits, width, height, Output.SRGB_PALETTE, palette));
+            options.add(flate(packed, 1, bits, width, height, paletteSpace, palette));
         }
     }
 
@@ -516,6 +600,18 @@ final class Downsample {
         COSArray space = new COSArray();
         space.add(COSName.INDEXED);
         space.add(srgb());
+        space.add(COSInteger.get(palette.length - 1));
+        space.add(new COSString(Palette.lookup(palette)));
+        return space;
+    }
+
+    // DeviceRGB-based indexed space for the lossless pass: same colour
+    // interpretation as the DeviceRGB source, so the conversion is exact
+    // with no ICC profile object introduced.
+    private static COSArray indexedDevice(int[] palette) {
+        COSArray space = new COSArray();
+        space.add(COSName.INDEXED);
+        space.add(COSName.DEVICERGB);
         space.add(COSInteger.get(palette.length - 1));
         space.add(new COSString(Palette.lookup(palette)));
         return space;
