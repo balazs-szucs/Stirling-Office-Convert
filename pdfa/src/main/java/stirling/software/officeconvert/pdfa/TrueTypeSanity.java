@@ -61,7 +61,43 @@ final class TrueTypeSanity {
         int unitsPerEm = buf.getShort(head[0] + 18) & 0xFFFF;
         int glyphs = buf.getShort(maxp[0] + 4) & 0xFFFF;
         int metrics = buf.getShort(hhea[0] + 34) & 0xFFFF;
-        return unitsPerEm >= 16 && unitsPerEm <= 16384 && glyphs > 0 && metrics > 0 && metrics <= glyphs
-                && hmtx[1] >= 4L * metrics;
+        if (!(unitsPerEm >= 16 && unitsPerEm <= 16384 && glyphs > 0 && metrics > 0 && metrics <= glyphs
+                && hmtx[1] >= 4L * metrics)) {
+            return false;
+        }
+        return locaOk(b, buf, dir, head, glyphs);
+    }
+
+    // glyf without a matching loca, or offsets running past the glyf bytes or
+    // backwards, is the other half of a broken subset: strict readers refuse
+    // the font outright. Equal neighbours stay legal (empty glyphs: space).
+    // CFF-flavoured programs carry no glyf and skip the check.
+    private static boolean locaOk(byte[] b, ByteBuffer buf, Map<String, int[]> dir, int[] head, int glyphs) {
+        int[] glyf = dir.get("glyf");
+        if (glyf == null) {
+            return true;
+        }
+        int[] loca = dir.get("loca");
+        if (loca == null || head[1] < 52) {
+            return false;
+        }
+        int format = buf.getShort(head[0] + 50) & 0xFFFF;
+        if (format > 1) {
+            return false;
+        }
+        int entry = format == 0 ? 2 : 4;
+        if (loca[0] + (glyphs + 1L) * entry > b.length || loca[1] < (glyphs + 1L) * entry) {
+            return false;
+        }
+        long prev = -1;
+        for (int g = 0; g <= glyphs; g++) {
+            long off = format == 0 ? (buf.getShort(loca[0] + 2 * g) & 0xFFFF) * 2L
+                    : buf.getInt(loca[0] + 4 * g) & 0xFFFFFFFFL;
+            if (off < prev || off > glyf[1]) {
+                return false;
+            }
+            prev = off;
+        }
+        return true;
     }
 }

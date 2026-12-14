@@ -7,9 +7,11 @@ import java.util.Objects;
 import java.util.Set;
 
 import org.apache.fontbox.cff.CFFCIDFont;
+import org.apache.fontbox.cff.CFFFont;
 import org.apache.fontbox.cff.CFFType1Font;
 import org.apache.fontbox.ttf.CmapSubtable;
 import org.apache.fontbox.ttf.CmapTable;
+import org.apache.fontbox.ttf.IndexToLocationTable;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.fontbox.type1.Type1Font;
 import org.apache.pdfbox.cos.COSArray;
@@ -53,7 +55,7 @@ final class FontCheck {
                 if (cid instanceof PDCIDFontType0 && CMapFixer.maxCid(encoding) > CMapFixer.MAX_CID) {
                     return Verdict.REBUILD;
                 }
-                return glyphsAndWidths(font, codes) ? Verdict.OK : Verdict.REBUILD;
+                return verdict(font, codes);
             }
             if (!(font instanceof PDSimpleFont simple)) {
                 return Verdict.OK;
@@ -66,7 +68,7 @@ final class FontCheck {
                     || !trueTypeEncodingOk(tt, simple, level))) {
                 return Verdict.REBUILD;
             }
-            return glyphsAndWidths(font, codes) ? Verdict.OK : Verdict.REBUILD;
+            return verdict(font, codes);
         } catch (IOException | RuntimeException e) {
             return Verdict.SUBSTITUTE;
         }
@@ -78,6 +80,22 @@ final class FontCheck {
 
     static boolean isDamaged(PDCIDFont cid) {
         return cid instanceof PDCIDFontType2 t2 ? t2.isDamaged() : cid instanceof PDCIDFontType0 t0 && t0.isDamaged();
+    }
+
+    // A program with no glyph for a used code cannot be rebuilt from itself:
+    // REBUILD copies blank slots and strict readers (e-readers) draw nothing
+    // while extraction keeps working. Substitution supplies real outlines;
+    // width-only damage stays a rebuild, which copies the program's outlines.
+    private static Verdict verdict(PDFont font, Set<Integer> codes) throws IOException {
+        if (glyphsAndWidths(font, codes)) {
+            return Verdict.OK;
+        }
+        for (int code : codes) {
+            if (code != 0 && !present(font, code)) {
+                return Verdict.SUBSTITUTE;
+            }
+        }
+        return Verdict.REBUILD;
     }
 
     private static boolean glyphsAndWidths(PDFont font, Set<Integer> codes) throws IOException {
@@ -158,7 +176,9 @@ final class FontCheck {
     static boolean present(PDFont font, int code) throws IOException {
         if (font instanceof PDTrueTypeFont tt) {
             int gid = tt.codeToGID(code);
-            return gid > 0 && gid < tt.getTrueTypeFont().getNumberOfGlyphs();
+            TrueTypeFont ttf = tt.getTrueTypeFont();
+            return gid > 0 && ttf != null && gid < ttf.getNumberOfGlyphs()
+                    && outlinePresent(ttf, gid, spaceLike(tt, code, ttf, gid));
         }
         if (font instanceof PDType1Font t1) {
             String name = t1.codeToName(code);
@@ -173,13 +193,81 @@ final class FontCheck {
             if (cid instanceof PDCIDFontType2 t2) {
                 int gid = t2.codeToGID(code);
                 TrueTypeFont ttf = t2.getTrueTypeFont();
-                return gid > 0 && ttf != null && gid < ttf.getNumberOfGlyphs();
+                return gid > 0 && ttf != null && gid < ttf.getNumberOfGlyphs()
+                        && outlinePresent(ttf, gid, spaceLike(t0, code, ttf, gid));
             }
             if (cid instanceof PDCIDFontType0 c0) {
-                return c0.codeToGID(code) > 0;
+                int gid = c0.codeToGID(code);
+                CFFFont cff = c0.getCFFFont();
+                return gid > 0 && cff != null && gid < cff.getNumCharStrings();
             }
         }
         return false;
+    }
+
+    // An empty glyf slot still has a gid, cmap entry and advance width, so
+    // range and width checks pass while strict readers draw nothing: that is
+    // how a broken subset ships a used glyph. Space is the one legitimate
+    // empty outline. Programs without glyf/loca (CFF outlines) have no slot
+    // lengths to judge by and keep the range verdict.
+    private static boolean outlinePresent(TrueTypeFont ttf, int gid, boolean spaceLike) throws IOException {
+        IndexToLocationTable loca = ttf.getIndexToLocation();
+        long[] offsets = loca == null ? null : loca.getOffsets();
+        if (offsets == null || gid + 1 >= offsets.length) {
+            return true;
+        }
+        return spaceLike || offsets[gid + 1] > offsets[gid];
+    }
+
+    private static boolean spaceLike(PDTrueTypeFont tt, int code, TrueTypeFont ttf, int gid) throws IOException {
+        try {
+            if (tt.getEncoding() != null && "space".equals(tt.getEncoding().getName(code))) {
+                return true;
+            }
+        } catch (RuntimeException e) {
+            // fall through to the unicode/cmap checks
+        }
+        return blankLike(tt, code, ttf, gid);
+    }
+
+    private static boolean spaceLike(PDType0Font t0, int code, TrueTypeFont ttf, int gid) throws IOException {
+        return blankLike(t0, code, ttf, gid);
+    }
+
+    // Blank codepoints legitimately ship empty outlines: spaces, zero-width
+    // joiners, variation selectors. Rebuilt symbolic fonts map codes through
+    // a PUA cmap (F000+code) with no Encoding, so space is only visible via
+    // ToUnicode or the (3,x) cmap reverse mapping.
+    private static boolean blankLike(PDFont font, int code, TrueTypeFont ttf, int gid) throws IOException {
+        try {
+            String u = font.toUnicode(code);
+            if (u != null && u.codePoints().allMatch(cp -> blankOk(cp))) {
+                return true;
+            }
+        } catch (RuntimeException e) {
+            // fall through to the cmap check
+        }
+        CmapTable cmap = ttf.getCmap();
+        if (cmap == null) {
+            return false;
+        }
+        for (CmapSubtable sub : cmap.getCmaps()) {
+            List<Integer> codes = sub.getCharCodes(gid);
+            if (codes != null) {
+                for (int cp : codes) {
+                    if (blankOk(cp)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean blankOk(int cp) {
+        return cp == 0x20 || cp == 0xA0 || cp == 0xAD || cp == 0x180E || cp == 0x202F || cp == 0x205F
+                || cp == 0x2060 || cp == 0x3000 || cp == 0xFEFF || cp >= 0x2000 && cp <= 0x200F
+                || cp >= 0xFE00 && cp <= 0xFE0F || cp >= 0xE0100 && cp <= 0xE01EF;
     }
 
     private static boolean trueTypeEncodingOk(PDTrueTypeFont tt, PDSimpleFont simple, PdfALevel level)

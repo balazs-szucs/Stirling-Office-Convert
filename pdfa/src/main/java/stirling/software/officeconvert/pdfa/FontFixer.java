@@ -48,22 +48,26 @@ final class FontFixer {
 
     private final Report report;
 
+    private final FontUsage usage;
+
     private final Map<COSDictionary, Set<Integer>> silent = new IdentityHashMap<>();
 
     private static final Map<String, Integer> PDF17_SUPPLEMENTS = Map.of("GBK2K-H", 4, "GBK2K-V", 4, "UniGB-UTF16-H",
             4, "UniGB-UTF16-V", 4, "HKscs-B5-H", 3, "HKscs-B5-V", 3, "UniCNS-UTF16-H", 4, "UniCNS-UTF16-V", 4,
             "UniJIS-UTF16-H", 5, "UniJIS-UTF16-V", 5);
 
-    private FontFixer(PDDocument doc, PdfALevel level, Supplier<FontLibrary> libraries, Report report) {
+    private FontFixer(PDDocument doc, PdfALevel level, Supplier<FontLibrary> libraries, Report report,
+            FontUsage usage) {
         this.doc = doc;
         this.level = level;
         this.libraries = libraries;
         this.report = report;
+        this.usage = usage;
     }
 
     static void run(PDDocument doc, FontUsage usage, PdfALevel level, Supplier<FontLibrary> libraries, Report report)
             throws IOException {
-        FontFixer f = new FontFixer(doc, level, libraries, report);
+        FontFixer f = new FontFixer(doc, level, libraries, report, usage);
         Map<COSDictionary, List<COSDictionary>> siblings = sharedDescendants(usage);
         for (Map.Entry<COSDictionary, TreeSet<Integer>> e : usage.codes().entrySet()) {
             PdfFiles.stopIfInterrupted();
@@ -300,7 +304,10 @@ final class FontFixer {
             return null;
         }
         FontCheck.Verdict v = FontCheck.check(font, codes, level);
-        if (v == FontCheck.Verdict.OK) {
+        // Render-mode-3-only (OCR invisible) text is never drawn, so a missing outline cannot blank
+        // visible text: keep the font as it is instead of substituting it and disturbing its mapping.
+        boolean invisibleOnly = usage != null && usage.invisibleOnly(dict);
+        if (v == FontCheck.Verdict.OK || v == FontCheck.Verdict.SUBSTITUTE && invisibleOnly) {
             tidy(font, codes);
             if (level.unicode()) {
                 unicode(font, codes, bytesPerCode);
@@ -310,24 +317,42 @@ final class FontFixer {
             trimUnicode(font, codes, bytesPerCode);
             return font;
         }
+        boolean keepOriginal = false;
         try {
             if (v == FontCheck.Verdict.SUBSTITUTE) {
-                if (library == null) {
-                    library = libraries.get();
-                }
-                FontRebuild.Rebuilt r = substitute(doc, font, codes, level, library, bytesPerCode, true);
-                report.substituted(r.note());
-                invented(r.invented());
+                substituted(font, codes, bytesPerCode);
             } else {
-                invented(FontRebuild.rebuild(doc, font, codes, FontRebuild.Mode.OWN, null, level, bytesPerCode)
-                        .invented());
+                try {
+                    invented(FontRebuild.rebuild(doc, font, codes, FontRebuild.Mode.OWN, null, level, bytesPerCode)
+                            .invented());
+                } catch (IOException | RuntimeException e) {
+                    PdfFiles.stopIfInterrupted();
+                    if (invisibleOnly) {
+                        // Invisible text needs no outline: keep the font rather than substituting it.
+                        keepOriginal = true;
+                    } else {
+                        // The program could not even be copied (e.g. a CharStrings
+                        // INDEX whose offsets run off the buffer): substitute by
+                        // name and encoding instead of aborting the conversion.
+                        substituted(font, codes, bytesPerCode);
+                    }
+                }
             }
         } catch (IOException | RuntimeException e) {
             PdfFiles.stopIfInterrupted();
             throw new IOException("The font " + font.getName() + " could not be embedded for PDF/A: "
                     + e.getMessage(), e);
         }
-        return null;
+        return keepOriginal ? font : null;
+    }
+
+    private void substituted(PDFont font, TreeSet<Integer> codes, int bytesPerCode) throws IOException {
+        if (library == null) {
+            library = libraries.get();
+        }
+        FontRebuild.Rebuilt r = substitute(doc, font, codes, level, library, bytesPerCode, true);
+        report.substituted(r.note());
+        invented(r.invented());
     }
 
     static String substitute(PDDocument doc, PDFont font, Set<Integer> codes, PdfALevel level, FontLibrary library,

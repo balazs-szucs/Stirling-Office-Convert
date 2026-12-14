@@ -19,6 +19,7 @@ import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.cos.COSString;
 import org.apache.pdfbox.pdmodel.font.PDFont;
@@ -38,7 +39,13 @@ final class FontUsage {
 
     private final Map<COSDictionary, PDFont> unchanged = new IdentityHashMap<>();
 
-    private final Map<COSDictionary, List<byte[]>> inheritedText = new LinkedHashMap<>();
+    private final Map<COSDictionary, List<Pending>> inheritedText = new LinkedHashMap<>();
+
+    private final Set<COSDictionary> invisibleFonts = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    private final Set<COSDictionary> visibleFonts = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    private record Pending(byte[] bytes, boolean invisible) {}
 
     private final Map<COSDictionary, Set<COSDictionary>> entryFonts = new LinkedHashMap<>();
 
@@ -72,9 +79,22 @@ final class FontUsage {
         return codes.getOrDefault(font, new TreeSet<>());
     }
 
+    // True when every shown use of this font in the scanned streams was under text render mode 3
+    // (neither fill nor stroke: OCR invisible text). Such a font is never drawn, so a missing outline
+    // cannot blank visible text and must not trigger substitution, which can disturb its mapping.
+    boolean invisibleOnly(COSDictionary font) {
+        return font != null && invisibleFonts.contains(font) && !visibleFonts.contains(font);
+    }
+
+    private void mark(COSDictionary font, boolean invisible) {
+        (invisible ? invisibleFonts : visibleFonts).add(font);
+    }
+
     void scan(List<Object> tokens, COSDictionary resources, COSDictionary owner) {
         Deque<COSDictionary> stack = new ArrayDeque<>();
+        Deque<Integer> modeStack = new ArrayDeque<>();
         COSDictionary font = null;
+        int renderMode = 0;
         int start = 0;
         for (int i = 0; i < tokens.size(); i++) {
             if (!(tokens.get(i) instanceof Operator op)) {
@@ -85,12 +105,19 @@ final class FontUsage {
                 case "q" -> {
                     if (stack.size() < 1024) {
                         stack.push(font == null ? NONE : font);
+                        modeStack.push(renderMode);
                     }
                 }
                 case "Q" -> {
                     if (!stack.isEmpty()) {
                         COSDictionary f = stack.pop();
                         font = f == NONE ? null : f;
+                        renderMode = modeStack.isEmpty() ? 0 : modeStack.pop();
+                    }
+                }
+                case "Tr" -> {
+                    if (i - start >= 1 && tokens.get(i - 1) instanceof COSNumber mode) {
+                        renderMode = mode.intValue();
                     }
                 }
                 case "Tf" -> {
@@ -108,14 +135,14 @@ final class FontUsage {
                 }
                 case "Tj", "'", "\"" -> {
                     if (i - start >= 1 && tokens.get(i - 1) instanceof COSString s) {
-                        show(font, owner, s.getBytes());
+                        show(font, owner, s.getBytes(), renderMode == 3);
                     }
                 }
                 case "TJ" -> {
                     if (i - start >= 1 && tokens.get(i - 1) instanceof COSArray a) {
                         for (int k = 0; k < a.size(); k++) {
                             if (a.getObject(k) instanceof COSString s) {
-                                show(font, owner, s.getBytes());
+                                show(font, owner, s.getBytes(), renderMode == 3);
                             }
                         }
                     }
@@ -140,24 +167,26 @@ final class FontUsage {
 
     private static final COSDictionary NONE = new COSDictionary();
 
-    private void show(COSDictionary font, COSDictionary owner, byte[] bytes) {
+    private void show(COSDictionary font, COSDictionary owner, byte[] bytes, boolean invisible) {
         if (font != null) {
             record(font, bytes);
+            mark(font, invisible);
         } else if (owner != null) {
-            List<byte[]> pending = inheritedText.computeIfAbsent(owner, k -> new ArrayList<>());
+            List<Pending> pending = inheritedText.computeIfAbsent(owner, k -> new ArrayList<>());
             if (pending.size() < MAX_CODES_PER_FONT) {
-                pending.add(bytes);
+                pending.add(new Pending(bytes, invisible));
             }
         }
     }
 
     void resolve() throws InterruptedIOException {
         Map<COSDictionary, Set<COSDictionary>> inherited = inheritedFonts();
-        for (Map.Entry<COSDictionary, List<byte[]>> e : inheritedText.entrySet()) {
+        for (Map.Entry<COSDictionary, List<Pending>> e : inheritedText.entrySet()) {
             PdfFiles.stopIfInterrupted();
             for (COSDictionary font : inherited.getOrDefault(e.getKey(), Set.of())) {
-                for (byte[] b : e.getValue()) {
-                    record(font, b);
+                for (Pending pending : e.getValue()) {
+                    record(font, pending.bytes());
+                    mark(font, pending.invisible());
                 }
             }
         }
