@@ -38,7 +38,7 @@ class MediaEncoderStopTest {
                     (byte) 0xFF, (byte) 0xD9});
         }
         PDImageXObject image = new PDImageXObject(new PDStream(s), null);
-        return new ImageDraw(0, 0, 100, 100, 0, 0, 100, 100, image, s, 0, false, false, false, -1, 1f);
+        return new ImageDraw(0, 0, 100, 100, 0, 0, 100, 100, image, s, 0, false, false, false, -1, 1f, "");
     }
 
     @Test

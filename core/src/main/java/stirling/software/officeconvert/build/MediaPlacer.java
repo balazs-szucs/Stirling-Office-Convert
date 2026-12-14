@@ -82,7 +82,12 @@ final class MediaPlacer {
         if (item instanceof PageLayout.ImageItem im) {
             ImageDraw d = im.draw();
             if (d.skewed()) {
-                return figurePicture(new Box(d.clipX(), d.clipTop(), d.clipRight(), d.clipBottom()), page, toDisplay, false);
+                Picture pic = figurePicture(new Box(d.clipX(), d.clipTop(), d.clipRight(), d.clipBottom()), page,
+                        toDisplay, false);
+                if (pic != null) {
+                    pic.description = d.alt();
+                }
+                return pic;
             }
             Object key = mediaKey(d);
             Picture.MediaRef ref = sink.media(key);
@@ -109,6 +114,7 @@ final class MediaPlacer {
                 pic.width = d.clipRight() - d.clipX();
                 pic.height = d.clipBottom() - d.clipTop();
             }
+            pic.description = d.alt();
             return pic;
         }
         if (item instanceof PageLayout.FigureItem fi && fi.paper()) {
@@ -123,10 +129,42 @@ final class MediaPlacer {
             Picture pic = figurePicture(fi.box(), page, toDisplay, !fi.backdrop());
             if (pic != null && !fi.backdrop()) {
                 pic.description = FigureWords.text(page, fi.box());
+                if (pic.description == null || pic.description.isBlank()) {
+                    String alt = figureAlt(page, fi.box());
+                    if (alt != null) {
+                        pic.description = alt;
+                    }
+                }
             }
             return pic;
         }
         return null;
+    }
+
+    // A Figure's alternative text when the figure box holds no glyphs of its own: the
+    // alt GraphicsCollector joined by marked-content identity onto an image drawn in
+    // the box (glyphs inside the figure, such as chart labels, still win above).
+    private static String figureAlt(PageData page, Box box) {
+        String best = null;
+        float bestScore = 0f;
+        for (ImageDraw d : page.graphics().images()) {
+            if (d.alt() == null || d.alt().isBlank()) {
+                continue;
+            }
+            Box shown = new Box(d.clipX(), d.clipTop(), d.clipRight(), d.clipBottom());
+            float score;
+            if (box.grow(4f).contains(shown.centreX(), shown.centreY())) {
+                score = 1f;
+            } else {
+                float area = Math.min(shown.area(), box.area());
+                score = area <= 0 ? 0f : shown.overlapArea(box) / area;
+            }
+            if (score >= 0.5f && score > bestScore) {
+                bestScore = score;
+                best = d.alt();
+            }
+        }
+        return best;
     }
 
     Picture veil(PageLayout.Veil veil, PageData page, List<Box> shown) throws IOException {
