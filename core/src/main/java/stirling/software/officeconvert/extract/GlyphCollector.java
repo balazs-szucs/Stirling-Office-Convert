@@ -129,6 +129,10 @@ final class GlyphCollector extends PDFStreamEngine {
     private float[] measured;
     private final PageSink sink;
     private final UnicodeRecovery recovery;
+    // A lead byte held back for pairing, and the glyph standing in for it.
+    private static final String HELD_LEAD = "\uE001";
+    private Glyph leadGlyph;
+    private COSDictionary leadFont;
     private final Map<org.apache.pdfbox.cos.COSDictionary, float[]> metrics = new WeakHashMap<>();
     private final Map<COSDictionary, Map<Integer, float[]>> inks = new WeakHashMap<>();
     private final Map<COSDictionary, Float> type3Scales = new WeakHashMap<>();
@@ -393,6 +397,8 @@ final class GlyphCollector extends PDFStreamEngine {
         hiddenContent.reset();
         spans.clear();
         outerActual = null;
+        leadGlyph = null;
+        leadFont = null;
         actualDepth = 0;
         untracked = 0;
         seq = 0;
@@ -546,6 +552,7 @@ final class GlyphCollector extends PDFStreamEngine {
 
     private void endPage(PDPage page) throws IOException {
         inPage = false;
+        flushLeadGlyph();
         List<RawGlyph> glyphs = current;
         glyphs.removeIf(r -> r.glyph().text == HIDDEN);
         revealClipText(glyphs);
@@ -810,9 +817,20 @@ final class GlyphCollector extends PDFStreamEngine {
         if (notdef && outerActual == null) {
             return;
         }
+        if (leadFont != null && tp.getFont().getCOSObject() != leadFont) {
+            flushLeadGlyph();
+        }
         String raw = notdef ? null : recovery.text(tp, tp.getUnicode());
+        boolean heldLead = !notdef && raw != null && raw.isEmpty()
+                && recovery.holdsLead(tp.getFont().getCOSObject());
+        if (heldLead) {
+            leadFont = tp.getFont().getCOSObject();
+        } else if (!notdef && leadGlyph != null && tp.getFont().getCOSObject() == leadFont
+                && !recovery.holdsLead(leadFont)) {
+            dropLeadGlyph();
+        }
         String tex = notdef ? null : TexControlCodes.placeholder(tp, raw);
-        String unicode = notdef ? null : tex != null ? tex : clean(raw);
+        String unicode = heldLead ? HELD_LEAD : notdef ? null : tex != null ? tex : clean(raw);
         if (unicode == null && outerActual != null) {
             unicode = HIDDEN;
         }
@@ -933,6 +951,44 @@ final class GlyphCollector extends PDFStreamEngine {
                         invisible,
                         tm.getTranslateX(),
                         tm.getTranslateY()));
+        if (heldLead) {
+            leadGlyph = g;
+        }
+    }
+
+    @Override
+    public void endText() throws IOException {
+        flushLeadGlyph();
+        super.endText();
+    }
+
+    // Writes a held lead byte out as its WinAnsi character before the pairing
+    // can complete, so it is not lost or paired with a later text object.
+    private void flushLeadGlyph() {
+        if (leadFont == null) {
+            return;
+        }
+        String lead = recovery.flushLead(leadFont);
+        if (lead != null && leadGlyph != null) {
+            for (int i = 0; i < current.size(); i++) {
+                RawGlyph r = current.get(i);
+                if (r.glyph() == leadGlyph) {
+                    current.set(i, new RawGlyph(r.glyph().withText(lead), r.direction(), r.invisible(),
+                            r.originX(), r.originY()));
+                    break;
+                }
+            }
+        }
+        leadGlyph = null;
+        leadFont = null;
+    }
+
+    private void dropLeadGlyph() {
+        if (leadGlyph != null) {
+            current.removeIf(r -> r.glyph() == leadGlyph);
+        }
+        leadGlyph = null;
+        leadFont = null;
     }
 
     private static boolean notdef(TextPosition tp) {
