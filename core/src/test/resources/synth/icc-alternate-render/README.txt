@@ -1,0 +1,2 @@
+Image XObject whose ICCBased colour space has /Alternate pointing at itself, plus a line of text. Rendering the image used to overflow the stack inside PDFBox (PDICCBased alternate fallback) and fail the conversion; the image is now left out and the text 'Hello' survives. The collector-side guard for the same cycle is fix/icc-alternate-cycle; this covers the rendering paths it left open.
+Synthesised with pikepdf by the fuzzrender campaign; see GuardedRendererTest.cyclicIccImage for the in-code construction.
