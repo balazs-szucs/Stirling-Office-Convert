@@ -506,6 +506,26 @@ class MainTest {
     }
 
     @Test
+    void pdfaUnverifiedRulesAreSurfacedNotDropped() {
+        // A result listing unverified rules must reach the user as a downgraded label,
+        // in both the plain and the level-reduced reporting shapes.
+        var plain = new stirling.software.officeconvert.pdfa.PdfToPdfA.Result(
+                stirling.software.officeconvert.pdfa.PdfALevel.A2B, 1, List.of(), List.of(), List.of(),
+                stirling.software.officeconvert.pdfa.PdfALevel.A2B, List.of("a rule may still break"));
+        Main.Outcome plainOutcome = Main.archivalNotes(plain);
+        assertTrue(plainOutcome.notes().stream().anyMatch(n -> n.contains("unverified")
+                && n.contains("validate the file")), plainOutcome.notes().toString());
+
+        var reduced = new stirling.software.officeconvert.pdfa.PdfToPdfA.Result(
+                stirling.software.officeconvert.pdfa.PdfALevel.A2A, 1, List.of("w"), List.of(), List.of(),
+                stirling.software.officeconvert.pdfa.PdfALevel.A2B, List.of("a rule may still break"));
+        Main.Outcome reducedOutcome = Main.archivalNotes(reduced);
+        assertTrue(reducedOutcome.warnings().stream().anyMatch(n -> n.contains("unverified")),
+                reducedOutcome.warnings().toString());
+        assertTrue(reducedOutcome.warnings().get(0).contains("not the requested"));
+    }
+
+    @Test
     void pdfaLevelAOnAnUntaggedFileSaysWhichLevelItMade() throws Exception {
         Path pdf = helloPdf(dir.resolve("plain.pdf"));
         Result r = run(pdf.toString(), "--pdfa", "2a");

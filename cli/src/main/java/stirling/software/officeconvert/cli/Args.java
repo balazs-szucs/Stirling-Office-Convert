@@ -53,7 +53,8 @@ record Args(
         PdfOptimizer.Images images,
         boolean grayscale,
         boolean quiet,
-        boolean overwrite) {
+        boolean overwrite,
+        boolean pdfaCheck) {
 
     static final float DEFAULT_IMAGE_QUALITY = 0.75f;
 
@@ -98,6 +99,7 @@ record Args(
         Integer imageDpi = null;
         Float imageQuality = null;
         boolean grayscale = false;
+        boolean pdfaCheck = false;
         boolean attachFiles = false;
         OfficeToPdf.MailAttachments attachLimits = OfficeToPdf.MailAttachments.defaults();
         for (int i = 0; i < args.length; i++) {
@@ -136,6 +138,14 @@ record Args(
                 case "--pdfa" -> {
                     pdfaLevel = level(value(args, ++i, a));
                     rewrites.add(Mode.PDFA);
+                }
+                case "--pdfa-check" -> {
+                    // Check-only audit of one PDF against a level; writes nothing.
+                    pdfaCheck = true;
+                    rewrites.add(Mode.PDFA);
+                    if (i + 1 < args.length && isLevel(args[i + 1])) {
+                        pdfaLevel = level(args[++i]);
+                    }
                 }
                 case "--line-art" -> {
                     lineArt = lineArt.method(lineArtMethod(value(args, ++i, a)));
@@ -225,7 +235,7 @@ record Args(
         office = office.fonts(fonts).password(password);
         return new Args(List.copyOf(inputs), List.copyOf(urls), output, format, formatGiven, first, last, pagesGiven, tables,
                 pictureFallback, dpi, password, pictures, sheets, tableFilter, ebook, office, fonts, web, localFiles, Set.copyOf(rewrites),
-                pdfaLevel, lineArt, lineArtTuned, effort, keepPrivateData, images, grayscale, quiet, overwrite);
+                pdfaLevel, lineArt, lineArtTuned, effort, keepPrivateData, images, grayscale, quiet, overwrite, pdfaCheck);
     }
 
     static int[] pages(String s) throws Usage {
@@ -304,6 +314,15 @@ record Args(
             return PdfToXlsx.TableFilter.valueOf(s.strip().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             throw new Usage("--table-filter is strict, balanced or lenient, not '" + s + "'");
+        }
+    }
+
+    private static boolean isLevel(String s) {
+        try {
+            PdfALevel.parse(s);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
         }
     }
 

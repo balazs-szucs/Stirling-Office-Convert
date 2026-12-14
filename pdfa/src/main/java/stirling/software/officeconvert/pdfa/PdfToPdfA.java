@@ -2,10 +2,12 @@ package stirling.software.officeconvert.pdfa;
 
 import java.io.BufferedOutputStream;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -150,6 +152,50 @@ public final class PdfToPdfA {
         }
     }
 
+    public static final class ClaimRefused extends IOException {
+
+        private final PdfALevel level;
+
+        private final List<String> failures;
+
+        ClaimRefused(PdfALevel level, List<String> failures) {
+            super("Refusing to claim " + level.label() + ": the converted file failed its self-audit ("
+                    + String.join("; ", failures) + ")");
+            this.level = level;
+            this.failures = List.copyOf(failures);
+        }
+
+        public PdfALevel level() {
+            return level;
+        }
+
+        public String code() {
+            return "NOT_PDFA";
+        }
+
+        public List<String> failures() {
+            return failures;
+        }
+    }
+
+    /** Result of the partial structural self-audit: {@code noIssuesFound} means this audit found nothing, not
+     * that the file is compliant with the level (that needs a full PDF/A validator such as veraPDF). */
+    public record Check(PdfALevel level, boolean noIssuesFound, List<String> findings, int pages) {
+
+        public Check {
+            Objects.requireNonNull(level, "level");
+            findings = List.copyOf(findings);
+        }
+
+        public boolean issuesFound() {
+            return !noIssuesFound;
+        }
+
+        public int findingsCount() {
+            return findings.size();
+        }
+    }
+
     private PdfToPdfA() {}
 
     public static Result convert(Path in, Path out) throws IOException {
@@ -175,9 +221,13 @@ public final class PdfToPdfA {
                         long content = ContentBudget.peakBytes(doc);
                         ticket.close();
                         ticket = Admission.jvm().enter(estimate(size, content));
+                        String inputText = gatedText(doc);
+                        Result result;
                         try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
-                            return Conversion.run(doc, os, options);
+                            result = Conversion.run(doc, os, options);
                         }
+                        auditOutput(part, result.achievedLevel(), inputText);
+                        return result;
                     } finally {
                         ticket.close();
                     }
@@ -208,9 +258,13 @@ public final class PdfToPdfA {
                     long content = ContentBudget.peakBytes(document);
                     ticket.close();
                     ticket = Admission.jvm().enter(estimate(size, content));
+                    String inputText = gatedText(document);
+                    Result converted;
                     try (OutputStream os = new BufferedOutputStream(Files.newOutputStream(part), 1 << 16)) {
-                        return Conversion.run(document, os, options);
+                        converted = Conversion.run(document, os, options);
                     }
+                    auditOutput(part, converted.achievedLevel(), inputText);
+                    return converted;
                 } finally {
                     ticket.close();
                     if (abandoned.get()) {
@@ -225,6 +279,116 @@ public final class PdfToPdfA {
             abandoned.set(true);
             deleteQuietly(part);
         }
+    }
+
+    public static Check check(Path in, Options options) throws IOException {
+        Objects.requireNonNull(in, "in");
+        Objects.requireNonNull(options, "options");
+        RuntimeModules.check();
+        PdfFiles.stopIfInterrupted();
+        long size = PdfFiles.checkSize(in);
+        return Deadline.run(options.timeout(), () -> ContentCache.run(() -> {
+            Admission.Ticket ticket = Admission.jvm().enter(estimate(size, 0));
+            try {
+                PDDocument doc;
+                try {
+                    doc = PdfFiles.open(in, options.password());
+                } catch (InterruptedIOException e) {
+                    throw e;
+                } catch (Error e) {
+                    // A hostile file can overflow the parser stack; report it unopenable, never crash on it.
+                    PdfFiles.stopIfInterrupted();
+                    throw new IOException("The PDF cannot be opened for its self-audit: " + describe(e), e);
+                }
+                try (doc) {
+                    List<String> findings;
+                    int pages = 0;
+                    try {
+                        pages = doc.getNumberOfPages();
+                        long content = ContentBudget.peakBytes(doc);
+                        ticket.close();
+                        ticket = Admission.jvm().enter(estimate(size, content));
+                        findings = HonestClaim.audit(doc, options.level());
+                    } catch (InterruptedIOException e) {
+                        throw e;
+                    } catch (Throwable e) {
+                        // Fail closed: an audit that cannot finish found issues, it did not pass.
+                        PdfFiles.stopIfInterrupted();
+                        findings = List.of("The self-audit could not complete: " + describe(e));
+                    }
+                    return new Check(options.level(), findings.isEmpty(), findings, pages);
+                }
+            } finally {
+                ticket.close();
+            }
+        }));
+    }
+
+    public static Check check(Path in, PdfALevel level) throws IOException {
+        return check(in, Options.defaults().level(level));
+    }
+
+    private static String gatedText(PDDocument doc) throws IOException {
+        try {
+            return HonestClaim.gatedText(doc);
+        } catch (InterruptedIOException e) {
+            throw e;
+        } catch (Throwable e) {
+            // Extraction is auxiliary (the recall gate only): a hostile input that breaks it with an Error
+            // (for example a stack overflow) must not crash the conversion; the gate is then skipped.
+            PdfFiles.stopIfInterrupted();
+            return null;
+        }
+    }
+
+    // Package-private for the containment tests: the audit of the converted file, fail-closed.
+    static void auditOutput(Path part, PdfALevel achieved, String inputText) throws IOException {
+        List<String> findings = new ArrayList<>();
+        String outputText = null;
+        try {
+            long outSize = Files.size(part);
+            Admission.Ticket ticket = Admission.jvm().enter(estimate(outSize, 0));
+            try (PDDocument doc = PdfFiles.open(part, null)) {
+                long content = ContentBudget.peakBytes(doc);
+                ticket.close();
+                ticket = Admission.jvm().enter(estimate(outSize, content));
+                findings.addAll(HonestClaim.audit(doc, achieved));
+                if (achieved.part() <= 3) {
+                    // The same gated extractor on both sides: comparing the custom input extraction against a
+                    // stock stripper's output refused files whose text both extractors could read, just
+                    // differently (hidden-layer, appearance, ligature and ActualText handling all differ).
+                    try {
+                        outputText = HonestClaim.gatedText(doc);
+                    } catch (InterruptedIOException e) {
+                        throw e;
+                    } catch (Throwable e) {
+                        PdfFiles.stopIfInterrupted();
+                        outputText = null;
+                    }
+                }
+            } finally {
+                ticket.close();
+            }
+        } catch (InterruptedIOException e) {
+            throw e;
+        } catch (Throwable e) {
+            // Fail closed, never crash on our own output: any failure to re-read and audit it (including an
+            // Error from a hostile structure the converter carried through) refuses the claim with its reason.
+            PdfFiles.stopIfInterrupted();
+            findings.add("The converted file cannot be re-read for its self-audit: " + describe(e));
+        }
+        if (achieved.part() <= 3) {
+            findings.addAll(HonestClaim.recallFindings(inputText, outputText));
+        }
+        if (!findings.isEmpty()) {
+            throw new ClaimRefused(achieved, findings);
+        }
+    }
+
+    private static String describe(Throwable e) {
+        String message = e.getMessage();
+        String text = message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
+        return Report.clip(text.replaceAll("\\s+", " ").strip(), 300);
     }
 
     // The file size, from the furthest object offset, for documents opened from a file; 0 for documents built in memory.
