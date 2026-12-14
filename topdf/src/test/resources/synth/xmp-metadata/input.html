@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>A11y Torture Document</title>
+<meta name="author" content="A11y Tester">
+<style>
+  body { font-family: sans-serif; }
+  .gen::before { content: "GENBEFORE "; }
+  .gen::after { content: " GENAFTER"; }
+  img { width: 60px; height: 40px; }
+</style>
+</head>
+<body>
+<header><p>Site header banner text</p>
+  <nav aria-label="Primary"><ul>
+    <li><a href="#main">Skip to main</a></li>
+    <li><a href="#sec1">Section one link</a></li>
+  </ul></nav>
+</header>
+<main id="main">
+  <h1>Main heading one</h1>
+  <p>Intro paragraph with <span lang="fr">un mot en français</span> inline.</p>
+  <section id="sec1" aria-labelledby="h2a">
+    <h2 id="h2a">Section heading two</h2>
+    <article>
+      <h3>Article heading three</h3>
+      <p>Article paragraph.</p>
+      <h4>Heading four</h4><h5>Heading five</h5><h6>Heading six</h6>
+    </article>
+    <blockquote cite="https://example.invalid/src"><p>Quoted blockquote paragraph.</p></blockquote>
+    <ul>
+      <li>Unordered item one</li>
+      <li>Unordered item two
+        <ul><li>Nested unordered item</li></ul>
+      </li>
+    </ul>
+    <ol start="3">
+      <li>Ordered item three</li>
+      <li>Ordered item four</li>
+    </ol>
+    <figure>
+      <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC" alt="A red square photograph">
+      <figcaption>Figure caption text</figcaption>
+    </figure>
+    <p><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC" alt=""> Decorative empty-alt image follows text.</p>
+    <p><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC"> Missing-alt image in this paragraph.</p>
+    <p aria-hidden="true">Aria-hidden decorative paragraph should be artefact.</p>
+    <p class="gen" lang="de">Generiert mit CSS und deutschem Text.</p>
+    <table>
+      <caption>Data table caption</caption>
+      <thead><tr><th scope="col">Column A</th><th scope="col">Column B</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Row head 1</th><td>Cell one one</td></tr>
+        <tr><th scope="row">Row head 2</th><td>Cell two two</td></tr>
+      </tbody>
+    </table>
+    <p>External link <a href="https://example.invalid/page">example destination</a> here.</p>
+  </section>
+  <aside aria-label="Related"><p>Aside complementary text.</p></aside>
+</main>
+<footer><p>Footer contentinfo text</p></footer>
+</body>
+</html>
