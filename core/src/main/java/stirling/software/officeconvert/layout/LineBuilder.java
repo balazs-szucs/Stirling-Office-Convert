@@ -102,6 +102,12 @@ public final class LineBuilder {
                 float size = Math.max(Math.min(prev.size, g.size), 1f);
                 float threshold = Math.max(0.1f * size, 0.4f * Math.min(prev.spaceWidth, g.spaceWidth));
                 threshold = Math.max(threshold, tracking + 0.1f * size);
+                if (prev.italic && !spaceBetween) {
+                    // Italic correction (f\/) kerns the next glyph by less
+                    // than a word space, with no drawn space glyph: that
+                    // kern alone must not split the word (f(x), not f (x)).
+                    threshold = Math.max(threshold, 0.6f * prev.spaceWidth);
+                }
                 if (prev.vertAlign != g.vertAlign && gap > 0.05f * size) {
                     threshold = Math.min(threshold, 0.18f * size);
                 }

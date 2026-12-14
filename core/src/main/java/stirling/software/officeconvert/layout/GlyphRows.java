@@ -177,9 +177,8 @@ final class GlyphRows {
                 int script = s.baseline < host.baseline ? 1 : -1;
                 for (Glyph g : s.glyphs) {
                     g.vertAlign = script;
-                    host.glyphs.add(g);
                 }
-                host.glyphs.sort(BY_X);
+                insertClusters(host, s);
                 rows.remove(i);
                 // Only rows within reach of the removed row and its host can change, so resume there.
                 i = Math.max(-1, i - 5);
@@ -187,11 +186,48 @@ final class GlyphRows {
         }
     }
 
+    // Insert each script cluster as a block beside its anchor glyph rather
+    // than re-sorting the host by x: a stacked script column (x_i^2,
+    // a_max^2) shares x positions across its glyphs, and a global x-sort
+    // interleaves them (am2ax for a_max^2). Within one column, scripts
+    // keep content (seq) order; the block lands after the host glyphs to
+    // its left and before the first glyph past the column.
+    private static void insertClusters(Row host, Row s) {
+        float gapLimit = 0.5f * host.maxSize();
+        float band = 0.25f * host.maxSize();
+        int start = 0;
+        for (int i = 1; i <= s.glyphs.size(); i++) {
+            if (i < s.glyphs.size() && s.glyphs.get(i).x - s.glyphs.get(i - 1).right() <= gapLimit) {
+                continue;
+            }
+            List<Glyph> cluster = s.glyphs.subList(start, i);
+            float colLeft = cluster.getFirst().x;
+            int seq = cluster.getFirst().seq;
+            int idx = host.glyphs.size();
+            for (int k = 0; k < host.glyphs.size(); k++) {
+                Glyph h = host.glyphs.get(k);
+                if (h.x > colLeft + band
+                        || Math.abs(h.x - colLeft) <= band && h.vertAlign != 0 && h.seq > seq) {
+                    idx = k;
+                    break;
+                }
+            }
+            host.glyphs.addAll(idx, cluster);
+            start = i;
+        }
+    }
+
     private static boolean isSatelliteOf(Row s, Row m) {
         float mSize = m.maxSize();
-        if (s.maxSize() > SATELLITE_MAX_SIZE * mSize
-                || Math.abs(s.baseline - m.baseline) > SATELLITE_REACH * mSize
+        // A lone full-size glyph raised beside the host is a prime (x') or a
+        // superscript digit set at text size, not script-size: allow it here
+        // and let the reach/touch/overlap guards below bound it.
+        boolean loneFullSize = s.glyphs.size() == 1 && s.maxSize() <= mSize;
+        if ((s.maxSize() > SATELLITE_MAX_SIZE * mSize && !loneFullSize)
                 || s.glyphs.size() > Math.max(12, m.glyphs.size())) {
+            return false;
+        }
+        if (Math.abs(s.baseline - m.baseline) > SATELLITE_REACH * mSize && !nearHostGlyph(s, m, mSize)) {
             return false;
         }
         List<float[]> clusters = new ArrayList<>();
@@ -211,8 +247,13 @@ final class GlyphRows {
         for (float[] c : clusters) {
             boolean touches = false;
             for (Glyph g : m.glyphs) {
+                // Script glyphs already merged into the host share the script
+                // column with a stacked sub/super pair (x_i^2, integral
+                // limits): their x-overlap with the candidate is expected,
+                // so only main-text glyphs veto on overlap. Touching any
+                // host glyph (script or main) still anchors the cluster.
                 float overlap = Math.min(c[1], g.right()) - Math.max(c[0], g.x);
-                if (overlap > Math.min(g.width, c[1] - c[0]) * 0.35f) {
+                if (g.vertAlign == 0 && overlap > Math.min(g.width, c[1] - c[0]) * 0.35f) {
                     return false;
                 }
                 if (g.right() <= c[0] + 0.5f && c[0] - g.right() <= reach
@@ -225,6 +266,19 @@ final class GlyphRows {
             }
         }
         return true;
+    }
+
+    // Nested scripts (e^{x^2}) sit within reach of their parent script's
+    // baseline, which can be past reach of the host row's mean baseline once
+    // the parent script has merged into it. Fraction numerators sit past
+    // reach of every host glyph, so they stay their own row.
+    private static boolean nearHostGlyph(Row s, Row m, float mSize) {
+        for (Glyph g : m.glyphs) {
+            if (Math.abs(s.baseline - g.baseline) <= SATELLITE_REACH * Math.max(mSize, g.size)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void markInlineScripts(List<Row> rows) {
