@@ -73,12 +73,17 @@ public sealed interface Inline {
             implements Inline {}
 
     record Shape(float x, float y, float width, float height, int rgb, int lineRgb, float lineWidth, boolean rounded,
-            boolean ellipse, boolean fromParagraph, int z, float radius)
+            boolean ellipse, boolean fromParagraph, int z, float radius, String dash)
             implements Inline {
 
         public Shape(float x, float y, float width, float height, int rgb, int lineRgb, float lineWidth, boolean rounded,
+                boolean ellipse, boolean fromParagraph, int z, float radius) {
+            this(x, y, width, height, rgb, lineRgb, lineWidth, rounded, ellipse, fromParagraph, z, radius, null);
+        }
+
+        public Shape(float x, float y, float width, float height, int rgb, int lineRgb, float lineWidth, boolean rounded,
                 boolean ellipse, boolean fromParagraph, int z) {
-            this(x, y, width, height, rgb, lineRgb, lineWidth, rounded, ellipse, fromParagraph, z, 0);
+            this(x, y, width, height, rgb, lineRgb, lineWidth, rounded, ellipse, fromParagraph, z, 0, null);
         }
 
         public Shape(float x, float y, float width, float height, int rgb) {
@@ -90,7 +95,7 @@ public sealed interface Inline {
         }
 
         public Shape riding(float offset) {
-            return new Shape(x, offset, width, height, rgb, lineRgb, lineWidth, rounded, ellipse, true, z, radius);
+            return new Shape(x, offset, width, height, rgb, lineRgb, lineWidth, rounded, ellipse, true, z, radius, dash);
         }
 
         public float corner() {

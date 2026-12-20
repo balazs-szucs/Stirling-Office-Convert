@@ -138,6 +138,82 @@ final class BoxCss {
         return border(d, side, false);
     }
 
+    record Outline(float width, int rgb, float offset, String dash) {}
+
+    private static final java.util.Set<String> OUTLINE_STYLES = java.util.Set.of("auto", "dotted", "dashed", "solid",
+            "double", "groove", "ridge", "inset", "outset");
+
+    static Outline outline(Map<String, String> d, Look look) {
+        if (d == null) {
+            return null;
+        }
+        String shorthand = d.get("outline");
+        String style = d.get("outline-style");
+        String widthText = d.get("outline-width");
+        String colorText = d.get("outline-color");
+        String offsetText = d.get("outline-offset");
+        if (shorthand != null) {
+            String parsedStyle = null;
+            String parsedWidth = null;
+            String parsedColor = null;
+            for (String token : Css.tokens(shorthand)) {
+                String t = token.toLowerCase(Locale.ROOT);
+                if (OUTLINE_STYLES.contains(t) || t.equals("none") || t.equals("hidden")) {
+                    parsedStyle = t;
+                } else if (!t.equals("currentcolor") && Css.color(token) != null) {
+                    parsedColor = token;
+                } else if (Css.length(token, look.size, 0) != null || t.equals("thin") || t.equals("medium")
+                        || t.equals("thick")) {
+                    parsedWidth = token;
+                }
+            }
+            if (style == null) {
+                style = parsedStyle == null ? "none" : parsedStyle;
+            }
+            if (widthText == null && parsedWidth != null) {
+                widthText = parsedWidth;
+            }
+            if (colorText == null && parsedColor != null) {
+                colorText = parsedColor;
+            }
+        }
+        if (style == null || style.equalsIgnoreCase("none") || style.equalsIgnoreCase("hidden")) {
+            return null;
+        }
+        float em = look.size;
+        String w = widthText == null ? "medium" : widthText.strip().toLowerCase(Locale.ROOT);
+        Float width = switch (w) {
+            case "thin" -> 0.75f;
+            case "medium" -> 2.25f;
+            case "thick" -> 3.75f;
+            default -> Css.length(w, em, 0);
+        };
+        if (width == null || width <= 0.01f) {
+            return null;
+        }
+        Integer color = null;
+        if (colorText != null) {
+            String c = colorText.strip().toLowerCase(Locale.ROOT);
+            if (!c.equals("currentcolor") && !c.equals("auto") && !c.equals("invert")) {
+                color = Css.color(colorText);
+            }
+        }
+        int rgb = color == null || color < 0 ? look.color : color;
+        float offset = 0;
+        if (offsetText != null) {
+            Float o = Css.length(offsetText.strip(), em, 0);
+            if (o != null) {
+                offset = Math.max(-240, Math.min(240, o));
+            }
+        }
+        String dash = switch (style.toLowerCase(Locale.ROOT)) {
+            case "dotted" -> "sysDot";
+            case "dashed" -> "sysDash";
+            default -> null;
+        };
+        return new Outline(Math.min(24, width), rgb, offset, dash);
+    }
+
     static boolean doubled(Map<String, String> d, String side) {
         return border(d, side, true) >= DOUBLE_LEAST;
     }

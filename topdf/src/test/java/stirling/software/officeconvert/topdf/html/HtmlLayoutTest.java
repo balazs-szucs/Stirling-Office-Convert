@@ -1253,6 +1253,31 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void cssOutlinesPaintOutsideAndInsideBoxes() throws IOException {
+        Laid l = lay("""
+                <html><head><style>@page{size:380pt 200pt;margin:20pt}body{margin:0;font:14px Arial}
+                .card{margin:10pt;padding:12pt;width:180pt;background:#f0f4f8;outline:3pt solid #e66000;
+                outline-offset:4pt;border-radius:8pt}
+                .inset{margin:10pt;padding:10pt;width:120pt;background:#e8f0ff;outline:3pt solid #2563eb;
+                outline-offset:-8pt}
+                .dash{margin:10pt;width:100pt;height:24pt;outline:3pt dashed #2f7a58}
+                .current{margin:10pt;width:90pt;height:18pt;color:#aa3366;outline:3pt solid}
+                </style></head><body><div class="card">Outlined card</div><div class="inset">Inset outline</div>
+                <div class="dash"></div><div class="current"></div></body></html>""");
+        int[] fill = box(l.first(), 0xf0f4f8);
+        int[] outer = box(l.first(), 0xe66000);
+        assertTrue(outer[0] < fill[0] - 5 && outer[1] < fill[1] - 5, "outer outline surrounds the card");
+        assertTrue(outer[2] > fill[2] + 5 && outer[3] > fill[3] + 5);
+        int[] insetFill = box(l.first(), 0xe8f0ff);
+        int[] insetLine = box(l.first(), 0x2563eb);
+        assertTrue(insetLine[0] > insetFill[0] && insetLine[1] > insetFill[1], "negative offset sits inside");
+        assertTrue(insetLine[2] < insetFill[2] && insetLine[3] < insetFill[3]);
+        int[] dashed = box(l.first(), 0x2f7a58);
+        assertTrue(dashed[2] - dashed[0] > 80 && dashed[3] - dashed[1] > 20, "dashed outline has visible segments");
+        box(l.first(), 0xaa3366);
+    }
+
+    @Test
     void roundedBoxesHaveRoundCorners() throws IOException {
         for (String layout : new String[] {"", "display:grid;grid-template-columns:1fr 1fr;gap:12px"}) {
             Laid l = lay("<html><body><div style=\"" + layout + "\"><div style=\"background:#2050c0;color:#fff;"

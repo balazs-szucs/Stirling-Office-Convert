@@ -946,7 +946,7 @@ final class Flow {
             plan = null;
         }
         boolean tall = !absolutes.isEmpty() && BoxCss.height(d, look) > 0 && e.selectFirst("table") == null;
-        if (plan == null && (tall || boxed(e, tag, d, fill, paddedCell)) && !ctx.holdsRow(e, look, inner.width())) {
+        if (plan == null && (tall || boxed(e, tag, d, look, fill, paddedCell)) && !ctx.holdsRow(e, look, inner.width())) {
             box(e, d, look, frame, depth, fill, top, bottom, absolutes);
             return;
         }
@@ -1301,7 +1301,7 @@ final class Flow {
     }
 
     // A container drawn as a box (a coloured panel, a bordered card) keeps its background and edges in one piece
-    private boolean boxed(Element e, String tag, Map<String, String> d, int fill, boolean paddedCell) {
+    private boolean boxed(Element e, String tag, Map<String, String> d, Look look, int fill, boolean paddedCell) {
         if (inCell || forceInline > 0 || NOT_BOXES.contains(tag) && !paddedCell) {
             return false;
         }
@@ -1314,7 +1314,8 @@ final class Flow {
                 || Backgrounds.url(d) != null && Backgrounds.drawable(d, ctx.images());
         boolean bar = BoxCss.border(d, "left") > 0 || BoxCss.border(d, "right") > 0;
         boolean shadow = !BoxPaint.shadows(d.get("box-shadow"), Look.ROOT_SIZE, 0).isEmpty();
-        return (painted || edges >= 3 || bar || shadow) && Layout.text(e, BOX_TEXT).length() < BOX_TEXT;
+        boolean outline = BoxCss.outline(d, look) != null;
+        return (painted || edges >= 3 || bar || shadow || outline) && Layout.text(e, BOX_TEXT).length() < BOX_TEXT;
     }
 
     private float[] narrowed(Element e, Map<String, String> d, Look look, float room) {
@@ -1405,9 +1406,18 @@ final class Flow {
                 : Measure.height(cell.blocks(), innerWidth) + padBottom + cell.top.width() + cell.bottom.width();
         List<Inline> behind = Backgrounds.url(d) == null ? List.of()
                 : Backgrounds.paint(d, look, ctx.images(), -padLeft, 0, width, drawnHeight, true);
+        List<Inline> outlines = new ArrayList<>();
+        BoxCss.Outline outline = BoxCss.outline(d, look);
+        if (outline != null) {
+            Inline.Shape ring = BoxPaint.outline(outline, -(padLeft + cell.left.width() / 2), 0, width, drawnHeight,
+                    BoxCss.corner(d, look, width, drawnHeight));
+            if (ring != null) {
+                outlines.add(ring);
+            }
+        }
         Positioned.Hung hung = Positioned.hang(ctx, absolutes, -padLeft, 0, width, boxHeight > 0 ? boxHeight : Float.NaN,
                 depth);
-        boolean hangs = !behind.isEmpty() || !hung.top().isEmpty() || !hung.bottom().isEmpty();
+        boolean hangs = !behind.isEmpty() || !outlines.isEmpty() || !hung.top().isEmpty() || !hung.bottom().isEmpty();
         boolean drawn = cell.shading >= 0 || cell.top.visible() || cell.bottom.visible();
         if (cell.empty() && !hangs && (tall == null || tall < 1 || !drawn)) {
             margin(top + bottom);
@@ -1448,7 +1458,7 @@ final class Flow {
             if (!hung.bottom().isEmpty()) {
                 cell.paragraphs.add(anchorParagraph(Positioned.moved(hung.bottom(), 0, padBottom, true), 0));
             }
-            if (!hung.top().isEmpty() || !behind.isEmpty()) {
+            if (!hung.top().isEmpty() || !behind.isEmpty() || !outlines.isEmpty()) {
                 if (cell.empty() || !(cell.blocks().getFirst() instanceof Paragraph)) {
                     cell.tables.replaceAll(n -> new Table.Nested(n.before() + 1, n.table()));
                     cell.paragraphs.addFirst(anchorParagraph(List.of(), 0));
@@ -1476,6 +1486,13 @@ final class Flow {
                 && CellBoxes.decorate(ctx, blockLook, cell, d, look, -padLeft, width, drawnHeight, frame.shading())) {
             row.splits = false;
             row.height = Math.max(row.height, Math.min(drawnHeight, ctx.pageRoom()));
+        }
+        if (!outlines.isEmpty()) {
+            if (cell.empty() || !(cell.blocks().getFirst() instanceof Paragraph)) {
+                cell.tables.replaceAll(n -> new Table.Nested(n.before() + 1, n.table()));
+                cell.paragraphs.addFirst(anchorParagraph(List.of(), 0));
+            }
+            cell.paragraphs.getFirst().inlines.addAll(outlines);
         }
         t.columnWidths.add(width);
         t.indent = frame.left() + marginLeft;

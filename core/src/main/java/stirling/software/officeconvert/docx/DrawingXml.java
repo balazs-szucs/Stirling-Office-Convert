@@ -187,12 +187,20 @@ final class DrawingXml {
     }
 
     private static void outline(StringBuilder sb, int rgb, float width) {
+        outline(sb, rgb, width, null);
+    }
+
+    private static void outline(StringBuilder sb, int rgb, float width, String dash) {
         if (rgb < 0 || width <= 0) {
             sb.append("<a:ln><a:noFill/></a:ln>");
             return;
         }
         sb.append("<a:ln w=\"").append(Xml.emu(width)).append("\"><a:solidFill><a:srgbClr val=\"").append(Xml.hex(rgb))
-                .append("\"/></a:solidFill></a:ln>");
+                .append("\"/></a:solidFill>");
+        if (dash != null && !dash.isBlank()) {
+            sb.append("<a:prstDash val=\"").append(dash).append("\"/>");
+        }
+        sb.append("</a:ln>");
     }
 
     private static String adjust(boolean rounded, float corner, float width, float height) {
@@ -214,9 +222,11 @@ final class DrawingXml {
         int id = ctx.docPr();
         long cx = Xml.emu(s.width());
         long cy = Xml.emu(s.height());
+        boolean front = s.rgb() < 0 && s.lineRgb() >= 0 && s.lineWidth() > 0;
         sb.append("<w:r><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing>")
                 .append("<wp:anchor distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" simplePos=\"0\" relativeHeight=\"")
-                .append(Stacking.shape(s, id)).append("\" behindDoc=\"1\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\">")
+                .append(Stacking.shape(s, id)).append("\" behindDoc=\"").append(front ? 0 : 1)
+                .append("\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\">")
                 .append("<wp:simplePos x=\"0\" y=\"0\"/>")
                 .append("<wp:positionH relativeFrom=\"page\"><wp:posOffset>").append(Xml.emuOffset(s.x())).append("</wp:posOffset></wp:positionH>")
                 .append("<wp:positionV relativeFrom=\"").append(s.fromParagraph() ? "paragraph" : "page").append("\"><wp:posOffset>")
@@ -233,7 +243,7 @@ final class DrawingXml {
         } else {
             sb.append("<a:noFill/>");
         }
-        outline(sb, s.lineRgb(), s.lineWidth());
+        outline(sb, s.lineRgb(), s.lineWidth(), s.dash());
         sb.append("</wps:spPr>")
                 .append("<wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>");
     }

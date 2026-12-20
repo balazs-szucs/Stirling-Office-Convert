@@ -65,6 +65,18 @@ final class BoxPaint {
         return out;
     }
 
+    static Inline.Shape outline(BoxCss.Outline o, float x, float y, float width, float height, float corner) {
+        float grow = o.offset() + o.width() / 2;
+        float w = width + 2 * grow;
+        float h = height + 2 * grow;
+        if (w < 0.5f || h < 0.5f) {
+            return null;
+        }
+        float r = corner > 0 ? Math.max(0, Math.min(corner + grow, Math.min(w, h) / 2)) : 0;
+        return new Inline.Shape(x - grow, y - grow, w, h, -1, o.rgb(), o.width(), r >= 0.5f, false, true, 0, r,
+                o.dash());
+    }
+
     static Table.Border even(Table.Cell cell) {
         Table.Border top = cell.top;
         boolean same = top.equals(cell.bottom) && top.equals(cell.left) && top.equals(cell.right);

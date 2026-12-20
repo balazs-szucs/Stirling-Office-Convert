@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSS outlines</title>
+<style>
+@page{size:420pt 300pt;margin:22pt}
+body{margin:0;font:14px/1.5 Arial,sans-serif;color:#1c2635}
+.card{margin:10pt 0 16pt;padding:12pt 14pt;width:210pt;border-radius:9pt;background:#f0f4f8;
+  outline:3pt solid #e66000;outline-offset:5pt}
+.card b{display:block;margin-bottom:2pt}
+.inset b{display:block;margin-bottom:2pt}
+.inset{margin:10pt 0 16pt;padding:10pt 12pt;width:180pt;border-radius:7pt;background:#e8f0ff;
+  outline:2pt solid #2563eb;outline-offset:-8pt;color:#1e3a8a}
+.notice{margin:10pt 0 16pt;padding:9pt 12pt;width:200pt;background:#f7fbf8;border-left:5pt solid #2f7a58;
+  outline:2pt dashed #2f7a58;outline-offset:3pt}
+.current{margin:10pt 0;padding:8pt 12pt;width:150pt;background:#fff5fa;color:#aa3366;outline:2pt solid}
+</style>
+</head>
+<body>
+<div class="card"><b>Outlined card</b>Offset outline outside a rounded panel.</div>
+<div class="inset"><b>Inset focus ring</b>Negative outline-offset draws inside the box.</div>
+<div class="notice">Dashed outline with a left border.</div>
+<div class="current">Outline takes currentColor.</div>
+</body>
+</html>

@@ -331,7 +331,8 @@ final class Positioned {
                         b.lineWidth(), b.rounded(), b.overlay(), b.direction(), b.groundRgb(), b.upright(), b.rotation(),
                         fromParagraph, b.grow()));
                 case Inline.Shape s -> out.add(new Inline.Shape(s.x() + dx, s.y() + dy, s.width(), s.height(), s.rgb(),
-                        s.lineRgb(), s.lineWidth(), s.rounded(), s.ellipse(), fromParagraph, s.z(), s.radius()));
+                        s.lineRgb(), s.lineWidth(), s.rounded(), s.ellipse(), fromParagraph, s.z(), s.radius(),
+                        s.dash()));
                 case Inline.Image img -> {
                     Picture p = img.picture();
                     p.x += dx;
