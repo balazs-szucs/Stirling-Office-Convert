@@ -20,13 +20,14 @@ final class CellBoxes {
 
     private CellBoxes() {}
 
-    static boolean gradient(HtmlContext ctx, Table.Cell cell, String css, float width, float height, float padLeft,
-            float corner, Look look) throws IOException {
-        Gradient g = Gradient.parse(css);
+    static boolean gradient(HtmlContext ctx, Table.Cell cell, Map<String, String> d, float width, float height,
+            float padLeft, float corner, Look look) throws IOException {
+        Gradient g = Gradient.parse(d.get("background-gradient"));
         Picture pic = g == null ? null : ctx.images().gradient(g, width, height, corner);
         if (pic == null) {
             return false;
         }
+        pic.clip = ClipPaths.normalize(d.get("clip-path"), look, width, height);
         pic.wrap = Picture.Wrap.NONE;
         pic.behind = true;
         pic.x = -padLeft;
@@ -46,7 +47,8 @@ final class CellBoxes {
         List<BoxPaint.Shadow> shadows = ctx.shadowsLeft() ? BoxPaint.shadows(d.get("box-shadow"), look.size, look.color)
                 : List.of();
         Gradient gradient = Gradient.parse(d.get("background-gradient"));
-        if (corner <= 0 && shadows.isEmpty() && gradient == null || cell.empty() || !(height >= 1)
+        String clip = ClipPaths.normalize(d.get("clip-path"), look, width, height);
+        if (corner <= 0 && shadows.isEmpty() && gradient == null && clip == null || cell.empty() || !(height >= 1)
                 || height > ctx.pageRoom() * BoxPaint.MAX_PAGE_SHARE) {
             return false;
         }
@@ -55,7 +57,7 @@ final class CellBoxes {
             corner = 0;
         }
         Picture pic = gradient == null ? null : ctx.images().gradient(gradient, width, height, corner);
-        if (pic == null && corner <= 0 && shadows.isEmpty()) {
+        if (pic == null && corner <= 0 && shadows.isEmpty() && clip == null) {
             return false;
         }
         int fill = cell.shading;
@@ -74,12 +76,14 @@ final class CellBoxes {
             pic.behind = true;
             pic.x = x;
             pic.y = 0;
+            pic.clip = clip;
             drawn.add(new Inline.Image(pic));
         } else {
             float inset = stroked ? edge.width() / 2 : 0;
-            drawn.add(new Inline.Shape(x + inset, inset, width - 2 * inset, height - 2 * inset, cover,
+            Inline.Shape shape = new Inline.Shape(x + inset, inset, width - 2 * inset, height - 2 * inset, cover,
                     stroked ? edge.rgb() : -1, stroked ? edge.width() : 0, corner > 0, false, true, 0,
-                    Math.max(0, corner - inset)));
+                    Math.max(0, corner - inset));
+            drawn.add(clip == null ? shape : shape.withClip(clip));
             if (stroked) {
                 cell.top = Table.Border.NONE;
                 cell.bottom = Table.Border.NONE;
@@ -114,8 +118,7 @@ final class CellBoxes {
                 : Math.max(0, BoxCss.padding(d.get("padding-top"), look.size, width))
                 + Math.max(0, BoxCss.padding(d.get("padding-bottom"), look.size, width))));
         int fill = cell.shading;
-        if (gradient(ctx, cell, d.get("background-gradient"), width, high, margin, BoxCss.corner(d, look, width, high),
-                look)) {
+        if (gradient(ctx, cell, d, width, high, margin, BoxCss.corner(d, look, width, high), look)) {
             for (Paragraph p : cell.paragraphs) {
                 if (p.shading == fill) {
                     p.shading = -1;
@@ -177,7 +180,7 @@ final class CellBoxes {
             d = box != null ? box : d;
             styles.set(c, d);
             wanted |= d.containsKey("border-radius") || d.containsKey("box-shadow")
-                    || d.containsKey("background-gradient");
+                    || d.containsKey("background-gradient") || d.containsKey("clip-path");
         }
         if (!wanted) {
             return;

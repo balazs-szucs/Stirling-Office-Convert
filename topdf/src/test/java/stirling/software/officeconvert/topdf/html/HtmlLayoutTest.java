@@ -1452,6 +1452,62 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void clipPathBasicShapesClipBoxesGradientsAndText() throws IOException {
+        Laid l = lay("""
+                <html><head><style>
+                @page{size:340pt 320pt;margin:20pt} body{margin:0;font:700 15pt Arial}
+                .circle{width:80pt;height:80pt;background:#3b5bdb;clip-path:circle(50% at 50% 50%);margin:0 0 12pt}
+                .ellipse{width:110pt;height:50pt;background:#12b886;clip-path:ellipse(50% 50% at 50% 50%);margin:0 0 12pt}
+                .poly{position:absolute;left:150pt;top:20pt;width:90pt;height:80pt;background:#e8590c;
+                clip-path:polygon(0 0,100% 0,100% 60%,0 100%)}
+                .txt{position:absolute;left:150pt;top:120pt;width:120pt;height:46pt;background:#1c2635;color:#fff;
+                padding:6pt;clip-path:inset(0 0 0 35%)}
+                .grad{width:150pt;height:46pt;background:linear-gradient(90deg,#ff0000,#0000ff);
+                clip-path:inset(0 0 0 50%);margin:0}
+                </style></head><body><div class="circle"></div><div class="ellipse"></div>
+                <div class="poly"></div><div class="txt">CLIPPED</div><div class="grad"></div></body></html>""");
+        assertRgbNear(l.first(), 23, 23, 0xFFFFFF, "circle leaves its corner empty");
+        assertRgbNear(l.first(), 60, 60, 0x3B5BDB, "circle keeps its centre");
+        assertRgbNear(l.first(), 23, 116, 0xFFFFFF, "ellipse leaves its corner empty");
+        assertRgbNear(l.first(), 75, 137, 0x12B886, "ellipse keeps its centre");
+        assertRgbNear(l.first(), 175, 45, 0xE8590C, "polygon keeps its top-left");
+        assertRgbNear(l.first(), 250, 112, 0xFFFFFF, "polygon cuts its bottom-right");
+        assertRgbNear(l.first(), 168, 165, 0xFFFFFF, "text box left is clipped");
+        assertRgbNear(l.first(), 245, 165, 0x1C2635, "text box right is kept");
+        assertRgbNear(l.first(), 50, 190, 0xFFFFFF, "gradient left half is clipped");
+        int mid = l.first().getRGB(130, 190);
+        assertTrue((mid & 0xFF) > 150 && (mid >> 16 & 0xFF) < 120, Integer.toHexString(mid));
+    }
+
+    @Test
+    void clipPathClipsEmbeddedPictures() throws IOException {
+        BufferedImage img = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = img.createGraphics();
+        g.setColor(new java.awt.Color(0xFF6B00));
+        g.fillRect(0, 0, 8, 8);
+        g.dispose();
+        java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "png", png);
+        String src = "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(png.toByteArray());
+        Laid l = lay("""
+                <html><head><style>@page{size:220pt 180pt;margin:20pt} body{margin:0}
+                img{display:block;width:100pt;height:100pt;clip-path:polygon(0 0,100% 0,100% 50%,0 100%)}
+                </style></head><body><img src="SRC"></body></html>""".replace("SRC", src));
+        assertRgbNear(l.first(), 35, 35, 0xFF6B00, "inside clipped picture");
+        assertRgbNear(l.first(), 110, 110, 0xFFFFFF, "picture corner is clipped");
+        assertRgbNear(l.first(), 25, 110, 0xFF6B00, "picture lower-left stays visible");
+    }
+
+    private static void assertRgbNear(BufferedImage page, int x, int y, int rgb, String message) {
+        int got = page.getRGB(x, y) & 0xFFFFFF;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            int diff = Math.abs((got >> shift & 0xFF) - (rgb >> shift & 0xFF));
+            assertTrue(diff <= 4, message + " at " + x + "," + y + ": got #" + Integer.toHexString(got)
+                    + " expected #" + Integer.toHexString(rgb));
+        }
+    }
+
+    @Test
     void fontSizesBetweenHalfPointsKeepTheirSize() throws IOException {
         Laid l = lay("<p style=\"font-family:TestSans;font-size:9.35pt\">exactsizeexactsize</p>"
                 + "<p style=\"font-family:TestSans;font-size:9.5pt\">exactsizeexactsize</p>", testFonts());

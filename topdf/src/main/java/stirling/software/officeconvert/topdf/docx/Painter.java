@@ -130,6 +130,8 @@ final class Painter {
                 chartUses.merge(ch.ops(), 1, Integer::sum);
             } else if (op instanceof Op.Group g) {
                 countCharts(g.ops());
+            } else if (op instanceof Op.Clip cl) {
+                countCharts(cl.ops());
             }
         }
     }
@@ -316,6 +318,15 @@ final class Painter {
                         c.clipRect(g.clip()[0], g.clip()[1], g.clip()[2], g.clip()[3]);
                     }
                     ops(c, g.ops());
+                } finally {
+                    c.restore();
+                }
+            }
+            case Op.Clip cl -> {
+                c.save();
+                try {
+                    c.clip(cl.shape());
+                    ops(c, cl.ops());
                 } finally {
                     c.restore();
                 }

@@ -73,7 +73,11 @@ final class DrawingXml {
             sb.append(" flipH=\"1\"");
         }
         sb.append("><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").append(cx).append("\" cy=\"").append(cy)
-                .append("\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>")
+                .append("\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>");
+        if (pic.clip != null && !pic.clip.isBlank()) {
+            sb.append("<so:clip so:d=\"").append(Xml.esc(pic.clip)).append("\"/>");
+        }
+        sb.append("</pic:spPr></pic:pic>")
                 .append("</a:graphicData></a:graphic>")
                 .append(floating ? "</wp:anchor>" : "</wp:inline>")
                 .append("</w:drawing></w:r>");
@@ -112,6 +116,9 @@ final class DrawingXml {
             sb.append("<a:noFill/>");
         }
         outline(sb, t.lineRgb(), t.lineWidth());
+        if (t.clip() != null && !t.clip().isBlank()) {
+            sb.append("<so:clip so:d=\"").append(Xml.esc(t.clip())).append("\"/>");
+        }
         sb.append("</wps:spPr><wps:txbx><w:txbxContent>");
         if (t.paragraphs().isEmpty()) {
             sb.append("<w:p/>");
@@ -234,6 +241,9 @@ final class DrawingXml {
             sb.append("<a:noFill/>");
         }
         outline(sb, s.lineRgb(), s.lineWidth());
+        if (s.clip() != null && !s.clip().isBlank()) {
+            sb.append("<so:clip so:d=\"").append(Xml.esc(s.clip())).append("\"/>");
+        }
         sb.append("</wps:spPr>")
                 .append("<wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>");
     }

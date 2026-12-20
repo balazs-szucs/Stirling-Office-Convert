@@ -1466,8 +1466,7 @@ final class Flow {
             float high = Math.min(ctx.pageRoom(),
                     tall + (borderBox ? 0
                             : Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width())) + padBottom));
-            if (CellBoxes.gradient(ctx, cell, d.get("background-gradient"), width, high, padLeft,
-                    BoxCss.corner(d, look, width, high), look)) {
+            if (CellBoxes.gradient(ctx, cell, d, width, high, padLeft, BoxCss.corner(d, look, width, high), look)) {
                 row.height = high;
                 painted = true;
             }

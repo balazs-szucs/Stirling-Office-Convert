@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSS clip-path basic shapes</title>
+<style>
+@page{size:380pt 420pt;margin:20pt}
+body{margin:0;font:700 15px Arial,sans-serif;color:#1c2635}
+p{margin:0 0 10pt;font:13px/1.4 Arial,sans-serif}
+.circle{width:80pt;height:80pt;background:#3b5bdb;clip-path:circle(50% at 50% 50%);margin:0 0 8pt}
+.ellipse{width:120pt;height:56pt;background:#12b886;clip-path:ellipse(50% 50% at 50% 50%);margin:0 0 8pt}
+.poly{position:absolute;left:150pt;top:45pt;width:110pt;height:80pt;background:#e8590c;
+  clip-path:polygon(0 0,100% 0,100% 60%,0 100%)}
+.badge{position:absolute;left:150pt;top:145pt;width:150pt;height:60pt;background:#1c2635;color:#fff;
+  padding:8pt;border-radius:8pt;clip-path:inset(0 0 0 30% round 6pt)}
+.grad{width:170pt;height:50pt;background:linear-gradient(90deg,#ff0000,#0000ff);
+  clip-path:inset(0 0 0 50%)}
+.img{position:absolute;left:220pt;top:220pt;width:100pt;height:100pt;display:block;
+  clip-path:circle(50% at 50% 50%)}
+</style>
+</head>
+<body>
+<p>Basic-shape clips on flow boxes, positioned cards, text and pictures:</p>
+<div class="circle"></div>
+<div class="ellipse"></div>
+<div class="poly"></div>
+<div class="badge">CLIPPED</div>
+<div class="grad"></div>
+<img class="img" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4n82AFWEXHbQSAJyVWoG3zT3LAAAAAElFTkSuQmCC" alt="Orange tile">
+</body>
+</html>

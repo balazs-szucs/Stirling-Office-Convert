@@ -72,10 +72,10 @@ final class HtmlImages {
             src = firstCandidate(img.attr("srcset"));
         }
         if (src.regionMatches(true, 0, "data:image/svg", 0, 14)) {
-            return svgImage(src, img, d, look, maxWidth, maxHeight);
+            return clipped(svgImage(src, img, d, look, maxWidth, maxHeight), d, look);
         }
         if (!src.isEmpty() && !src.regionMatches(true, 0, "data:", 0, 5) && !linked.none()) {
-            return linkedImage(src, img, d, look, maxWidth, maxHeight);
+            return clipped(linkedImage(src, img, d, look, maxWidth, maxHeight), d, look);
         }
         Picture.MediaRef ref = media(src);
         if (ref == null) {
@@ -84,12 +84,20 @@ final class HtmlImages {
         float[] box = box(d, look, ref.pixelWidth() * 0.75f, ref.pixelHeight() * 0.75f, maxWidth, maxHeight);
         Picture p = new Picture(ref, box[0], box[1]);
         p.description = img.attr("alt");
+        return clipped(p, d, look);
+    }
+
+    private static Picture clipped(Picture p, Map<String, String> d, Look look) {
+        if (p != null) {
+            p.clip = ClipPaths.normalize(d.get("clip-path"), look, p.width, p.height);
+        }
         return p;
     }
 
     /** An inline svg element painted at the size its CSS or attributes give it. */
     Picture inlineSvg(Element svg, Map<String, String> d, Look look, float maxWidth, float maxHeight) throws IOException {
-        return painted(svg, ids(svg.ownerDocument()), svgBox(svg, d, look, maxWidth, maxHeight), look, null);
+        return clipped(painted(svg, ids(svg.ownerDocument()), svgBox(svg, d, look, maxWidth, maxHeight), look, null), d,
+                look);
     }
 
     record Labelled(Picture picture, List<Svg.Label> labels) {}

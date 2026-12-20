@@ -1001,6 +1001,7 @@ final class TableFlow {
                 }
                 case Op.Glyphs g -> g.run().width(g.style().size());
                 case Op.Group g when g.transform() == null -> longestWord(g.ops());
+                case Op.Clip cl -> longestWord(cl.ops());
                 case Op.Chart c -> longestWord(c.ops());
                 case Op.Image i -> i.w();
                 default -> 0;

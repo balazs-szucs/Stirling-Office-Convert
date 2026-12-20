@@ -42,6 +42,8 @@ sealed interface Op {
 
     record Group(float dx, float dy, AffineTransform transform, float[] clip, List<Op> ops) implements Op {}
 
+    record Clip(java.awt.Shape shape, List<Op> ops) implements Op {}
+
     // A chart's drawing, laid out at the origin once per size and shared by every place that shows it
     record Chart(float x, float y, float w, float h, List<Op> ops) implements Op {}
 }

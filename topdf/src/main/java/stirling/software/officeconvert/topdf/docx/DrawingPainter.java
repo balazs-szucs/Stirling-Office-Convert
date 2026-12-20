@@ -37,19 +37,25 @@ final class DrawingPainter {
         switch (g) {
             case Drawing.Picture p -> {
                 DecodedPicture pic = ctx.picture(p.part());
+                Shape clip = ClipGeometry.shape(p.clip(), x, y, w, h);
+                List<Op> target = clip != null ? new ArrayList<>() : ops;
                 if (pic != null && p.shadow() != null && w > 0 && h > 0 && (p.outline() != null || opaque(p))) {
                     List<Op> inner = new ArrayList<>();
                     float grow = p.outline() == null ? 0 : p.outline().width() / 2;
                     ShapeShadow.soft(x - grow, y - grow, w + 2 * grow, h + 2 * grow, p.shadow(), inner);
-                    rotated(ops, inner, x, y, w, h, p.rotation(), false, false);
+                    rotated(target, inner, x, y, w, h, p.rotation(), false, false);
                 }
                 if (pic != null && w > 0 && h > 0) {
-                    ops.add(new Op.Image(pic, x, y, w, h, p.crop(), p.rotation(), p.flipH(), p.flipV(), p.alpha()));
+                    target.add(new Op.Image(pic, x, y, w, h, p.crop(), p.rotation(), p.flipH(), p.flipV(), p.alpha()));
                 }
                 if (p.outline() != null && w > 0 && h > 0) {
                     List<Op> inner = new ArrayList<>();
                     inner.add(new Op.Rect(x, y, w, h, null, p.outline()));
-                    rotated(ops, inner, x, y, w, h, p.rotation(), false, false);
+                    rotated(target, inner, x, y, w, h, p.rotation(), false, false);
+                }
+                if (clip != null) {
+                    clip = pictureTransform(x, y, w, h, p.rotation(), p.flipH(), p.flipV()).createTransformedShape(clip);
+                    ops.add(new Op.Clip(clip, target));
                 }
             }
             case Drawing.Shape s -> {
@@ -64,6 +70,12 @@ final class DrawingPainter {
                 ShapePath.arrows(outline, s.ends(), s.line(), inner);
                 if (s.text() != null && !s.text().blocks().isEmpty()) {
                     textBox(s.text(), x, y, w, h, inner, ctx);
+                }
+                Shape clip = ClipGeometry.shape(s.clip(), x, y, w, h);
+                if (clip != null) {
+                    List<Op> clipped = new ArrayList<>(1);
+                    clipped.add(new Op.Clip(clip, inner));
+                    inner = clipped;
                 }
                 rotated(ops, inner, x, y, w, h, s.rotation(), !line && s.flipH(), !line && s.flipV());
             }
@@ -95,6 +107,20 @@ final class DrawingPainter {
                 }
             }
         }
+    }
+
+    private static AffineTransform pictureTransform(float x, float y, float w, float h, float rotation, boolean flipH,
+            boolean flipV) {
+        AffineTransform t = new AffineTransform();
+        if (rotation != 0 || flipH || flipV) {
+            double cx = x + w / 2.0;
+            double cy = y + h / 2.0;
+            t.translate(cx, cy);
+            t.rotate(Math.toRadians(rotation));
+            t.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+            t.translate(-cx, -cy);
+        }
+        return t;
     }
 
     // A shadow is cast by the picture's own outline only where the picture cannot be see-through

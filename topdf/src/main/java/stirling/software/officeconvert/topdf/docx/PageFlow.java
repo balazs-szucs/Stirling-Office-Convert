@@ -586,6 +586,8 @@ final class PageFlow extends Region {
                 found.accept(d.name());
             } else if (op instanceof Op.Group g) {
                 dests(g.ops(), found);
+            } else if (op instanceof Op.Clip cl) {
+                dests(cl.ops(), found);
             }
         }
     }
