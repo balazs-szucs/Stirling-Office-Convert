@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Box geometry and borders</title>
+<style>
+@page{size:420pt 260pt;margin:20pt}
+body{margin:0;font:14px/1.45 Arial,sans-serif;color:#1c2635}
+.card{margin:0 0 12pt;padding:10pt;border:4pt solid #123456;width:170pt;height:62pt;box-sizing:border-box;
+  background:#f0f4f8;border-radius:8pt}
+.content{margin:0 0 12pt;padding:6pt;border:3pt solid #aa3300;width:150pt;height:34pt;box-sizing:content-box;
+  background:#ffe0cc}
+.gradient{margin:0 0 12pt;padding:6pt;border:2pt solid #111111;width:170pt;height:40pt;box-sizing:border-box;
+  background:linear-gradient(90deg,#f05a28,#2b6cb0);border-radius:6pt;color:#fff;font-weight:700}
+.sidebar{margin:0 0 12pt;padding:4pt 0 4pt 12pt;border-left:5pt solid #2f7a58;background:#f1f7f3;width:180pt;
+  box-sizing:border-box}
+</style>
+</head>
+<body>
+<div class="card">Border-box card</div>
+<div class="content">Content-box panel</div>
+<div class="gradient">Rounded gradient</div>
+<div class="sidebar">Left border quote</div>
+</body>
+</html>

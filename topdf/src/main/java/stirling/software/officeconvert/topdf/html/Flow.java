@@ -1385,11 +1385,18 @@ final class Flow {
         cell.bottom = HtmlTables.border(d, "bottom", 0);
         cell.left = HtmlTables.border(d, "left", 0);
         cell.right = HtmlTables.border(d, "right", 0);
+        float borderLeft = cell.left.width();
+        float borderRight = cell.right.width();
+        float borderTop = cell.top.width();
+        float borderBottom = cell.bottom.width();
+        // A Word cell draws its left border inside and its right border outside the column, then adds both top and
+        // bottom borders to the row height. Compensate so the painted box keeps the CSS border-box size.
+        float innerWidth = Math.max(24, width - padLeft - padRight - borderLeft - borderRight);
         Flow inner = new Flow(ctx, cell::add, true);
         inner.pad(Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width())));
         ctx.enterCell();
         try {
-            inner.children(e, look, new Frame(0, 0, Math.max(24, width - padLeft - padRight), -1), depth);
+            inner.children(e, look, new Frame(0, 0, innerWidth, -1), depth);
         } finally {
             ctx.leaveCell();
         }
@@ -1400,11 +1407,11 @@ final class Flow {
         boolean sized = fixed > 0 && !"border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip());
         float boxHeight = fixed <= 0 ? -1 : sized ? fixed + padTop + padBottom + cell.top.width() + cell.bottom.width()
                 : fixed;
-        float innerWidth = Math.max(24, width - padLeft - padRight);
         float drawnHeight = boxHeight > 0 ? boxHeight
-                : Measure.height(cell.blocks(), innerWidth) + padBottom + cell.top.width() + cell.bottom.width();
+                : Measure.height(cell.blocks(), innerWidth) + padBottom + borderTop + borderBottom;
+        float shapeX = -(padLeft + borderLeft);
         List<Inline> behind = Backgrounds.url(d) == null ? List.of()
-                : Backgrounds.paint(d, look, ctx.images(), -padLeft, 0, width, drawnHeight, true);
+                : Backgrounds.paint(d, look, ctx.images(), shapeX, 0, width, drawnHeight, true);
         Positioned.Hung hung = Positioned.hang(ctx, absolutes, -padLeft, 0, width, boxHeight > 0 ? boxHeight : Float.NaN,
                 depth);
         boolean hangs = !behind.isEmpty() || !hung.top().isEmpty() || !hung.bottom().isEmpty();
@@ -1415,7 +1422,7 @@ final class Flow {
         }
         if (!behind.isEmpty() && (BoxCss.covers(d) || boxHeight > 0) && cell.shading >= 0) {
             behind = new ArrayList<>(behind);
-            behind.add(0, new Inline.Shape(-padLeft, 0, width, drawnHeight, cell.shading, -1, 0, false, false, true, 0));
+            behind.add(0, new Inline.Shape(shapeX, 0, width, drawnHeight, cell.shading, -1, 0, false, false, true, 0));
             cell.shading = -1;
         }
         Table t = new Table();
@@ -1462,33 +1469,37 @@ final class Flow {
         }
         boolean painted = false;
         if (!cell.empty() && tall != null && tall >= 1) {
-            boolean borderBox = "border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip());
-            float high = Math.min(ctx.pageRoom(),
-                    tall + (borderBox ? 0
-                            : Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width())) + padBottom));
-            if (CellBoxes.gradient(ctx, cell, d.get("background-gradient"), width, high, padLeft,
+            float high = Math.min(ctx.pageRoom(), boxHeight > 0 ? boxHeight : tall);
+            if (CellBoxes.gradient(ctx, cell, d.get("background-gradient"), width, high, padLeft + borderLeft,
                     BoxCss.corner(d, look, width, high), look)) {
-                row.height = high;
+                row.height = Math.max(0,
+                        Math.min(high, ctx.pageRoom()) - cell.top.width() - cell.bottom.width());
                 painted = true;
             }
         }
         if (!painted && behind.isEmpty() && row.cells.isEmpty()
-                && CellBoxes.decorate(ctx, blockLook, cell, d, look, -padLeft, width, drawnHeight, frame.shading())) {
+                && CellBoxes.decorate(ctx, blockLook, cell, d, look, shapeX, width, drawnHeight, frame.shading())) {
             row.splits = false;
-            row.height = Math.max(row.height, Math.min(drawnHeight, ctx.pageRoom()));
+            row.height = Math.max(row.height, Math.max(0,
+                    Math.min(drawnHeight, ctx.pageRoom()) - cell.top.width() - cell.bottom.width()));
         }
-        t.columnWidths.add(width);
+        // Rounded bordered boxes are redrawn as shapes and drop their table cell borders, so read the borders that
+        // remain after decoration when compensating for Word's cell layout.
+        float currentLeft = cell.left.width();
+        float currentRight = cell.right.width();
+        t.columnWidths.add(Math.max(1, width - currentRight));
         t.indent = frame.left() + marginLeft;
         if (look.rightToLeft) {
             t.rightToLeft = true;
             t.indent = frame.right() + marginRight;
         }
-        t.cellMarginLeft = padLeft;
-        t.cellMarginRight = padRight;
+        t.cellMarginLeft = padLeft + borderLeft - currentLeft / 2;
+        t.cellMarginRight = Math.max(0, padRight + borderRight - currentRight + currentLeft / 2);
         row.splits = !BoxCss.avoidsBreaks(d);
         row.cells.add(cell);
         if (boxHeight > 0 && row.height <= 0) {
-            row.height = Math.min(boxHeight, ctx.pageRoom());
+            row.height = Math.max(0,
+                    Math.min(boxHeight, ctx.pageRoom()) - cell.top.width() - cell.bottom.width());
         }
         t.rows.add(row);
         margin(top);

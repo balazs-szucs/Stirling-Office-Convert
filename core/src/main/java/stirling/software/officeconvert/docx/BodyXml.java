@@ -455,8 +455,17 @@ final class BodyXml {
             sb.append("<w:").append(side).append(" w:val=\"nil\"/>");
             return;
         }
-        sb.append("<w:").append(side).append(" w:val=\"").append(b.doubled() ? "double" : "single")
-                .append("\" w:sz=\"").append(Xml.eighths(b.doubled() ? b.width() / 3 : b.width()))
+        boolean doubled = b.doubled() || b.style().equals("double");
+        String val = switch (b.style()) {
+            case "double" -> "double";
+            case "groove", "threeDEngrave" -> "threeDEngrave";
+            case "ridge", "threeDEmboss" -> "threeDEmboss";
+            case "inset" -> "inset";
+            case "outset" -> "outset";
+            default -> "single";
+        };
+        sb.append("<w:").append(side).append(" w:val=\"").append(val)
+                .append("\" w:sz=\"").append(Xml.eighths(doubled ? b.width() / 3 : b.width()))
                 .append("\" w:space=\"0\" w:color=\"").append(Xml.hex(b.rgb())).append("\"/>");
     }
 

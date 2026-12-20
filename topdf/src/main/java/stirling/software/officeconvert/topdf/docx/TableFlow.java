@@ -1186,13 +1186,16 @@ final class TableFlow {
         }
         for (CellBox cb : row.cells) {
             float h = cb.continuation ? row.height : cb.rowSpan > 1 ? cb.spanHeight : row.height;
+            // The cell's right border sits outside the column; horizontal borders on the last cell cover its corner.
+            float rightEdge = cb.x + cb.w
+                    + (cb == row.cells.getLast() && ParaProps.visible(cb.right) ? cb.right.total() : 0);
             if (!cb.continuation && ParaProps.visible(cb.top)) {
                 float y = cb.top.total() / 2;
-                ParaFlow.border(s.ops, cb.top, cb.x, y, cb.x + cb.w, y, true);
+                ParaFlow.border(s.ops, cb.top, cb.x, y, rightEdge, y, true);
             }
             if (!cb.continuation && ParaProps.visible(cb.bottom)) {
                 float y = h - cb.bottom.total() / 2;
-                ParaFlow.border(s.ops, cb.bottom, cb.x, y, cb.x + cb.w, y, false);
+                ParaFlow.border(s.ops, cb.bottom, cb.x, y, rightEdge, y, false);
             }
             if (ParaProps.visible(cb.left)) {
                 float x = cb.x + cb.left.total() / 2;

@@ -1253,6 +1253,62 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void borderedBoxesKeepTheirCssBorderBoxSize() throws IOException {
+        Laid l = lay("""
+                <html><head><style>@page{size:360pt 220pt;margin:20pt}body{margin:0;font:14px Arial}
+                .card{margin:10pt;padding:10pt;border:4pt solid #123456;width:120pt;height:60pt;
+                box-sizing:border-box;background:#f0f4f8}
+                .content{margin:10pt;padding:6pt;border:3pt solid #aa3300;width:100pt;height:36pt;
+                box-sizing:content-box;background:#ffe0cc}
+                </style></head><body><div class="card">Card</div><div class="content">Content</div></body></html>""");
+        int[] card = box(l.first(), 0x123456);
+        assertEquals(30, card[0], 2);
+        assertEquals(30, card[1], 2);
+        assertEquals(120, card[2] - card[0] + 1, 3);
+        assertEquals(60, card[3] - card[1] + 1, 3);
+        Word cardWord = l.word("Card");
+        assertEquals(44, cardWord.left(), 1.5, "padding starts after the border");
+        int[] content = box(l.first(), 0xaa3300);
+        assertEquals(30, content[0], 2);
+        assertEquals(100, content[1], 2);
+        assertEquals(118, content[2] - content[0] + 1, 3);
+        assertEquals(54, content[3] - content[1] + 1, 3);
+        assertEquals(39, l.word("Content").left(), 1.5);
+    }
+
+    @Test
+    void threeDimensionalBorderStylesShadeWithCssColours() throws IOException {
+        Laid l = lay("""
+                <html><head><style>@page{size:320pt 300pt;margin:20pt}body{margin:0;font:14px Arial}
+                div{width:140pt;height:46pt;padding:6pt;border:8pt solid #cc3333;box-sizing:border-box;
+                margin:0 0 10pt;background:#ffffff}
+                .groove{border-style:groove}.ridge{border-style:ridge}.inset{border-style:inset}
+                .outset{border-style:outset}
+                </style></head><body><div class="groove">Groove</div><div class="ridge">Ridge</div>
+                <div class="inset">Inset</div><div class="outset">Outset</div></body></html>""");
+        int dark = 0x781E1E;
+        int light = 0xFF3F3F;
+        int x = 90;
+        int[] tops = {20, 76, 132, 188};
+        assertPixel(l.first(), x, tops[0] + 2, dark, "groove outer half");
+        assertPixel(l.first(), x, tops[0] + 6, light, "groove inner half");
+        assertPixel(l.first(), x, tops[1] + 2, light, "ridge outer half");
+        assertPixel(l.first(), x, tops[1] + 6, dark, "ridge inner half");
+        assertPixel(l.first(), x, tops[2] + 2, dark, "inset outer half");
+        assertPixel(l.first(), x, tops[2] + 6, dark, "inset inner half");
+        assertPixel(l.first(), x, tops[3] + 2, light, "outset outer half");
+        assertPixel(l.first(), x, tops[3] + 6, light, "outset inner half");
+        // A browser shades the bottom edge the other way round for groove and ridge.
+        int bottom = tops[0] + 46;
+        assertPixel(l.first(), x, bottom - 6, dark, "groove bottom inner half");
+        assertPixel(l.first(), x, bottom - 2, light, "groove bottom outer half");
+    }
+
+    private static void assertPixel(BufferedImage page, int x, int y, int rgb, String what) {
+        assertEquals(rgb, page.getRGB(x, y) & 0xFFFFFF, what + " at " + x + "," + y);
+    }
+
+    @Test
     void roundedBoxesHaveRoundCorners() throws IOException {
         for (String layout : new String[] {"", "display:grid;grid-template-columns:1fr 1fr;gap:12px"}) {
             Laid l = lay("<html><body><div style=\"" + layout + "\"><div style=\"background:#2050c0;color:#fff;"

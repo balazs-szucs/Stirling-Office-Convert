@@ -572,8 +572,38 @@ final class ParaFlow {
     // outerLow: the border's outer edge faces the top or left, as on a top or left border
     static void border(List<Op> ops, Border b, float x1, float y1, float x2, float y2, boolean outerLow) {
         float w = b.width();
-        Stroke stroke = Stroke.solid(Math.max(0.25f, w), b.color());
         boolean horizontal = Math.abs(y1 - y2) < 0.01f;
+        String style = b.style();
+        if (style.equals("inset") || style.equals("outset")) {
+            boolean inset = style.equals("inset");
+            boolean dark = inset == outerLow;
+            Color c = dark ? darken(b.color()) : light(b.color());
+            ops.add(new Op.Line(x1, y1, x2, y2, Stroke.solid(Math.max(0.25f, w), c)));
+            return;
+        }
+        if (style.equals("groove") || style.equals("ridge") || style.equals("threeDEngrave")
+                || style.equals("threeDEmboss")) {
+            boolean carved = style.equals("groove") || style.equals("threeDEngrave");
+            float[] stripes = b.stripes();
+            float out = outerLow ? -1 : 1;
+            float edge = b.total() / 2;
+            for (int k = 0; k < stripes.length; k += 2) {
+                float sw = stripes[k];
+                float off = out * (edge - sw / 2);
+                edge -= sw + (k + 1 < stripes.length ? stripes[k + 1] : 0);
+                boolean outer = k == 0;
+                boolean dark = (outer == outerLow) == carved;
+                Color c = dark ? darken(b.color()) : light(b.color());
+                Stroke line = Stroke.solid(Math.max(0.25f, sw), c);
+                if (horizontal) {
+                    ops.add(new Op.Line(x1, y1 + off, x2, y2 + off, line));
+                } else {
+                    ops.add(new Op.Line(x1 + off, y1, x2 + off, y2, line));
+                }
+            }
+            return;
+        }
+        Stroke stroke = Stroke.solid(Math.max(0.25f, w), b.color());
         switch (b.style()) {
             case "dotted" -> stroke = stroke.dash(0, w, w);
             case "dashed", "dashSmallGap" -> stroke = stroke.dash(0, w * 4, w * 3);
@@ -591,19 +621,13 @@ final class ParaFlow {
             ops.add(new Op.Line(x1, y1, x2, y2, stroke));
             return;
         }
-        boolean engrave = b.style().equals("threeDEngrave");
-        boolean relief = engrave || b.style().equals("threeDEmboss");
         float out = outerLow ? -1 : 1;
         float edge = b.total() / 2;
         for (int k = 0; k < stripes.length; k += 2) {
             float sw = stripes[k];
             float off = out * (edge - sw / 2);
             edge -= sw + (k + 1 < stripes.length ? stripes[k + 1] : 0);
-            Color c = b.color();
-            if (relief && (k == 0) == (outerLow != engrave)) {
-                c = light(c);
-            }
-            Stroke line = Stroke.solid(Math.max(0.25f, sw), c);
+            Stroke line = Stroke.solid(Math.max(0.25f, sw), b.color());
             if (horizontal) {
                 ops.add(new Op.Line(x1, y1 + off, x2, y2 + off, line));
             } else {
@@ -612,10 +636,26 @@ final class ParaFlow {
         }
     }
 
-    // The light half of an embossed or engraved border, as Word draws it: three quarters of the way to white, black to BFBFBF
     private static Color light(Color c) {
-        return new Color(c.getRed() + (255 - c.getRed()) * 3 / 4, c.getGreen() + (255 - c.getGreen()) * 3 / 4,
-                c.getBlue() + (255 - c.getBlue()) * 3 / 4, c.getAlpha());
+        int max = Math.max(c.getRed(), Math.max(c.getGreen(), c.getBlue()));
+        if (max == 0) {
+            return new Color(168, 168, 168, c.getAlpha());
+        }
+        return new Color(Math.min(255, (int) (c.getRed() * 1.25f)), Math.min(255, (int) (c.getGreen() * 1.25f)),
+                Math.min(255, (int) (c.getBlue() * 1.25f)), c.getAlpha());
+    }
+
+    private static Color darken(Color c) {
+        int max = Math.max(c.getRed(), Math.max(c.getGreen(), c.getBlue()));
+        if (max == 0) {
+            return new Color(84, 84, 84, c.getAlpha());
+        }
+        if (max <= 84) {
+            return new Color(0, 0, 0, c.getAlpha());
+        }
+        float factor = (max - 84) / (float) max;
+        return new Color(Math.round(c.getRed() * factor), Math.round(c.getGreen() * factor),
+                Math.round(c.getBlue() * factor), c.getAlpha());
     }
 
     // A wavy line along the border, two for doubleWave, swinging as far as the border is wide

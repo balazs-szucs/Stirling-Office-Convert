@@ -54,7 +54,7 @@ record Border(String style, float width, float space, Color color) {
             case "thinThickThinSmallGap" -> new float[] {w / 2, 0.75f, w, 0.75f, w / 2};
             case "thinThickThinMediumGap" -> new float[] {w / 2, w / 2, w, w / 2, w / 2};
             case "thinThickThinLargeGap" -> new float[] {w / 2, w, w, w, w / 2};
-            case "threeDEmboss", "threeDEngrave" -> new float[] {w / 2, w, w / 2};
+            case "threeDEmboss", "threeDEngrave", "groove", "ridge" -> new float[] {w / 2, 0, w / 2};
             default -> new float[] {w};
         };
     }

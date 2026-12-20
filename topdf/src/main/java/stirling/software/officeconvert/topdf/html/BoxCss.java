@@ -3,6 +3,7 @@ package stirling.software.officeconvert.topdf.html;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
@@ -140,6 +141,19 @@ final class BoxCss {
 
     static boolean doubled(Map<String, String> d, String side) {
         return border(d, side, true) >= DOUBLE_LEAST;
+    }
+
+    static String style(Map<String, String> d, String side) {
+        String[] keys = SIDES.get(side);
+        if (keys == null) {
+            keys = new String[] {"border-" + side + "-style", "border-" + side, "border-" + side + "-width"};
+        }
+        String style = d.get(keys[0]);
+        if (style == null && d.get(keys[1]) != null) {
+            style = shorthand(d.get(keys[1])).style();
+        }
+        String s = style == null ? "solid" : style.strip().toLowerCase(Locale.ROOT);
+        return Set.of("groove", "ridge", "inset", "outset", "double").contains(s) ? s : "solid";
     }
 
     record Shorthand(String width, String style, Integer color) {}

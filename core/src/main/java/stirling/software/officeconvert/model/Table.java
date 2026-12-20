@@ -5,16 +5,38 @@ import java.util.List;
 
 public final class Table implements Block {
 
-    public record Border(float width, int rgb, boolean doubled) {
+    public record Border(float width, int rgb, boolean doubled, String style) {
 
         public static final Border NONE = new Border(0, 0);
 
+        public Border {
+            if (style == null || style.isBlank()) {
+                style = doubled ? "double" : "solid";
+            } else {
+                style = style.strip().toLowerCase(java.util.Locale.ROOT);
+                if (style.equals("double")) {
+                    doubled = true;
+                } else if (!style.equals("single") && !style.equals("none") && !style.equals("nil")) {
+                    doubled = false;
+                }
+            }
+        }
+
         public Border(float width, int rgb) {
-            this(width, rgb, false);
+            this(width, rgb, false, null);
+        }
+
+        public Border(float width, int rgb, boolean doubled) {
+            this(width, rgb, doubled, null);
         }
 
         public boolean visible() {
             return width > 0;
+        }
+
+        public boolean relief() {
+            return style.equals("groove") || style.equals("ridge") || style.equals("inset")
+                    || style.equals("outset") || style.equals("threeDEmboss") || style.equals("threeDEngrave");
         }
     }
 
