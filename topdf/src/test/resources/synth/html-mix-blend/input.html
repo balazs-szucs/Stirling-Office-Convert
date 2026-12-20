@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSS mix-blend-mode</title>
+<style>
+@page{size:300pt 240pt;margin:20pt}
+body{margin:0;font:13px/1.4 Arial,sans-serif;color:#1c2635}
+p{margin:0 0 8pt}
+.card{width:230pt;height:46pt;position:relative;border-radius:8pt;background:#f4d7a8;margin:0 0 10pt}
+.card::after{content:"";position:absolute;inset:8pt;border-radius:6pt;background:#3b5bdb;mix-blend-mode:multiply}
+.screen{background:#353a4d}
+.screen::after{background:#e8590c;mix-blend-mode:screen}
+.diff::after{background:#5b3bd6;mix-blend-mode:difference}
+</style>
+</head>
+<body>
+<p>Positioned pseudo-element overlays blended with their card backdrop:</p>
+<div class="card"></div>
+<div class="card screen"></div>
+<div class="card diff"></div>
+</body>
+</html>

@@ -335,6 +335,7 @@ final class Generated {
             } else if (c == '"' || c == '\'') {
                 int end = stringEnd(v, i);
                 text.append(unescape(v.substring(i + 1, Math.max(i + 1, end - 1))));
+                any = true;
                 i = end;
             } else {
                 int start = i;

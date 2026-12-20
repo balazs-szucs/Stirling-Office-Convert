@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSS blend groups, gradients and text</title>
+<style>
+@page{size:360pt 300pt;margin:20pt}
+body{margin:0;font:13px/1.4 Arial,sans-serif;color:#1c2635}
+p{margin:0 0 8pt}
+.card{width:300pt;height:60pt;position:relative;border-radius:8pt;background:#ffd8a8;margin:0 0 10pt;overflow:hidden}
+.group{position:absolute;left:10pt;top:10pt;width:120pt;height:40pt;background:#3b5bdb;mix-blend-mode:multiply}
+.group .inner{position:absolute;left:10pt;top:10pt;width:30pt;height:20pt;background:#fff}
+.textbox{position:absolute;left:10pt;top:10pt;width:150pt;height:40pt;background:#3b5bdb;color:#fff;
+  font:700 15pt Arial,sans-serif;padding:4pt;mix-blend-mode:multiply}
+.grad{position:absolute;inset:10pt;border-radius:5pt;
+  background:linear-gradient(90deg,#3b5bdb 0%,#3b5bdb 30%,#e8590c 70%,#e8590c 100%);mix-blend-mode:multiply}
+</style>
+</head>
+<body>
+<p>Positioned blend groups composite their own children and text before blending:</p>
+<div class="card"><div class="group"><div class="inner"></div></div></div>
+<div class="card"><div class="textbox">TEXT</div></div>
+<div class="card"><div class="grad"></div></div>
+</body>
+</html>

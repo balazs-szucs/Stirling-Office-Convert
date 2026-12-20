@@ -29,6 +29,7 @@ public final class Picture {
     public boolean flipH;
     public String description = "";
     public float baselineShift;
+    public String blend;
 
     public Picture(MediaRef media, float width, float height) {
         this.media = media;

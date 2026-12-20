@@ -15,19 +15,29 @@ final class Drawing {
     }
 
     record Picture(String part, Crop crop, float rotation, boolean flipH, boolean flipV, float alpha, Stroke outline,
-            Chart.Shadow shadow) implements Graphic {
+            Chart.Shadow shadow, String blend) implements Graphic {
+
+        Picture(String part, Crop crop, float rotation, boolean flipH, boolean flipV, float alpha, Stroke outline,
+                Chart.Shadow shadow) {
+            this(part, crop, rotation, flipH, flipV, alpha, outline, shadow, null);
+        }
 
         Picture(String part, Crop crop, float rotation, boolean flipH, boolean flipV, float alpha, Stroke outline) {
-            this(part, crop, rotation, flipH, flipV, alpha, outline, null);
+            this(part, crop, rotation, flipH, flipV, alpha, outline, null, null);
         }
     }
 
     record Shape(String geometry, XEl geom, Color fill, Stroke line, float rotation, boolean flipH, boolean flipV,
-            TextBox text, LineEnds ends, Shade shade) implements Graphic {
+            TextBox text, LineEnds ends, Shade shade, String blend) implements Graphic {
+
+        Shape(String geometry, XEl geom, Color fill, Stroke line, float rotation, boolean flipH, boolean flipV,
+                TextBox text, LineEnds ends, Shade shade) {
+            this(geometry, geom, fill, line, rotation, flipH, flipV, text, ends, shade, null);
+        }
 
         Shape(String geometry, XEl geom, Color fill, Stroke line, float rotation, boolean flipH, boolean flipV,
                 TextBox text) {
-            this(geometry, geom, fill, line, rotation, flipH, flipV, text, null, null);
+            this(geometry, geom, fill, line, rotation, flipH, flipV, text, null, null, null);
         }
     }
 

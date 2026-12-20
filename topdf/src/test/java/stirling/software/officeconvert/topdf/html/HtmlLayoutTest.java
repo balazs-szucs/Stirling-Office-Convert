@@ -1452,6 +1452,54 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void mixBlendModesCompositePositionedPseudoElementsWithTheirBackdrop() throws IOException {
+        Laid l = lay("""
+                <html><head><style>
+                @page{size:300pt 240pt;margin:20pt} body{margin:0}
+                .card{width:230pt;height:46pt;position:relative;border-radius:8pt;background:#f4d7a8;margin:0 0 10pt}
+                .card::after{content:"";position:absolute;inset:8pt;border-radius:6pt;background:#3b5bdb;mix-blend-mode:multiply}
+                .screen{background:#353a4d}.screen::after{background:#e8590c;mix-blend-mode:screen}
+                .dark::after{background:#3b5bdb;mix-blend-mode:darken}
+                </style></head><body><div class="card"></div><div class="card screen"></div>
+                <div class="card dark"></div></body></html>""");
+        assertRgbNear(l.first(), 135, 43, 0x384D90, "multiply overlay");
+        assertRgbNear(l.first(), 135, 99, 0xED7F55, "screen overlay");
+        assertRgbNear(l.first(), 135, 155, 0x3B5BA8, "darken overlay");
+        assertRgbNear(l.first(), 25, 43, 0xF4D7A8, "card next to the overlay");
+    }
+
+    @Test
+    void mixBlendGroupsCompositeChildrenTextAndGradientsBeforeBlending() throws IOException {
+        Laid l = lay("""
+                <html><head><style>
+                @page{size:360pt 300pt;margin:20pt} body{margin:0}
+                .card{width:300pt;height:60pt;position:relative;background:#ffd8a8;margin:0 0 10pt}
+                .group{position:absolute;left:10pt;top:10pt;width:120pt;height:40pt;background:#3b5bdb;mix-blend-mode:multiply}
+                .group .inner{position:absolute;left:10pt;top:10pt;width:30pt;height:20pt;background:#fff}
+                .textbox{position:absolute;left:10pt;top:10pt;width:150pt;height:40pt;background:#3b5bdb;color:#fff;
+                font:700 15pt Arial;padding:4pt;mix-blend-mode:multiply}
+                .grad{position:absolute;inset:10pt;
+                background:linear-gradient(90deg,#3b5bdb 0%,#3b5bdb 30%,#e8590c 70%,#e8590c 100%);mix-blend-mode:multiply}
+                </style></head><body><div class="card"><div class="group"><div class="inner"></div></div></div>
+                <div class="card"><div class="textbox">TEXT</div></div>
+                <div class="card"><div class="grad"></div></div></body></html>""");
+        assertRgbNear(l.first(), 55, 50, 0xFFD8A8, "white child inside isolated multiply group");
+        assertRgbNear(l.first(), 120, 50, 0x3B4D90, "group background multiplied with card");
+        assertRgbNear(l.first(), 170, 130, 0x3B4D90, "text box background multiplied with card");
+        assertRgbNear(l.first(), 60, 190, 0x3B4D90, "left gradient plateau multiplied with card");
+        assertRgbNear(l.first(), 300, 190, 0xE84B08, "right gradient plateau multiplied with card");
+    }
+
+    private static void assertRgbNear(BufferedImage page, int x, int y, int rgb, String message) {
+        int got = page.getRGB(x, y) & 0xFFFFFF;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            int diff = Math.abs((got >> shift & 0xFF) - (rgb >> shift & 0xFF));
+            assertTrue(diff <= 4, message + " at " + x + "," + y + ": got #" + Integer.toHexString(got)
+                    + " expected #" + Integer.toHexString(rgb));
+        }
+    }
+
+    @Test
     void fontSizesBetweenHalfPointsKeepTheirSize() throws IOException {
         Laid l = lay("<p style=\"font-family:TestSans;font-size:9.35pt\">exactsizeexactsize</p>"
                 + "<p style=\"font-family:TestSans;font-size:9.5pt\">exactsizeexactsize</p>", testFonts());

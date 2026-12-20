@@ -37,19 +37,25 @@ final class DrawingPainter {
         switch (g) {
             case Drawing.Picture p -> {
                 DecodedPicture pic = ctx.picture(p.part());
+                boolean blended = p.blend() != null && !p.blend().isBlank();
+                List<Op> target = blended ? new ArrayList<>() : ops;
                 if (pic != null && p.shadow() != null && w > 0 && h > 0 && (p.outline() != null || opaque(p))) {
                     List<Op> inner = new ArrayList<>();
                     float grow = p.outline() == null ? 0 : p.outline().width() / 2;
                     ShapeShadow.soft(x - grow, y - grow, w + 2 * grow, h + 2 * grow, p.shadow(), inner);
-                    rotated(ops, inner, x, y, w, h, p.rotation(), false, false);
+                    rotated(target, inner, x, y, w, h, p.rotation(), false, false);
                 }
                 if (pic != null && w > 0 && h > 0) {
-                    ops.add(new Op.Image(pic, x, y, w, h, p.crop(), p.rotation(), p.flipH(), p.flipV(), p.alpha()));
+                    target.add(new Op.Image(pic, x, y, w, h, p.crop(), p.rotation(), p.flipH(), p.flipV(), p.alpha()));
                 }
                 if (p.outline() != null && w > 0 && h > 0) {
                     List<Op> inner = new ArrayList<>();
                     inner.add(new Op.Rect(x, y, w, h, null, p.outline()));
-                    rotated(ops, inner, x, y, w, h, p.rotation(), false, false);
+                    rotated(target, inner, x, y, w, h, p.rotation(), false, false);
+                }
+                if (blended && !target.isEmpty()) {
+                    float[] bounds = bounds(x, y, w, h, p.rotation(), p.flipH(), p.flipV());
+                    ops.add(new Op.Blend(bounds[0], bounds[1], bounds[2], bounds[3], target, p.blend()));
                 }
             }
             case Drawing.Shape s -> {
@@ -65,7 +71,14 @@ final class DrawingPainter {
                 if (s.text() != null && !s.text().blocks().isEmpty()) {
                     textBox(s.text(), x, y, w, h, inner, ctx);
                 }
-                rotated(ops, inner, x, y, w, h, s.rotation(), !line && s.flipH(), !line && s.flipV());
+                if (s.blend() != null && !s.blend().isBlank() && !inner.isEmpty()) {
+                    List<Op> painted = new ArrayList<>();
+                    rotated(painted, inner, x, y, w, h, s.rotation(), !line && s.flipH(), !line && s.flipV());
+                    float[] bounds = bounds(x, y, w, h, s.rotation(), !line && s.flipH(), !line && s.flipV());
+                    ops.add(new Op.Blend(bounds[0], bounds[1], bounds[2], bounds[3], painted, s.blend()));
+                } else {
+                    rotated(ops, inner, x, y, w, h, s.rotation(), !line && s.flipH(), !line && s.flipV());
+                }
             }
             case Drawing.Group grp -> {
                 List<Op> inner = new ArrayList<>();
@@ -101,6 +114,35 @@ final class DrawingPainter {
     private static boolean opaque(Drawing.Picture p) {
         String name = p.part().toLowerCase(java.util.Locale.ROOT);
         return name.endsWith(".jpg") || name.endsWith(".jpeg");
+    }
+
+    private static float[] bounds(float x, float y, float w, float h, float rotation, boolean flipH, boolean flipV) {
+        float margin = 4;
+        if (rotation == 0 && !flipH && !flipV) {
+            return new float[] {x - margin, y - margin, w + 2 * margin, h + 2 * margin};
+        }
+        double cx = x + w / 2.0;
+        double cy = y + h / 2.0;
+        AffineTransform t = new AffineTransform();
+        t.translate(cx, cy);
+        t.rotate(Math.toRadians(rotation));
+        t.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+        t.translate(-cx, -cy);
+        double minX = Double.MAX_VALUE;
+        double minY = Double.MAX_VALUE;
+        double maxX = -Double.MAX_VALUE;
+        double maxY = -Double.MAX_VALUE;
+        double[][] corners = {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}};
+        for (double[] c : corners) {
+            java.awt.geom.Point2D.Float p = new java.awt.geom.Point2D.Float((float) c[0], (float) c[1]);
+            java.awt.geom.Point2D q = t.transform(p, null);
+            minX = Math.min(minX, q.getX());
+            maxX = Math.max(maxX, q.getX());
+            minY = Math.min(minY, q.getY());
+            maxY = Math.max(maxY, q.getY());
+        }
+        return new float[] {(float) minX - margin, (float) minY - margin, (float) (maxX - minX) + 2 * margin,
+                (float) (maxY - minY) + 2 * margin};
     }
 
     private static void rotated(List<Op> ops, List<Op> inner, float x, float y, float w, float h, float rotation,

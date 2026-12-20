@@ -286,7 +286,9 @@ final class DrawingReader {
             outline = line(spPr.child("a:ln"), null);
             shadow = shadow(spPr.path("a:effectLst", "a:outerShdw"));
         }
-        return new Drawing.Picture(target, crop, rot, fh, fv, alpha, outline, shadow);
+        XEl blendEl = spPr == null ? null : spPr.child("so:blend");
+        String blend = blendEl == null ? null : blendEl.attr("so:mode");
+        return new Drawing.Picture(target, crop, rot, fh, fv, alpha, outline, shadow, blend);
     }
 
     private Chart.Shadow shadow(XEl s) {
@@ -444,7 +446,12 @@ final class DrawingReader {
         stroke = stroke(spPr, style);
         Drawing.LineEnds ends = stroke == null || spPr == null ? null : ends(spPr.child("a:ln"));
         Drawing.Shade shade = fill == null ? null : shade(spPr, style);
-        return new Drawing.Shape(geometry, geom, fill, stroke, rot, fh, fv, text, ends, shade);
+        String blend = null;
+        XEl blendEl = spPr == null ? null : spPr.child("so:blend");
+        if (blendEl != null) {
+            blend = blendEl.attr("so:mode");
+        }
+        return new Drawing.Shape(geometry, geom, fill, stroke, rot, fh, fv, text, ends, shade, blend);
     }
 
     private Color fill(XEl spPr, XEl style) {

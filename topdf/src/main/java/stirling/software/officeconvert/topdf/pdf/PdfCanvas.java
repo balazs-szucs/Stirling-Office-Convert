@@ -25,6 +25,7 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
+import org.apache.pdfbox.pdmodel.graphics.blend.BlendMode;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
 import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream;
@@ -160,6 +161,34 @@ public final class PdfCanvas implements Closeable {
         }
         cs.restoreGraphicsState();
         ctm.setTransform(saved.pop());
+    }
+
+    public void blend(String mode) throws IOException {
+        if (mode == null || mode.isBlank()) {
+            return;
+        }
+        BlendMode b = switch (mode.strip().toLowerCase(java.util.Locale.ROOT)) {
+            case "multiply" -> BlendMode.MULTIPLY;
+            case "screen" -> BlendMode.SCREEN;
+            case "overlay" -> BlendMode.OVERLAY;
+            case "darken" -> BlendMode.DARKEN;
+            case "lighten" -> BlendMode.LIGHTEN;
+            case "color-dodge" -> BlendMode.COLOR_DODGE;
+            case "color-burn" -> BlendMode.COLOR_BURN;
+            case "hard-light" -> BlendMode.HARD_LIGHT;
+            case "soft-light" -> BlendMode.SOFT_LIGHT;
+            case "difference" -> BlendMode.DIFFERENCE;
+            case "exclusion" -> BlendMode.EXCLUSION;
+            case "hue" -> BlendMode.HUE;
+            case "saturation" -> BlendMode.SATURATION;
+            case "color" -> BlendMode.COLOR;
+            case "luminosity" -> BlendMode.LUMINOSITY;
+            default -> null;
+        };
+        if (b != null) {
+            ready();
+            cs.setGraphicsStateParameters(output.blend(b));
+        }
     }
 
     public void transform(AffineTransform t) throws IOException {

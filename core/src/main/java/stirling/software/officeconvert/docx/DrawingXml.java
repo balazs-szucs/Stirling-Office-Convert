@@ -29,9 +29,10 @@ final class DrawingXml {
             float x = quarter ? pic.x + (pic.height - pic.width) / 2f : pic.x;
             float y = quarter ? pic.y + (pic.width - pic.height) / 2f : pic.y;
             long dist = Xml.emu(pic.wrapGap);
+            boolean blend = pic.blend != null && !pic.blend.isBlank();
             sb.append("<wp:anchor distT=\"0\" distB=\"0\" distL=\"").append(dist).append("\" distR=\"").append(dist)
                     .append("\" simplePos=\"0\" relativeHeight=\"")
-                    .append(Stacking.picture(pic, id)).append("\" behindDoc=\"").append(pic.behind ? 1 : 0)
+                    .append(Stacking.picture(pic, id)).append("\" behindDoc=\"").append(blend ? 0 : pic.behind ? 1 : 0)
                     .append("\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\">")
                     .append("<wp:simplePos x=\"0\" y=\"0\"/>")
                     .append("<wp:positionH relativeFrom=\"page\"><wp:posOffset>").append(Xml.emuOffset(x))
@@ -73,7 +74,11 @@ final class DrawingXml {
             sb.append(" flipH=\"1\"");
         }
         sb.append("><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").append(cx).append("\" cy=\"").append(cy)
-                .append("\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>")
+                .append("\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>");
+        if (pic.blend != null && !pic.blend.isBlank()) {
+            sb.append("<so:blend so:mode=\"").append(Xml.esc(pic.blend)).append("\"/>");
+        }
+        sb.append("</pic:spPr></pic:pic>")
                 .append("</a:graphicData></a:graphic>")
                 .append(floating ? "</wp:anchor>" : "</wp:inline>")
                 .append("</w:drawing></w:r>");
@@ -112,6 +117,9 @@ final class DrawingXml {
             sb.append("<a:noFill/>");
         }
         outline(sb, t.lineRgb(), t.lineWidth());
+        if (t.blend() != null && !t.blend().isBlank()) {
+            sb.append("<so:blend so:mode=\"").append(Xml.esc(t.blend())).append("\"/>");
+        }
         sb.append("</wps:spPr><wps:txbx><w:txbxContent>");
         if (t.paragraphs().isEmpty()) {
             sb.append("<w:p/>");
@@ -214,9 +222,11 @@ final class DrawingXml {
         int id = ctx.docPr();
         long cx = Xml.emu(s.width());
         long cy = Xml.emu(s.height());
+        boolean front = s.blend() != null && !s.blend().isBlank();
         sb.append("<w:r><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing>")
                 .append("<wp:anchor distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" simplePos=\"0\" relativeHeight=\"")
-                .append(Stacking.shape(s, id)).append("\" behindDoc=\"1\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\">")
+                .append(Stacking.shape(s, id)).append("\" behindDoc=\"").append(front ? 0 : 1)
+                .append("\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\">")
                 .append("<wp:simplePos x=\"0\" y=\"0\"/>")
                 .append("<wp:positionH relativeFrom=\"page\"><wp:posOffset>").append(Xml.emuOffset(s.x())).append("</wp:posOffset></wp:positionH>")
                 .append("<wp:positionV relativeFrom=\"").append(s.fromParagraph() ? "paragraph" : "page").append("\"><wp:posOffset>")
@@ -234,6 +244,9 @@ final class DrawingXml {
             sb.append("<a:noFill/>");
         }
         outline(sb, s.lineRgb(), s.lineWidth());
+        if (s.blend() != null && !s.blend().isBlank()) {
+            sb.append("<so:blend so:mode=\"").append(Xml.esc(s.blend())).append("\"/>");
+        }
         sb.append("</wps:spPr>")
                 .append("<wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent></w:r>");
     }

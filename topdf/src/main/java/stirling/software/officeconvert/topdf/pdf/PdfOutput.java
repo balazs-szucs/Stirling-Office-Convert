@@ -30,6 +30,7 @@ import org.apache.pdfbox.pdmodel.PDDocumentInformation;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PageMode;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.graphics.blend.BlendMode;
 import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDBorderStyleDictionary;
@@ -73,6 +74,8 @@ public final class PdfOutput implements Closeable {
     private final List<Entry> outline = new ArrayList<>();
 
     private final Map<Long, PDExtendedGraphicsState> alphas = new HashMap<>();
+
+    private final Map<BlendMode, PDExtendedGraphicsState> blends = new HashMap<>();
 
     private final AcroForms forms = new AcroForms();
 
@@ -290,6 +293,14 @@ public final class PdfOutput implements Closeable {
     void field(AcroForms.Widget widget) {
         checkWritable();
         forms.add(widget);
+    }
+
+    PDExtendedGraphicsState blend(BlendMode mode) {
+        return blends.computeIfAbsent(mode, m -> {
+            PDExtendedGraphicsState gs = new PDExtendedGraphicsState();
+            gs.setBlendMode(m);
+            return gs;
+        });
     }
 
     PDExtendedGraphicsState alpha(float fill, float stroke) {

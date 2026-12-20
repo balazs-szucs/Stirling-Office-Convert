@@ -40,7 +40,16 @@ sealed interface Op {
 
     record Outline(String title, int level, int order, float y) implements Op {}
 
-    record Group(float dx, float dy, AffineTransform transform, float[] clip, List<Op> ops) implements Op {}
+    record Group(float dx, float dy, AffineTransform transform, float[] clip, List<Op> ops, String blend)
+            implements Op {
+
+        Group(float dx, float dy, AffineTransform transform, float[] clip, List<Op> ops) {
+            this(dx, dy, transform, clip, ops, null);
+        }
+    }
+
+    // Painted into one isolated transparency group, then composited over the backdrop with the CSS blend mode
+    record Blend(float x, float y, float w, float h, List<Op> ops, String mode) implements Op {}
 
     // A chart's drawing, laid out at the origin once per size and shared by every place that shows it
     record Chart(float x, float y, float w, float h, List<Op> ops) implements Op {}

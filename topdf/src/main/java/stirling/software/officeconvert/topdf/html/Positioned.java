@@ -218,17 +218,43 @@ final class Positioned {
         boolean rounded = rounded(d.get("border-radius"), em);
         boolean even = bT > 0 && bT == bB && bT == bL && bT == bR;
         int line = even ? borderColor(d, "top", look) : -1;
+        String blend = blendMode(d.get("mix-blend-mode"));
+        boolean empty = paragraphs.isEmpty() && nested.isEmpty();
+        float corner = rounded ? BoxPaint.corner(d, em, sw, sh) : 0;
+        Gradient gradient = t.rotation() == 0 && (empty || blend == null) ? Gradient.parse(d.get("background-gradient"))
+                : null;
+        Picture gradientPic = gradient == null ? null : ctx.images().gradient(gradient, sw, sh, corner);
+        if (gradientPic != null) {
+            gradientPic.wrap = Picture.Wrap.NONE;
+            gradientPic.fromParagraph = true;
+            gradientPic.x = x;
+            gradientPic.y = y;
+            gradientPic.blend = blend;
+            fill = -1;
+        }
         if (t.rotation() == 0) {
-            drawings.addAll(Backgrounds.paint(d, look, ctx.images(), x, y, sw, sh, true));
+            List<Inline> painted = Backgrounds.paint(d, look, ctx.images(), x, y, sw, sh, true);
+            if (blend != null) {
+                for (Inline in : painted) {
+                    if (in instanceof Inline.Image img) {
+                        img.picture().blend = blend;
+                        img.picture().behind = false;
+                    }
+                }
+            }
+            drawings.addAll(painted);
+            if (gradientPic != null) {
+                drawings.add(new Inline.Image(gradientPic));
+            }
             if (!even) {
                 sides(drawings, d, look, x, y, sw, sh, bT * k, bB * k, bL * k, bR * k);
             }
         }
-        boolean empty = paragraphs.isEmpty() && nested.isEmpty();
         if (empty && t.rotation() == 0) {
             if (fill >= 0 || even) {
-                drawings.add(0, new Inline.Shape(x, y, sw, sh, fill, line, even ? bT * k : 0, rounded, ellipse(d),
-                        true, 0, rounded ? BoxPaint.corner(d, em, sw, sh) : 0));
+                Inline.Shape shape = new Inline.Shape(x, y, sw, sh, fill, line, even ? bT * k : 0, rounded, ellipse(d),
+                        true, 0, corner);
+                drawings.add(0, blend == null ? shape : shape.withBlend(blend));
             }
             return new Placed(drawings, fromBottom, sw, sh);
         }
@@ -246,8 +272,12 @@ final class Positioned {
             }
         }
         boolean grow = cssH == null && t.rotation() == 0 && !(top != null && bottom != null && knownHeight);
-        drawings.add(new Inline.TextBox(x, y, sw, sh, fill, (pL + bL) * k, (pR + bR) * k, 0, paragraphs, line,
-                even ? bT * k : 0, rounded, true, 0, -1, false, t.rotation(), true, grow));
+        Inline.TextBox box = new Inline.TextBox(x, y, sw, sh, fill, (pL + bL) * k, (pR + bR) * k, 0, paragraphs, line,
+                even ? bT * k : 0, rounded, true, 0, -1, false, t.rotation(), true, grow);
+        if (blend != null && t.rotation() == 0) {
+            box = box.withBlend(blend);
+        }
+        drawings.add(box);
         return new Placed(drawings, fromBottom, sw, sh);
     }
 
@@ -285,6 +315,11 @@ final class Positioned {
         pic.rotation = Math.round(t.rotation());
         pic.wrap = Picture.Wrap.NONE;
         pic.fromParagraph = true;
+        String blend = blendMode(d.get("mix-blend-mode"));
+        if (blend != null) {
+            pic.blend = blend;
+            pic.behind = false;
+        }
         boolean quarter = Math.floorMod(pic.rotation, 180) == 90;
         pic.x = quarter ? x - (sh - sw) / 2f : x;
         pic.y = quarter ? y - (sw - sh) / 2f : y;
@@ -317,7 +352,7 @@ final class Positioned {
             out.add(in instanceof Inline.TextBox b && b.fromParagraph() ? new Inline.TextBox(b.x() + dx, b.y(),
                     b.width(), b.height(), b.fillRgb(), b.insetLeft(), b.insetRight(), b.wrapGap(), b.paragraphs(),
                     b.lineRgb(), b.lineWidth(), b.rounded(), b.overlay(), b.direction(), b.groundRgb(), b.upright(),
-                    b.rotation(), true, b.grow()) : in);
+                    b.rotation(), true, b.grow(), b.blend()) : in);
         }
         return out;
     }
@@ -329,9 +364,10 @@ final class Positioned {
                 case Inline.TextBox b -> out.add(new Inline.TextBox(b.x() + dx, b.y() + dy, b.width(), b.height(),
                         b.fillRgb(), b.insetLeft(), b.insetRight(), b.wrapGap(), b.paragraphs(), b.lineRgb(),
                         b.lineWidth(), b.rounded(), b.overlay(), b.direction(), b.groundRgb(), b.upright(), b.rotation(),
-                        fromParagraph, b.grow()));
+                        fromParagraph, b.grow(), b.blend()));
                 case Inline.Shape s -> out.add(new Inline.Shape(s.x() + dx, s.y() + dy, s.width(), s.height(), s.rgb(),
-                        s.lineRgb(), s.lineWidth(), s.rounded(), s.ellipse(), fromParagraph, s.z(), s.radius()));
+                        s.lineRgb(), s.lineWidth(), s.rounded(), s.ellipse(), fromParagraph, s.z(), s.radius(),
+                        s.blend()));
                 case Inline.Image img -> {
                     Picture p = img.picture();
                     p.x += dx;
@@ -377,6 +413,19 @@ final class Positioned {
         }
         Integer c = Css.color(v);
         return c == null || c < 0 ? look.color : c;
+    }
+
+    static String blendMode(String value) {
+        if (value == null) {
+            return null;
+        }
+        String v = value.strip().toLowerCase(Locale.ROOT);
+        return switch (v) {
+            case "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
+                    "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color",
+                    "luminosity" -> v;
+            default -> null;
+        };
     }
 
     private static boolean rounded(String v, float em) {

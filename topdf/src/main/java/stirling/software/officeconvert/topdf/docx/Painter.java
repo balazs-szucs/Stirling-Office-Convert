@@ -11,7 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
+import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroupAttributes;
 
 import stirling.software.officeconvert.model.FormField;
 import stirling.software.officeconvert.topdf.RenderJob;
@@ -130,7 +132,43 @@ final class Painter {
                 chartUses.merge(ch.ops(), 1, Integer::sum);
             } else if (op instanceof Op.Group g) {
                 countCharts(g.ops());
+            } else if (op instanceof Op.Blend b) {
+                countCharts(b.ops());
             }
+        }
+    }
+
+    // CSS mix-blend-mode isolates the element's own paint before blending it with the page behind it
+    private void blend(PdfCanvas c, Op.Blend b) throws IOException {
+        if (b.ops().isEmpty()) {
+            return;
+        }
+        if (c.page() == null || !(b.w() > 0 && b.h() > 0)) {
+            c.save();
+            try {
+                c.blend(b.mode());
+                ops(c, b.ops());
+            } finally {
+                c.restore();
+            }
+            return;
+        }
+        PDFormXObject form;
+        try (PdfCanvas f = c.output().newForm(b.w(), b.h(), 0)) {
+            f.translate(-b.x(), -b.y());
+            ops(f, b.ops());
+            form = f.form();
+        }
+        PDTransparencyGroupAttributes group = new PDTransparencyGroupAttributes();
+        group.getCOSObject().setItem(COSName.S, COSName.getPDFName("Transparency"));
+        group.getCOSObject().setBoolean(COSName.getPDFName("I"), true);
+        form.setGroup(group);
+        c.save();
+        try {
+            c.blend(b.mode());
+            c.form(form, b.x(), b.y(), b.w(), b.h());
+        } finally {
+            c.restore();
         }
     }
 
@@ -300,7 +338,7 @@ final class Painter {
             case Op.Outline o -> outline(c, o);
             case Op.Chart ch -> chart(c, ch);
             case Op.Group g -> {
-                if (g.transform() == null && g.clip() == null) {
+                if (g.transform() == null && g.clip() == null && g.blend() == null) {
                     group(c, g.dx(), g.dy(), g.ops());
                     return;
                 }
@@ -315,11 +353,15 @@ final class Painter {
                     if (g.clip() != null) {
                         c.clipRect(g.clip()[0], g.clip()[1], g.clip()[2], g.clip()[3]);
                     }
+                    if (g.blend() != null) {
+                        c.blend(g.blend());
+                    }
                     ops(c, g.ops());
                 } finally {
                     c.restore();
                 }
             }
+            case Op.Blend b -> blend(c, b);
         }
     }
 

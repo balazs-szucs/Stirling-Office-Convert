@@ -43,27 +43,40 @@ public sealed interface Inline {
             boolean upright,
             float rotation,
             boolean fromParagraph,
-            boolean grow)
+            boolean grow,
+            String blend)
             implements Inline {
+
+        public TextBox(float x, float y, float width, float height, int fillRgb, float insetLeft, float insetRight,
+                float wrapGap, List<Paragraph> paragraphs, int lineRgb, float lineWidth, boolean rounded, boolean overlay,
+                int direction, int groundRgb, boolean upright, float rotation, boolean fromParagraph, boolean grow) {
+            this(x, y, width, height, fillRgb, insetLeft, insetRight, wrapGap, paragraphs, lineRgb, lineWidth, rounded,
+                    overlay, direction, groundRgb, upright, rotation, fromParagraph, grow, null);
+        }
 
         public TextBox(float x, float y, float width, float height, int fillRgb, float insetLeft, float insetRight,
                 float wrapGap, List<Paragraph> paragraphs, int lineRgb, float lineWidth, boolean rounded, boolean overlay,
                 int direction, int groundRgb, boolean upright) {
             this(x, y, width, height, fillRgb, insetLeft, insetRight, wrapGap, paragraphs, lineRgb, lineWidth, rounded,
-                    overlay, direction, groundRgb, upright, 0, false, false);
+                    overlay, direction, groundRgb, upright, 0, false, false, null);
         }
 
         public TextBox(float x, float y, float width, float height, int fillRgb, float insetLeft, float insetRight,
                 float wrapGap, List<Paragraph> paragraphs, int lineRgb, float lineWidth, boolean rounded, boolean overlay) {
             this(x, y, width, height, fillRgb, insetLeft, insetRight, wrapGap, paragraphs, lineRgb, lineWidth, rounded,
-                    overlay, 0, -1, false);
+                    overlay, 0, -1, false, 0, false, false, null);
         }
 
         public TextBox(float x, float y, float width, float height, int fillRgb, float insetLeft, float insetRight,
                 float wrapGap, List<Paragraph> paragraphs, int lineRgb, float lineWidth, boolean rounded, boolean overlay,
                 int direction) {
             this(x, y, width, height, fillRgb, insetLeft, insetRight, wrapGap, paragraphs, lineRgb, lineWidth, rounded,
-                    overlay, direction, -1, false);
+                    overlay, direction, -1, false, 0, false, false, null);
+        }
+
+        public TextBox withBlend(String mode) {
+            return new TextBox(x, y, width, height, fillRgb, insetLeft, insetRight, wrapGap, paragraphs, lineRgb,
+                    lineWidth, rounded, overlay, direction, groundRgb, upright, rotation, fromParagraph, grow, mode);
         }
     }
 
@@ -73,12 +86,17 @@ public sealed interface Inline {
             implements Inline {}
 
     record Shape(float x, float y, float width, float height, int rgb, int lineRgb, float lineWidth, boolean rounded,
-            boolean ellipse, boolean fromParagraph, int z, float radius)
+            boolean ellipse, boolean fromParagraph, int z, float radius, String blend)
             implements Inline {
 
         public Shape(float x, float y, float width, float height, int rgb, int lineRgb, float lineWidth, boolean rounded,
+                boolean ellipse, boolean fromParagraph, int z, float radius) {
+            this(x, y, width, height, rgb, lineRgb, lineWidth, rounded, ellipse, fromParagraph, z, radius, null);
+        }
+
+        public Shape(float x, float y, float width, float height, int rgb, int lineRgb, float lineWidth, boolean rounded,
                 boolean ellipse, boolean fromParagraph, int z) {
-            this(x, y, width, height, rgb, lineRgb, lineWidth, rounded, ellipse, fromParagraph, z, 0);
+            this(x, y, width, height, rgb, lineRgb, lineWidth, rounded, ellipse, fromParagraph, z, 0, null);
         }
 
         public Shape(float x, float y, float width, float height, int rgb) {
@@ -90,7 +108,11 @@ public sealed interface Inline {
         }
 
         public Shape riding(float offset) {
-            return new Shape(x, offset, width, height, rgb, lineRgb, lineWidth, rounded, ellipse, true, z, radius);
+            return new Shape(x, offset, width, height, rgb, lineRgb, lineWidth, rounded, ellipse, true, z, radius, blend);
+        }
+
+        public Shape withBlend(String mode) {
+            return new Shape(x, y, width, height, rgb, lineRgb, lineWidth, rounded, ellipse, fromParagraph, z, radius, mode);
         }
 
         public float corner() {

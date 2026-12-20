@@ -263,7 +263,7 @@ final class Css {
     static final List<String> SHORTHANDS = List.of("margin", "padding", "border", "border-width", "border-color",
             "border-style", "background", "background-image", "font", "list-style", "page-break-before",
             "page-break-after", "margin-inline", "padding-inline", "margin-block", "padding-block", "margin-block-start",
-            "margin-block-end", "padding-block-start", "padding-block-end");
+            "margin-block-end", "padding-block-start", "padding-block-end", "inset", "inset-block", "inset-inline");
 
     /** Splits the shorthands that held var() into their parts, once var() has been filled in. */
     static void expandShorthands(Map<String, String> d) {
@@ -302,6 +302,27 @@ final class Css {
                 out.put(name + "-right", v[1]);
                 out.put(name + "-bottom", v[2]);
                 out.put(name + "-left", v[3]);
+            }
+            case "inset" -> {
+                String[] v = box(value);
+                out.put("top", v[0]);
+                out.put("right", v[1]);
+                out.put("bottom", v[2]);
+                out.put("left", v[3]);
+            }
+            case "inset-block" -> {
+                List<String> t = tokens(value);
+                if (!t.isEmpty()) {
+                    out.put("top", t.get(0));
+                    out.put("bottom", t.size() > 1 ? t.get(1) : t.get(0));
+                }
+            }
+            case "inset-inline" -> {
+                List<String> t = tokens(value);
+                if (!t.isEmpty()) {
+                    out.put("left", t.get(0));
+                    out.put("right", t.size() > 1 ? t.get(1) : t.get(0));
+                }
             }
             case "margin-inline", "padding-inline" -> {
                 List<String> t = tokens(value);
