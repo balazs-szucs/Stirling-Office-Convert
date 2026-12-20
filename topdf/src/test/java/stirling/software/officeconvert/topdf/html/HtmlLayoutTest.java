@@ -1452,6 +1452,44 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void aStyledImagePaintsItsPaddingBackgroundAndBorder() throws IOException {
+        BufferedImage img = new BufferedImage(20, 20, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 20; y++) {
+            for (int x = 0; x < 20; x++) {
+                img.setRGB(x, y, 0xFF0000);
+            }
+        }
+        java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "png", png);
+        String src = "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(png.toByteArray());
+        Laid l = lay("<!doctype html><html><body style=\"margin:0\"><p>"
+                + "<img src=\"" + src + "\" style=\"width:20px;height:20px;padding:6px;"
+                + "border:2px solid #0000ff;background:#ffff00;border-radius:4px\"></p></body></html>");
+        BufferedImage page = l.first();
+        int red = 0;
+        int blue = 0;
+        int yellow = 0;
+        for (int y = 0; y < page.getHeight(); y++) {
+            for (int x = 0; x < page.getWidth(); x++) {
+                int rgb = page.getRGB(x, y) & 0xFFFFFF;
+                int r = rgb >> 16 & 0xFF;
+                int g = rgb >> 8 & 0xFF;
+                int b = rgb & 0xFF;
+                if (r > 200 && g < 80 && b < 80) {
+                    red++;
+                } else if (b > 200 && r < 80 && g < 80) {
+                    blue++;
+                } else if (r > 200 && g > 200 && b < 100) {
+                    yellow++;
+                }
+            }
+        }
+        assertTrue(red > 100, "interior stays visible, red=" + red);
+        assertTrue(blue > 30, "border wraps the picture, blue=" + blue);
+        assertTrue(yellow > 30, "padding uses the background, yellow=" + yellow);
+    }
+
+    @Test
     void fontSizesBetweenHalfPointsKeepTheirSize() throws IOException {
         Laid l = lay("<p style=\"font-family:TestSans;font-size:9.35pt\">exactsizeexactsize</p>"
                 + "<p style=\"font-family:TestSans;font-size:9.5pt\">exactsizeexactsize</p>", testFonts());

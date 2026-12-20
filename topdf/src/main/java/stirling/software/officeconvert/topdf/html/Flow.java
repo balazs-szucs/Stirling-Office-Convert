@@ -2090,7 +2090,7 @@ final class Flow {
             return;
         }
         FlowImages.turn(pic, d, look);
-        place(pic, d, look, frame);
+        place(pic, ImageBox.frame(d, look, pic, frame.width()), d, look, frame);
     }
 
     private Inline.FormControl missingPicture(Element e, Map<String, String> d, Look look, float room) {
@@ -2126,6 +2126,10 @@ final class Flow {
     }
 
     private void place(Picture pic, Map<String, String> d, Look look, Frame frame) throws IOException {
+        place(pic, null, d, look, frame);
+    }
+
+    private void place(Picture pic, Inline framed, Map<String, String> d, Look look, Frame frame) throws IOException {
         String f = d.getOrDefault("float", floatOf).strip().toLowerCase(Locale.ROOT);
         if ((f.equals("left") || f.equals("right")) && forceInline == 0 && !inCell && pic.width < frame.width() * 0.7f) {
             // A floated picture sits at the side of the text, which wraps around it as in a browser
@@ -2147,7 +2151,7 @@ final class Flow {
         if (alone) {
             flush();
         }
-        inline(new Inline.Image(pic), look);
+        inline(framed == null ? new Inline.Image(pic) : framed, look);
         lastSpace = false;
         if (alone) {
             if (para != null && f.equals("right")) {
