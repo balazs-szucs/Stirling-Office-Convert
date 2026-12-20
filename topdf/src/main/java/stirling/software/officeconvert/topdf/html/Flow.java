@@ -1460,6 +1460,8 @@ final class Flow {
                 inner.spacer(padBottom, new Frame(0, 0, width, -1));
             }
         }
+        ImageEffects.Effect boxFilter = Layout.text(e, 1).isBlank()
+                ? ImageEffects.parse(d.get("filter"), null, look, width, drawnHeight) : null;
         boolean painted = false;
         if (!cell.empty() && tall != null && tall >= 1) {
             boolean borderBox = "border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip());
@@ -1467,15 +1469,19 @@ final class Flow {
                     tall + (borderBox ? 0
                             : Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width())) + padBottom));
             if (CellBoxes.gradient(ctx, cell, d.get("background-gradient"), width, high, padLeft,
-                    BoxCss.corner(d, look, width, high), look)) {
+                    BoxCss.corner(d, look, width, high), look, boxFilter)) {
                 row.height = high;
                 painted = true;
             }
         }
-        if (!painted && behind.isEmpty() && row.cells.isEmpty()
-                && CellBoxes.decorate(ctx, blockLook, cell, d, look, -padLeft, width, drawnHeight, frame.shading())) {
+        boolean decorated = !painted && behind.isEmpty() && row.cells.isEmpty()
+                && CellBoxes.decorate(ctx, blockLook, cell, d, look, -padLeft, width, drawnHeight, frame.shading(),
+                        boxFilter);
+        if (decorated) {
             row.splits = false;
             row.height = Math.max(row.height, Math.min(drawnHeight, ctx.pageRoom()));
+        } else if (!painted && boxFilter != null && cell.shading >= 0) {
+            cell.shading = ImageEffects.color(cell.shading, boxFilter);
         }
         t.columnWidths.add(width);
         t.indent = frame.left() + marginLeft;

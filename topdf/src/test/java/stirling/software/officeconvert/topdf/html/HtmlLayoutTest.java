@@ -1252,6 +1252,71 @@ class HtmlLayoutTest {
         return b;
     }
 
+    private static String solidPng(int rgb) throws IOException {
+        BufferedImage img = new BufferedImage(20, 20, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 20; y++) {
+            for (int x = 0; x < 20; x++) {
+                img.setRGB(x, y, rgb);
+            }
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "png", out);
+        return "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(out.toByteArray());
+    }
+
+    @Test
+    void imagesHonourCssFiltersAndRadiusClipping() throws IOException {
+        String src = solidPng(0xC82828);
+        String page = "<html><head><style>@page{margin:0}</style></head><body style=\"margin:0\">";
+        Laid l = lay(page
+                + "<img src=\"" + src + "\" style=\"display:block;width:80px;height:80px;filter:grayscale(100%)\">"
+                + "</body></html>");
+        int gray = l.first().getRGB(30, 30);
+        int r = gray >> 16 & 0xFF;
+        int g = gray >> 8 & 0xFF;
+        int b = gray & 0xFF;
+        assertTrue(Math.abs(r - g) <= 2 && Math.abs(g - b) <= 2 && r < 130, Integer.toHexString(gray));
+        Laid inverted = lay(page
+                + "<img src=\"" + src + "\" style=\"display:block;width:80px;height:80px;filter:invert(1)\">"
+                + "</body></html>");
+        int inv = inverted.first().getRGB(30, 30);
+        assertEquals(0x37, inv >> 16 & 0xFF, 2);
+        assertEquals(0xD7, inv >> 8 & 0xFF, 2);
+        assertEquals(0xD7, inv & 0xFF, 2);
+        Laid circle = lay(page
+                + "<img src=\"" + src + "\" style=\"display:block;width:80px;height:80px;border-radius:50%\">"
+                + "</body></html>");
+        assertEquals(0xC82828, circle.first().getRGB(30, 30) & 0xFFFFFF);
+        assertEquals(0xFFFFFF, circle.first().getRGB(1, 1) & 0xFFFFFF, "the rounded corner is clipped away");
+    }
+
+    @Test
+    void boxBackgroundsHonourCssFilters() throws IOException {
+        Laid l = lay("""
+                <html><head><style>@page{size:360pt 240pt;margin:20pt}body{margin:0}
+                .grad{width:140pt;height:50pt;border-radius:8pt;margin:0 0 12pt;
+                background:linear-gradient(90deg,#ff0000,#0000ff);filter:grayscale(1)}
+                .solid{width:120pt;height:40pt;border-radius:6pt;margin:0 0 12pt;background:#ff0000;
+                filter:invert(1)}
+                .flat{width:120pt;height:30pt;margin:0;background:#336699;filter:brightness(.5)}
+                </style></head><body><div class="grad"></div><div class="solid"></div>
+                <div class="flat"></div></body></html>""");
+        int left = l.first().getRGB(30, 45);
+        int right = l.first().getRGB(140, 45);
+        assertTrue(Math.abs((left >> 16 & 0xFF) - (left >> 8 & 0xFF)) <= 2, Integer.toHexString(left));
+        assertTrue(Math.abs((left & 0xFF) - (left >> 8 & 0xFF)) <= 2, Integer.toHexString(left));
+        assertTrue(Math.abs((right >> 16 & 0xFF) - (right >> 8 & 0xFF)) <= 2, Integer.toHexString(right));
+        assertTrue((left >> 16 & 0xFF) > (right >> 16 & 0xFF) + 20, "grayscale keeps the gradient ramp");
+        int inverted = l.first().getRGB(40, 100);
+        assertEquals(0x00, inverted >> 16 & 0xFF, 3);
+        assertEquals(0xFF, inverted >> 8 & 0xFF, 3);
+        assertEquals(0xFF, inverted & 0xFF, 3);
+        int flat = l.first().getRGB(40, 142);
+        assertEquals(0x19, flat >> 16 & 0xFF, 3);
+        assertEquals(0x33, flat >> 8 & 0xFF, 3);
+        assertEquals(0x4C, flat & 0xFF, 3);
+    }
+
     @Test
     void roundedBoxesHaveRoundCorners() throws IOException {
         for (String layout : new String[] {"", "display:grid;grid-template-columns:1fr 1fr;gap:12px"}) {

@@ -77,6 +77,27 @@ final class HtmlImages {
         if (!src.isEmpty() && !src.regionMatches(true, 0, "data:", 0, 5) && !linked.none()) {
             return linkedImage(src, img, d, look, maxWidth, maxHeight);
         }
+        if (ImageEffects.maybe(d)) {
+            MediaBytes raw = rawData(src);
+            if (raw == null) {
+                return null;
+            }
+            float[] box = box(d, look, raw.pixelWidth() * 0.75f, raw.pixelHeight() * 0.75f, maxWidth, maxHeight);
+            ImageEffects.Effect fx = ImageEffects.parse(d.get("filter"), d.get("border-radius"), look, box[0],
+                    box[1]);
+            if (fx != null) {
+                Picture.MediaRef styled = styled(raw, fx, box[0], box[1], src);
+                if (styled != null) {
+                    Picture p = new Picture(styled, box[0], box[1]);
+                    p.description = img.attr("alt");
+                    return p;
+                }
+            }
+            Picture.MediaRef ref = register(src, raw);
+            Picture p = new Picture(ref, box[0], box[1]);
+            p.description = img.attr("alt");
+            return p;
+        }
         Picture.MediaRef ref = media(src);
         if (ref == null) {
             return null;
@@ -85,6 +106,22 @@ final class HtmlImages {
         Picture p = new Picture(ref, box[0], box[1]);
         p.description = img.attr("alt");
         return p;
+    }
+
+    private record StyledKey(String source, String effect) {}
+
+    private Picture.MediaRef styled(MediaBytes raw, ImageEffects.Effect fx, float boxWidth, float boxHeight,
+            String source) throws IOException {
+        StyledKey key = new StyledKey(source, fx.key());
+        Picture.MediaRef known = sink.media(key);
+        if (known != null) {
+            return known;
+        }
+        MediaBytes out = ImageEffects.apply(raw, fx, boxWidth, boxHeight);
+        if (out == null) {
+            return null;
+        }
+        return sink.media(out.bytes(), out.ext(), out.pixelWidth(), out.pixelHeight(), key);
     }
 
     /** An inline svg element painted at the size its CSS or attributes give it. */
@@ -101,11 +138,11 @@ final class HtmlImages {
         return p == null ? null : new Labelled(p, labels);
     }
 
-    Picture gradient(Gradient g, float width, float height, float corner) throws IOException {
+    Picture gradient(Gradient g, float width, float height, float corner, ImageEffects.Effect fx) throws IOException {
         if (!(width >= 1) || !(height >= 1)) {
             return null;
         }
-        String key = g.key(width, height, corner);
+        String key = g.key(width, height, corner) + (fx == null ? "" : "|" + fx.key());
         Picture.MediaRef ref = gradients.get(key);
         if (ref == null) {
             long pixels = Gradient.pixelCount(width, height);
@@ -118,8 +155,16 @@ final class HtmlImages {
             if (p == null) {
                 return null;
             }
+            MediaBytes bytes = new MediaBytes(p.bytes(), p.ext(), p.pixelWidth(), p.pixelHeight());
+            if (fx != null) {
+                MediaBytes filtered = ImageEffects.apply(bytes, fx, width, height);
+                if (filtered != null) {
+                    bytes = filtered;
+                }
+            }
             gradientPixels += pixels;
-            ref = sink.media(p.bytes(), p.ext(), p.pixelWidth(), p.pixelHeight(), "gradient:" + (++added));
+            ref = sink.media(bytes.bytes(), bytes.ext(), bytes.pixelWidth(), bytes.pixelHeight(),
+                    "gradient:" + (++added));
             gradients.put(key, ref);
         }
         return new Picture(ref, width, height);
@@ -173,6 +218,22 @@ final class HtmlImages {
                 p.description = img.attr("alt");
             }
             return p;
+        }
+        if (ImageEffects.maybe(d)) {
+            MediaBytes raw = WebP.is(bytes) ? WebP.redraw(bytes) : MediaBytes.of(bytes);
+            if (raw != null) {
+                float[] box = box(d, look, raw.pixelWidth() * 0.75f, raw.pixelHeight() * 0.75f, maxWidth, maxHeight);
+                ImageEffects.Effect fx = ImageEffects.parse(d.get("filter"), d.get("border-radius"), look, box[0],
+                        box[1]);
+                if (fx != null) {
+                    Picture.MediaRef styled = styled(raw, fx, box[0], box[1], "linked:" + reference);
+                    if (styled != null) {
+                        Picture p = new Picture(styled, box[0], box[1]);
+                        p.description = img.attr("alt");
+                        return p;
+                    }
+                }
+            }
         }
         Picture.MediaRef ref = seen.get(reference);
         if (ref == null) {
@@ -525,6 +586,21 @@ final class HtmlImages {
         if (known != null) {
             return known;
         }
+        MediaBytes raw = rawData(src);
+        if (raw == null) {
+            return null;
+        }
+        return register(src, raw);
+    }
+
+    private MediaBytes rawData(String src) {
+        if (src == null || src.isEmpty()) {
+            return null;
+        }
+        if (!src.regionMatches(true, 0, "data:", 0, 5)) {
+            warn(NOT_FETCHED);
+            return null;
+        }
         int comma = src.indexOf(',');
         if (comma < 0) {
             return null;
@@ -546,11 +622,18 @@ final class HtmlImages {
             warn("Left out a picture whose data is not valid base64");
             return null;
         }
-        Picture.MediaRef ref = decoded(bytes, "html:" + (++added));
-        if (ref == null) {
+        MediaBytes pic = WebP.is(bytes) ? WebP.redraw(bytes) : MediaBytes.of(bytes);
+        if (pic == null) {
+            warn("Left out a picture that could not be read (AVIF is not drawn), or was too large to draw");
             return null;
         }
-        if (src.length() < (1 << 20)) {
+        return pic;
+    }
+
+    private Picture.MediaRef register(String src, MediaBytes raw) throws IOException {
+        Picture.MediaRef ref = sink.media(raw.bytes(), raw.ext(), raw.pixelWidth(), raw.pixelHeight(),
+                "html:" + (++added));
+        if (src != null && src.length() < (1 << 20)) {
             seen.put(src, ref);
         }
         return ref;

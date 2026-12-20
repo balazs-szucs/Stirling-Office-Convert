@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSS filters on box backgrounds</title>
+<style>
+@page{size:420pt 340pt;margin:22pt}
+body{margin:0;font:13px/1.4 Arial,sans-serif;color:#1c2635}
+p{margin:0 0 10pt}
+.box{width:170pt;height:54pt;border-radius:9pt;margin:0 0 12pt}
+.gray{background:linear-gradient(90deg,#e63946,#2b6cb0);filter:grayscale(1)}
+.soft{background:linear-gradient(135deg,#ffb703,#d97706);filter:grayscale(1) blur(2pt)}
+.invert{background:#e63946;filter:invert(1)}
+.sepia{background:linear-gradient(90deg,#1d4ed8,#22c55e);filter:sepia(1) contrast(1.2)}
+</style>
+</head>
+<body>
+<p>Decorative box backgrounds, filtered before painting:</p>
+<div class="box gray"></div>
+<div class="box soft"></div>
+<div class="box invert"></div>
+<div class="box sepia"></div>
+</body>
+</html>

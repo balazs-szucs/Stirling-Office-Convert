@@ -21,9 +21,9 @@ final class CellBoxes {
     private CellBoxes() {}
 
     static boolean gradient(HtmlContext ctx, Table.Cell cell, String css, float width, float height, float padLeft,
-            float corner, Look look) throws IOException {
+            float corner, Look look, ImageEffects.Effect filter) throws IOException {
         Gradient g = Gradient.parse(css);
-        Picture pic = g == null ? null : ctx.images().gradient(g, width, height, corner);
+        Picture pic = g == null ? null : ctx.images().gradient(g, width, height, corner, filter);
         if (pic == null) {
             return false;
         }
@@ -41,7 +41,7 @@ final class CellBoxes {
     }
 
     static boolean decorate(HtmlContext ctx, Look blockLook, Table.Cell cell, Map<String, String> d, Look look, float x,
-            float width, float height, int backdrop) throws IOException {
+            float width, float height, int backdrop, ImageEffects.Effect filter) throws IOException {
         float corner = BoxCss.corner(d, look, width, height);
         List<BoxPaint.Shadow> shadows = ctx.shadowsLeft() ? BoxPaint.shadows(d.get("box-shadow"), look.size, look.color)
                 : List.of();
@@ -54,7 +54,7 @@ final class CellBoxes {
         if (corner > 0 && edge == null && BoxPaint.bordered(cell)) {
             corner = 0;
         }
-        Picture pic = gradient == null ? null : ctx.images().gradient(gradient, width, height, corner);
+        Picture pic = gradient == null ? null : ctx.images().gradient(gradient, width, height, corner, filter);
         if (pic == null && corner <= 0 && shadows.isEmpty()) {
             return false;
         }
@@ -62,6 +62,14 @@ final class CellBoxes {
         int ground = backdrop >= 0 ? backdrop : ctx.canvas();
         boolean stroked = pic == null && corner > 0 && edge != null;
         Integer own = Css.color(d.get("background-color"));
+        if (filter != null) {
+            if (fill >= 0) {
+                fill = ImageEffects.color(fill, filter);
+            }
+            if (own != null && own >= 0) {
+                own = ImageEffects.color(own, filter);
+            }
+        }
         int cover = fill >= 0 ? fill : own != null && own >= 0 ? own : shadows.isEmpty() ? -1
                 : ground >= 0 ? ground : 0xFFFFFF;
         if (pic == null && cover < 0 && !stroked) {
@@ -114,8 +122,10 @@ final class CellBoxes {
                 : Math.max(0, BoxCss.padding(d.get("padding-top"), look.size, width))
                 + Math.max(0, BoxCss.padding(d.get("padding-bottom"), look.size, width))));
         int fill = cell.shading;
+        ImageEffects.Effect filter = Layout.text(item, 1).isBlank()
+                ? ImageEffects.parse(d.get("filter"), null, look, width, high) : null;
         if (gradient(ctx, cell, d.get("background-gradient"), width, high, margin, BoxCss.corner(d, look, width, high),
-                look)) {
+                look, filter)) {
             for (Paragraph p : cell.paragraphs) {
                 if (p.shading == fill) {
                     p.shading = -1;
@@ -205,7 +215,7 @@ final class CellBoxes {
                 cell.right = Table.Border.NONE;
             }
             float w = t.columnWidths.get(c) - t.cellMarginLeft - t.cellMarginRight;
-            if (decorate(ctx, blockLook, cell, d, look, 0, w, tallest, frame.shading())) {
+            if (decorate(ctx, blockLook, cell, d, look, 0, w, tallest, frame.shading(), null)) {
                 any = true;
             } else if (shadowEdge) {
                 Table.Border edge = new Table.Border(0.5f, BoxCss.SHADOW_EDGE);
