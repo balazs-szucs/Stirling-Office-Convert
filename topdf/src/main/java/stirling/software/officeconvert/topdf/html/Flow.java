@@ -1375,6 +1375,8 @@ final class Flow {
         float marginRight = Math.max(0, BoxCss.length(d.get("margin-right"), em, frame.width()));
         float padLeft = Math.max(0, BoxCss.length(d.get("padding-left"), em, frame.width()));
         float padRight = Math.max(0, BoxCss.length(d.get("padding-right"), em, frame.width()));
+        float padTop = Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width()));
+        float padBottom = Math.max(0, BoxCss.padding(d.get("padding-bottom"), em, frame.width()));
         float[] narrow = narrowed(e, d, look, frame.width());
         marginLeft += narrow[0];
         marginRight += narrow[1];
@@ -1386,20 +1388,20 @@ final class Flow {
         cell.left = HtmlTables.border(d, "left", 0);
         cell.right = HtmlTables.border(d, "right", 0);
         Flow inner = new Flow(ctx, cell::add, true);
-        inner.pad(Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width())));
+        inner.pad(padTop);
         ctx.enterCell();
         try {
             inner.children(e, look, new Frame(0, 0, Math.max(24, width - padLeft - padRight), -1), depth);
         } finally {
             ctx.leaveCell();
         }
-        float padBottom = Math.max(0, BoxCss.padding(d.get("padding-bottom"), em, frame.width()));
-        float padTop = Math.max(0, BoxCss.padding(d.get("padding-top"), em, frame.width()));
         Float tall = BoxCss.boxLength(d.get("height"), look, 0);
         float fixed = BoxCss.height(d, look);
         boolean sized = fixed > 0 && !"border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip());
-        float boxHeight = fixed <= 0 ? -1 : sized ? fixed + padTop + padBottom + cell.top.width() + cell.bottom.width()
-                : fixed;
+        float aspect = BoxCss.aspectHeight(d, look, width, padLeft, padRight, padTop, padBottom, cell.left.width(),
+                cell.right.width(), cell.top.width(), cell.bottom.width());
+        float boxHeight = fixed > 0 ? sized ? fixed + padTop + padBottom + cell.top.width() + cell.bottom.width() : fixed
+                : aspect > 0 ? aspect : -1;
         float innerWidth = Math.max(24, width - padLeft - padRight);
         float drawnHeight = boxHeight > 0 ? boxHeight
                 : Measure.height(cell.blocks(), innerWidth) + padBottom + cell.top.width() + cell.bottom.width();
@@ -1409,7 +1411,7 @@ final class Flow {
                 depth);
         boolean hangs = !behind.isEmpty() || !hung.top().isEmpty() || !hung.bottom().isEmpty();
         boolean drawn = cell.shading >= 0 || cell.top.visible() || cell.bottom.visible();
-        if (cell.empty() && !hangs && (tall == null || tall < 1 || !drawn)) {
+        if (cell.empty() && !hangs && (boxHeight <= 0 || !drawn)) {
             margin(top + bottom);
             return;
         }
@@ -1421,7 +1423,7 @@ final class Flow {
         Table t = new Table();
         Table.Row row = new Table.Row();
         if (cell.empty() && !hangs) {
-            float h = tall + padTop + padBottom;
+            float h = Math.max(1, boxHeight - cell.top.width() - cell.bottom.width());
             cell.paragraphs.add(CellBoxes.bar(h, look));
             Element only = e.children().size() == 1 ? e.child(0) : null;
             Map<String, String> od = only == null ? Map.of() : ctx.declared(only, look);

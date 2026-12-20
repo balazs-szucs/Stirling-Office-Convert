@@ -1452,6 +1452,52 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void aspectRatioSizesAutoHeightBlockBoxesFromTheirWidth() throws IOException {
+        Laid l = lay("""
+                <html><head><style>
+                @page{size:360pt 600pt;margin:20pt} body{margin:0}
+                .wide{width:200pt;aspect-ratio:2/1;background:#ffd8a8}
+                .content{width:120pt;padding:10pt;box-sizing:content-box;aspect-ratio:2/1;background:#b2f2bb}
+                .border{width:160pt;padding:10pt;box-sizing:border-box;aspect-ratio:3/2;background:#a5d8ff}
+                .clamp{width:100pt;aspect-ratio:1/1;min-height:120pt;background:#ffc9c9}
+                </style></head><body><div class="wide"></div><div class="content"></div>
+                <div class="border"></div><div class="clamp"></div></body></html>""");
+        assertBoxSize(l.first(), 0xFFD8A8, 200, 100, "2:1 content-box");
+        assertBoxSize(l.first(), 0xB2F2BB, 140, 80, "2:1 content-box with padding");
+        assertBoxSize(l.first(), 0xA5D8FF, 160, 106.7f, "3:2 border-box with padding");
+        assertBoxSize(l.first(), 0xFFC9C9, 100, 120, "1:1 clamped by min-height");
+    }
+
+    @Test
+    void aspectRatioSizesPositionedBoxesFromTheirWidth() throws IOException {
+        Laid l = lay("""
+                <html><head><style>
+                @page{size:360pt 300pt;margin:20pt} body{margin:0}
+                .stage{position:relative;height:80pt}
+                .badge{position:absolute;left:0;top:0;width:80pt;aspect-ratio:2/1;background:#e5dbff}
+                .panel{position:absolute;left:120pt;top:0;width:96pt;padding:8pt;box-sizing:border-box;
+                aspect-ratio:3/2;background:#ffe8cc}
+                </style></head><body><div class="stage"><div class="badge"></div><div class="panel"></div></div>
+                </body></html>""");
+        assertBoxSize(l.first(), 0xE5DBFF, 80, 40, "positioned 2:1");
+        assertBoxSize(l.first(), 0xFFE8CC, 96, 64, "positioned border-box 3:2");
+    }
+
+    @Test
+    void borderBoxHeightCountsPaddingOnlyOnce() throws IOException {
+        Laid l = lay("<html><head><style>@page{size:360pt 300pt;margin:20pt}</style></head>"
+                + "<body style=\"margin:0\"><div style=\"width:180pt;height:70pt;padding:12pt;"
+                + "box-sizing:border-box;background:#ffe066\"></div></body></html>");
+        assertBoxSize(l.first(), 0xFFE066, 180, 70, "border-box fixed height");
+    }
+
+    private static void assertBoxSize(BufferedImage page, int rgb, float width, float height, String message) {
+        int[] b = box(page, rgb);
+        assertEquals(width, b[2] - b[0] + 1, 2f, message + " width");
+        assertEquals(height, b[3] - b[1] + 1, 2f, message + " height");
+    }
+
+    @Test
     void fontSizesBetweenHalfPointsKeepTheirSize() throws IOException {
         Laid l = lay("<p style=\"font-family:TestSans;font-size:9.35pt\">exactsizeexactsize</p>"
                 + "<p style=\"font-family:TestSans;font-size:9.5pt\">exactsizeexactsize</p>", testFonts());

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSS aspect-ratio sizing</title>
+<style>
+@page{size:360pt 600pt;margin:20pt}
+body{margin:0;font:12px/1.4 Arial,sans-serif;color:#1c2635}
+p{margin:0 0 8pt}
+.box{margin:0 0 10pt}
+.wide{width:200pt;aspect-ratio:2/1;background:#ffd8a8}
+.content{width:120pt;padding:10pt;box-sizing:content-box;aspect-ratio:2/1;background:#b2f2bb}
+.border{width:160pt;padding:10pt;box-sizing:border-box;aspect-ratio:3/2;background:#a5d8ff}
+.clamp{width:100pt;aspect-ratio:1/1;min-height:120pt;background:#ffc9c9}
+.stage{position:relative;height:50pt;margin-top:10pt}
+.badge{position:absolute;left:0;top:0;width:80pt;aspect-ratio:2/1;background:#e5dbff}
+.panel{position:absolute;left:120pt;top:0;width:96pt;padding:8pt;box-sizing:border-box;aspect-ratio:3/2;background:#ffe8cc}
+</style>
+</head>
+<body>
+<p>Auto-height boxes sized from their width and aspect ratio:</p>
+<div class="box wide"></div>
+<div class="box content"></div>
+<div class="box border"></div>
+<div class="box clamp"></div>
+<div class="stage"><div class="badge"></div><div class="panel"></div></div>
+</body>
+</html>

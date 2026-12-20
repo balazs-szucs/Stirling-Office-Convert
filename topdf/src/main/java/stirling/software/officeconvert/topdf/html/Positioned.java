@@ -187,7 +187,12 @@ final class Positioned {
         } else if (top != null && bottom != null && knownHeight) {
             contentH = Math.max(0, cbHeight - top - bottom - mT - mB - sidesY);
         } else {
-            contentH = Measure.height(paragraphs, contentW);
+            String height = d.get("height");
+            boolean autoHeight = height == null || height.isBlank() || height.strip().equalsIgnoreCase("auto");
+            float ratio = autoHeight ? HtmlImages.aspectRatio(d.get("aspect-ratio")) : 0;
+            contentH = ratio > 0
+                    ? Math.max(0, borderBox ? (contentW + sidesX) / ratio - sidesY : contentW / ratio)
+                    : Measure.height(paragraphs, contentW);
         }
         float w = contentW + sidesX;
         float h = contentH + sidesY;

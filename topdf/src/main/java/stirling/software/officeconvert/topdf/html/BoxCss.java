@@ -306,6 +306,29 @@ final class BoxCss {
         return height(d.get("height"), look);
     }
 
+    // Outer (border-box) height an auto-height box derives from its width and CSS aspect-ratio; 0 when not applicable
+    static float aspectHeight(Map<String, String> d, Look look, float borderBoxWidth, float padLeft, float padRight,
+            float padTop, float padBottom, float borderLeft, float borderRight, float borderTop, float borderBottom) {
+        float ratio = HtmlImages.aspectRatio(d.get("aspect-ratio"));
+        String explicit = d.get("height");
+        if (ratio <= 0 || explicit != null && !explicit.isBlank() && !explicit.strip().equalsIgnoreCase("auto")) {
+            return 0;
+        }
+        boolean borderBox = "border-box".equalsIgnoreCase(d.getOrDefault("box-sizing", "").strip());
+        float vertical = padTop + padBottom + borderTop + borderBottom;
+        float height = borderBox ? Math.max(0, borderBoxWidth) / ratio
+                : Math.max(0, borderBoxWidth - padLeft - padRight - borderLeft - borderRight) / ratio + vertical;
+        Float max = boxLength(d.get("max-height"), look, 0);
+        if (max != null) {
+            height = Math.min(height, borderBox ? max : max + vertical);
+        }
+        Float min = boxLength(d.get("min-height"), look, 0);
+        if (min != null) {
+            height = Math.max(height, borderBox ? min : min + vertical);
+        }
+        return Math.min(Math.max(0, height), 14_400);
+    }
+
     static float minHeight(Map<String, String> d, Look look) {
         return height(d.get("min-height"), look);
     }
