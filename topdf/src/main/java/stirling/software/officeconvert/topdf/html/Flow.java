@@ -602,15 +602,32 @@ final class Flow {
             breakInRow(look);
         }
         rowNested += nests ? 1 : 0;
-        if (display.equals("inline-block") && padded(e, d, look)) {
+        String floatSide = d.getOrDefault("float", "none").strip().toLowerCase(Locale.ROOT);
+        String writing = d.getOrDefault("writing-mode", "horizontal-tb").strip().toLowerCase(Locale.ROOT);
+        boolean paintedInline = display.equals("inline") && (floatSide.equals("none") || floatSide.isEmpty())
+                && look.vertAlign == 0 && (writing.isEmpty() || writing.equals("horizontal-tb"));
+        if ((display.equals("inline-block") || paintedInline) && padded(e, d, look)) {
             String own = e.normalName().equals("a") ? Links.safeUrl(e.attr("href").strip()) : null;
-            inline(Controls.button(e, d, look, frame.width(), e.text().strip(), own != null ? own : link), look);
-            lastSpace = false;
-            rowNested -= nests ? 1 : 0;
-            if (stacks) {
-                breakInRow(look);
+            Inline.FormControl box = paintedInline
+                    ? Controls.inlineBox(e, d, look, frame.width(), own != null ? own : link, ctx)
+                    : Controls.button(e, d, look, frame.width(), e.text().strip(), own != null ? own : link);
+            if (box != null) {
+                if (paintedInline) {
+                    long boundary = edgeBoundary;
+                    leadingGap(Math.max(0, BoxCss.length(d.get("margin-left"), look.size, frame.width())), look);
+                    inline(box, look);
+                    trailingGap(Math.max(0, BoxCss.length(d.get("margin-right"), look.size, frame.width())), look,
+                            boundary);
+                } else {
+                    inline(box, look);
+                }
+                lastSpace = false;
+                rowNested -= nests ? 1 : 0;
+                if (stacks) {
+                    breakInRow(look);
+                }
+                return;
             }
-            return;
         }
         switch (tag) {
             case "br" -> inline(new Inline.Break(), look);

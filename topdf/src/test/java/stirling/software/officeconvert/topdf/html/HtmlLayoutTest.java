@@ -1253,6 +1253,26 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void decoratedInlineElementsPaintTheirPaddedBox() throws IOException {
+        Laid l = lay("""
+                <html><body style="font-family:Arial;font-size:14px">
+                <p>Before <kbd style="background:#ffd54f;border:2px solid #123456;padding:4px 8px;border-radius:4px">
+                Ctrl</kbd> after and <span style="background:#ddeeff;border:1px solid #336699;padding:2px 6px;
+                border-radius:3px;text-transform:uppercase">badge</span>.</p></body></html>""");
+        assertTrue(l.text().contains("BADGE"), l.text());
+        int[] fill = box(l.first(), 0xffd54f);
+        int[] line = box(l.first(), 0x123456);
+        assertTrue(line[0] < fill[0] && line[1] < fill[1] && line[2] > fill[2] && line[3] > fill[3],
+                "border surrounds the padded fill: " + java.util.Arrays.toString(line) + " "
+                        + java.util.Arrays.toString(fill));
+        Word ctrl = l.word("Ctrl");
+        assertTrue(ctrl.left() > fill[0] + 4, ctrl + " " + java.util.Arrays.toString(fill));
+        assertTrue(ctrl.right() < fill[2] - 4, ctrl + " " + java.util.Arrays.toString(fill));
+        assertTrue(ctrl.top() > fill[1] + 2, ctrl + " " + java.util.Arrays.toString(fill));
+        assertTrue(box(l.first(), 0xddeeff)[2] > l.word("BADGE").right() + 2);
+    }
+
+    @Test
     void roundedBoxesHaveRoundCorners() throws IOException {
         for (String layout : new String[] {"", "display:grid;grid-template-columns:1fr 1fr;gap:12px"}) {
             Laid l = lay("<html><body><div style=\"" + layout + "\"><div style=\"background:#2050c0;color:#fff;"

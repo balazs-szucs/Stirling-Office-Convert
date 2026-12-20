@@ -191,6 +191,174 @@ final class Controls {
                 own != null && height != null);
     }
 
+    // An inline element painted as a decorated run box: shrink to its text, keep its font content height and lie on the line
+    static Inline.FormControl inlineBox(Element e, Map<String, String> d, Look look, float room, String link,
+            HtmlContext ctx) {
+        if (look.whiteSpace != null && look.whiteSpace.strip().toLowerCase(Locale.ROOT).startsWith("pre")) {
+            return null;
+        }
+        String image = d.get("background-image");
+        if (image != null && !image.strip().equalsIgnoreCase("none")) {
+            return null;
+        }
+        Table.Border[] borders = new Table.Border[4];
+        String[] sides = {"top", "right", "bottom", "left"};
+        int visible = 0;
+        float widthSum = 0;
+        for (int i = 0; i < 4; i++) {
+            borders[i] = HtmlTables.border(d, sides[i], 0);
+            if (borders[i].visible()) {
+                visible++;
+                widthSum += borders[i].width();
+            }
+        }
+        boolean bottomOnly = visible == 1 && borders[2].visible();
+        if (visible > 0 && visible < 4 && !bottomOnly) {
+            return null;
+        }
+        Integer fill = Css.color(d.get("background-color"));
+        int fillRgb = fill == null ? -1 : fill;
+        if (fillRgb < 0 && visible == 0) {
+            return null;
+        }
+        float em = look.size;
+        float padLeft = Math.max(0, BoxCss.length(d.get("padding-left"), em, room));
+        float padRight = Math.max(0, BoxCss.length(d.get("padding-right"), em, room));
+        float padTop = Math.max(0, BoxCss.length(d.get("padding-top"), em, room));
+        float padBottom = Math.max(0, BoxCss.length(d.get("padding-bottom"), em, room));
+        Table.Border line = visible == 4 ? strongest(borders) : Table.Border.NONE;
+        float edge = visible == 4 ? widthSum / 4f : 0;
+        Look inner = look.copy();
+        inner.highlight = -1;
+        Paragraph shown = new Paragraph();
+        shown.align = look.align == Paragraph.Align.JUSTIFY ? Paragraph.Align.LEFT : look.align;
+        shown.bidi = inner.rightToLeft;
+        RunStyle style = inner.run();
+        shown.markStyle = style;
+        if (!inlineRuns(e, inner, link, room, ctx, shown, new boolean[] {true})) {
+            return null;
+        }
+        trim(shown);
+        if (shown.inlines.isEmpty()) {
+            return null;
+        }
+        float contentW = Measure.unwrapped(List.of(shown)) + 0.05f * em;
+        if (contentW < 0.01f || contentW > room) {
+            return null;
+        }
+        float contentH = Glyphs.lineHeight(em, look.font, look.bold, look.italic);
+        if (contentH <= 0) {
+            contentH = 1.2f * em;
+        }
+        float bottomEdge = bottomOnly ? borders[2].width() : 0;
+        if (bottomOnly) {
+            shown.borderBottom = bottomEdge;
+            shown.borderBottomRgb = borders[2].rgb();
+        }
+        float outsideX = padLeft + padRight + 2 * edge;
+        float outsideY = padTop + padBottom + 2 * edge + bottomEdge;
+        float outerW = Math.min(MAX_SIDE, contentW + outsideX);
+        float outerH = Math.min(MAX_SIDE, contentH + outsideY);
+        float corner = BoxCss.corner(d, look, outerW, outerH);
+        float lower = Math.max(0, contentH / 2 - 0.355f * em + padBottom + edge + bottomEdge);
+        int lineRgb = line.visible() ? line.rgb() : -1;
+        return new Inline.FormControl(null, shown, outerW, outerH, padLeft + edge, padTop + edge, padRight + edge,
+                padBottom + edge + bottomEdge, fillRgb, lineRgb, edge, corner, false, lower, false, false);
+    }
+
+    private static boolean inlineRuns(Element parent, Look parentLook, String link, float room, HtmlContext ctx,
+            Paragraph out, boolean[] lastSpace) {
+        boolean any = false;
+        for (Node n : parent.childNodes()) {
+            if (n instanceof TextNode t) {
+                String text = t.getWholeText();
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < text.length(); i++) {
+                    char c = text.charAt(i);
+                    if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f') {
+                        if (!lastSpace[0] && sb.length() > 0) {
+                            sb.append(' ');
+                            lastSpace[0] = true;
+                        } else if (!lastSpace[0] && !out.inlines.isEmpty()) {
+                            Inline last = out.inlines.getLast();
+                            if (last instanceof Inline.Text lt && !lt.text().isEmpty()
+                                    && !lt.text().endsWith(" ")) {
+                                sb.append(' ');
+                                lastSpace[0] = true;
+                            }
+                        }
+                    } else {
+                        sb.append(c);
+                        lastSpace[0] = false;
+                    }
+                }
+                // strip a space produced before the first run
+                int start = 0;
+                while (start < sb.length() && sb.charAt(start) == ' ' && out.inlines.isEmpty()) {
+                    start++;
+                }
+                if (start > 0) {
+                    sb.delete(0, start);
+                    lastSpace[0] = sb.isEmpty() ? lastSpace[0] : false;
+                }
+                if (!sb.isEmpty()) {
+                    out.inlines.add(new Inline.Text(parentLook.transform(sb.toString()), parentLook.run(), link, -1));
+                    any = true;
+                }
+            } else if (n instanceof Element c) {
+                String tag = c.normalName();
+                if (c.hasAttr("hidden") || tag.equals("br") || tag.equals("wbr")) {
+                    if (tag.equals("br")) {
+                        return false;
+                    }
+                    continue;
+                }
+                Map<String, String> cd = ctx.declared(c, parentLook);
+                if (cd.getOrDefault("display", "").strip().equalsIgnoreCase("none")) {
+                    continue;
+                }
+                Look child = parentLook.child(cd, room, true);
+                if (child.hidden) {
+                    continue;
+                }
+                if (!inlineRuns(c, child, link, room, ctx, out, lastSpace)) {
+                    return false;
+                }
+            }
+        }
+        return any;
+    }
+
+    private static void trim(Paragraph p) {
+        while (!p.inlines.isEmpty() && p.inlines.getFirst() instanceof Inline.Text t && t.text().isEmpty()) {
+            p.inlines.removeFirst();
+        }
+        if (!p.inlines.isEmpty() && p.inlines.getFirst() instanceof Inline.Text t) {
+            String s = t.text();
+            int i = 0;
+            while (i < s.length() && s.charAt(i) == ' ') {
+                i++;
+            }
+            if (i > 0) {
+                p.inlines.set(0, new Inline.Text(s.substring(i), t.style(), t.link(), t.anchorPage()));
+            }
+        }
+        while (!p.inlines.isEmpty() && p.inlines.getLast() instanceof Inline.Text t && t.text().isEmpty()) {
+            p.inlines.removeLast();
+        }
+        if (!p.inlines.isEmpty() && p.inlines.getLast() instanceof Inline.Text t) {
+            String s = t.text();
+            int i = s.length();
+            while (i > 0 && s.charAt(i - 1) == ' ') {
+                i--;
+            }
+            if (i < s.length()) {
+                p.inlines.set(p.inlines.size() - 1, new Inline.Text(s.substring(0, i), t.style(), t.link(), t.anchorPage()));
+            }
+        }
+        p.inlines.removeIf(i -> i instanceof Inline.Text t && t.text().isEmpty());
+    }
+
     private static FormField field(Element e, String kind, String label) {
         if (kind.equals("button")) {
             return null;
