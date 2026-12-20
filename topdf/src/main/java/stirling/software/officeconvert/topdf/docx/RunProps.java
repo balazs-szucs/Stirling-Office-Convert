@@ -1,6 +1,10 @@
 package stirling.software.officeconvert.topdf.docx;
 
 import java.awt.Color;
+import java.util.ArrayList;
+import java.util.List;
+
+import stirling.software.officeconvert.model.TextShadow;
 
 final class RunProps {
 
@@ -44,6 +48,7 @@ final class RunProps {
     Float kern;
     String vertAlign;
     Border border;
+    List<TextShadow> shadows;
     String styleId;
     String eastAsiaLang;
     String bidiLang;
@@ -109,6 +114,7 @@ final class RunProps {
         kern = o.kern != null ? o.kern : kern;
         vertAlign = o.vertAlign != null ? o.vertAlign : vertAlign;
         border = o.border != null ? o.border : border;
+        shadows = o.shadows != null ? o.shadows : shadows;
         eastAsiaLang = o.eastAsiaLang != null ? o.eastAsiaLang : eastAsiaLang;
         lang = o.lang != null ? o.lang : lang;
         bidiLang = o.bidiLang != null ? o.bidiLang : bidiLang;
@@ -193,6 +199,20 @@ final class RunProps {
                 case "w:kern" -> kern = Ooxml.halfPoints(k.val());
                 case "w:vertAlign" -> vertAlign = k.val();
                 case "w:bdr" -> border = Border.parse(k, theme);
+                case "so:textShadow" -> {
+                    Float x = number(k.attr("so:x"));
+                    Float y = number(k.attr("so:y"));
+                    Float blur = number(k.attr("so:blur"));
+                    Float alpha = number(k.attr("so:alpha"));
+                    Integer rgb = hex(k.attr("so:rgb"));
+                    if (x != null && y != null && rgb != null) {
+                        if (shadows == null) {
+                            shadows = new ArrayList<>();
+                        }
+                        shadows.add(new TextShadow(x, y, blur == null ? 0 : Math.max(0, blur), rgb,
+                                alpha == null ? 1 : Math.max(0, Math.min(1, alpha))));
+                    }
+                }
                 case "w:lang" -> {
                     eastAsiaLang = k.attr("eastAsia");
                     bidiLang = k.attr("bidi");
@@ -202,6 +222,29 @@ final class RunProps {
                 default -> {
                 }
             }
+        }
+    }
+
+    private static Float number(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            float v = Float.parseFloat(value.strip());
+            return Float.isFinite(v) ? v : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static Integer hex(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(value.strip().replace("#", ""), 16) & 0xFFFFFF;
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 

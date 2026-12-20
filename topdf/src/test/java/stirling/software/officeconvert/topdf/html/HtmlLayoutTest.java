@@ -1253,6 +1253,29 @@ class HtmlLayoutTest {
     }
 
     @Test
+    void cssTextShadowPaintsOffsetLayersBehindText() throws IOException {
+        Laid l = lay("""
+                <html><head><style>@page{size:420pt 220pt;margin:20pt}body{margin:0;font:60px Arial}
+                p{margin:0 0 20pt}
+                .hard{color:#1c2635;text-shadow:8px 8px 0 #d64545}
+                .multi{color:#1c2635;text-shadow:6px 6px 0 #2563eb,-6px -6px 0 #e66000}
+                </style></head><body><p class="hard">Hard</p><p class="multi">Two</p></body></html>""");
+        int[] text = box(l.first(), 0x1c2635);
+        int[] shadow = box(l.first(), 0xd64545);
+        assertTrue(shadow[0] > text[0] + 2 && shadow[0] < text[0] + 10,
+                "hard shadow moves right by 8px: " + java.util.Arrays.toString(text) + " "
+                        + java.util.Arrays.toString(shadow));
+        assertTrue(shadow[1] > text[1] + 2 && shadow[1] < text[1] + 10,
+                "hard shadow moves down by 8px: " + java.util.Arrays.toString(text) + " "
+                        + java.util.Arrays.toString(shadow));
+        // The second shadow pair uses two layers on opposite sides.
+        int[] blue = box(l.first(), 0x2563eb);
+        int[] orange = box(l.first(), 0xe66000);
+        assertTrue(blue[0] > orange[0] && blue[1] > orange[1], "two shadows paint on both diagonals");
+        assertTrue(blue[3] > shadow[3], "second paragraph follows the first");
+    }
+
+    @Test
     void roundedBoxesHaveRoundCorners() throws IOException {
         for (String layout : new String[] {"", "display:grid;grid-template-columns:1fr 1fr;gap:12px"}) {
             Laid l = lay("<html><body><div style=\"" + layout + "\"><div style=\"background:#2050c0;color:#fff;"

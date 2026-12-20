@@ -1,5 +1,6 @@
 package stirling.software.officeconvert.topdf.html;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -8,6 +9,7 @@ import java.util.regex.Pattern;
 
 import stirling.software.officeconvert.model.Paragraph;
 import stirling.software.officeconvert.model.RunStyle;
+import stirling.software.officeconvert.model.TextShadow;
 
 /** The inherited part of an element's computed style: what its text looks like and how its lines are set. */
 final class Look {
@@ -35,6 +37,7 @@ final class Look {
     boolean strike;
     int color;
     int highlight = -1;
+    List<TextShadow> shadows = List.of();
     int vertAlign;
     boolean smallCaps;
     float spacing;
@@ -72,6 +75,7 @@ final class Look {
         l.strike = strike;
         l.color = color;
         l.highlight = highlight;
+        l.shadows = shadows;
         l.vertAlign = vertAlign;
         l.smallCaps = smallCaps;
         l.spacing = spacing;
@@ -157,6 +161,9 @@ final class Look {
         }
         if (inline && (c = Css.color(d.get("background-color"))) != null) {
             l.highlight = c;
+        }
+        if ((v = d.get("text-shadow")) != null) {
+            l.shadows = textShadows(v, l);
         }
         if (inline && (v = d.get("vertical-align")) != null) {
             l.vertAlign = switch (v.strip().toLowerCase(Locale.ROOT)) {
@@ -426,9 +433,66 @@ final class Look {
         };
     }
 
+    // CSS text-shadow layers (first few, comma separated). Offsets are in points, x right and y down.
+    private static List<TextShadow> textShadows(String css, Look look) {
+        String s = css.strip().toLowerCase(Locale.ROOT);
+        if (s.isEmpty() || s.equals("none") || s.equals("initial") || s.equals("unset")) {
+            return List.of();
+        }
+        if (s.equals("inherit")) {
+            return look.shadows;
+        }
+        List<TextShadow> out = new ArrayList<>();
+        for (String layer : Css.splitTopLevel(css, ',')) {
+            if (out.size() >= 4) {
+                break;
+            }
+            List<Float> lengths = new ArrayList<>();
+            int rgb = -1;
+            float alpha = 1;
+            boolean colored = false;
+            for (String token : Css.tokens(layer.strip())) {
+                String low = token.toLowerCase(Locale.ROOT);
+                if (low.equals("currentcolor")) {
+                    rgb = look.color;
+                    alpha = 1;
+                    colored = true;
+                    continue;
+                }
+                Integer color = Css.opaque(token);
+                if (color != null) {
+                    rgb = color;
+                    alpha = Css.alpha(token);
+                    colored = true;
+                    continue;
+                }
+                Float len = Css.length(token, look.size, 0);
+                if (len != null && lengths.size() < 3) {
+                    lengths.add(len);
+                }
+            }
+            if (lengths.size() < 2) {
+                continue;
+            }
+            if (!colored) {
+                rgb = look.color;
+                alpha = 1;
+            }
+            if (rgb < 0 || alpha <= 0.01f) {
+                continue;
+            }
+            float x = Math.max(-400, Math.min(400, lengths.get(0)));
+            float y = Math.max(-400, Math.min(400, lengths.get(1)));
+            float blur = lengths.size() > 2 ? Math.max(0, Math.min(100, lengths.get(2))) : 0;
+            out.add(new TextShadow(x, y, blur, rgb & 0xFFFFFF, Math.max(0, Math.min(1, alpha))));
+        }
+        return out;
+    }
+
     RunStyle run() {
-        return new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false, spacing, 100,
-                smallCaps);
+        RunStyle style = new RunStyle(font, size, bold, italic, underline, strike, color, highlight, vertAlign, false,
+                spacing, 100, smallCaps);
+        return shadows.isEmpty() ? style : style.withShadows(shadows);
     }
 
     String transform(String text) {

@@ -211,5 +211,16 @@ final class RunXml {
         if (Math.abs(s.size() - base.size()) > 0.01f && Math.abs(s.size() * 2 - Xml.halfPoints(s.size())) > 0.02f) {
             sb.append("<so:size so:val=\"").append(Xml.twips(s.size())).append("\"/>");
         }
+        if (s.shadows() != null && !s.shadows().isEmpty()) {
+            for (stirling.software.officeconvert.model.TextShadow sh : s.shadows()) {
+                sb.append("<so:textShadow so:x=\"").append(num(sh.x())).append("\" so:y=\"").append(num(sh.y()))
+                        .append("\" so:blur=\"").append(num(sh.blur())).append("\" so:rgb=\"")
+                        .append(Xml.hex(sh.rgb())).append("\" so:alpha=\"").append(num(sh.alpha())).append("\"/>");
+            }
+        }
+    }
+
+    private static String num(float v) {
+        return Float.toString(Math.round(v * 1000f) / 1000f);
     }
 }

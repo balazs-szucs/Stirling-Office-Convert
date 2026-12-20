@@ -3,6 +3,8 @@ package stirling.software.officeconvert.topdf.docx;
 import java.awt.Color;
 import java.util.List;
 
+import stirling.software.officeconvert.model.TextShadow;
+
 import stirling.software.officeconvert.topdf.font.ColorEmoji;
 import stirling.software.officeconvert.topdf.font.FontFace;
 import stirling.software.officeconvert.topdf.font.FontMetrics;
@@ -213,6 +215,7 @@ final class LinePainter {
                 ops.add(new Op.Rect(s.x, top, s.w, look.ascent() + look.descent(), Fill.solid(bg), null));
             }
         }
+        shadows(line, ops, base);
         StringBuilder run = new StringBuilder();
         Line.Slice runStart = null;
         Look runLook = null;
@@ -300,6 +303,68 @@ final class LinePainter {
             } else if (z.kind == Item.Kind.NOTE && notes != null && z.note != null && !notes.contains(z.note)) {
                 notes.add(z.note);
             }
+        }
+    }
+
+    // CSS text-shadow is painted behind every line's glyphs, with the shadow colour carrying its own alpha.
+    private static void shadows(Line line, List<Op> ops, float base) {
+        boolean any = false;
+        for (Line.Slice s : line.slices) {
+            if (s.w > 0 && s.to > s.from && s.item.kind == Item.Kind.TEXT && s.item.look != null
+                    && !s.item.look.shadows().isEmpty()) {
+                any = true;
+                break;
+            }
+        }
+        if (!any) {
+            return;
+        }
+        for (Line.Slice s : line.slices) {
+            Item it = s.item;
+            Look look = it.look;
+            if (it.kind != Item.Kind.TEXT || s.w <= 0 || s.to <= s.from || look == null || look.shadows().isEmpty()
+                    || it.emoji != null || it.emojiBox) {
+                continue;
+            }
+            String text = it.text.substring(s.from, s.to);
+            TextStyle style = look.style();
+            if (s.wordExtra != 0) {
+                style = style.wordSpacing(s.wordExtra);
+            }
+            if (s.charExtra != 0) {
+                style = style.charSpacing(style.charSpacing() + s.charExtra);
+            }
+            boolean shaped = it.shaped;
+            GlyphRun glyphs = shaped ? look.face().shape(text, it.rtl) : null;
+            for (TextShadow shadow : look.shadows()) {
+                float x = s.x + shadow.x();
+                float y = base - look.rise() + shadow.y();
+                if (shadow.blur() <= 0.4f) {
+                    textShadow(ops, it, glyphs, text, x, y, style, shadow.rgb(), shadow.alpha());
+                } else {
+                    float r = Math.min(8, shadow.blur()) * 0.55f;
+                    float a = shadow.alpha() * 0.3f;
+                    int[] ox = {0, 1, -1, 0, 0};
+                    int[] oy = {0, 0, 0, 1, -1};
+                    for (int k = 0; k < ox.length; k++) {
+                        textShadow(ops, it, glyphs, text, x + ox[k] * r, y + oy[k] * r, style, shadow.rgb(), a);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void textShadow(List<Op> ops, Item it, GlyphRun glyphs, String text, float x, float y,
+            TextStyle style, int rgb, float alpha) {
+        int a = Math.max(0, Math.min(255, Math.round(alpha * 255)));
+        if (a == 0) {
+            return;
+        }
+        TextStyle shadow = style.color(new Color((a << 24) | (rgb & 0xFFFFFF), true));
+        if (glyphs != null) {
+            ops.add(new Op.Glyphs(x, y, glyphs, shadow));
+        } else {
+            ops.add(new Op.Text(x, y, text, shadow));
         }
     }
 

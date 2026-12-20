@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSS text shadows</title>
+<style>
+@page{size:420pt 270pt;margin:22pt}
+body{margin:0;font:16px/1.4 Arial,sans-serif;color:#1c2635}
+h1{font-size:34px;line-height:1.1;margin:0 0 10pt;color:#1c2635;text-shadow:3px 4px 0 #f0a04b}
+p{margin:0 0 12pt}
+.banner{padding:12pt 14pt;border-radius:8pt;background:linear-gradient(105deg,#9cc5e6,#27445e);color:#fff;
+  font-size:24px;font-weight:700;text-shadow:0 2px 4px rgba(0,0,0,.65)}
+.multi{font-size:26px;font-weight:700;text-shadow:3px 3px 0 #2563eb,-3px -3px 0 #e66000}
+.soft{font-size:20px;color:#fff;background:#334155;padding:8pt 12pt;text-shadow:0 1px 3px rgba(0,0,0,.55)}
+.clear{text-shadow:none;color:#e2e8f0}
+</style>
+</head>
+<body>
+<h1>Shadowed heading</h1>
+<div class="banner">Text shadow over a gradient</div>
+<p class="multi">Blue and orange shadows</p>
+<p class="soft">Soft shadow <span class="clear">without shadow</span></p>
+</body>
+</html>

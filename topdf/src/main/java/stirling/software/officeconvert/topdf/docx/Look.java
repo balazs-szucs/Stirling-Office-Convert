@@ -1,6 +1,9 @@
 package stirling.software.officeconvert.topdf.docx;
 
 import java.awt.Color;
+import java.util.List;
+
+import stirling.software.officeconvert.model.TextShadow;
 
 import stirling.software.officeconvert.topdf.font.CloudFonts;
 import stirling.software.officeconvert.topdf.font.FontFace;
@@ -9,7 +12,7 @@ import stirling.software.officeconvert.topdf.pdf.TextStyle;
 
 record Look(TextStyle style, float ascent, float descent, float leading, float rise, String underline,
         Color underlineColor, boolean strike, boolean dstrike, Color highlight, Color shading, Inline.Link link,
-        float nominalSize) {
+        float nominalSize, List<TextShadow> shadows) {
 
     static final float SCRIPT_SCALE = 2f / 3f;
 
@@ -81,8 +84,9 @@ record Look(TextStyle style, float ascent, float descent, float leading, float r
         }
         String u = rp.underlined() ? rp.underline : null;
         Color uc = rp.underlineColor;
+        List<TextShadow> shadows = rp.shadows == null ? List.of() : List.copyOf(rp.shadows);
         return new Look(style, ascent, descent, leading, rise, u, uc, Boolean.TRUE.equals(rp.strike),
-                Boolean.TRUE.equals(rp.dstrike), rp.highlightColor(), rp.shadingColor(), link, nominal);
+                Boolean.TRUE.equals(rp.dstrike), rp.highlightColor(), rp.shadingColor(), link, nominal, shadows);
     }
 
     static boolean eastAsianFont(FontFace face) {
@@ -96,12 +100,12 @@ record Look(TextStyle style, float ascent, float descent, float leading, float r
 
     Look withLineOf(Look other) {
         return new Look(style, other.ascent, other.descent, other.leading, rise, underline, underlineColor, strike,
-                dstrike, highlight, shading, link, nominalSize);
+                dstrike, highlight, shading, link, nominalSize, shadows);
     }
 
     Look pixelRounded() {
         return new Look(style, pixels(ascent), pixels(descent), pixels(leading), rise, underline, underlineColor,
-                strike, dstrike, highlight, shading, link, nominalSize);
+                strike, dstrike, highlight, shading, link, nominalSize, shadows);
     }
 
     private static float pixels(float points) {
@@ -110,7 +114,7 @@ record Look(TextStyle style, float ascent, float descent, float leading, float r
 
     Look scaledMetrics(float k) {
         return new Look(style, ascent * k, descent * k, leading * k, rise, underline, underlineColor, strike, dstrike,
-                highlight, shading, link, nominalSize);
+                highlight, shading, link, nominalSize, shadows);
     }
 
     Look spaced(float extra) {
@@ -119,7 +123,7 @@ record Look(TextStyle style, float ascent, float descent, float leading, float r
         }
         TextStyle s = style.charSpacing(Math.max(-style.size(), style.charSpacing() + extra));
         return new Look(s, ascent, descent, leading, rise, underline, underlineColor, strike, dstrike, highlight,
-                shading, link, nominalSize);
+                shading, link, nominalSize, shadows);
     }
 
     FontFace face() {
