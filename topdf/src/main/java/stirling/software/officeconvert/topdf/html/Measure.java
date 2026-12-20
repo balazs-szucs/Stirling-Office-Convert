@@ -51,6 +51,8 @@ final class Measure {
                     line += width(t.text(), t.style());
                 } else if (in instanceof Inline.Image img && img.picture().wrap == Picture.Wrap.INLINE) {
                     line += img.picture().width;
+                } else if (in instanceof Inline.FormControl control) {
+                    line += control.width();
                 } else if (in instanceof Inline.Break) {
                     widest = Math.max(widest, line);
                     line = 0;
@@ -72,6 +74,8 @@ final class Measure {
                     }
                 } else if (in instanceof Inline.Image img && img.picture().wrap == Picture.Wrap.INLINE) {
                     widest = Math.max(widest, img.picture().width);
+                } else if (in instanceof Inline.FormControl control) {
+                    widest = Math.max(widest, control.width());
                 }
             }
         }
@@ -132,6 +136,16 @@ final class Measure {
                 }
                 x += w;
                 tallest = Math.max(tallest, img.picture().height);
+                any = true;
+            } else if (in instanceof Inline.FormControl control) {
+                float w = control.width();
+                if (x + w > width && x > 0) {
+                    total += line(p, lineSize, tallest);
+                    tallest = 0;
+                    x = 0;
+                }
+                x += w;
+                tallest = Math.max(tallest, control.height());
                 any = true;
             } else if (in instanceof Inline.Break) {
                 total += line(p, lineSize, tallest);

@@ -322,6 +322,11 @@ final class HtmlImages {
         return sink.media(png, "png", pixelWidth, pixelHeight, key);
     }
 
+    Picture paintedControl(byte[] png, int pixelWidth, int pixelHeight, float width, float height) throws IOException {
+        Picture.MediaRef ref = sink.media(png, "png", pixelWidth, pixelHeight, "control:" + (++added));
+        return new Picture(ref, width, height);
+    }
+
     private LinkedSvg linkedSvg(String reference, byte[] bytes) {
         if (linkedSvgs.containsKey(reference)) {
             return linkedSvgs.get(reference);

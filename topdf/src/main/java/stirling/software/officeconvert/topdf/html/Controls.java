@@ -19,7 +19,7 @@ import stirling.software.officeconvert.model.Table;
 
 final class Controls {
 
-    static final Set<String> TAGS = Set.of("input", "select", "textarea", "button");
+    static final Set<String> TAGS = Set.of("input", "select", "textarea", "button", "meter", "progress");
 
     private static final Set<String> BUTTONS = Set.of("submit", "reset", "button");
 
@@ -77,7 +77,28 @@ final class Controls {
         return d;
     }
 
-    private static String kind(Element e) {
+    static boolean disabled(Element e) {
+        if (e.hasAttr("disabled")) {
+            return true;
+        }
+        for (Element p = e.parent(); p != null; p = p.parent()) {
+            if (!p.normalName().equals("fieldset") || !p.hasAttr("disabled")) {
+                continue;
+            }
+            Element legend = p.selectFirst("> legend");
+            if (legend != null) {
+                for (Element c = e; c != null; c = c.parent()) {
+                    if (c == legend) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    static String kind(Element e) {
         String tag = e.normalName();
         if (!tag.equals("input")) {
             return tag;
@@ -86,7 +107,11 @@ final class Controls {
         if (BUTTONS.contains(t)) {
             return "button";
         }
-        return t.equals("checkbox") || t.equals("radio") ? t : "text";
+        if (Set.of("checkbox", "radio", "range", "color", "date", "time", "datetime-local", "month", "week", "file")
+                .contains(t)) {
+            return t;
+        }
+        return "text";
     }
 
     static Inline.FormControl control(Element e, Map<String, String> d, Look look, float room, String label) {
@@ -101,23 +126,28 @@ final class Controls {
             String label, String own, String link) {
         float em = look.size;
         boolean check = kind.equals("checkbox") || kind.equals("radio");
+        boolean disabled = disabled(e);
+        boolean file = kind.equals("file");
         float pad = own != null ? 0 : 0.2f * em;
         float padLeft = side(d, "padding-left", em, room, pad);
         float padRight = side(d, "padding-right", em, room, pad);
         float padTop = side(d, "padding-top", em, room, pad);
         float padBottom = side(d, "padding-bottom", em, room, pad);
-        Table.Border[] borders = own != null
-                ? new Table.Border[] {HtmlTables.border(d, "top", 0), HtmlTables.border(d, "right", 0),
-                        HtmlTables.border(d, "bottom", 0), HtmlTables.border(d, "left", 0)}
-                : new Table.Border[] {edge(d, "top"), edge(d, "right"), edge(d, "bottom"), edge(d, "left")};
+        Table.Border[] borders = file
+                ? new Table.Border[] {Table.Border.NONE, Table.Border.NONE, Table.Border.NONE, Table.Border.NONE}
+                : own != null
+                        ? new Table.Border[] {HtmlTables.border(d, "top", 0), HtmlTables.border(d, "right", 0),
+                                HtmlTables.border(d, "bottom", 0), HtmlTables.border(d, "left", 0)}
+                        : new Table.Border[] {edge(d, "top"), edge(d, "right"), edge(d, "bottom"), edge(d, "left")};
         boolean bottomOnly = !borders[0].visible() && !borders[1].visible() && borders[2].visible()
                 && !borders[3].visible();
         Table.Border line = bottomOnly ? Table.Border.NONE : strongest(borders);
         float edge = line.width();
         Paragraph shown = new Paragraph();
         shown.align = look.align == Paragraph.Align.JUSTIFY ? Paragraph.Align.LEFT : look.align;
+        int textColor = disabled ? ControlPaint.blend(look.color, 0xFFFFFF, 0.55f) : look.color;
         RunStyle style = new RunStyle(look.font, look.size, look.bold, look.italic, look.underline, look.strike,
-                look.color, -1, 0, false, look.spacing, 100, look.smallCaps);
+                textColor, -1, 0, false, look.spacing, 100, look.smallCaps);
         shown.markStyle = style;
         if (bottomOnly) {
             shown.borderBottom = borders[2].width();
@@ -126,10 +156,16 @@ final class Controls {
         FormField field = field(e, kind, label);
         String text = own != null ? own : shownText(e, kind, field);
         boolean placeholder = field != null && field.placeholderShown();
-        if (field != null && field.kind() == FormField.Kind.LIST) {
+        if (file) {
+            RunStyle buttonStyle = withHighlight(style,
+                    disabled ? ControlPaint.blend(0xEFEFEF, 0xFFFFFF, 0.55f) : 0xEFEFEF);
+            shown.inlines.add(new Inline.Text("\u00a0Choose file\u00a0", buttonStyle, null, -1));
+            shown.inlines.add(new Inline.Text(" No file chosen", style, null, -1));
+        } else if (field != null && field.kind() == FormField.Kind.LIST) {
             listLines(shown, field, style);
         } else {
-            lines(shown, text, placeholder ? withColor(style, PLACEHOLDER_GREY) : style);
+            int grey = disabled ? ControlPaint.blend(PLACEHOLDER_GREY, 0xFFFFFF, 0.55f) : PLACEHOLDER_GREY;
+            lines(shown, text, placeholder ? withColor(style, grey) : style);
         }
         if (link != null) {
             shown.inlines.replaceAll(i -> i instanceof Inline.Text t ? new Inline.Text(t.text(), t.style(), link, -1) : i);
@@ -147,12 +183,18 @@ final class Controls {
         } else if (kind.equals("button")) {
             float measured = own != null ? labelWidth(text, look) : textWidth(text, em);
             contentW = Math.min(room - outsideX, measured + 0.1f * em);
-        } else if (kind.equals("textarea") && digits(e.attr("cols"))) {
-            contentW = Integer.parseInt(e.attr("cols").strip()) * 0.55f * em;
-        } else if (kind.equals("text") && digits(e.attr("size"))) {
-            contentW = Integer.parseInt(e.attr("size").strip()) * 0.55f * em;
+        } else if (kind.equals("textarea")) {
+            contentW = (digits(e.attr("cols")) ? Integer.parseInt(e.attr("cols").strip()) : 20) * 0.55f * em;
+        } else if (kind.equals("file")) {
+            float natural = labelWidth("Choose file  No file chosen", look) + 1.5f * em;
+            contentW = Math.min(room - outsideX, Math.max(natural, 14f * em));
+        } else if (kind.equals("date") || kind.equals("time") || kind.equals("datetime-local") || kind.equals("month")
+                || kind.equals("week")) {
+            contentW = 12 * em;
+        } else if (kind.equals("text")) {
+            contentW = (digits(e.attr("size")) ? Integer.parseInt(e.attr("size").strip()) : 20) * 0.6f * em;
         } else {
-            contentW = 20 * em;
+            contentW = 20 * 0.6f * em;
         }
         float contentH;
         if (height != null) {
@@ -160,7 +202,7 @@ final class Controls {
         } else if (check) {
             contentH = 0.7f * em;
         } else if (kind.equals("textarea")) {
-            contentH = digits(e.attr("rows")) ? Integer.parseInt(e.attr("rows").strip()) * 1.2f * em : 3 * em;
+            contentH = (digits(e.attr("rows")) ? Integer.parseInt(e.attr("rows").strip()) : 2) * 1.2f * em;
         } else if (kind.equals("select") && e.hasAttr("multiple")) {
             contentH = 3.6f * em;
         } else if (own != null) {
@@ -185,18 +227,19 @@ final class Controls {
         } else {
             lower = Math.max(0, contentH / 2 - 0.355f * em + padBottom + edge);
         }
+        int fillRgb = fill == null ? -1 : disabled ? ControlPaint.blend(fill, 0xFFFFFF, 0.7f) : fill;
+        int lineRgb = line.visible() ? disabled ? ControlPaint.blend(line.rgb(), 0xFFFFFF, 0.5f) : line.rgb() : -1;
         return new Inline.FormControl(field, shown, outerW, outerH, padLeft + edge, padTop + edge, padRight + edge,
-                padBottom + edge + (bottomOnly ? shown.borderBottom : 0), fill == null ? -1 : fill,
-                line.visible() ? line.rgb() : -1, edge, corner, round, lower, own != null,
-                own != null && height != null);
+                padBottom + edge + (bottomOnly ? shown.borderBottom : 0), fillRgb, lineRgb, edge, corner, round, lower,
+                own != null, own != null && height != null);
     }
 
     private static FormField field(Element e, String kind, String label) {
-        if (kind.equals("button")) {
+        if (kind.equals("button") || kind.equals("file")) {
             return null;
         }
         String name = cap(e.attr("name").strip());
-        boolean disabled = e.hasAttr("disabled");
+        boolean disabled = disabled(e);
         boolean required = e.hasAttr("required");
         String t = type(e);
         return switch (kind) {
@@ -317,7 +360,12 @@ final class Controls {
 
     private static RunStyle withColor(RunStyle s, int rgb) {
         return new RunStyle(s.font(), s.size(), s.bold(), s.italic(), s.underline(), s.strike(), rgb, s.highlight(),
-                s.vertAlign(), s.symbol(), s.spacing(), s.scale(), s.smallCaps());
+                s.vertAlign(), s.symbol(), s.spacing(), s.scale(), s.smallCaps(), s.border(), s.lineHeight(), s.math());
+    }
+
+    private static RunStyle withHighlight(RunStyle s, int highlight) {
+        return new RunStyle(s.font(), s.size(), s.bold(), s.italic(), s.underline(), s.strike(), s.rgb(), highlight,
+                s.vertAlign(), s.symbol(), s.spacing(), s.scale(), s.smallCaps(), s.border(), s.lineHeight(), s.math());
     }
 
     private static String typed(Element e, String kind) {

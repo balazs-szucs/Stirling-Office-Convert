@@ -231,6 +231,37 @@ class HtmlFormsTest {
     }
 
     @Test
+    void nativeRangeMeterProgressColourAndFileControlsAreDrawn() throws IOException {
+        Path pdf = convert(page("""
+                <p><input type=range min=0 max=10 value=6 style="width:200px">
+                <input type=color value="#336699">
+                <meter min=0 max=100 value=60 low=25 high=75 optimum=90></meter>
+                <progress max=100 value=70></progress>
+                <input type=date name=day value="2026-11-16">
+                <input type=file>
+                <input name=off value=x disabled></p>
+                """));
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            PDAcroForm form = doc.getDocumentCatalog().getAcroForm();
+            assertNotNull(form);
+            assertNull(form.getField("unnamed-1"));
+            assertNotNull(form.getField("day"));
+            assertNotNull(form.getField("off"));
+            assertEquals(2, form.getFields().size(), "only the date and disabled text input remain fields");
+            String text = new PDFTextStripper().getText(doc).replace('\u00a0', ' ');
+            assertTrue(text.contains("Choose file") && text.contains("No file chosen"), text);
+            assertTrue(appearanceText(form.getField("day")).contains("2026-11-16"));
+            int images = 0;
+            for (var name : doc.getPage(0).getResources().getXObjectNames()) {
+                if (doc.getPage(0).getResources().isImageXObject(name)) {
+                    images++;
+                }
+            }
+            assertEquals(4, images, "range, colour, meter and progress are drawn pictures");
+        }
+    }
+
+    @Test
     void theWordPackageHoldsTheControlsAsContentControls() throws IOException {
         Path in = Files.writeString(dir.resolve("form.html"), page("""
                 <input name=a value=x> <select name=s><option>One</option></select> <input type=checkbox name=c checked>

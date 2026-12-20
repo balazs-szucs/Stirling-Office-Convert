@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Form control kinds</title>
+<style>
+@page{size:420pt 300pt;margin:24pt}
+body{font:14px/1.5 Arial,sans-serif;color:#1c2635;margin:0}
+h1{font-size:18px;margin:0 0 12px}
+p{margin:0 0 10px}
+label{white-space:nowrap}
+input[type=range]{width:160px;vertical-align:middle}
+input,select,textarea,button,meter,progress{margin:0 6px 0 2px}
+.row{margin:0 0 9px}
+</style>
+</head>
+<body>
+<h1>Form control kinds</h1>
+<div class="row"><label>Range <input type="range" min="0" max="10" value="6"></label>
+<label>Colour <input type="color" value="#336699"></label>
+<label>Date <input type="date" value="2026-11-14"></label></div>
+<div class="row"><label>Meter <meter min="0" max="100" value="60" low="25" high="75" optimum="90"></meter></label>
+<label>Progress <progress max="100" value="70"></progress></label></div>
+<div class="row"><label>File <input type="file"></label></div>
+<div class="row"><label>Text <input type="text" name="name" value="Ada Lovelace"></label>
+<label>Off <input type="text" name="off" value="Disabled value" disabled></label></div>
+<div class="row"><label>Select <select name="size"><option>Small</option><option selected>Medium</option><option>Large</option></select></label></div>
+<div class="row"><label>Notes <textarea name="notes" cols="34" rows="2">First line of notes.
+Second line.</textarea></label></div>
+</body>
+</html>

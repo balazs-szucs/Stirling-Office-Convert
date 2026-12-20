@@ -794,7 +794,10 @@ final class Flow {
         if (look.hidden || Hidden.visually(d, look.size)) {
             return;
         }
-        Inline.FormControl control = Controls.control(e, d, look, frame.width(), Controls.label(e, ctx.labelFor(e)));
+        Inline control = ControlPaint.picture(e, d, look, frame.width(), ctx.images());
+        if (control == null) {
+            control = Controls.control(e, d, look, frame.width(), Controls.label(e, ctx.labelFor(e)));
+        }
         boolean alone = forceInline == 0 && display.equals("block");
         if (alone) {
             flush();
