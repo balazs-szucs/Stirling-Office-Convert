@@ -2146,6 +2146,8 @@ final class Flow {
                 && (d.getOrDefault("display", "").strip().equalsIgnoreCase("block") || !f.equals("none"));
         if (alone) {
             flush();
+        } else {
+            pic.baselineShift = verticalShift(d, look, pic.height);
         }
         inline(new Inline.Image(pic), look);
         lastSpace = false;
@@ -2155,6 +2157,27 @@ final class Flow {
             }
             flush();
         }
+    }
+
+    // How far a picture rises above the baseline for CSS vertical-align.
+    private static float verticalShift(Map<String, String> d, Look look, float height) {
+        String v = d.getOrDefault("vertical-align", "baseline").strip().toLowerCase(Locale.ROOT);
+        if (v.isEmpty() || v.equals("baseline")) {
+            return 0;
+        }
+        return switch (v) {
+            case "middle" -> 0.25f * look.size - height / 2;
+            case "text-top", "top" -> Glyphs.ascent(look.size, look.font, look.bold, look.italic) - height;
+            case "text-bottom", "bottom" -> -Glyphs.descent(look.size, look.font, look.bold, look.italic);
+            case "super" -> 0.35f * look.size;
+            case "sub" -> -0.14f * look.size;
+            default -> {
+                float line = look.linePoints > 0 ? look.linePoints
+                        : look.size * (look.lineMultiple > 0 ? look.lineMultiple : 1.2f);
+                Float pt = Css.length(v, look.size, line);
+                yield pt == null ? 0 : pt;
+            }
+        };
     }
 
     private boolean onOwnLine(Element svg, Map<String, String> d, Look look) {

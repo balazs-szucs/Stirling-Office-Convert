@@ -1252,6 +1252,52 @@ class HtmlLayoutTest {
         return b;
     }
 
+    private static String pngData(int rgb, int width, int height) throws IOException {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                image.setRGB(x, y, rgb);
+            }
+        }
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, "png", bytes);
+        return "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(bytes.toByteArray());
+    }
+
+    @Test
+    void imagesHonourCssVerticalAlign() throws IOException {
+        String[] colors = {"CC2222", "22AA44", "2244CC", "CCAA22", "AA22CC", "22AACC"};
+        StringBuilder tags = new StringBuilder();
+        for (int i = 0; i < colors.length; i++) {
+            tags.append("<img src=\"").append(pngData(Integer.parseInt(colors[i], 16), 16, 16))
+                    .append("\" style=\"width:16px;height:16px;").append(switch (i) {
+                        case 0 -> "vertical-align:baseline";
+                        case 1 -> "vertical-align:middle";
+                        case 2 -> "vertical-align:text-top";
+                        case 3 -> "vertical-align:text-bottom";
+                        case 4 -> "vertical-align:6px";
+                        default -> "vertical-align:-10px";
+                    }).append("\">");
+        }
+        Laid l = lay("<html><head><style>@page{size:560pt 100pt;margin:20pt}"
+                + "body{margin:0;font:20px/1.5 Arial,sans-serif}p{margin:0}</style></head><body><p>"
+                + tags + " text</p></body></html>");
+        int[] red = box(l.first(), 0xCC2222);
+        int[] green = box(l.first(), 0x22AA44);
+        int[] blue = box(l.first(), 0x2244CC);
+        int[] yellow = box(l.first(), 0xCCAA22);
+        int[] magenta = box(l.first(), 0xAA22CC);
+        int[] cyan = box(l.first(), 0x22AACC);
+        float[] tops = {magenta[1], blue[1], red[1], green[1], yellow[1], cyan[1]};
+        for (int i = 1; i < tops.length; i++) {
+            assertTrue(tops[i - 1] < tops[i], "vertical-align order: " + java.util.Arrays.toString(tops));
+        }
+        assertEquals(-4.5f, magenta[1] - red[1], 1.5f, "6px raise");
+        assertEquals(7.5f, cyan[1] - red[1], 1.5f, "-10px lower");
+        assertTrue(green[1] - red[1] > 1f && green[1] - red[1] < 4f, "middle moves down from baseline");
+        assertTrue(blue[1] < red[1], "text-top rises from baseline");
+    }
+
     @Test
     void roundedBoxesHaveRoundCorners() throws IOException {
         for (String layout : new String[] {"", "display:grid;grid-template-columns:1fr 1fr;gap:12px"}) {

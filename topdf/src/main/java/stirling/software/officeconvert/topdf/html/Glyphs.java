@@ -94,6 +94,45 @@ final class Glyphs {
         return face.eastAsian() ? height * 1.15f : height;
     }
 
+    static float ascent(float size, String family, boolean bold, boolean italic) {
+        FontFace face = face(size, family, bold, italic);
+        if (face == null) {
+            return 0.9f * size;
+        }
+        var m = face.metrics();
+        int asc;
+        if (m.useTypoMetrics() && m.typoAscender() - m.typoDescender() > 0) {
+            asc = m.typoAscender();
+        } else if (m.winAscent() + m.winDescent() > 0) {
+            asc = m.winAscent();
+        } else {
+            asc = m.hheaAscender();
+        }
+        return Math.max(0, asc * size / Math.max(1, m.unitsPerEm()));
+    }
+
+    static float descent(float size, String family, boolean bold, boolean italic) {
+        FontFace face = face(size, family, bold, italic);
+        if (face == null) {
+            return 0.25f * size;
+        }
+        var m = face.metrics();
+        int desc;
+        if (m.useTypoMetrics() && m.typoAscender() - m.typoDescender() > 0) {
+            desc = -m.typoDescender();
+        } else if (m.winAscent() + m.winDescent() > 0) {
+            desc = m.winDescent();
+        } else {
+            desc = -m.hheaDescender();
+        }
+        return Math.max(0, desc * size / Math.max(1, m.unitsPerEm()));
+    }
+
+    private static FontFace face(float size, String family, boolean bold, boolean italic) {
+        FontLibrary fonts = FONTS.get();
+        return fonts == null || family == null ? null : fonts.find(family, bold, italic);
+    }
+
     static float drawn(int cp, float size, String family, boolean bold, boolean italic) {
         FontLibrary fonts = FONTS.get();
         FontFace face = fonts == null || family == null ? null : fonts.find(family, bold, italic);
