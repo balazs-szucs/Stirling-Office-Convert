@@ -170,17 +170,20 @@ public final class EpubWriter implements DocSink, Closeable {
             blocks.table(sb, (Table) block);
         }
         String html = xhtml(sb.toString());
+        boolean leadingBlank = chapters.isEmpty() && block instanceof Paragraph para && blank(para);
         Matcher h = HEADING.matcher(html);
         int level = h.find() ? Integer.parseInt(h.group(1)) : 0;
-        if (chapters.isEmpty()) {
-            chapters.add(new Chapter(chapterFile(1), null));
-        } else if (options.chapters() && level == 1 && chapterChars > 0 || chapterChars > CHAPTER_CHARS) {
-            body.placeholder("C");
-            chapters.add(new Chapter(chapterFile(chapters.size() + 1), null));
-            chapterChars = 0;
+        if (!leadingBlank) {
+            if (chapters.isEmpty()) {
+                chapters.add(new Chapter(chapterFile(1), null));
+            } else if (options.chapters() && level == 1 && chapterChars > 0 || chapterChars > CHAPTER_CHARS) {
+                body.placeholder("C");
+                chapters.add(new Chapter(chapterFile(chapters.size() + 1), null));
+                chapterChars = 0;
+            }
         }
-        String file = chapters.get(chapters.size() - 1).file();
-        if (level >= 1 && level <= 3) {
+        String file = chapters.isEmpty() ? chapterFile(1) : chapters.get(chapters.size() - 1).file();
+        if (level >= 1 && level <= 3 && !leadingBlank) {
             String title = text(html);
             if (!title.isBlank()) {
                 Matcher id = ID.matcher(html.substring(0, h.end()));
@@ -204,7 +207,24 @@ public final class EpubWriter implements DocSink, Closeable {
         html = LOCAL_LINK.matcher(html).replaceAll(m -> Matcher.quoteReplacement(
                 "href=\"\0A" + m.group(1) + "\0\""));
         body.append(html);
-        chapterChars += html.length();
+        if (!leadingBlank) {
+            chapterChars += html.length();
+        }
+    }
+
+    private static boolean blank(Paragraph p) {
+        if (p.list != null || p.shading >= 0 || p.borderBottom > 0) {
+            return false;
+        }
+        for (Inline in : p.inlines) {
+            if (in instanceof Inline.Text t && !t.text().isBlank() || in instanceof Inline.Tab) {
+                return false;
+            }
+            if (!(in instanceof Inline.Text) && !(in instanceof Inline.Break)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void script(int c) {
